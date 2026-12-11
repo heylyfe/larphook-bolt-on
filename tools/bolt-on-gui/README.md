@@ -32,7 +32,7 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `thumbs.json` | One 200 px JPEG per item as a data URI, made by `make_thumbs.py`. |
 | `make_thumbs.py` | Compresses `../bolt-on-models/out/thumbs/*.png` into `thumbs.json`. |
 | `index.html` | The source page. It also carries a copy of the catalogue, because a browser cannot read a local JSON file from `file://`. |
-| `catalogue.json` | The catalogue, copied from `examples/bolt-on/main.lua`. This is the file to edit. |
+| `catalogue.json` | The catalogue, copied from `main.lua`. This is the file to edit. |
 | `embed.js` | Copies `catalogue.json` into `index.html`. Run it after every catalogue change. |
 | `logic.js` | The stat maths. Same rules as the mod: percent effects add to stock 100, zoom and pen are absolute, a stance adds the conditional effects. |
 | `app.js` | Page wiring: pickers, sheet, storage, export. |
@@ -51,7 +51,7 @@ node verify.js     # 47 items, prices, effects, tags, conflicts, no network
 node test-logic.js # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1
 ```
 
-`verify.js` reads `examples/bolt-on/main.lua` and compares every `add(...)` call
+`verify.js` reads `main.lua` at the repo root and compares every `add(...)` call
 with `catalogue.json`. It also fails when `index.html` holds a stale copy of the
 catalogue, when a slot has no family list, or when the page loads anything from
 the network.

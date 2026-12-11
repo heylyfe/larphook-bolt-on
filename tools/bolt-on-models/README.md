@@ -1,6 +1,6 @@
 # Bolt-On models
 
-Blender models for every attachment in `examples/bolt-on`. One script builds
+Blender models for every attachment in the mod. One script builds
 them from primitives, exports a GLB per item, and renders proof images.
 
 ## Run

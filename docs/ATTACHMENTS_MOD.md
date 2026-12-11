@@ -3,7 +3,7 @@
 Design for `larp.bolt-on`, a LarpHook package that adds attachments to guns.
 Every number below is final and lives in the catalogue.
 
-Phase A1 is built in `examples/bolt-on` and tested by the suite listed under
+Phase A1 is built in this repository and tested by the suite listed under
 Phases.
 
 ## What the game gives us
@@ -53,8 +53,8 @@ Rejected:
 | A2 | Save and load loadouts per gun, text stat sheet | Built |
 | B | Applier: write the planned stats to the real weapon | Blocked: needs a verified weapon read/write path |
 
-The Bolt-On suite has 20 tests in `crates/larphook-runtime/tests/bolt_on.rs`. Run
-`cargo test -p larphook-runtime --test bolt_on`. A1 and A2 share this one file,
+The Bolt-On suite has 20 tests in `tests/bolt_on.rs`. Run
+`cargo test --test bolt_on`. A1 and A2 share this one file,
 so the suite size is stated once here. The test
 `the_doc_lists_every_test_in_this_suite` fails when this number, or a test name
 in the table below, does not match the file.
@@ -358,7 +358,7 @@ bolt-on/
 
 The sandbox removes `io`, `require`, `dofile` and `package`, so a package is
 one Lua file with no imports. The catalogue, the rules and the planner all live
-in `main.lua`. It ships as `examples/bolt-on`. Copy the folder to
+in `main.lua`. Copy this repository folder to
 `Larp\mods\LarpHook\packages\bolt-on` to install it.
 
 `mod.toml`:
@@ -436,7 +436,7 @@ Rules:
 - One more line follows the parts: `net vs stock: <field> <delta>, ...`. It is
   the sum of the part lines, so it shows the whole trade-off in one look.
 
-The log line, from the shipped `examples/bolt-on/config.toml`:
+The log line, from the shipped `config.toml`:
 
 ```text
 config loadout rifle: damage 93  recoil 60  spread 92  range 91  aim 117  reload 112  noise 28  capacity 150  move 79  zoom 1.20  pen 1  rounds 45  price 4400
@@ -642,7 +642,7 @@ fit rules. A drift fails the suite.
 
 | Test | Checks |
 |---|---|
-| `catalogue_loads` | ids unique, slots known, families valid |
+| `catalogue_loads` | ids unique, slots known, families valid, one log line |
 | `every_item_trades_off` | each non-default item has one field worse than 100 |
 | `fit_rules` | pistol refuses barrel and stock; scope8 fits rifle only |
 | `conflict_rules` | short barrel plus bipod is refused |
@@ -658,12 +658,12 @@ fit rules. A drift fails the suite.
 | `config_loadout_shows_each_change` | each fitted part logs its own signed change, then the net line, and nothing else |
 | `sheet_lists_each_change` | the text sheet shows the totals, each part line and the net line |
 | `config_loadout_reports_a_bad_item` | an unknown item logs the code and changes nothing |
-| `the_shipped_config_prints_a_plan` | the shipped `config.toml` gives the worked example through the real runtime |
+| `the_shipped_config_prints_a_plan` | the shipped `config.toml` gives the worked example |
 | `hot_reload_puts_the_guns_back` | a reload reverts every applied gun before the new plan |
 | `the_doc_lists_every_test_in_this_suite` | the test count and every test name here match the test file |
 | `the_gui_catalogue_matches_the_mod` | the GUI's catalogue copy matches the mod: names, prices, effects, tags, flags and fit rules |
 
-Run: `cargo test -p larphook-runtime --test bolt_on`, then
+Run: `cargo test --test bolt_on`, then
 `larphook-cli mods validate bolt-on` before copying the folder to
 `Larp\mods\LarpHook\packages\`.
 

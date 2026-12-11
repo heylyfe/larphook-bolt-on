@@ -2,7 +2,7 @@
  *
  *   node verify.js
  *
- * Reads examples/bolt-on/main.lua, parses every add(...) call, and compares it
+ * Reads main.lua at the repo root, parses every add(...) call, and compares it
  * with catalogue.json. Also checks that index.html carries the same JSON and
  * that the page loads no network resource.
  */
@@ -14,7 +14,7 @@ const path = require("path");
 
 const dir = __dirname;
 const root = path.resolve(dir, "..", "..");
-const mainPath = path.join(root, "examples", "bolt-on", "main.lua");
+const mainPath = path.join(root, "main.lua");
 const cataloguePath = path.join(dir, "catalogue.json");
 const indexPath = path.join(dir, "index.html");
 const appPath = path.join(dir, "app.js");

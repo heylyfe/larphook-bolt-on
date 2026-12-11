@@ -1,27 +1,20 @@
 //! The Bolt-On attachments package.
 //!
-//! Seven checks call the shipped `main.lua` in a Lua state with a small stub
-//! `Larp` API (log and storage only). One check loads the package through the
-//! real runtime. None of them starts LarpCity.
+//! Every check calls the shipped `main.lua` in a Lua state with a small stub
+//! `Larp` API (log, config and storage only). None of them starts LarpCity,
+//! and none of them needs the LarpHook runtime: this repository is the mod.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 
-use larphook_core::LifecycleState;
-use larphook_core::buildinfo::BuildInfo;
-use larphook_core::capabilities::CapabilitySet;
-use larphook_core::paths::Layout;
-use larphook_host::MockHost;
-use larphook_runtime::{Runtime, StartOptions, Startup};
 use mlua::Lua;
 
 type Store = Rc<RefCell<HashMap<String, String>>>;
 
 fn package_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/bolt-on")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 struct Harness {
@@ -118,57 +111,21 @@ impl Harness {
     }
 }
 
-fn build_info() -> BuildInfo {
-    BuildInfo {
-        release: "v1.3.1-amd-rc.4".to_owned(),
-        architecture: "x86_64".to_owned(),
-        executable_sha256: "ab".repeat(32),
-        executable_size: 10,
-        larphook_version: env!("CARGO_PKG_VERSION").to_owned(),
-        adapter_version: env!("CARGO_PKG_VERSION").to_owned(),
-        capabilities: CapabilitySet::framework(),
+/// The shipped `config.toml`, as the Lua table the loader passes to the mod.
+fn shipped_config() -> String {
+    let text = std::fs::read_to_string(package_dir().join("config.toml")).unwrap();
+    let value: toml::Value = toml::from_str(&text).unwrap();
+    let family = value.get("family").and_then(|entry| entry.as_str()).unwrap();
+    let rounds = value
+        .get("rounds")
+        .and_then(|entry| entry.as_integer())
+        .unwrap_or(30);
+    let items = value.get("items").and_then(|entry| entry.as_table()).unwrap();
+    let mut entries = String::new();
+    for (slot, id) in items {
+        entries.push_str(&format!("{slot} = {:?}, ", id.as_str().unwrap()));
     }
-}
-
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), &target).unwrap();
-        }
-    }
-}
-
-fn load_in_real_runtime() -> String {
-    let dir = tempfile::tempdir().unwrap();
-    let layout = Layout::new(dir.path());
-    layout.ensure_dirs().unwrap();
-    copy_dir(&package_dir(), &layout.packages_dir().join("larp.bolt-on"));
-
-    let host = Arc::new(MockHost::new(build_info()));
-    host.transition(LifecycleState::Initialising).unwrap();
-    host.transition(LifecycleState::HostReady).unwrap();
-    let Startup::Running(mut runtime) =
-        Runtime::start(layout.clone(), host, StartOptions::default()).unwrap()
-    else {
-        panic!("bolt-on must not disable the framework");
-    };
-    assert!(
-        runtime.report().rejected.is_empty(),
-        "bolt-on was rejected: {:?}",
-        runtime.report().rejected
-    );
-    assert_eq!(runtime.report().loaded, ["larp.bolt-on"]);
-    for tick in 0..3 {
-        runtime.tick(tick * 1000);
-    }
-    runtime.shutdown();
-
-    std::fs::read_to_string(layout.log_path()).unwrap()
+    format!("{{ family = {family:?}, rounds = {rounds}, items = {{ {entries} }} }}")
 }
 
 /// The doc states the size of this suite and gives every test a table row. When
@@ -180,7 +137,7 @@ fn the_doc_lists_every_test_in_this_suite() {
             .unwrap_or_else(|error| panic!("read {path}: {error}"))
     };
     let source = read("tests/bolt_on.rs");
-    let doc = read("../../docs/ATTACHMENTS_MOD.md");
+    let doc = read("docs/ATTACHMENTS_MOD.md");
 
     // Each `#[test]` line names the test on the line after it.
     let names: Vec<&str> = source
@@ -224,7 +181,7 @@ fn the_gui_catalogue_matches_the_mod() {
     harness.load();
     let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../tools/bolt-on-gui/catalogue.json"
+        "/tools/bolt-on-gui/catalogue.json"
     ))
     .expect("read tools/bolt-on-gui/catalogue.json");
     let json: serde_json::Value = serde_json::from_str(&text).expect("parse the GUI catalogue");
@@ -354,12 +311,6 @@ fn conditional_text(value: Option<&serde_json::Value>) -> String {
 
 #[test]
 fn catalogue_loads() {
-    let log = load_in_real_runtime();
-    assert!(
-        log.contains("catalogue 47 items in 9 slots"),
-        "the runtime log has no catalogue line:\n{log}"
-    );
-
     let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
     harness.load();
     assert_eq!(harness.eval("return tostring(BoltOn.count())"), "47");
@@ -741,7 +692,11 @@ fn config_loadout_reports_a_bad_item() {
 
 #[test]
 fn the_shipped_config_prints_a_plan() {
-    let log = load_in_real_runtime();
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.set_config(&shipped_config());
+    harness.load();
+    let logs = harness.logs.borrow();
+    let log = logs.join("\n");
     assert!(log.contains("config loadout rifle:"), "{log}");
     for part in [
         "change muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1200",
