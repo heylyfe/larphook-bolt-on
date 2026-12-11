@@ -23,36 +23,62 @@ weapon interface.
 | `tools/bolt-on-models` | The Blender builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
 
-## Install it
+## Install
 
-1. Install LarpHook in LarpCity (`Larp\mods\LarpHook.dll`).
-2. Copy this folder to `Larp\mods\LarpHook\packages\bolt-on`.
-3. Start the game with `run --execute`. The log shows
+1. Download `larp.bolt-on-1.0.0.larpmod` from the
+   [v1.0.0 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.0.0).
+2. Install LarpHook in LarpCity, so `Larp\mods\LarpHook.dll` exists.
+3. Install the package with the loader's CLI:
+
+   ```text
+   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.0.0.larpmod
+   ```
+
+   Without the CLI, unzip the file into
+   `Larp\mods\LarpHook\packages\larp.bolt-on`.
+4. Start the game with `run --execute`. The log shows
    `catalogue 47 items in 9 slots`.
-4. To remove the mod, delete the folder. It changes no save file.
+5. To remove it, delete the `larp.bolt-on` folder. It changes no save file.
 
-## Edit a loadout
+The package holds `main.lua`, `mod.toml` and `config.toml`. It has no editor
+and no models.
 
-1. Open `tools/bolt-on-gui/bolt-on-editor.html` in Chrome, Edge or Firefox. It
-   is one file with everything inside, so it needs no server.
-2. Pick a gun family, then one part per slot. The sheet shows every stat and
-   the change for each part.
+## Build it yourself
+
+### The editor
+
+1. Open `tools/bolt-on-gui/bolt-on-editor.html` in a browser. It is one file.
+2. Pick a family, then one part per slot.
 3. Press **Export config.toml** and put the file at
-   `Larp\mods\LarpHook\packages\bolt-on\config.toml`.
+   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`.
 
-## Rebuild the models
+After a catalogue change, run `node tools/bolt-on-gui/embed.js`, then
+`node tools/bolt-on-gui/build.js`.
 
-Install Blender 5.3, then run the builder and the picture pass:
+### The models
 
-```text
-"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/build_models.py
-"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/make_thumbs.py
-py -3 tools/bolt-on-gui/make_thumbs.py
-node tools/bolt-on-gui/build.js
-```
+1. Install Blender 5.3.
+2. Build the models and the sheet pictures:
+
+   ```text
+   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/build_models.py
+   ```
+
+3. Make the small pictures and rebuild the page:
+
+   ```text
+   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/make_thumbs.py
+   py -3 tools/bolt-on-gui/make_thumbs.py
+   node tools/bolt-on-gui/build.js
+   ```
 
 The models are primitives on proxy guns. This repository has no real gun
 meshes, so the fit is geometric only.
+
+### The package
+
+1. Copy `main.lua`, `mod.toml` and `config.toml` into a folder named `bolt-on`.
+2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.0.0.larpmod`.
 
 ## Checks
 

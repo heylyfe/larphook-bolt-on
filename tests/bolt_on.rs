@@ -115,12 +115,18 @@ impl Harness {
 fn shipped_config() -> String {
     let text = std::fs::read_to_string(package_dir().join("config.toml")).unwrap();
     let value: toml::Value = toml::from_str(&text).unwrap();
-    let family = value.get("family").and_then(|entry| entry.as_str()).unwrap();
+    let family = value
+        .get("family")
+        .and_then(|entry| entry.as_str())
+        .unwrap();
     let rounds = value
         .get("rounds")
         .and_then(|entry| entry.as_integer())
         .unwrap_or(30);
-    let items = value.get("items").and_then(|entry| entry.as_table()).unwrap();
+    let items = value
+        .get("items")
+        .and_then(|entry| entry.as_table())
+        .unwrap();
     let mut entries = String::new();
     for (slot, id) in items {
         entries.push_str(&format!("{slot} = {:?}, ", id.as_str().unwrap()));
@@ -315,13 +321,11 @@ fn catalogue_loads() {
     harness.load();
     assert_eq!(harness.eval("return tostring(BoltOn.count())"), "47");
     assert_eq!(harness.eval("return tostring(BoltOn.self_check())"), "nil");
-    assert!(
-        harness
-            .logs
-            .borrow()
-            .iter()
-            .any(|line| line.contains("catalogue 47 items in 9 slots"))
-    );
+    assert!(harness
+        .logs
+        .borrow()
+        .iter()
+        .any(|line| line.contains("catalogue 47 items in 9 slots")));
 }
 
 #[test]
