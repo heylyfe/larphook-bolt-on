@@ -20,6 +20,7 @@ fn package_dir() -> PathBuf {
 struct Harness {
     lua: Lua,
     logs: Rc<RefCell<Vec<String>>>,
+    index: Rc<RefCell<Option<String>>>,
 }
 
 impl Harness {
@@ -82,11 +83,30 @@ impl Harness {
         larp.set("Storage", store).unwrap();
 
         // The loader reads package files for a mod with `assets = true`.
+        let index: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
         let assets = lua.create_table().unwrap();
         let read_root = package_dir();
+        let read_index = Rc::clone(&index);
         let read = lua
             .create_function(move |lua, name: String| -> mlua::Result<mlua::MultiValue> {
                 let mut out = mlua::MultiValue::new();
+                let refused = name.starts_with('/')
+                    || name.contains('\\')
+                    || name.contains(':')
+                    || name.split('/').any(|part| part == "..");
+                if refused {
+                    out.push_back(mlua::Value::Nil);
+                    out.push_back(mlua::Value::String(
+                        lua.create_string("INVALID_ARGUMENT: path traversal refused")?,
+                    ));
+                    return Ok(out);
+                }
+                if name == "assets/models/index.json" {
+                    if let Some(text) = read_index.borrow().as_ref() {
+                        out.push_back(mlua::Value::String(lua.create_string(text)?));
+                        return Ok(out);
+                    }
+                }
                 match std::fs::read(read_root.join(&name)) {
                     Ok(bytes) => {
                         out.push_back(mlua::Value::String(lua.create_string(&bytes)?));
@@ -122,7 +142,12 @@ impl Harness {
         larp.set("Assets", assets).unwrap();
 
         lua.globals().set("Larp", larp).unwrap();
-        Self { lua, logs }
+        Self { lua, logs, index }
+    }
+
+    /// Serve a chosen `index.json` instead of the shipped one.
+    fn set_index(&self, text: &str) {
+        *self.index.borrow_mut() = Some(text.to_owned());
     }
 
     fn load(&self) {
@@ -410,6 +435,71 @@ fn every_catalogue_item_has_a_model_and_the_index_matches() {
     assert_eq!(
         indexed, expected,
         "the index must list every catalogue item once"
+    );
+}
+
+#[test]
+fn a_broken_index_logs_one_line_and_loads_no_models() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.set_index(r#"{"models": [{"id": "muzzle.suppressor", "file": "#);
+    harness.load();
+    let logs = harness.logs.borrow();
+    let lines: Vec<&String> = logs
+        .iter()
+        .filter(|line| line.contains("model assets:"))
+        .collect();
+    assert_eq!(lines.len(), 1, "one line only: {lines:?}");
+    assert!(lines[0].contains("malformed"), "{}", lines[0]);
+    assert!(lines[0].contains("no models loaded"), "{}", lines[0]);
+    assert!(
+        logs.iter().any(|line| line.contains("catalogue 47 items")),
+        "the mod still starts"
+    );
+}
+
+#[test]
+fn an_empty_index_logs_one_line_and_loads_no_models() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.set_index(r#"{"models": []}"#);
+    harness.load();
+    let logs = harness.logs.borrow();
+    let lines: Vec<&String> = logs
+        .iter()
+        .filter(|line| line.contains("model assets:"))
+        .collect();
+    assert_eq!(lines.len(), 1, "one line only: {lines:?}");
+    assert!(lines[0].contains("lists no models"), "{}", lines[0]);
+    assert!(lines[0].contains("no models loaded"), "{}", lines[0]);
+}
+
+#[test]
+fn a_missing_or_refused_model_is_counted_and_the_rest_load() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    let index = std::fs::read_to_string(package_dir().join("assets/models/index.json"))
+        .unwrap()
+        .replace(
+            "\"file\": \"muzzle.suppressor.glb\"",
+            "\"file\": \"missing.glb\"",
+        )
+        .replace(
+            "\"file\": \"barrel.long.glb\"",
+            "\"file\": \"../../escape.glb\"",
+        );
+    harness.set_index(&index);
+    harness.load();
+    let logs = harness.logs.borrow();
+    let line = logs
+        .iter()
+        .find(|line| line.contains("model assets:"))
+        .expect("no summary line");
+    assert!(line.contains("45 models"), "{line}");
+    assert!(line.contains(", 2 failed"), "{line}");
+    assert!(line.contains("muzzle.suppressor"), "{line}");
+    assert!(line.contains("barrel.long"), "{line}");
+    assert!(line.contains("NOT_FOUND"), "{line}");
+    assert!(
+        logs.iter().any(|line| line.contains("catalogue 47 items")),
+        "the mod still starts"
     );
 }
 

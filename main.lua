@@ -710,23 +710,43 @@ end
 --
 -- The sandbox has no JSON decoder, so the index is read with a pattern. The
 -- file is written by tools/bolt-on-models in one fixed shape, and the test
--- suite fails if the list drifts from the catalogue.
+-- suite fails if the list drifts from the catalogue. A broken index is not
+-- fatal: the mod logs one line and starts with no models.
+local MAX_FAILED_NAMES = 5
+
+local function read_model_index()
+    local text, why = Larp.Assets.read("assets/models/index.json")
+    if text == nil then
+        return nil, "index not read: " .. tostring(why)
+    end
+    local entries = {}
+    for id, file in text:gmatch('"id"%s*:%s*"([^"]+)"%s*,%s*"file"%s*:%s*"([^"]+)"') do
+        entries[#entries + 1] = { id = id, file = file }
+    end
+    local claimed = 0
+    for _ in text:gmatch('"id"%s*:') do
+        claimed = claimed + 1
+    end
+    if claimed == 0 then
+        return nil, "index lists no models"
+    end
+    if #entries ~= claimed then
+        return nil, string.format(
+            "index is malformed: %d of %d entries unreadable",
+            claimed - #entries, claimed
+        )
+    end
+    return entries
+end
+
 local function report_model_assets()
     if not Larp.Assets then
         Larp.Log.info("model assets: Larp.Assets is not available")
         return
     end
-    local index, why = Larp.Assets.read("assets/models/index.json")
-    if index == nil then
-        Larp.Log.warn("model assets: index not read: " .. tostring(why))
-        return
-    end
-    local entries = {}
-    for id, file in index:gmatch('"id"%s*:%s*"([^"]+)"%s*,%s*"file"%s*:%s*"([^"]+)"') do
-        entries[#entries + 1] = { id = id, file = file }
-    end
-    if #entries == 0 then
-        Larp.Log.warn("model assets: index lists no models")
+    local entries, index_why = read_model_index()
+    if entries == nil then
+        Larp.Log.warn("model assets: " .. index_why .. "; no models loaded")
         return
     end
     local total, failed, first_reason = 0, {}, nil
@@ -741,10 +761,17 @@ local function report_model_assets()
     end
     local line = string.format(
         "model assets: %d models, %d bytes, %d failed",
-        #entries, total, #failed
+        #entries - #failed, total, #failed
     )
     if #failed > 0 then
-        line = line .. ": " .. table.concat(failed, ", ")
+        local shown = {}
+        for index = 1, math.min(#failed, MAX_FAILED_NAMES) do
+            shown[#shown + 1] = failed[index]
+        end
+        line = line .. ": " .. table.concat(shown, ", ")
+        if #failed > MAX_FAILED_NAMES then
+            line = line .. string.format(" and %d more", #failed - MAX_FAILED_NAMES)
+        end
         if first_reason then
             line = line .. " (" .. first_reason .. ")"
         end

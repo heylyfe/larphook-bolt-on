@@ -53,7 +53,7 @@ Rejected:
 | A2 | Save and load loadouts per gun, text stat sheet | Built |
 | B | Applier: write the planned stats to the real weapon | Blocked: needs a verified weapon read/write path |
 
-The Bolt-On suite has 22 tests in `tests/bolt_on.rs`. Run
+The Bolt-On suite has 25 tests in `tests/bolt_on.rs`. Run
 `cargo test --test bolt_on`. A1 and A2 share this one file,
 so the suite size is stated once here. The test
 `the_doc_lists_every_test_in_this_suite` fails when this number, or a test name
@@ -645,6 +645,9 @@ fit rules. A drift fails the suite.
 | `catalogue_loads` | ids unique, slots known, families valid, one log line |
 | `the_shipped_models_are_read_at_start` | one summary line: 47 models, total bytes, no failures |
 | `every_catalogue_item_has_a_model_and_the_index_matches` | every item has a `.glb` and the index lists each id once |
+| `a_broken_index_logs_one_line_and_loads_no_models` | a cut-off index logs one line and the mod still starts |
+| `an_empty_index_logs_one_line_and_loads_no_models` | an empty index logs one line and the mod still starts |
+| `a_missing_or_refused_model_is_counted_and_the_rest_load` | a missing file and a refused name are counted; the other 45 load |
 | `every_item_trades_off` | each non-default item has one field worse than 100 |
 | `fit_rules` | pistol refuses barrel and stock; scope8 fits rifle only |
 | `conflict_rules` | short barrel plus bipod is refused |

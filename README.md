@@ -16,6 +16,9 @@ after the item id. `assets/models/index.json` lists each id and its file. The
 mod reads the index and every model at start through `Larp.Assets`, then logs
 one line: how many models, the total bytes and any that failed. Nothing draws
 them: the loader has no model or render API, so the parts are read, not shown.
+A broken or empty index logs one line and the mod starts with no models. A
+missing or refused model is counted in the summary line and the rest still
+load.
 
 ## What is here
 
