@@ -356,18 +356,61 @@ fn conditional_text(value: Option<&serde_json::Value>) -> String {
 }
 
 #[test]
-fn the_shipped_model_is_read_at_start() {
+fn the_shipped_models_are_read_at_start() {
     let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
     harness.load();
-    let size = std::fs::metadata(package_dir().join("assets/muzzle.suppressor.glb"))
-        .unwrap()
-        .len();
     let logs = harness.logs.borrow();
-    let line = logs
+    let lines: Vec<&String> = logs
         .iter()
-        .find(|line| line.contains("model assets/muzzle.suppressor.glb:"))
-        .expect("no model line");
-    assert!(line.contains(&format!("{size} bytes")), "{line}");
+        .filter(|line| line.contains("model assets: "))
+        .collect();
+    assert_eq!(lines.len(), 1, "one summary line only: {lines:?}");
+    let line = lines[0];
+    assert!(line.contains("47 models"), "{line}");
+    assert!(line.contains(", 0 failed"), "{line}");
+    let total: u64 = std::fs::read_dir(package_dir().join("assets/models"))
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "glb"))
+        .map(|entry| entry.metadata().unwrap().len())
+        .sum();
+    assert!(line.contains(&format!("{total} bytes")), "{line}");
+}
+
+#[test]
+fn every_catalogue_item_has_a_model_and_the_index_matches() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let ids: Vec<String> = harness
+        .lua
+        .load(
+            "local out = {} for _, item in ipairs(BoltOn.items()) do out[#out + 1] = item.id end return out",
+        )
+        .eval()
+        .unwrap();
+    assert_eq!(ids.len(), 47, "catalogue size");
+
+    let index: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(package_dir().join("assets/models/index.json")).unwrap(),
+    )
+    .unwrap();
+    let entries = index["models"].as_array().expect("models array");
+    let mut indexed = Vec::new();
+    for entry in entries {
+        let id = entry["id"].as_str().expect("id").to_owned();
+        let file = entry["file"].as_str().expect("file").to_owned();
+        assert_eq!(file, format!("{id}.glb"), "file name must match the id");
+        let path = package_dir().join("assets/models").join(&file);
+        assert!(path.is_file(), "missing model for {id}: {}", path.display());
+        indexed.push(id);
+    }
+    indexed.sort();
+    let mut expected = ids;
+    expected.sort();
+    assert_eq!(
+        indexed, expected,
+        "the index must list every catalogue item once"
+    );
 }
 
 #[test]

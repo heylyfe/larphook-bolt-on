@@ -11,9 +11,11 @@ The mod is Lua and runs in the LarpHook sandbox. The weapon applier is not
 built: `BoltOn.apply` returns `UNSUPPORTED` until the game gives a verified
 weapon interface.
 
-The package ships one model, `assets/muzzle.suppressor.glb`. The mod reads it
-at start through `Larp.Assets` and logs its size. Nothing draws it: the loader
-has no model or render API, so the part is read, not shown.
+The package ships a model for every item, 47 files in `assets/models/`, named
+after the item id. `assets/models/index.json` lists each id and its file. The
+mod reads the index and every model at start through `Larp.Assets`, then logs
+one line: how many models, the total bytes and any that failed. Nothing draws
+them: the loader has no model or render API, so the parts are read, not shown.
 
 ## What is here
 
@@ -22,7 +24,7 @@ has no model or render API, so the part is read, not shown.
 | `main.lua` | The whole mod: catalogue, fit rules, planner, storage, apply and revert |
 | `mod.toml` | The manifest the loader reads |
 | `config.toml` | The shipped rifle loadout |
-| `assets/muzzle.suppressor.glb` | One attachment model, read at start and logged |
+| `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
 | `tools/bolt-on-gui` | The loadout editor (one HTML file) |
@@ -31,23 +33,25 @@ has no model or render API, so the part is read, not shown.
 
 ## Install
 
-1. Download `larp.bolt-on-1.0.0.larpmod` from the
-   [v1.0.0 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.0.0).
+1. Download `larp.bolt-on-1.1.0.larpmod` from the
+   [v1.1.0 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.1.0).
 2. Install LarpHook in LarpCity, so `Larp\mods\LarpHook.dll` exists.
 3. Install the package with the loader's CLI:
 
    ```text
-   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.0.0.larpmod
+   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.1.0.larpmod
    ```
 
    Without the CLI, unzip the file into
    `Larp\mods\LarpHook\packages\larp.bolt-on`.
 4. Start the game with `run --execute`. The log shows
-   `catalogue 47 items in 9 slots`.
+   `catalogue 47 items in 9 slots` and one line such as
+   `model assets: 47 models, 1011172 bytes, 0 failed`.
 5. To remove it, delete the `larp.bolt-on` folder. It changes no save file.
 
-The package holds `main.lua`, `mod.toml` and `config.toml`. It has no editor
-and no models.
+The package holds `main.lua`, `mod.toml`, `config.toml` and `assets/models/`.
+It has no editor. It needs a loader with `Larp.Assets` (loader commit
+`c1c8fae` or later).
 
 ## Build it yourself
 
@@ -83,8 +87,12 @@ meshes, so the fit is geometric only.
 
 ### The package
 
-1. Copy `main.lua`, `mod.toml` and `config.toml` into a folder named `bolt-on`.
-2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.0.0.larpmod`.
+1. Copy `main.lua`, `mod.toml`, `config.toml` and `assets/` into a folder named
+   `bolt-on`.
+2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.1.0.larpmod`.
+
+`mods pack` zips every file in the folder. Do not pack the repository root:
+it holds `target/` and `tools/`, and the archive is then too large.
 
 ## Checks
 

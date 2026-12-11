@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "id": "muzzle.none",
+      "file": "muzzle.none.glb"
+    },
+    {
+      "id": "muzzle.suppressor",
+      "file": "muzzle.suppressor.glb"
+    },
+    {
+      "id": "muzzle.oilcan",
+      "file": "muzzle.oilcan.glb"
+    },
+    {
+      "id": "muzzle.compensator",
+      "file": "muzzle.compensator.glb"
+    },
+    {
+      "id": "muzzle.brake",
+      "file": "muzzle.brake.glb"
+    },
+    {
+      "id": "muzzle.flashhider",
+      "file": "muzzle.flashhider.glb"
+    },
+    {
+      "id": "barrel.none",
+      "file": "barrel.none.glb"
+    },
+    {
+      "id": "barrel.long",
+      "file": "barrel.long.glb"
+    },
+    {
+      "id": "barrel.short",
+      "file": "barrel.short.glb"
+    },
+    {
+      "id": "barrel.heavy",
+      "file": "barrel.heavy.glb"
+    },
+    {
+      "id": "barrel.light",
+      "file": "barrel.light.glb"
+    },
+    {
+      "id": "optic.irons",
+      "file": "optic.irons.glb"
+    },
+    {
+      "id": "optic.reddot",
+      "file": "optic.reddot.glb"
+    },
+    {
+      "id": "optic.holo",
+      "file": "optic.holo.glb"
+    },
+    {
+      "id": "optic.prism2x",
+      "file": "optic.prism2x.glb"
+    },
+    {
+      "id": "optic.scope4x",
+      "file": "optic.scope4x.glb"
+    },
+    {
+      "id": "optic.scope8x",
+      "file": "optic.scope8x.glb"
+    },
+    {
+      "id": "optic.thermal",
+      "file": "optic.thermal.glb"
+    },
+    {
+      "id": "optic.nightvision",
+      "file": "optic.nightvision.glb"
+    },
+    {
+      "id": "optic.canted",
+      "file": "optic.canted.glb"
+    },
+    {
+      "id": "underbarrel.none",
+      "file": "underbarrel.none.glb"
+    },
+    {
+      "id": "underbarrel.angled",
+      "file": "underbarrel.angled.glb"
+    },
+    {
+      "id": "underbarrel.vertical",
+      "file": "underbarrel.vertical.glb"
+    },
+    {
+      "id": "underbarrel.bipod",
+      "file": "underbarrel.bipod.glb"
+    },
+    {
+      "id": "underbarrel.laser",
+      "file": "underbarrel.laser.glb"
+    },
+    {
+      "id": "underbarrel.flashlight",
+      "file": "underbarrel.flashlight.glb"
+    },
+    {
+      "id": "underbarrel.sling",
+      "file": "underbarrel.sling.glb"
+    },
+    {
+      "id": "magazine.standard",
+      "file": "magazine.standard.glb"
+    },
+    {
+      "id": "magazine.extended",
+      "file": "magazine.extended.glb"
+    },
+    {
+      "id": "magazine.drum",
+      "file": "magazine.drum.glb"
+    },
+    {
+      "id": "magazine.quickdraw",
+      "file": "magazine.quickdraw.glb"
+    },
+    {
+      "id": "magazine.taped",
+      "file": "magazine.taped.glb"
+    },
+    {
+      "id": "stock.standard",
+      "file": "stock.standard.glb"
+    },
+    {
+      "id": "stock.heavy",
+      "file": "stock.heavy.glb"
+    },
+    {
+      "id": "stock.light",
+      "file": "stock.light.glb"
+    },
+    {
+      "id": "stock.folding",
+      "file": "stock.folding.glb"
+    },
+    {
+      "id": "stock.riser",
+      "file": "stock.riser.glb"
+    },
+    {
+      "id": "ammo.standard",
+      "file": "ammo.standard.glb"
+    },
+    {
+      "id": "ammo.ap",
+      "file": "ammo.ap.glb"
+    },
+    {
+      "id": "ammo.hollow",
+      "file": "ammo.hollow.glb"
+    },
+    {
+      "id": "ammo.tracer",
+      "file": "ammo.tracer.glb"
+    },
+    {
+      "id": "ammo.rubber",
+      "file": "ammo.rubber.glb"
+    },
+    {
+      "id": "ammo.subsonic",
+      "file": "ammo.subsonic.glb"
+    },
+    {
+      "id": "charm.brass-olive",
+      "file": "charm.brass-olive.glb"
+    },
+    {
+      "id": "charm.spent-case",
+      "file": "charm.spent-case.glb"
+    },
+    {
+      "id": "paint.olive",
+      "file": "paint.olive.glb"
+    },
+    {
+      "id": "paint.worn",
+      "file": "paint.worn.glb"
+    }
+  ]
+}

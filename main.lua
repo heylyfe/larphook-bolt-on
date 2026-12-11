@@ -703,22 +703,61 @@ function BoltOn.self_check()
     return nil
 end
 
+-- ---- Shipped models
+-- Every item has a model in assets/models. The mod reads them so the log shows
+-- the files are reachable. Nothing draws them: the loader has no model or
+-- render API yet.
+--
+-- The sandbox has no JSON decoder, so the index is read with a pattern. The
+-- file is written by tools/bolt-on-models in one fixed shape, and the test
+-- suite fails if the list drifts from the catalogue.
+local function report_model_assets()
+    if not Larp.Assets then
+        Larp.Log.info("model assets: Larp.Assets is not available")
+        return
+    end
+    local index, why = Larp.Assets.read("assets/models/index.json")
+    if index == nil then
+        Larp.Log.warn("model assets: index not read: " .. tostring(why))
+        return
+    end
+    local entries = {}
+    for id, file in index:gmatch('"id"%s*:%s*"([^"]+)"%s*,%s*"file"%s*:%s*"([^"]+)"') do
+        entries[#entries + 1] = { id = id, file = file }
+    end
+    if #entries == 0 then
+        Larp.Log.warn("model assets: index lists no models")
+        return
+    end
+    local total, failed, first_reason = 0, {}, nil
+    for _, entry in ipairs(entries) do
+        local bytes, read_why = Larp.Assets.read("assets/models/" .. entry.file)
+        if bytes == nil then
+            failed[#failed + 1] = entry.id
+            first_reason = first_reason or tostring(read_why)
+        else
+            total = total + #bytes
+        end
+    end
+    local line = string.format(
+        "model assets: %d models, %d bytes, %d failed",
+        #entries, total, #failed
+    )
+    if #failed > 0 then
+        line = line .. ": " .. table.concat(failed, ", ")
+        if first_reason then
+            line = line .. " (" .. first_reason .. ")"
+        end
+    end
+    Larp.Log.info(line)
+end
+
 local problem = BoltOn.self_check()
 if problem then
     Larp.Log.error("catalogue invalid: " .. problem)
 else
     Larp.Log.info(string.format("catalogue %d items in %d slots", #ITEMS, #SLOTS))
-
-    -- Read the shipped model so the log shows the file is reachable. Nothing
-    -- draws it: the loader has no model or render API yet.
-    if Larp.Assets then
-        local bytes, why = Larp.Assets.read("assets/muzzle.suppressor.glb")
-        if bytes == nil then
-            Larp.Log.warn("model assets/muzzle.suppressor.glb not read: " .. tostring(why))
-        else
-            Larp.Log.info(string.format("model assets/muzzle.suppressor.glb: %d bytes", #bytes))
-        end
-    end
+    report_model_assets()
 end
 
 -- ---- Config loadout
