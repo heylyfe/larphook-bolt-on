@@ -94,7 +94,7 @@ impl Harness {
                     Err(error) => {
                         out.push_back(mlua::Value::Nil);
                         out.push_back(mlua::Value::String(
-                            lua.create_string(&format!("NOT_FOUND: {error}"))?,
+                            lua.create_string(format!("NOT_FOUND: {error}"))?,
                         ));
                     }
                 }
@@ -111,7 +111,7 @@ impl Harness {
                     Err(error) => {
                         out.push_back(mlua::Value::Nil);
                         out.push_back(mlua::Value::String(
-                            lua.create_string(&format!("NOT_FOUND: {error}"))?,
+                            lua.create_string(format!("NOT_FOUND: {error}"))?,
                         ));
                     }
                 }
