@@ -81,6 +81,46 @@ impl Harness {
         store.set("remove", remove).unwrap();
         larp.set("Storage", store).unwrap();
 
+        // The loader reads package files for a mod with `assets = true`.
+        let assets = lua.create_table().unwrap();
+        let read_root = package_dir();
+        let read = lua
+            .create_function(move |lua, name: String| -> mlua::Result<mlua::MultiValue> {
+                let mut out = mlua::MultiValue::new();
+                match std::fs::read(read_root.join(&name)) {
+                    Ok(bytes) => {
+                        out.push_back(mlua::Value::String(lua.create_string(&bytes)?));
+                    }
+                    Err(error) => {
+                        out.push_back(mlua::Value::Nil);
+                        out.push_back(mlua::Value::String(
+                            lua.create_string(&format!("NOT_FOUND: {error}"))?,
+                        ));
+                    }
+                }
+                Ok(out)
+            })
+            .unwrap();
+        assets.set("read", read).unwrap();
+        let size_root = package_dir();
+        let size = lua
+            .create_function(move |lua, name: String| -> mlua::Result<mlua::MultiValue> {
+                let mut out = mlua::MultiValue::new();
+                match std::fs::metadata(size_root.join(&name)) {
+                    Ok(metadata) => out.push_back(mlua::Value::Integer(metadata.len() as i64)),
+                    Err(error) => {
+                        out.push_back(mlua::Value::Nil);
+                        out.push_back(mlua::Value::String(
+                            lua.create_string(&format!("NOT_FOUND: {error}"))?,
+                        ));
+                    }
+                }
+                Ok(out)
+            })
+            .unwrap();
+        assets.set("size", size).unwrap();
+        larp.set("Assets", assets).unwrap();
+
         lua.globals().set("Larp", larp).unwrap();
         Self { lua, logs }
     }
@@ -313,6 +353,21 @@ fn conditional_text(value: Option<&serde_json::Value>) -> String {
     }
     parts.sort();
     parts.join(",")
+}
+
+#[test]
+fn the_shipped_model_is_read_at_start() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let size = std::fs::metadata(package_dir().join("assets/muzzle.suppressor.glb"))
+        .unwrap()
+        .len();
+    let logs = harness.logs.borrow();
+    let line = logs
+        .iter()
+        .find(|line| line.contains("model assets/muzzle.suppressor.glb:"))
+        .expect("no model line");
+    assert!(line.contains(&format!("{size} bytes")), "{line}");
 }
 
 #[test]

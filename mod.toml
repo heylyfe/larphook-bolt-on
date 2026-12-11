@@ -14,6 +14,7 @@ larphook = ">=0.2.0, <1.0.0"
 
 [permissions]
 storage = true
+assets = true
 input = false
 ui = false
 network = false

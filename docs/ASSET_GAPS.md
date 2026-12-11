@@ -2,6 +2,11 @@
 
 Checked against the loader source on 2026-12-11. No game was started.
 
+**Status:** the loader branch `assets-api` adds `Larp.Assets` with `read` and
+`size`, behind `assets = true`. The mod now reads
+`assets/muzzle.suppressor.glb` at start and logs its size. Drawing is still
+missing; the sections below record the gap and what is left.
+
 ## What works
 
 A mod can ship extra files. `larphook-cli mods pack` zips every file in the
@@ -17,7 +22,8 @@ installs, and the file lands at
 
 ## What is missing
 
-1. **Lua cannot read a package file.** The sandbox removes `io`, `package`,
+1. **Lua could not read a package file.** Fixed on the loader branch
+   `assets-api`; the text below is the state before that branch. The sandbox removes `io`, `package`,
    `debug`, `dofile`, `loadfile` and `require` (`Script::sandbox` in
    `crates/larphook-lua/src/lib.rs`). The `Larp` table has `System`, `Log`,
    `Events`, `Timer`, `Storage`, `Config`, `Diagnostics` and `OnUnload`

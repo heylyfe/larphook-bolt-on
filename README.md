@@ -11,6 +11,10 @@ The mod is Lua and runs in the LarpHook sandbox. The weapon applier is not
 built: `BoltOn.apply` returns `UNSUPPORTED` until the game gives a verified
 weapon interface.
 
+The package ships one model, `assets/muzzle.suppressor.glb`. The mod reads it
+at start through `Larp.Assets` and logs its size. Nothing draws it: the loader
+has no model or render API, so the part is read, not shown.
+
 ## What is here
 
 | Path | What it is |
@@ -18,6 +22,7 @@ weapon interface.
 | `main.lua` | The whole mod: catalogue, fit rules, planner, storage, apply and revert |
 | `mod.toml` | The manifest the loader reads |
 | `config.toml` | The shipped rifle loadout |
+| `assets/muzzle.suppressor.glb` | One attachment model, read at start and logged |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
 | `tools/bolt-on-gui` | The loadout editor (one HTML file) |

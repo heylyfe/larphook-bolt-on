@@ -53,7 +53,7 @@ Rejected:
 | A2 | Save and load loadouts per gun, text stat sheet | Built |
 | B | Applier: write the planned stats to the real weapon | Blocked: needs a verified weapon read/write path |
 
-The Bolt-On suite has 20 tests in `tests/bolt_on.rs`. Run
+The Bolt-On suite has 21 tests in `tests/bolt_on.rs`. Run
 `cargo test --test bolt_on`. A1 and A2 share this one file,
 so the suite size is stated once here. The test
 `the_doc_lists_every_test_in_this_suite` fails when this number, or a test name
@@ -643,6 +643,7 @@ fit rules. A drift fails the suite.
 | Test | Checks |
 |---|---|
 | `catalogue_loads` | ids unique, slots known, families valid, one log line |
+| `the_shipped_model_is_read_at_start` | the shipped `.glb` is read through `Larp.Assets` and its size is logged |
 | `every_item_trades_off` | each non-default item has one field worse than 100 |
 | `fit_rules` | pistol refuses barrel and stock; scope8 fits rifle only |
 | `conflict_rules` | short barrel plus bipod is refused |

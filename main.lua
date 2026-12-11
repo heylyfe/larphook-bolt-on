@@ -708,6 +708,17 @@ if problem then
     Larp.Log.error("catalogue invalid: " .. problem)
 else
     Larp.Log.info(string.format("catalogue %d items in %d slots", #ITEMS, #SLOTS))
+
+    -- Read the shipped model so the log shows the file is reachable. Nothing
+    -- draws it: the loader has no model or render API yet.
+    if Larp.Assets then
+        local bytes, why = Larp.Assets.read("assets/muzzle.suppressor.glb")
+        if bytes == nil then
+            Larp.Log.warn("model assets/muzzle.suppressor.glb not read: " .. tostring(why))
+        else
+            Larp.Log.info(string.format("model assets/muzzle.suppressor.glb: %d bytes", #bytes))
+        end
+    end
 end
 
 -- ---- Config loadout
