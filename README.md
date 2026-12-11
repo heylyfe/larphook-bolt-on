@@ -19,6 +19,7 @@ weapon interface.
 | `mod.toml` | The manifest the loader reads |
 | `config.toml` | The shipped rifle loadout |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
+| `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
 | `tools/bolt-on-gui` | The loadout editor (one HTML file) |
 | `tools/bolt-on-models` | The Blender builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
