@@ -36,8 +36,8 @@ load.
 
 ## Install
 
-1. Download `larp.bolt-on-1.1.0.larpmod` from the
-   [v1.1.0 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.1.0).
+1. Download `larp.bolt-on-1.1.1.larpmod` from the
+   [v1.1.1 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.1.1).
 2. Install LarpHook in LarpCity, so `Larp\mods\LarpHook.dll` exists.
 3. Install the package with the loader's CLI:
 
