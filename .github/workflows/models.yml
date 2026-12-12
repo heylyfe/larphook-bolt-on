@@ -17,10 +17,10 @@ jobs:
           node-version: 20
       - name: Apply the uploaded changes
         run: |
-          if [ -f tools/upload.tar.gz.b64 ]; then
-            base64 -d tools/upload.tar.gz.b64 > /tmp/upload.tar.gz
+          if ls tools/upload.tar.gz.b64.* >/dev/null 2>&1; then
+            cat tools/upload.tar.gz.b64.* | tr -d '\n' | base64 -d > /tmp/upload.tar.gz
             tar xzf /tmp/upload.tar.gz -C .
-            rm -f tools/upload.tar.gz.b64
+            rm -f tools/upload.tar.gz.b64.*
           fi
           if [ -f tools/upload.patch ]; then
             git apply -v --recount tools/upload.patch
