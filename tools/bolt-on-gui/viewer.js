@@ -1,15 +1,22 @@
-/* Bolt-On 3D viewer: a stand-in gun with the mod's real part models.
+/* Bolt-On attachment screen: the stand-in rifle with the mod's real parts.
  *
- * One self-contained file, no libraries and no network. It parses the shipped
- * .glb files by hand, draws them with WebGL 1, and reports where each mount is
- * on the screen so the page can put a plus sign over it.
+ * One self-contained file, no libraries and no network. It reads the shipped
+ * .glb files by hand, draws them with WebGL 1 in a dark studio, and reports
+ * where each mount is on the screen so the page can put a plus sign over it.
  *
- *   var viewer = BoltOnViewer.create(canvas, { models: { "muzzle.suppressor": base64 } });
- *   viewer.setParts({ muzzle: "muzzle.suppressor" });
- *   var point = viewer.project("muzzle");
+ *   var viewer = BoltOnViewer.create(canvas, {
+ *     models: { "muzzle.suppressor": base64 },
+ *     guns: { rifle: base64 },
+ *     gunIndex: { rifles: [...] },      // assets/models/guns/index.json
+ *     parts: { muzzle: "muzzle.suppressor" }
+ *   });
+ *   viewer.setRifle("marksman");
+ *   viewer.setParts({ optic: "optic.scope4x" });
+ *   var point = viewer.project("optic");
  *
- * The gun is a stand-in: LarpHook has no gun meshes yet, so it is drawn from
- * boxes and cylinders around the same mounts the mod's parts snap onto.
+ * Space: +X forward, +Y up, +Z right, 1 unit = 1 metre, the same space the
+ * Blender exporter writes the part models in. A part's origin is its mounting
+ * datum, so a mount is a position and a rotation and nothing else.
  */
 
 (function (root) {
@@ -21,7 +28,6 @@
     return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   }
 
-  // a * b
   function mat4Multiply(a, b) {
     var out = new Float32Array(16);
     for (var col = 0; col < 4; col++) {
@@ -52,6 +58,28 @@
     return out;
   }
 
+  function mat4RotateX(angle) {
+    var out = mat4Identity();
+    var c = Math.cos(angle);
+    var s = Math.sin(angle);
+    out[5] = c;
+    out[6] = s;
+    out[9] = -s;
+    out[10] = c;
+    return out;
+  }
+
+  function mat4RotateY(angle) {
+    var out = mat4Identity();
+    var c = Math.cos(angle);
+    var s = Math.sin(angle);
+    out[0] = c;
+    out[2] = -s;
+    out[8] = s;
+    out[10] = c;
+    return out;
+  }
+
   function mat4RotateZ(angle) {
     var out = mat4Identity();
     var c = Math.cos(angle);
@@ -63,15 +91,16 @@
     return out;
   }
 
-  function mat4RotateX(angle) {
-    var out = mat4Identity();
-    var c = Math.cos(angle);
-    var s = Math.sin(angle);
-    out[5] = c;
-    out[6] = s;
-    out[9] = -s;
-    out[10] = c;
-    return out;
+  // Euclid angles in degrees, applied X, then Y, then Z.
+  function mat4FromEuler(degrees) {
+    var rad = Math.PI / 180;
+    return mat4Multiply(
+      mat4RotateZ((degrees[2] || 0) * rad),
+      mat4Multiply(
+        mat4RotateY((degrees[1] || 0) * rad),
+        mat4RotateX((degrees[0] || 0) * rad)
+      )
+    );
   }
 
   function mat4FromQuat(q) {
@@ -160,7 +189,6 @@
     return out;
   }
 
-  // The same, keeping w, so a point can be divided by it.
   function transformClip(m, x, y, z) {
     return [
       m[0] * x + m[4] * y + m[8] * z + m[12],
@@ -196,7 +224,9 @@
       indices: [],
       min: [Infinity, Infinity, Infinity],
       max: [-Infinity, -Infinity, -Infinity],
-      primitives: 0
+      primitives: 0,
+      parts: 0,
+      groups: {}
     };
   }
 
@@ -215,216 +245,6 @@
       }
     }
     return mesh.positions.length / 3 - 1;
-  }
-
-  function addBox(mesh, matrix, cx, cy, cz, sx, sy, sz, color) {
-    var hx = sx / 2;
-    var hy = sy / 2;
-    var hz = sz / 2;
-    var sides = [
-      { n: [1, 0, 0], u: [0, 0, 1], ue: hz, v: [0, 1, 0], ve: hy, off: hx },
-      { n: [-1, 0, 0], u: [0, 0, -1], ue: hz, v: [0, 1, 0], ve: hy, off: hx },
-      { n: [0, 1, 0], u: [1, 0, 0], ue: hx, v: [0, 0, -1], ve: hz, off: hy },
-      { n: [0, -1, 0], u: [1, 0, 0], ue: hx, v: [0, 0, 1], ve: hz, off: hy },
-      { n: [0, 0, 1], u: [1, 0, 0], ue: hx, v: [0, 1, 0], ve: hy, off: hz },
-      { n: [0, 0, -1], u: [-1, 0, 0], ue: hx, v: [0, 1, 0], ve: hy, off: hz }
-    ];
-    sides.forEach(function (side) {
-      var px = cx + side.n[0] * side.off;
-      var py = cy + side.n[1] * side.off;
-      var pz = cz + side.n[2] * side.off;
-      var start = mesh.positions.length / 3;
-      [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1]
-      ].forEach(function (corner) {
-        pushVertex(
-          mesh,
-          matrix,
-          px + side.u[0] * side.ue * corner[0] + side.v[0] * side.ve * corner[1],
-          py + side.u[1] * side.ue * corner[0] + side.v[1] * side.ve * corner[1],
-          pz + side.u[2] * side.ue * corner[0] + side.v[2] * side.ve * corner[1],
-          side.n[0],
-          side.n[1],
-          side.n[2],
-          color
-        );
-      });
-      mesh.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
-    });
-  }
-
-  // A cylinder along X, from x0 to x1, centred on (cy, cz).
-  function addCylinder(mesh, matrix, x0, x1, cy, cz, radius, segments, color, caps) {
-    var rings = segments + 1;
-    var start = mesh.positions.length / 3;
-    for (var i = 0; i < rings; i++) {
-      var angle = (i / segments) * Math.PI * 2;
-      var ny = Math.cos(angle);
-      var nz = Math.sin(angle);
-      pushVertex(mesh, matrix, x0, cy + ny * radius, cz + nz * radius, 0, ny, nz, color);
-      pushVertex(mesh, matrix, x1, cy + ny * radius, cz + nz * radius, 0, ny, nz, color);
-    }
-    for (var side = 0; side < segments; side++) {
-      var a = start + side * 2;
-      mesh.indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-    }
-    if (caps) {
-      [-1, 1].forEach(function (direction) {
-        var x = direction < 0 ? x0 : x1;
-        var centre = pushVertex(mesh, matrix, x, cy, cz, direction, 0, 0, color);
-        var ringStart = mesh.positions.length / 3;
-        for (var k = 0; k < rings; k++) {
-          var turn = (k / segments) * Math.PI * 2;
-          pushVertex(
-            mesh,
-            matrix,
-            x,
-            cy + Math.cos(turn) * radius,
-            cz + Math.sin(turn) * radius,
-            direction,
-            0,
-            0,
-            color
-          );
-        }
-        for (var k2 = 0; k2 < segments; k2++) {
-          mesh.indices.push(centre, ringStart + k2, ringStart + k2 + 1);
-        }
-      });
-    }
-  }
-
-  // ---- Mount points on the stand-in gun.
-
-  // The shipped models are authored in the same units as the gun: a 0.23 m
-  // suppressor, a 0.06 m round. Each one has its origin on the mount, so the
-  // viewer places it and does not scale it. That keeps every part true to size.
-  var ANCHORS = {
-    muzzle: { x: 0.69, y: 0.01, z: 0, follows: "barrel" },
-    barrel: { x: 0.34, y: 0.01, z: 0 },
-    optic: { x: 0, y: 0.095, z: 0 },
-    underbarrel: { x: 0.38, y: -0.05, z: 0 },
-    magazine: { x: 0.02, y: -0.045, z: 0 },
-    stock: { x: -0.3, y: 0.005, z: 0 },
-    ammo: { x: 0.12, y: -0.16, z: 0.03 },
-    charm: { x: 0.3, y: -0.05, z: 0, flip: true },
-    paint: { x: 0, y: 0, z: 0 }
-  };
-
-  // Per family body shapes. The mounts stay put; only the outline changes.
-  var BODIES = {
-    pistol: { barrelEnd: 0.46, barrelRadius: 0.018, stock: 0, handguard: 0.2 },
-    smg: { barrelEnd: 0.56, barrelRadius: 0.016, stock: 0.14, handguard: 0.26 },
-    rifle: { barrelEnd: 0.69, barrelRadius: 0.017, stock: 0.22, handguard: 0.36 },
-    sniper: { barrelEnd: 0.8, barrelRadius: 0.016, stock: 0.24, handguard: 0.38 },
-    lmg: { barrelEnd: 0.72, barrelRadius: 0.021, stock: 0.22, handguard: 0.36 },
-    shotgun: { barrelEnd: 0.72, barrelRadius: 0.024, stock: 0.22, handguard: 0.36 }
-  };
-
-  var DEFAULT_BODY = [0.205, 0.215, 0.235];
-  var METAL = [0.3, 0.31, 0.33];
-
-  // The stand-in gun. A fitted part replaces its stock part, so the barrel,
-  // stock and magazine are left out when the page says a part is fitted.
-  function buildGun(family, tint, parts) {
-    var body = tint || DEFAULT_BODY;
-    var dark = [body[0] * 0.7, body[1] * 0.7, body[2] * 0.7];
-    var shape = BODIES[family] || BODIES.rifle;
-    var mesh = newMesh();
-    var unit = mat4Identity();
-    parts = parts || {};
-
-    // Receiver, top rail, handguard, lower rail and trigger guard.
-    addBox(mesh, unit, -0.03, 0.01, 0, 0.54, 0.12, 0.09, body);
-    addBox(mesh, unit, -0.03, 0.0825, 0, 0.46, 0.025, 0.05, dark);
-    addBox(mesh, unit, 0.42, 0.0, 0, shape.handguard, 0.095, 0.075, body);
-    addBox(mesh, unit, 0.38, -0.05, 0, 0.26, 0.02, 0.05, dark);
-    addBox(mesh, unit, -0.14, -0.075, 0, 0.12, 0.018, 0.05, dark);
-    addBox(mesh, unit, 0.02, -0.02, 0, 0.1, 0.05, 0.06, dark);
-
-    // Pistol grip.
-    addBox(
-      mesh,
-      mat4Multiply(mat4Translate(-0.22, -0.13, 0), mat4RotateZ(-0.32)),
-      0,
-      0,
-      0,
-      0.07,
-      0.19,
-      0.06,
-      dark
-    );
-
-    // Stock barrel, unless a barrel part is fitted.
-    if (!parts.barrel) {
-      addCylinder(mesh, unit, 0.34, shape.barrelEnd, 0.01, 0, shape.barrelRadius, 18, METAL, true);
-      addCylinder(
-        mesh,
-        unit,
-        shape.barrelEnd - 0.02,
-        shape.barrelEnd + 0.01,
-        0.01,
-        0,
-        shape.barrelRadius * 1.6,
-        18,
-        METAL,
-        true
-      );
-      if (family === "shotgun") {
-        addCylinder(mesh, unit, 0.34, shape.barrelEnd - 0.06, -0.03, 0, 0.016, 14, METAL, true);
-      }
-    }
-
-    // Stock, unless a stock part is fitted.
-    if (!parts.stock && shape.stock > 0) {
-      addBox(mesh, unit, -0.3 - shape.stock / 2, 0.005, 0, shape.stock, 0.1, 0.05, body);
-      addBox(mesh, unit, -0.3 - shape.stock, 0.01, 0, 0.03, 0.12, 0.06, dark);
-    }
-
-    // Stock magazine, unless a magazine part is fitted.
-    if (!parts.magazine) {
-      addBox(
-        mesh,
-        mat4Multiply(mat4Translate(0.02, -0.095, 0), mat4RotateZ(0.08)),
-        0,
-        0,
-        0,
-        0.035,
-        0.1,
-        0.05,
-        dark
-      );
-    }
-
-    // Bipod legs on the LMG, so the family reads at a glance.
-    if (family === "lmg" && !parts.underbarrel) {
-      addBox(
-        mesh,
-        mat4Multiply(mat4Translate(0.44, -0.14, 0.03), mat4RotateZ(0.5)),
-        0,
-        0,
-        0,
-        0.02,
-        0.2,
-        0.02,
-        METAL
-      );
-      addBox(
-        mesh,
-        mat4Multiply(mat4Translate(0.44, -0.14, -0.03), mat4RotateZ(0.5)),
-        0,
-        0,
-        0,
-        0.02,
-        0.2,
-        0.02,
-        METAL
-      );
-    }
-    return mesh;
   }
 
   // ---- GLB parsing.
@@ -524,6 +344,12 @@
     return [factor[0], factor[1], factor[2]];
   }
 
+  function groupOf(node) {
+    var name = node && node.name ? node.name : "";
+    var cut = name.indexOf(":");
+    return cut > 0 ? name.slice(0, cut) : "body";
+  }
+
   function addPrimitive(mesh, gltf, bin, primitive, matrix) {
     if (!primitive.attributes || primitive.attributes.POSITION === undefined) {
       return;
@@ -587,9 +413,19 @@
     var matrix = mat4Multiply(parent, nodeMatrix(node));
     if (node.mesh !== undefined) {
       var model = gltf.meshes[node.mesh];
+      var group = groupOf(node);
+      var from = mesh.indices.length;
       (model.primitives || []).forEach(function (primitive) {
         addPrimitive(mesh, gltf, bin, primitive, matrix);
       });
+      var added = mesh.indices.length - from;
+      if (added > 0) {
+        mesh.parts += 1;
+        if (!mesh.groups[group]) {
+          mesh.groups[group] = [];
+        }
+        mesh.groups[group].push([from, added]);
+      }
     }
     (node.children || []).forEach(function (child) {
       addNode(mesh, gltf, bin, child, matrix);
@@ -633,9 +469,13 @@
 
     var mesh = newMesh();
     var scene = gltf.scenes && gltf.scenes[gltf.scene === undefined ? 0 : gltf.scene];
-    var roots = scene && scene.nodes ? scene.nodes : gltf.nodes ? gltf.nodes.map(function (_, i) {
-      return i;
-    }) : [];
+    var roots = scene && scene.nodes
+      ? scene.nodes
+      : gltf.nodes
+        ? gltf.nodes.map(function (_, i) {
+            return i;
+          })
+        : [];
     roots.forEach(function (nodeIndex) {
       addNode(mesh, gltf, bin, nodeIndex, mat4Identity());
     });
@@ -653,6 +493,8 @@
       min: mesh.min,
       max: mesh.max,
       primitives: mesh.primitives,
+      parts: mesh.parts,
+      groups: mesh.groups,
       triangles: mesh.indices.length / 3
     };
   }
@@ -673,9 +515,9 @@
     return new Uint8Array(binary);
   }
 
-  // ---- WebGL drawing.
+  // ---- Shaders.
 
-  var VERTEX_SHADER = [
+  var MODEL_VERTEX = [
     "attribute vec3 aPos;",
     "attribute vec3 aNormal;",
     "attribute vec3 aColor;",
@@ -696,20 +538,82 @@
     "}"
   ].join("\n");
 
-  var FRAGMENT_SHADER = [
+  var MODEL_FRAGMENT = [
     "precision mediump float;",
     "varying vec3 vNormal;",
     "varying vec3 vColor;",
     "varying vec3 vEye;",
+    "uniform vec3 uTint;",
     "void main() {",
     "  vec3 n = normalize(vNormal);",
-    "  vec3 light = normalize(vec3(-0.35, 0.75, 0.6));",
-    "  float diffuse = max(dot(n, light), 0.0);",
-    "  float fill = max(dot(n, normalize(vec3(0.6, -0.2, 0.7))), 0.0) * 0.25;",
-    "  float rim = pow(1.0 - abs(dot(n, normalize(-vEye))), 3.0) * 0.35;",
-    "  vec3 color = vColor * (0.42 + 0.72 * diffuse + fill);",
-    "  color += vec3(0.55, 0.65, 0.78) * rim;",
+    "  vec3 v = normalize(-vEye);",
+    "  vec3 keyDir = normalize(vec3(-0.45, 0.82, 0.58));",
+    "  vec3 fillDir = normalize(vec3(0.55, -0.05, 0.80));",
+    "  vec3 rimDir = normalize(vec3(0.50, 0.35, -0.80));",
+    "  float key = max(dot(n, keyDir), 0.0);",
+    "  float wrap = max(dot(n, normalize(keyDir + vec3(0.30))), 0.0) * 0.22;",
+    "  float fill = max(dot(n, fillDir), 0.0) * 0.34;",
+    "  float hemi = 0.5 + 0.5 * n.y;",
+    "  float ambient = 0.34 + 0.30 * hemi;",
+    "  vec3 halfDir = normalize(keyDir + v);",
+    "  float spec = pow(max(dot(n, halfDir), 0.0), 34.0) * 0.40;",
+    "  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(dot(n, rimDir), 0.0);",
+    "  vec3 base = vColor * uTint;",
+    "  vec3 color = base * (ambient + key * 0.88 + fill + wrap);",
+    "  color += vec3(0.58, 0.70, 0.95) * rim * 0.62;",
+    "  color += vec3(0.96, 0.98, 1.0) * spec;",
+    "  color = color / (color + 0.72) * 1.62;",
+    "  gl_FragColor = vec4(pow(max(color, vec3(0.0)), vec3(0.72)), 1.0);",
+    "}"
+  ].join("\n");
+
+  var BACKDROP_VERTEX = [
+    "attribute vec2 aPos;",
+    "varying vec2 vUv;",
+    "void main() {",
+    "  vUv = aPos * 0.5 + 0.5;",
+    "  gl_Position = vec4(aPos, 0.0, 1.0);",
+    "}"
+  ].join("\n");
+
+  var BACKDROP_FRAGMENT = [
+    "precision mediump float;",
+    "varying vec2 vUv;",
+    "void main() {",
+    "  vec3 top = vec3(0.060, 0.070, 0.084);",
+    "  vec3 bottom = vec3(0.012, 0.014, 0.018);",
+    "  float up = pow(clamp(vUv.y, 0.0, 1.0), 1.5);",
+    "  vec3 color = mix(bottom, top, up);",
+    "  vec2 pool = (vUv - vec2(0.5, 0.58)) * vec2(1.10, 1.55);",
+    "  color += vec3(0.050, 0.058, 0.072) * smoothstep(0.95, 0.0, length(pool));",
+    "  vec2 d = vUv - vec2(0.5, 0.5);",
+    "  color *= 1.0 - 0.70 * dot(d, d);",
     "  gl_FragColor = vec4(color, 1.0);",
+    "}"
+  ].join("\n");
+
+  var SHADOW_VERTEX = [
+    "attribute vec2 aPos;",
+    "uniform mat4 uProj;",
+    "uniform mat4 uView;",
+    "uniform vec3 uCentre;",
+    "uniform vec2 uSize;",
+    "varying vec2 vUv;",
+    "void main() {",
+    "  vUv = aPos * 0.5 + 0.5;",
+    "  vec3 world = uCentre + vec3(aPos.x * uSize.x, 0.0, aPos.y * uSize.y);",
+    "  gl_Position = uProj * uView * vec4(world, 1.0);",
+    "}"
+  ].join("\n");
+
+  var SHADOW_FRAGMENT = [
+    "precision mediump float;",
+    "varying vec2 vUv;",
+    "void main() {",
+    "  vec2 p = vUv * 2.0 - 1.0;",
+    "  float d = length(vec2(p.x, p.y * 1.35));",
+    "  float edge = smoothstep(1.0, 0.15, d);",
+    "  gl_FragColor = vec4(0.0, 0.0, 0.0, pow(edge, 2.4) * 0.40);",
     "}"
   ].join("\n");
 
@@ -723,67 +627,102 @@
     return shader;
   }
 
+  function makeProgram(gl, vertexSource, fragmentSource) {
+    var program = gl.createProgram();
+    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexSource));
+    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error("viewer: link error: " + gl.getProgramInfoLog(program));
+    }
+    return program;
+  }
+
+  // ---- The viewer.
+
   function create(canvas, options) {
     options = options || {};
     if (!canvas || typeof canvas.getContext !== "function") {
       throw new Error("viewer: no canvas");
     }
-    var gl = canvas.getContext("webgl", { antialias: true, alpha: true, depth: true });
+    var gl = canvas.getContext("webgl", {
+      antialias: true,
+      alpha: false,
+      depth: true
+    });
     if (!gl) {
       throw new Error("viewer: this browser has no WebGL");
     }
 
-    var program = gl.createProgram();
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER));
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error("viewer: link error: " + gl.getProgramInfoLog(program));
-    }
-    gl.useProgram(program);
-
-    var attrs = {
-      pos: gl.getAttribLocation(program, "aPos"),
-      normal: gl.getAttribLocation(program, "aNormal"),
-      color: gl.getAttribLocation(program, "aColor")
-    };
-    var uniforms = {
-      proj: gl.getUniformLocation(program, "uProj"),
-      view: gl.getUniformLocation(program, "uView"),
-      model: gl.getUniformLocation(program, "uModel"),
-      normal: gl.getUniformLocation(program, "uNormal")
-    };
-    gl.enableVertexAttribArray(attrs.pos);
-    gl.enableVertexAttribArray(attrs.normal);
-    gl.enableVertexAttribArray(attrs.color);
-    gl.enable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.clearColor(0, 0, 0, 0);
+    var index = options.gunIndex || { rifles: [] };
+    var rifleList = (index.rifles || []).slice();
+    var rifleById = {};
+    rifleList.forEach(function (entry) {
+      rifleById[entry.id] = entry;
+    });
 
     var state = {
       canvas: canvas,
       gl: gl,
-      program: program,
-      attrs: attrs,
-      uniforms: uniforms,
-      yaw: -0.55,
-      pitch: 0.22,
+      yaw: -0.50,
+      pitch: 0.20,
       zoomLevel: 1,
       cssWidth: canvas.clientWidth || canvas.width || 640,
       cssHeight: canvas.clientHeight || canvas.height || 360,
-      dpr: 1,
       proj: mat4Identity(),
       view: mat4Identity(),
+      eye: [0, 0, 1],
       frame: 0,
       dirty: true,
       triangles: 0,
-      family: options.family || "rifle",
+      parts: 0,
+      rifle: rifleById[options.rifle] ? options.rifle : rifleList.length ? rifleList[0].id : null,
       paint: options.paint || null,
       tint: null,
-      parts: {},
+      fitted: {},
       models: {},
-      parsed: 0
+      guns: {},
+      parsed: 0,
+      drawn: 0
     };
+
+    var modelProgram = makeProgram(gl, MODEL_VERTEX, MODEL_FRAGMENT);
+    var backdropProgram = makeProgram(gl, BACKDROP_VERTEX, BACKDROP_FRAGMENT);
+    var shadowProgram = makeProgram(gl, SHADOW_VERTEX, SHADOW_FRAGMENT);
+
+    var modelAttrs = {
+      pos: gl.getAttribLocation(modelProgram, "aPos"),
+      normal: gl.getAttribLocation(modelProgram, "aNormal"),
+      color: gl.getAttribLocation(modelProgram, "aColor")
+    };
+    var modelUniforms = {
+      proj: gl.getUniformLocation(modelProgram, "uProj"),
+      view: gl.getUniformLocation(modelProgram, "uView"),
+      model: gl.getUniformLocation(modelProgram, "uModel"),
+      normal: gl.getUniformLocation(modelProgram, "uNormal"),
+      tint: gl.getUniformLocation(modelProgram, "uTint")
+    };
+    var backdropPos = gl.getAttribLocation(backdropProgram, "aPos");
+    var shadowAttrs = { pos: gl.getAttribLocation(shadowProgram, "aPos") };
+    var shadowUniforms = {
+      proj: gl.getUniformLocation(shadowProgram, "uProj"),
+      view: gl.getUniformLocation(shadowProgram, "uView"),
+      centre: gl.getUniformLocation(shadowProgram, "uCentre"),
+      size: gl.getUniformLocation(shadowProgram, "uSize")
+    };
+
+    // Two triangles in the -1..1 square: the backdrop and the shadow share it.
+    var quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]),
+      gl.STATIC_DRAW
+    );
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0.02, 0.024, 0.03, 1);
 
     var raf =
       root.requestAnimationFrame ||
@@ -824,75 +763,220 @@
       return mesh.gpu;
     }
 
-    function drawMesh(mesh, modelMatrix) {
+    function drawMesh(mesh, modelMatrix, ranges, tint) {
       var buffer = upload(mesh);
+      gl.useProgram(modelProgram);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer.vertex);
       var stride = 9 * 4;
-      gl.vertexAttribPointer(attrs.pos, 3, gl.FLOAT, false, stride, 0);
-      gl.vertexAttribPointer(attrs.normal, 3, gl.FLOAT, false, stride, 12);
-      gl.vertexAttribPointer(attrs.color, 3, gl.FLOAT, false, stride, 24);
+      gl.enableVertexAttribArray(modelAttrs.pos);
+      gl.enableVertexAttribArray(modelAttrs.normal);
+      gl.enableVertexAttribArray(modelAttrs.color);
+      gl.vertexAttribPointer(modelAttrs.pos, 3, gl.FLOAT, false, stride, 0);
+      gl.vertexAttribPointer(modelAttrs.normal, 3, gl.FLOAT, false, stride, 12);
+      gl.vertexAttribPointer(modelAttrs.color, 3, gl.FLOAT, false, stride, 24);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer.index);
-      gl.uniformMatrix4fv(uniforms.model, false, modelMatrix);
-      var normalMatrix = mat3Multiply(mat3FromMat4(state.view), mat3FromMat4(modelMatrix));
-      gl.uniformMatrix3fv(uniforms.normal, false, normalMatrix);
-      gl.drawElements(gl.TRIANGLES, buffer.count, gl.UNSIGNED_SHORT, 0);
-      state.triangles += buffer.count / 3;
-    }
-
-    // The barrel part sets where the barrel ends, so the muzzle follows it.
-    function barrelEnd() {
-      var mesh = state.parts.barrel ? state.models[state.parts.barrel] : null;
-      if (!mesh) {
-        return (BODIES[state.family] || BODIES.rifle).barrelEnd;
+      gl.uniformMatrix4fv(modelUniforms.proj, false, state.proj);
+      gl.uniformMatrix4fv(modelUniforms.view, false, state.view);
+      gl.uniformMatrix4fv(modelUniforms.model, false, modelMatrix);
+      gl.uniformMatrix3fv(
+        modelUniforms.normal,
+        false,
+        mat3Multiply(mat3FromMat4(state.view), mat3FromMat4(modelMatrix))
+      );
+      gl.uniform3f(modelUniforms.tint, tint[0], tint[1], tint[2]);
+      if (ranges && ranges.length) {
+        ranges.forEach(function (range) {
+          gl.drawElements(gl.TRIANGLES, range[1], gl.UNSIGNED_SHORT, range[0] * 2);
+          state.triangles += range[1] / 3;
+        });
+      } else {
+        gl.drawElements(gl.TRIANGLES, buffer.count, gl.UNSIGNED_SHORT, 0);
+        state.triangles += buffer.count / 3;
       }
-      return ANCHORS.barrel.x + (mesh.max[0] - mesh.min[0]);
     }
 
-    function mountPoint(slot) {
-      var anchor = ANCHORS[slot];
-      if (!anchor) {
+    function currentRifle() {
+      return state.rifle ? rifleById[state.rifle] : null;
+    }
+
+    function currentGun() {
+      return state.rifle ? state.guns[state.rifle] : null;
+    }
+
+    // A fitted barrel sets where the muzzle is, so the muzzle device and the
+    // muzzle mount both follow the barrel's own tip.
+    function muzzleX(rifle) {
+      var mount = rifle.mounts.muzzle;
+      var barrelPart = state.fitted.barrel ? state.models[state.fitted.barrel] : null;
+      var barrelMount = rifle.mounts.barrel;
+      if (barrelPart && barrelMount) {
+        return barrelMount.offset[0] + (barrelPart.max[0] - barrelPart.min[0]);
+      }
+      return mount.offset[0];
+    }
+
+    function mountFor(slot) {
+      var rifle = currentRifle();
+      if (!rifle || !rifle.mounts || !rifle.mounts[slot]) {
         return null;
       }
+      var mount = rifle.mounts[slot];
+      var offset = mount.offset.slice();
       if (slot === "muzzle") {
-        return { x: barrelEnd(), y: anchor.y, z: anchor.z };
+        offset[0] = muzzleX(rifle);
       }
-      return { x: anchor.x, y: anchor.y, z: anchor.z };
+      return {
+        offset: offset,
+        rotation: (mount.rotation || [0, 0, 0]).slice()
+      };
     }
 
     function modelMatrixFor(slot) {
-      var id = state.parts[slot];
-      var mesh = id ? state.models[id] : null;
-      var point = mountPoint(slot);
-      var anchor = ANCHORS[slot];
-      if (!mesh || !point) {
+      var point = mountFor(slot);
+      if (!point) {
         return null;
       }
-      var matrix = mat4Translate(point.x, point.y, point.z);
-      if (anchor.flip) {
-        matrix = mat4Multiply(matrix, mat4RotateZ(Math.PI));
+      return mat4Multiply(
+        mat4Translate(point.offset[0], point.offset[1], point.offset[2]),
+        mat4FromEuler(point.rotation)
+      );
+    }
+
+    function hiddenGroups() {
+      var rifle = currentRifle();
+      var hides = (rifle && rifle.hides) || {};
+      var hidden = {};
+      Object.keys(state.fitted).forEach(function (slot) {
+        var group = hides[slot];
+        if (group) {
+          hidden[group] = true;
+        }
+      });
+      return hidden;
+    }
+
+    function boundsWithParts() {
+      var gun = currentGun();
+      var lo = gun ? gun.min.slice() : [0, 0, 0];
+      var hi = gun ? gun.max.slice() : [0, 0, 0];
+      if (gun) {
+        var hidden = hiddenGroups();
+        Object.keys(gun.groups).forEach(function (group) {
+          if (hidden[group]) {
+            return;
+          }
+          gun.groups[group].forEach(function (range) {
+            for (var i = range[0]; i < range[0] + range[1]; i++) {
+              var v = gun.indices[i] * 3;
+              for (var axis = 0; axis < 3; axis++) {
+                var value = gun.positions[v + axis];
+                if (value < lo[axis]) {
+                  lo[axis] = value;
+                }
+                if (value > hi[axis]) {
+                  hi[axis] = value;
+                }
+              }
+            }
+          });
+        });
       }
-      return matrix;
+      Object.keys(state.fitted).forEach(function (slot) {
+        var mesh = state.models[state.fitted[slot]];
+        var matrix = modelMatrixFor(slot);
+        if (!mesh || !matrix) {
+          return;
+        }
+        for (var corner = 0; corner < 8; corner++) {
+          var point = transformPoint(
+            matrix,
+            corner & 1 ? mesh.max[0] : mesh.min[0],
+            corner & 2 ? mesh.max[1] : mesh.min[1],
+            corner & 4 ? mesh.max[2] : mesh.min[2]
+          );
+          for (var axis = 0; axis < 3; axis++) {
+            if (point[axis] < lo[axis]) {
+              lo[axis] = point[axis];
+            }
+            if (point[axis] > hi[axis]) {
+              hi[axis] = point[axis];
+            }
+          }
+        }
+      });
+      return { min: lo, max: hi };
     }
 
     function camera() {
+      var bounds = boundsWithParts();
+      var centre = [
+        (bounds.min[0] + bounds.max[0]) / 2,
+        (bounds.min[1] + bounds.max[1]) / 2,
+        0
+      ];
+      var halfLength =
+        ((bounds.max[0] - bounds.min[0]) / 2) * Math.abs(Math.cos(state.yaw)) +
+        ((bounds.max[2] - bounds.min[2]) / 2) * Math.abs(Math.sin(state.yaw));
+      var halfHeight =
+        (bounds.max[1] - bounds.min[1]) / 2 +
+        (bounds.max[0] - bounds.min[0]) / 2 * Math.sin(state.pitch) * 0.75;
       var aspect = state.cssWidth / Math.max(1, state.cssHeight);
-      var fov = (42 * Math.PI) / 180;
+      var fov = (38 * Math.PI) / 180;
       var horizontal = 2 * Math.atan(Math.tan(fov / 2) * aspect);
-      // The gun is long and flat: fit its half length to the width and its
-      // half height to the height, then keep the looser of the two.
-      var halfLength = 0.94;
-      var halfHeight = 0.4;
-      var fitWidth = (halfLength * 1.15) / Math.tan(horizontal / 2);
-      var fitHeight = (halfHeight * 1.25) / Math.tan(fov / 2);
-      var distance = Math.max(fitHeight, fitWidth) * state.zoomLevel;
+      var fitWidth = (halfLength * 1.06) / Math.tan(horizontal / 2);
+      var fitHeight = (halfHeight * 1.08) / Math.tan(fov / 2);
+      var distance = Math.max(fitHeight, fitWidth, 0.4) * state.zoomLevel;
       var cos = Math.cos(state.pitch);
       var eye = [
-        Math.sin(state.yaw) * cos * distance,
-        Math.sin(state.pitch) * distance,
+        centre[0] + Math.sin(state.yaw) * cos * distance,
+        centre[1] + Math.sin(state.pitch) * distance,
         Math.cos(state.yaw) * cos * distance
       ];
-      state.view = mat4LookAt(eye, [0, 0.02, 0], [0, 1, 0]);
+      state.eye = eye;
+      state.view = mat4LookAt(eye, centre, [0, 1, 0]);
+      state.distance = distance;
       state.proj = mat4Perspective(fov, aspect, 0.05, 40);
+      state.centre = bounds;
+    }
+
+    function drawBackdrop() {
+      gl.useProgram(backdropProgram);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.enableVertexAttribArray(backdropPos);
+      gl.vertexAttribPointer(backdropPos, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.depthMask(true);
+      gl.enable(gl.DEPTH_TEST);
+    }
+
+    function drawShadow() {
+      var bounds = state.centre;
+      if (!bounds) {
+        return;
+      }
+      var length = bounds.max[0] - bounds.min[0];
+      var width = Math.max(0.10, bounds.max[2] - bounds.min[2]);
+      gl.useProgram(shadowProgram);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.enableVertexAttribArray(shadowAttrs.pos);
+      gl.vertexAttribPointer(shadowAttrs.pos, 2, gl.FLOAT, false, 0, 0);
+      gl.uniformMatrix4fv(shadowUniforms.proj, false, state.proj);
+      gl.uniformMatrix4fv(shadowUniforms.view, false, state.view);
+      gl.uniform3f(
+        shadowUniforms.centre,
+        (bounds.min[0] + bounds.max[0]) / 2,
+        bounds.min[1] - 0.035,
+        0
+      );
+      gl.uniform2f(shadowUniforms.size, length * 0.54, width * 2.6 + 0.08);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
     }
 
     function render() {
@@ -900,17 +984,32 @@
       camera();
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.uniformMatrix4fv(uniforms.proj, false, state.proj);
-      gl.uniformMatrix4fv(uniforms.view, false, state.view);
+      drawBackdrop();
+      drawShadow();
+
+      var gun = currentGun();
+      var hidden = hiddenGroups();
+      var tint = state.tint || [1, 1, 1];
       state.triangles = 0;
-      if (state.gun) {
-        drawMesh(state.gun, mat4Identity());
+      state.drawn = 0;
+      if (gun) {
+        Object.keys(gun.groups).forEach(function (group) {
+          if (hidden[group]) {
+            return;
+          }
+          drawMesh(gun, mat4Identity(), gun.groups[group], tint);
+          state.drawn += gun.groups[group].length;
+        });
       }
-      Object.keys(ANCHORS).forEach(function (slot) {
+      Object.keys(state.fitted).forEach(function (slot) {
+        var id = state.fitted[slot];
+        var mesh = state.models[id];
         var matrix = modelMatrixFor(slot);
-        if (matrix && state.parts[slot]) {
-          drawMesh(state.models[state.parts[slot]], matrix);
+        if (!mesh || !matrix) {
+          return;
         }
+        drawMesh(mesh, matrix, null, [1, 1, 1]);
+        state.drawn += 1;
       });
     }
 
@@ -927,22 +1026,12 @@
       });
     }
 
-    function rebuildGun() {
-      if (state.gun && state.gun.gpu) {
-        gl.deleteBuffer(state.gun.gpu.vertex);
-        gl.deleteBuffer(state.gun.gpu.index);
-      }
-      state.gun = buildGun(state.family, state.tint, state.parts);
-      requestDraw();
-    }
-
     function resize() {
       var dpr = Math.min(root.devicePixelRatio || 1, 2);
       var width = canvas.clientWidth || canvas.width || 640;
       var height = canvas.clientHeight || canvas.height || 360;
       state.cssWidth = width;
       state.cssHeight = height;
-      state.dpr = dpr;
       var pixelWidth = Math.max(1, Math.round(width * dpr));
       var pixelHeight = Math.max(1, Math.round(height * dpr));
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -953,13 +1042,15 @@
     }
 
     function setParts(map) {
-      state.parts = {};
+      state.fitted = {};
+      var rifle = currentRifle();
+      var mounts = (rifle && rifle.mounts) || {};
       Object.keys(map || {}).forEach(function (slot) {
-        if (slot !== "paint" && map[slot] && state.models[map[slot]]) {
-          state.parts[slot] = map[slot];
+        if (slot !== "paint" && map[slot] && state.models[map[slot]] && mounts[slot]) {
+          state.fitted[slot] = map[slot];
         }
       });
-      rebuildGun();
+      requestDraw();
     }
 
     function setPaint(paintId) {
@@ -969,24 +1060,35 @@
         tint = options.tintFor(paintId);
       }
       state.tint = tint;
-      rebuildGun();
+      requestDraw();
     }
 
-    function setFamily(family) {
-      state.family = BODIES[family] ? family : "rifle";
-      rebuildGun();
+    function setRifle(id) {
+      if (!rifleById[id] || !state.guns[id]) {
+        return false;
+      }
+      state.rifle = id;
+      // Keep only the parts this rifle has a mount for.
+      var mounts = rifleById[id].mounts || {};
+      Object.keys(state.fitted).forEach(function (slot) {
+        if (!mounts[slot]) {
+          delete state.fitted[slot];
+        }
+      });
+      requestDraw();
+      return true;
     }
 
     function project(slot) {
-      if (!ANCHORS[slot]) {
+      var point = mountFor(slot);
+      if (!point) {
         return { x: 0, y: 0, visible: false };
       }
-      var point = mountPoint(slot);
       var clip = transformClip(
         mat4Multiply(state.proj, state.view),
-        point.x,
-        point.y,
-        point.z
+        point.offset[0],
+        point.offset[1],
+        point.offset[2]
       );
       if (!(clip[3] > 0)) {
         return { x: 0, y: 0, visible: false };
@@ -1002,17 +1104,60 @@
 
     function orbit(dx, dy) {
       state.yaw -= dx * 0.008;
-      state.pitch = Math.max(-0.6, Math.min(1.1, state.pitch + dy * 0.006));
+      state.pitch = Math.max(-0.35, Math.min(0.95, state.pitch + dy * 0.006));
       requestDraw();
     }
 
     function zoom(steps) {
-      state.zoomLevel = Math.max(0.6, Math.min(2.4, state.zoomLevel * (steps > 0 ? 0.92 : 1.09)));
+      state.zoomLevel = Math.max(0.55, Math.min(2.4, state.zoomLevel * (steps > 0 ? 0.92 : 1.09)));
       requestDraw();
     }
 
     function stats() {
-      return { models: state.parsed, triangles: state.triangles };
+      return {
+        models: state.parsed,
+        rifle: state.rifle,
+        triangles: state.triangles,
+        parts: state.drawn,
+        fitted: Object.keys(state.fitted).length,
+        distance: state.distance,
+        bounds: state.centre
+      };
+    }
+
+    // ---- Load the models, then draw.
+
+    Object.keys(options.models || {}).forEach(function (id) {
+      try {
+        state.models[id] = parseGlb(options.models[id]);
+        state.parsed += 1;
+      } catch (error) {
+        if (root.console) {
+          root.console.warn("viewer: " + id + ": " + error.message);
+        }
+      }
+    });
+
+    var loadedRifles = [];
+    rifleList.forEach(function (entry) {
+      var source = options.guns && options.guns[entry.id];
+      if (!source) {
+        return;
+      }
+      try {
+        state.guns[entry.id] = parseGlb(source);
+        loadedRifles.push(entry.id);
+      } catch (error) {
+        if (root.console) {
+          root.console.warn("viewer: " + entry.id + ": " + error.message);
+        }
+      }
+    });
+    if (!loadedRifles.length) {
+      throw new Error("viewer: no rifle model loaded");
+    }
+    if (!state.guns[state.rifle]) {
+      state.rifle = loadedRifles[0];
     }
 
     // ---- Input: drag to orbit, wheel to zoom.
@@ -1041,52 +1186,45 @@
     }
     canvas.addEventListener("pointerup", stopDrag);
     canvas.addEventListener("pointercancel", stopDrag);
-    canvas.addEventListener("wheel", function (event) {
-      event.preventDefault();
-      zoom(event.deltaY);
-    }, { passive: false });
+    canvas.addEventListener(
+      "wheel",
+      function (event) {
+        event.preventDefault();
+        zoom(event.deltaY);
+      },
+      { passive: false }
+    );
 
     if (root.ResizeObserver) {
       new root.ResizeObserver(resize).observe(canvas);
     }
 
-    // ---- Load the models once, then build the gun.
-
-    Object.keys(options.models || {}).forEach(function (id) {
-      try {
-        state.models[id] = parseGlb(options.models[id]);
-        state.parsed += 1;
-      } catch (error) {
-        if (root.console) {
-          root.console.warn("viewer: " + id + ": " + error.message);
-        }
-      }
-    });
-
     resize();
-    rebuildGun();
     if (options.parts) {
       setParts(options.parts);
     }
+    render();
 
     return {
       setParts: setParts,
       setPaint: setPaint,
-      setFamily: setFamily,
+      setRifle: setRifle,
       project: project,
       orbit: orbit,
       zoom: zoom,
       resize: resize,
       render: render,
-      stats: stats
+      stats: stats,
+      rifles: loadedRifles,
+      rifle: function () {
+        return state.rifle;
+      }
     };
   }
 
   var api = {
     create: create,
-    parseGlb: parseGlb,
-    anchors: ANCHORS,
-    families: Object.keys(BODIES)
+    parseGlb: parseGlb
   };
 
   root.BoltOnViewer = api;
