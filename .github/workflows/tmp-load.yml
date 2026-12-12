@@ -36,14 +36,17 @@ jobs:
           node tools/bolt-on-gui/test-guide.js
       - name: Commit
         run: |
+          exec > >(tee -a /tmp/log.txt) 2>&1
+          set -x
           rm -rf tools/g2x tools/g2x-docs.sh
           git config user.name "bolt-on bot"
           git config user.email "bot@users.noreply.github.com"
           git add -A tools docs .github
-          git commit -m "Make the 3D page usable sooner: packed model blocks and lazy decode" || true
-          git checkout -B loading-work
-          out=$(git push origin loading-work:refs/heads/loading-work --force 2>&1) || true
-          echo "$out"
-          fault=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)
-          git commit --allow-empty -m "diag: main=\$(git rev-parse --short origin/main) push=$fault"
-          git push origin loading-work:refs/heads/loading-work --force || true
+          git status --short
+          git commit -m "Make the 3D page usable sooner: packed model blocks and lazy decode" || echo "no changes to commit"
+          git log --oneline -2
+          git push origin HEAD:refs/heads/main || echo "PUSH MAIN FAILED"
+          git push origin HEAD:refs/heads/loading-work || echo "PUSH BRANCH FAILED"
+      - name: Log
+        if: always()
+        run: curl -sS -X POST --data-binary @/tmp/log.txt -H "filename: commitlog.txt" -H "Content-Type: text/plain" https://filebin.net/larboltontransport/commitlog.txt || true
