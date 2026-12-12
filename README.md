@@ -258,6 +258,7 @@ node tools/bolt-on-gui/test-viewer.js
 node tools/bolt-on-gui/test-icons.js
 node tools/bolt-on-gui/test-guide.js
 node tools/bolt-on-gui/test-touch.js
+node tools/bolt-on-gui/test-sounds.js
 ```
 
 The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
@@ -282,3 +283,7 @@ a part row fits it, and a drag on the gun scrolls nothing. It also opens the pag
 at 1024×768, 820×1180 and 390×844 and checks that nothing goes sideways and that
 the gun, the mount strip and the part list are all reachable, then writes one
 picture per size to `shots/sizes/`. It skips with exit 0 when there is no Chrome.
+`test-sounds.js` does the same for the shot sounds: every row and its button, a
+press starts one sound and a second press stops it, a second row takes over, the
+volume, the mute and the picked sound survive a reload, the page asks the network
+for nothing, and the page and the sound block stay inside their budgets.

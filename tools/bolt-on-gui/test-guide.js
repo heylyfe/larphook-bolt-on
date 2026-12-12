@@ -46,6 +46,22 @@ for (const bad of ["http://", "https://", 'src="/', "@import"]) {
 assert.ok(!/<script/i.test(html), "the guide needs no script");
 assert.ok(html.includes("<!DOCTYPE html>"), "a whole page");
 
+// ---- Shot sounds: the guide may name them, but then it must say the game has
+// none. The screen says the same thing, and neither may pretend otherwise.
+assert.ok(/Shot sounds/.test(html), "the guide has no shot sounds section");
+assert.ok(
+  /cannot play a sound in the game/i.test(html),
+  "the guide talks about shot sounds but does not say the game has no sound"
+);
+assert.ok(
+  /no audio hook|no sound in the game/i.test(html),
+  "the guide has no line about the missing audio hook"
+);
+assert.ok(
+  /saved with the build only|nothing in the game changes/i.test(html),
+  "the guide does not say the picked sound stays in the build"
+);
+
 // ---- The stamp: the package version and a build day.
 const stamp = html.match(/Bolt-On (\d+\.\d+\.\d+[^<]*?) \u00b7 built (\d{4}-\d{2}-\d{2})/);
 assert.ok(stamp, "the guide has no version and build day in the corner");

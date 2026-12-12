@@ -58,6 +58,20 @@
   );
   var view = { canvas: null, viewer: null, mounts: null };
 
+  // The shot sound state. It is set up here, before bind() runs, because the
+  // rows and the saved settings are read on the way in.
+  var soundIndex = null;
+  var soundRows = {};
+  var soundBytes = null;
+  var soundUnpacking = null;
+  var soundContext = null;
+  var soundBuffers = {};
+  var soundSource = null;
+  var soundGain = null;
+  var soundPlaying = null;
+  var soundPlays = 0;
+  var soundStops = 0;
+
   var els = {
     family: document.getElementById("family"),
     stance: document.getElementById("stance"),
@@ -105,7 +119,13 @@
     buildStatus: document.getElementById("build-status"),
     buildText: document.getElementById("build-text"),
     buildCopy: document.getElementById("build-copy"),
-    buildRead: document.getElementById("build-read")
+    buildRead: document.getElementById("build-read"),
+    sounds: document.getElementById("sounds"),
+    soundList: document.getElementById("sound-list"),
+    soundVolume: document.getElementById("sound-volume"),
+    soundMute: document.getElementById("sound-mute"),
+    soundPick: document.getElementById("sound-pick"),
+    soundNote: document.getElementById("sound-note")
   };
   var rifleButtons = document.querySelectorAll(".rifle");
 
@@ -169,7 +189,27 @@
     viewer: function () {
       return view.viewer;
     },
-    applyIcons: applyIconSheet
+    applyIcons: applyIconSheet,
+    // The shot sounds, for the tests: the rows, what is playing, and the two
+    // settings that must survive a reload.
+    sound: function () {
+      return {
+        rows: soundIndex ? soundIndex.length : 0,
+        playing: soundPlaying,
+        plays: soundPlays,
+        stops: soundStops,
+        decoded: Boolean(soundBytes),
+        volume: state.volume,
+        muted: state.muted,
+        picked: state.sound
+      };
+    },
+    setSoundVolume: function (value) {
+      setVolume(value, true);
+    },
+    toggleSoundMute: function () {
+      setMuted(!state.muted, true);
+    }
   };
 
   /// The icon sheet: one picture and one rectangle per part, written in by
@@ -405,7 +445,20 @@
   }
 
   function defaults() {
-    return { family: "rifle", rifle: "rifle", stance: "aim", rounds: 30, items: {}, finishes: {} };
+    return {
+      family: "rifle",
+      rifle: "rifle",
+      stance: "aim",
+      rounds: 30,
+      items: {},
+      finishes: {},
+      // The sound settings: the volume, the mute, and the sound picked for
+      // this build. They live in the same saved state, so a reload keeps them.
+      volume: 0.7,
+      muted: false,
+      sound: null,
+      soundMutes: {}
+    };
   }
 
   function loadState() {
@@ -446,6 +499,22 @@
       if (saved.finishes && typeof saved.finishes === "object" && FINISHES) {
         out.finishes = FINISHES.normalize(saved.finishes, out.items);
       }
+      if (Number.isFinite(saved.volume)) {
+        out.volume = Math.max(0, Math.min(1, saved.volume));
+      }
+      if (typeof saved.muted === "boolean") {
+        out.muted = saved.muted;
+      }
+      if (typeof saved.sound === "string") {
+        out.sound = saved.sound;
+      }
+      if (saved.soundMutes && typeof saved.soundMutes === "object") {
+        Object.keys(saved.soundMutes).forEach(function (id) {
+          if (saved.soundMutes[id] === true) {
+            out.soundMutes[id] = true;
+          }
+        });
+      }
       return out;
     } catch (error) {
       return defaults();
@@ -472,6 +541,7 @@
     });
     syncRifleButtons();
     bindFinishes();
+    bindSounds();
     bindBuilds();
     bindPartsPanel();
     openFromHash();
@@ -505,6 +575,7 @@
       state.items = {};
       state.finishes = {};
       state.rounds = 30;
+      stopSound();
       els.rounds.value = "30";
       dropPreview();
       persistAndRender();
@@ -1309,6 +1380,374 @@
     els.status.textContent = message;
   }
 
+  // ---- Shot sounds: twelve clips in one packed block, heard only when asked.
+  // The block is unpacked on the first play, not before, so the first screen
+  // costs nothing for a player who never presses play.
+
+  var SOUND_NOTE =
+    "The loader cannot play a sound in the game yet. A sound picked for a build is saved with the build only; nothing in the game changes.";
+
+  function readSoundIndex() {
+    var node = document.getElementById("sound-index");
+    if (!node) {
+      return null;
+    }
+    try {
+      var list = JSON.parse(node.textContent || "[]");
+      if (!Array.isArray(list) || !list.length) {
+        return null;
+      }
+      return list.filter(function (entry) {
+        return (
+          entry &&
+          typeof entry.id === "string" &&
+          Number.isFinite(entry.at) &&
+          Number.isFinite(entry.bytes) &&
+          entry.bytes > 44
+        );
+      });
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function soundLabel(id) {
+    var parts = String(id).replace(/^shot\./, "").split(".");
+    var group = parts[0] || id;
+    if (group === "long-barrel") {
+      group = "Long barrel";
+    } else {
+      group = group.charAt(0).toUpperCase() + group.slice(1);
+    }
+    return group + (parts[1] ? " " + parts[1] : "");
+  }
+
+  function soundEntry(id) {
+    if (!soundIndex) {
+      return null;
+    }
+    for (var i = 0; i < soundIndex.length; i += 1) {
+      if (soundIndex[i].id === id) {
+        return soundIndex[i];
+      }
+    }
+    return null;
+  }
+
+  function ensureSoundBytes() {
+    if (soundBytes) {
+      return Promise.resolve(soundBytes);
+    }
+    if (!soundUnpacking) {
+      soundUnpacking = unpackBlock(document.getElementById("sound-block")).then(
+        function (bytes) {
+          if (!bytes) {
+            throw new Error("the sound block did not unpack");
+          }
+          soundBytes = bytes;
+          return bytes;
+        }
+      );
+    }
+    return soundUnpacking;
+  }
+
+  function ensureSoundContext() {
+    if (soundContext) {
+      return soundContext;
+    }
+    var Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) {
+      return null;
+    }
+    try {
+      soundContext = new Ctor();
+    } catch (error) {
+      return null;
+    }
+    return soundContext;
+  }
+
+  /// The volume the player set, with the mute taken out.
+  function soundLevel() {
+    var volume = Number(state.volume);
+    if (!Number.isFinite(volume)) {
+      volume = 0.7;
+    }
+    return Math.max(0, Math.min(1, volume));
+  }
+
+  function soundGainFor(id) {
+    return state.soundMutes[id] ? 0 : state.muted ? 0 : soundLevel();
+  }
+
+  function decodeSound(entry) {
+    var context = ensureSoundContext();
+    if (!context) {
+      return Promise.resolve(null);
+    }
+    if (soundBuffers[entry.id]) {
+      return Promise.resolve(soundBuffers[entry.id]);
+    }
+    return ensureSoundBytes().then(function (bytes) {
+      var slice = bytes.slice(entry.at, entry.at + entry.bytes);
+      return context.decodeAudioData(slice.buffer).then(function (buffer) {
+        soundBuffers[entry.id] = buffer;
+        return buffer;
+      });
+    });
+  }
+
+  function stopSound() {
+    if (soundSource) {
+      soundSource.onended = null;
+      try {
+        soundSource.stop();
+      } catch (error) {
+        // A source that already ended only throws here.
+      }
+      soundSource = null;
+    }
+    soundGain = null;
+    if (soundPlaying) {
+      soundStops += 1;
+    }
+    soundPlaying = null;
+    paintSounds();
+  }
+
+  function playSound(id) {
+    var entry = soundEntry(id);
+    if (!entry) {
+      return;
+    }
+    stopSound();
+    var context = ensureSoundContext();
+    soundPlays += 1;
+    soundPlaying = id;
+    paintSounds();
+    if (!context) {
+      return;
+    }
+    if (context.state === "suspended" && context.resume) {
+      context.resume();
+    }
+    decodeSound(entry).then(
+      function (buffer) {
+        if (!buffer || soundPlaying !== id) {
+          return;
+        }
+        soundSource = context.createBufferSource();
+        soundSource.buffer = buffer;
+        soundGain = context.createGain();
+        soundGain.gain.value = soundGainFor(id);
+        soundSource.connect(soundGain);
+        soundGain.connect(context.destination);
+        soundSource.onended = function () {
+          if (soundPlaying === id) {
+            soundPlaying = null;
+            paintSounds();
+          }
+        };
+        soundSource.start();
+      },
+      function () {
+        if (soundPlaying === id) {
+          soundPlaying = null;
+          paintSounds();
+        }
+      }
+    );
+  }
+
+  function toggleSound(id) {
+    if (soundPlaying === id) {
+      stopSound();
+      return;
+    }
+    playSound(id);
+  }
+
+  function setVolume(value, save) {
+    var level = Number(value);
+    state.volume = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0.7;
+    if (soundGain) {
+      soundGain.gain.value = soundGainFor(soundPlaying);
+    }
+    if (save) {
+      saveState();
+    }
+    paintSounds();
+  }
+
+  function setMuted(muted, save) {
+    state.muted = Boolean(muted);
+    if (soundGain) {
+      soundGain.gain.value = soundGainFor(soundPlaying);
+    }
+    if (save) {
+      saveState();
+    }
+    paintSounds();
+  }
+
+  function paintSounds() {
+    if (!soundIndex) {
+      return;
+    }
+    soundIndex.forEach(function (entry) {
+      var row = soundRows[entry.id];
+      if (!row) {
+        return;
+      }
+      var on = soundPlaying === entry.id;
+      row.classList.toggle("playing", on);
+      var play = row.querySelector("[data-play]");
+      if (play) {
+        play.textContent = on ? "■" : "▶";
+        play.setAttribute("aria-pressed", on ? "true" : "false");
+        play.setAttribute("aria-label", (on ? "Stop " : "Play ") + soundLabel(entry.id));
+      }
+      var mute = row.querySelector("[data-mute]");
+      var muted = Boolean(state.soundMutes[entry.id]);
+      if (mute) {
+        mute.setAttribute("aria-pressed", muted ? "true" : "false");
+        mute.textContent = muted ? "Muted" : "Mute";
+      }
+    });
+    if (els.soundMute) {
+      els.soundMute.setAttribute("aria-pressed", state.muted ? "true" : "false");
+      els.soundMute.textContent = state.muted ? "Unmute" : "Mute";
+    }
+    if (els.soundVolume) {
+      els.soundVolume.value = String(Math.round(soundLevel() * 100));
+    }
+    if (els.soundPick) {
+      els.soundPick.value = state.sound || "";
+    }
+  }
+
+  /// The rows, the volume, the mute and the pick. Nothing runs when the page
+  /// has no sound block, so the plain editor without clips shows no section.
+  function buildSounds() {
+    soundIndex = readSoundIndex();
+    if (!soundIndex || !els.soundList || !els.sounds) {
+      soundIndex = null;
+      return;
+    }
+    if (state.sound && !soundEntry(state.sound)) {
+      state.sound = null;
+    }
+    Object.keys(state.soundMutes).forEach(function (id) {
+      if (!soundEntry(id)) {
+        delete state.soundMutes[id];
+      }
+    });
+
+    els.soundList.textContent = "";
+    soundIndex.forEach(function (entry) {
+      var row = document.createElement("li");
+      row.className = "sound-row";
+      row.setAttribute("data-sound", entry.id);
+
+      var play = document.createElement("button");
+      play.type = "button";
+      play.className = "sound-play";
+      play.setAttribute("data-play", entry.id);
+      play.setAttribute("aria-pressed", "false");
+      play.setAttribute("aria-label", "Play " + soundLabel(entry.id));
+      play.textContent = "▶";
+
+      var name = document.createElement("span");
+      name.className = "sound-name";
+      name.textContent = soundLabel(entry.id);
+
+      var length = document.createElement("span");
+      length.className = "sound-len";
+      length.textContent = Number(entry.seconds).toFixed(2) + " s";
+
+      var use = document.createElement("span");
+      use.className = "sound-use";
+      use.textContent = entry.use || "";
+
+      var mute = document.createElement("button");
+      mute.type = "button";
+      mute.className = "sound-mute ghost small";
+      mute.setAttribute("data-mute", entry.id);
+      mute.setAttribute("aria-pressed", "false");
+      mute.textContent = "Mute";
+
+      row.appendChild(play);
+      row.appendChild(name);
+      row.appendChild(length);
+      row.appendChild(use);
+      row.appendChild(mute);
+
+      row.addEventListener("click", function (event) {
+        if (event.target && event.target.closest && event.target.closest("[data-mute]")) {
+          return;
+        }
+        toggleSound(entry.id);
+      });
+      mute.addEventListener("click", function (event) {
+        event.stopPropagation();
+        if (state.soundMutes[entry.id]) {
+          delete state.soundMutes[entry.id];
+        } else {
+          state.soundMutes[entry.id] = true;
+        }
+        saveState();
+        paintSounds();
+      });
+
+      els.soundList.appendChild(row);
+      soundRows[entry.id] = row;
+    });
+
+    if (els.soundPick) {
+      els.soundPick.textContent = "";
+      var none = document.createElement("option");
+      none.value = "";
+      none.textContent = "No sound picked";
+      els.soundPick.appendChild(none);
+      soundIndex.forEach(function (entry) {
+        var option = document.createElement("option");
+        option.value = entry.id;
+        option.textContent = soundLabel(entry.id);
+        els.soundPick.appendChild(option);
+      });
+    }
+    if (els.soundNote) {
+      els.soundNote.textContent = SOUND_NOTE;
+    }
+    els.sounds.hidden = false;
+    paintSounds();
+  }
+
+  function bindSounds() {
+    buildSounds();
+    if (!soundIndex) {
+      return;
+    }
+    if (els.soundVolume) {
+      els.soundVolume.addEventListener("input", function () {
+        setVolume(Number(els.soundVolume.value) / 100, true);
+      });
+    }
+    if (els.soundMute) {
+      els.soundMute.addEventListener("click", function () {
+        setMuted(!state.muted, true);
+      });
+    }
+    if (els.soundPick) {
+      els.soundPick.addEventListener("change", function () {
+        state.sound = els.soundPick.value || null;
+        saveState();
+        paintSounds();
+      });
+    }
+  }
+
   // ---- The parts panel: a slide-over on a tablet, a column on a desktop.
 
   function setPartsOpen(open) {
@@ -1435,7 +1874,12 @@
       slots: CATALOGUE.slots,
       items: mod.byId,
       finishIds: FINISHES ? FINISHES.ids : [],
-      rifles: rifleIds()
+      rifles: rifleIds(),
+      soundIds: soundIndex
+        ? soundIndex.map(function (entry) {
+            return entry.id;
+          })
+        : []
     };
   }
 
@@ -1448,7 +1892,9 @@
       stance: state.stance,
       rounds: state.rounds,
       items: Object.assign({}, state.items),
-      finishes: Object.assign({}, state.finishes)
+      finishes: Object.assign({}, state.finishes),
+      // The sound choice travels with the build. It changes nothing in the game.
+      sound: state.sound || null
     };
   }
 
@@ -1511,6 +1957,8 @@
     state.rounds = build.rounds;
     state.items = Object.assign({}, build.items);
     state.finishes = Object.assign({}, build.finishes);
+    state.sound = build.sound || null;
+    paintSounds();
     preview = null;
     els.family.value = state.family;
     els.stance.value = state.stance;
