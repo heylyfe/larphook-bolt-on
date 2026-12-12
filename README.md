@@ -39,23 +39,24 @@ load.
 | `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
+| `docs/SOUNDS.md` | Every muzzle and barrel part, the sound it picks and why |
+| `tools/pack.sh` | Builds the package and prints its size and sha256 |
 | `CHANGELOG.md` | What changed in each version |
-| `assets/sounds/` | Four shot sounds and `index.json`, made by `tools/make_sounds.py`; `BoltOn.fire` asks the loader for one |
+| `assets/sounds/` | Twelve shot sounds and `index.json`, made by `tools/make_sounds.py`; `BoltOn.fire` asks the loader for one |
 | `tools/bolt-on-gui` | The attachment screen: one 3D page and one plain page |
 | `tools/bolt-on-models` | The Blender builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
 
 ## Install
 
-1. Make `larp.bolt-on-1.2.1.larpmod` with the steps under "The package"
-   below, or take it from the
-   [v1.2.1 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.1)
-   when the file is attached there.
+1. Download `larp.bolt-on-1.2.2.larpmod` from the
+   [v1.2.2 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.2).
+   To make the same file yourself, run `sh tools/pack.sh` (see "The package").
 2. Install LarpHook in LarpCity, so `Larp\mods\LarpHook.dll` exists.
 3. Install the package with the loader's CLI:
 
    ```text
-   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.2.1.larpmod
+   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.2.2.larpmod
    ```
 
    Without the CLI, unzip the file into
@@ -105,22 +106,33 @@ and the tests copy them.
 
 ### The shot sounds
 
-`assets/sounds/` holds four sounds made by `tools/make_sounds.py` (standard
-library only, same bytes every run): a plain shot, a suppressed shot, a
-compensated shot and a long-barrel shot. Each is 44.1 kHz mono 16-bit WAV under
-200 KB. `assets/sounds/index.json` says which part uses which sound.
+`assets/sounds/` holds twelve files made by `tools/make_sounds.py` (standard
+library only, same bytes every run): three variants of each of four cases, a
+plain shot, a suppressed shot, a compensated shot and a long-barrel shot. Each
+file is 44.1 kHz mono 16-bit WAV under 200 KB. `assets/sounds/index.json` says
+which part uses which sound; `docs/SOUNDS.md` gives the full table and the
+reason for each one.
 
-`BoltOn.fire` reads that index and asks `Larp.Audio.play` for the matching
-file, at the default volume. A suppressor or an oil can picks the suppressed
-shot, a compensator or a brake picks the compensated shot, a long barrel has
-its own sound, and every other part or no part at all keeps the plain shot. The
-mod never raises the master volume. A refused permission, a `nil` answer or a
+Every shot is three layers added together: a short mechanical click, a body of
+filtered noise with a fast attack and a low thump, and a quiet room tail. The
+suppressed shot is duller than the plain shot and its tail is longer. The
+compensated shot is sharper and its tail is shorter. The long-barrel shot is
+deeper.
+
+`BoltOn.fire` reads the index and asks `Larp.Audio.play` for the next variant
+of the case, at the default volume, so a burst of fire does not sound
+identical. A suppressor or an oil can picks the suppressed case, a compensator
+or a brake picks the compensated one, a long barrel has its own sound, and
+every other part or no part at all keeps the plain shot. The mod never raises
+the master volume. A refused permission, a `nil` answer or a
 `nil, "UNSUPPORTED: ..."` answer means no request and no error: the mod stays
 quiet.
 
 **Nothing is heard yet.** The loader has no audio hook, so its only backend
 records the request and plays nothing. The test
-`every_sound_listed_exists_and_is_a_valid_wav` checks every file, and
+`every_sound_listed_exists_and_is_a_valid_wav` checks every file, the three
+variants of each case and their length band, the test
+`repeated_shots_cycle_through_the_variants` checks the rotation, and
 `a_shot_is_requested_through_the_audio_host` checks the request itself.
 
 To make them again:
@@ -128,6 +140,10 @@ To make them again:
 ```text
 py -3 tools/make_sounds.py
 ```
+
+The same script writes `assets/sounds/index.json`. The workflow
+`.github/workflows/sounds.yml` runs it and commits the result, so a change to
+the generator can be regenerated without a sound editor.
 
 ### The models
 
@@ -151,12 +167,21 @@ meshes, so the fit is geometric only.
 
 ### The package
 
-1. Copy `main.lua`, `mod.toml`, `config.toml` and `assets/` into a folder named
-   `bolt-on`.
-2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.2.1.larpmod`.
+Run:
 
-`mods pack` zips every file in the folder. Do not pack the repository root:
+```text
+sh tools/pack.sh
+```
+
+It writes `dist/larp.bolt-on-1.2.2.larpmod` and prints its size and sha256. The
+script copies `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
+`assets/sounds/` into a folder named `bolt-on`, zips that folder with fixed
+timestamps, and prints the hash of the result. Do not pack the repository root:
 it holds `target/` and `tools/`, and the archive is then too large.
+
+The workflow `.github/workflows/package.yml` runs the same script when a
+release is published and attaches the file to it, so the release always has a
+package to download.
 
 ## Known gaps
 

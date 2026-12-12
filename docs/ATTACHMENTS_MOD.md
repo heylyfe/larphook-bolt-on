@@ -53,7 +53,7 @@ Rejected:
 | A2 | Save and load loadouts per gun, text stat sheet | Built |
 | B | Applier: write the planned stats to the real weapon | Blocked: needs a verified weapon read/write path |
 
-The Bolt-On suite has 33 tests in `tests/bolt_on.rs`. Run
+The Bolt-On suite has 34 tests in `tests/bolt_on.rs`. Run
 `cargo test --test bolt_on`. A1 and A2 share this one file,
 so the suite size is stated once here. The test
 `the_doc_lists_every_test_in_this_suite` fails when this number, or a test name
@@ -680,21 +680,32 @@ a test and `node verify.js` keep the copies equal.
 
 ### Shot sounds
 
-`tools/make_sounds.py` makes four gunshot sounds with the standard library
-only, and it is deterministic: the same bytes on every run. Each file is 44.1
-kHz, mono, 16-bit PCM and under 200 KB, and its tail fades to zero.
+`tools/make_sounds.py` makes the gunshot sounds with the standard library only,
+and it is deterministic: the same bytes on every run. Each shot is three layers
+added together: a short mechanical click, a body of filtered noise with a fast
+attack and a low thump, and a quiet room tail. Each file is 44.1 kHz, mono,
+16-bit PCM and under 200 KB, and it ends on a fade.
 
-| File | Bytes | Use |
-|---|---|---|
-| `shot.plain.wav` | 54,728 | no muzzle or barrel part |
-| `shot.suppressed.wav` | 79,424 | `muzzle.suppressor` or `muzzle.oilcan` |
-| `shot.compensated.wav` | 48,554 | `muzzle.compensator` or `muzzle.brake` |
-| `shot.long-barrel.wav` | 68,840 | `barrel.long` |
+Each of the four cases has three variants. The variants of a case share the
+length and the shape and differ in their noise seeds and their body pitch, so a
+burst of fire does not sound identical. The script writes `index.json` too, so
+the list cannot drift from the files.
 
-`assets/sounds/index.json` lists each sound and where it is used. `BoltOn.fire`
-reads that index and asks `Larp.Audio.play` for the matching file, at the
-default volume; it never changes the master volume. A shot with a suppressor or
-an oil can is suppressed, a compensator or a brake is compensated, a long
+| Files | Bytes each | Seconds | Use |
+|---|---|---|---|
+| `shot.plain.1-3.wav` | 54,728 | 0.62 | no muzzle or barrel part |
+| `shot.suppressed.1-3.wav` | 83,834 | 0.95 | `muzzle.suppressor` or `muzzle.oilcan` |
+| `shot.compensated.1-3.wav` | 44,144 | 0.50 | `muzzle.compensator` or `muzzle.brake` |
+| `shot.long-barrel.1-3.wav` | 70,604 | 0.80 | `barrel.long` |
+
+The suppressed shot is duller than the plain shot and its tail is longer. The
+compensated shot is sharper and its tail is shorter. The long-barrel shot is
+deeper. `docs/SOUNDS.md` gives a row for every muzzle and barrel part.
+
+`assets/sounds/index.json` lists each file and where it is used. `BoltOn.fire`
+reads that index and asks `Larp.Audio.play` for the next variant of the case, at
+the default volume; it never changes the master volume. A shot with a suppressor
+or an oil can is suppressed, a compensator or a brake is compensated, a long
 barrel has its own sound, and every other part or no part at all keeps the
 plain shot. A refused permission or capability is not an error: the mod stays
 quiet.
@@ -703,8 +714,10 @@ quiet.
 a null one that records the request. The mod does not pretend to play anything.
 The test `every_sound_listed_exists_and_is_a_valid_wav` in `tests/sounds.rs`
 checks that each listed file exists, is a valid 44.1 kHz mono 16-bit WAV,
-matches its declared size and length, and that the folder holds no unlisted
-`.wav`.
+matches its declared size and length, that the three variants of a case differ
+and share one length band, and that the folder holds no unlisted `.wav`. It
+also measures the zero-crossing rate of each case, so the dull, sharp and deep
+shapes above are measured and not only claimed.
 
 It is not an in-game menu. LarpHook has no render hook and no input hook, and
 `ui.overlay` is off, so a mod cannot draw or click inside the game. The editor is
@@ -749,13 +762,14 @@ fit rules. A drift fails the suite.
 | `unloading_removes_the_customize_prompt` | the unload callback leaves no prompt behind |
 | `a_fitted_suppressor_picks_the_suppressed_sound` | every muzzle and barrel case picks the sound `assets/sounds/index.json` names |
 | `a_shot_is_requested_through_the_audio_host` | one play request at the default volume, and no master-volume change |
+| `repeated_shots_cycle_through_the_variants` | four shots use the three variants of the case in turn, then wrap, and the volume stays |
 | `a_missing_prompt_permission_registers_nothing` | a refused permission or capability means no prompt, no error, and the mod still starts |
 | `a_missing_audio_permission_means_no_request_and_no_error` | a refused permission or capability means no request and no error |
 | `every_part_agrees_with_the_editor_and_the_models` | all 47 items against the editor catalogue and the model index, 54 fit pairs both ways, both conflicts, and all 47 parts on the shipped rifle: 1,639 comparisons |
 
 `tests/sounds.rs` holds one more test,
-`every_sound_listed_exists_and_is_a_valid_wav`, which checks the four shot
-sounds and `assets/sounds/index.json`.
+`every_sound_listed_exists_and_is_a_valid_wav`, which checks the twelve shot
+files, the three variants of each case and `assets/sounds/index.json`.
 
 Run: `cargo test --test bolt_on`, then
 `larphook-cli mods validate bolt-on` before copying the folder to

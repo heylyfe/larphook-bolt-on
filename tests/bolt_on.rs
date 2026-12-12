@@ -1566,11 +1566,23 @@ return table.concat(lines, ",")
     assert_eq!(actual.len(), expected.len(), "{out}");
     for (pair, sound) in actual.iter().zip(expected) {
         assert_eq!(pair.0, sound, "the wrong sound for a fitted part");
-        let file = index_files.get(sound).expect("the index lists the sound");
-        assert_eq!(
-            pair.1,
-            format!("assets/sounds/{file}"),
-            "{sound}: the mod must use the file in assets/sounds/index.json"
+        // The index lists three files per case, so the mod may use any of them.
+        let case_files: Vec<&str> = index_files
+            .iter()
+            .filter(|(id, _)| id.rsplit_once('.').map(|(case, _)| case) == Some(sound))
+            .map(|(_, file)| file.as_str())
+            .collect();
+        assert!(
+            !case_files.is_empty(),
+            "{sound}: the index lists no file for this case"
+        );
+        let name = pair
+            .1
+            .strip_prefix("assets/sounds/")
+            .expect("a package path");
+        assert!(
+            case_files.contains(&name),
+            "{sound}: the mod asked for {name}, which is not one of {case_files:?}"
         );
     }
 }
@@ -1587,7 +1599,7 @@ return tostring(handle ~= nil) .. "|" .. tostring(why)"#,
     assert_eq!(
         harness.audio.calls(),
         [AudioCall::Play {
-            name: "assets/sounds/shot.suppressed.wav".to_owned(),
+            name: "assets/sounds/shot.suppressed.1.wav".to_owned(),
             volume: 1.0,
             looping: false,
         }],
@@ -1596,6 +1608,49 @@ return tostring(handle ~= nil) .. "|" .. tostring(why)"#,
     assert!(
         (harness.audio.master_volume() - 1.0).abs() < f32::EPSILON,
         "the master volume stays where the player left it"
+    );
+}
+
+/// Each shot asks for the next variant of its case, and the fourth wraps back
+/// to the first, so a burst of fire does not repeat one file.
+#[test]
+fn repeated_shots_cycle_through_the_variants() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    for shot in 1..=4 {
+        let out = harness.eval(
+            r#"local handle, why = BoltOn.fire({ muzzle = "muzzle.suppressor" })
+return tostring(handle ~= nil) .. "|" .. tostring(why)"#,
+        );
+        assert_eq!(out, "true|nil", "shot {shot} asked the host for its sound");
+    }
+    let names: Vec<String> = harness
+        .audio
+        .calls()
+        .iter()
+        .map(|call| match call {
+            AudioCall::Play { name, .. } => name.clone(),
+            other => panic!("a shot must only play a sound, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "assets/sounds/shot.suppressed.1.wav",
+            "assets/sounds/shot.suppressed.2.wav",
+            "assets/sounds/shot.suppressed.3.wav",
+            "assets/sounds/shot.suppressed.1.wav",
+        ],
+        "four shots use the three variants, then wrap around"
+    );
+    assert!(
+        (harness.audio.master_volume() - 1.0).abs() < f32::EPSILON,
+        "the master volume stays where the player left it"
+    );
+    assert!(
+        harness.errors.borrow().is_empty(),
+        "{:?}",
+        harness.errors.borrow()
     );
 }
 
