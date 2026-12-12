@@ -141,7 +141,11 @@ async function main() {
     results = JSON.parse(text);
     opened.close();
   } finally {
-    await browser.close();
+    try {
+      await browser.close();
+    } catch (error) {
+      // A browser profile that will not go away is not a test failure.
+    }
   }
 
   let bad = 0;

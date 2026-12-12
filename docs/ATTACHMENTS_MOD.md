@@ -673,7 +673,7 @@ has no 3D view; every part still fits from the slot list.
 not usable in the game yet, how to open the screen, the nine mounts, how prices
 work, how to save a build and move it to another browser, how paints and
 finishes work, a gallery of the three starter builds and a row for every part
-with its picture, price and change. It is one file of 445,470 bytes, built by
+with its picture, price and change. It is one file of 445,292 bytes, built by
 `build-guide.js` from `guide.src.html`, with no script and no external link. The
 gallery pictures are not drawn by hand: `shots.js` opens the real screen in a
 headless Chrome once per starter build, at `?build=<id>&shot=1`, and writes the

@@ -341,11 +341,24 @@ async function launch(chromePath, args) {
     port,
     profile,
     async close() {
+      const gone = new Promise((done) => {
+        const timer = setTimeout(done, 3000);
+        child.once("exit", () => {
+          clearTimeout(timer);
+          done();
+        });
+      });
       child.kill("SIGKILL");
-      for (let i = 0; i < 20 && !child.killed; i += 1) {
-        await new Promise((done) => setTimeout(done, 25));
+      await gone;
+      // Chrome can still be writing its profile while it exits: try again.
+      for (let i = 0; i < 10; i += 1) {
+        try {
+          fs.rmSync(profile, { recursive: true, force: true });
+          return;
+        } catch (error) {
+          await new Promise((done) => setTimeout(done, 100));
+        }
       }
-      fs.rmSync(profile, { recursive: true, force: true });
     }
   };
 }
