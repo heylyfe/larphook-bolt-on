@@ -23,7 +23,7 @@ jobs:
             rm -f tools/upload.tar.gz.b64.*
           fi
           if [ -f tools/upload.patch ]; then
-            git apply -v --recount tools/upload.patch
+            git apply -v --unidiff-zero tools/upload.patch
             rm -f tools/upload.patch
           fi
       - name: Patch the page and the docs
