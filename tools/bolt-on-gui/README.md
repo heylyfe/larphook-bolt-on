@@ -15,12 +15,17 @@ the working substitute: it writes the same `config.toml` the mod reads.
    `index.html` is the source page; run `node build-3d.js` to rebuild it, or
    `node build.js` for the plain version.
 2. Click the plus sign on a mount, then pick a part. Hover or focus a part to
-   see its gain and loss beside the current values.
-3. Read the sheet. Green is a gain, red is a loss, and the last line is the net
+   see its gain and loss beside the current values. A fitted part can take a
+   finish from the list under it; a finish changes no stat, price or rule.
+3. Give the build a name and press **Save build**. The list under the gun keeps
+   it in the browser. **Copy build list** and **Read in** move the whole list to
+   another browser as plain text.
+4. Read the sheet. Green is a gain, red is a loss, and the last line is the net
    change against the stock gun.
-4. Press **Export config.toml** and put the file at
-   `Larp\mods\LarpHook\packages\bolt-on\config.toml`.
-5. Start the game. The mod logs the plan and the change lines.
+5. Press **Export config.toml** and put the file at
+   `Larp\mods\LarpHook\packages\bolt-on\config.toml`. The file carries the
+   finish on each part in a `[finishes]` table, which the mod ignores.
+6. Start the game. The mod logs the plan and the change lines.
 
 The editor remembers your loadout in `localStorage`. **Reset** clears every
 slot. **Copy summary** copies the same lines the mod logs.
@@ -29,12 +34,15 @@ slot. **Copy summary** copies the same lines the mod logs.
 
 | File | What it is |
 |---|---|
-| `bolt-on-3d.html` | The attachment screen: the rifle, the parts and a plus sign per mount. Built by `build-3d.js`, 1,952,115 bytes. |
-| `bolt-on-editor.html` | The plain one-file version, no 3D. Built by `build.js`, 173,965 bytes. |
+| `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 1,982,314 bytes. |
+| `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 201,080 bytes. |
 | `bolt-on-3d.html` source | `index.html` plus `viewer.js` and the models; `build-3d.js` also writes the models in. |
 | `viewer.js` | Hand-written `.glb` parser and WebGL 1 renderer: the dark studio, the shadow, the three rifles and the mount points. |
 | `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts, the 47 part models and the three rifles. |
 | `test-viewer.js` | Parses every part model and the three rifles, and checks each one and every mount. |
+| `finishes.js` | The five built-in finishes: a colour, a shader pattern and a shine value. No image file. |
+| `builds.js` | The saved build list: the store, the text form, the checks and the `config.toml` reader. |
+| `test-builds.js` | Saves, loads, renames and deletes builds, moves them through the text form, refuses broken texts, and proves a finish changes no stat. |
 | `build.js` | Inlines `style.css`, `logic.js`, `app.js` and `thumbs.json` into `bolt-on-editor.html`. |
 | `thumbs.json` | One 200 px JPEG per item as a data URI, made by `make_thumbs.py`. |
 | `make_thumbs.py` | Compresses `../bolt-on-models/out/thumbs/*.png` into `thumbs.json`. |
@@ -57,6 +65,7 @@ node build-3d.js      # rebuild bolt-on-3d.html with the models
 cargo test --test bolt_on the_gui_catalogue_matches_the_mod
 node verify.js        # 47 items, prices, effects, tags, conflicts, no network
 node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 149 cases
+node test-builds.js   # save, load, rename, delete, text round trip, 16 broken texts refused
 node test-viewer.js   # 47 models, 14,888 triangles; 3 rifles, 5,844 triangles, 291 KB
 ```
 

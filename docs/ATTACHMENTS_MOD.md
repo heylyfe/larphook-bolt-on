@@ -641,7 +641,7 @@ mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
 turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
 mouse both work. The file is one page with the CSS, the scripts, the catalogue,
 the 47 part models, the three rifles and 47 small pictures inside, so it opens
-from `file://` with no server. It is 1,952,115 bytes.
+from `file://` with no server. It is 1,982,314 bytes.
 
 The rifle is a stand-in: the repo still has no real gun meshes. The three rifles
 are our own models in `assets/models/guns/`, built by
@@ -660,11 +660,28 @@ muzzle mount follows the fitted barrel. The view is a dark studio: a soft key
 light, a rim light, a gradient background and a soft shadow under the gun.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain one-file version, for a
-browser without WebGL or when one file must stay small. It is 173,965 bytes and
+browser without WebGL or when one file must stay small. It is 201,080 bytes and
 has no 3D view; every part still fits from the slot list.
 
 Both pages keep the stat sheet, the fit rules, the two conflicts, the storage of
 the last loadout and the export to `config.toml`.
+
+**Saved builds.** The 3D screen keeps a build list in the browser's own storage
+(`bolt-on-builds-v1`): save the current build under a name, load it, rename it
+and delete it. Each row shows the gun, the number of parts and the build price.
+**Copy build list** writes the whole list as plain JSON text and **Read in**
+reads it back, so a build moves to another browser by copy and paste. Reading is
+strict: one bad build refuses the whole text with one line and the saved list is
+left alone. `builds.js` holds the store, the text form and the checks, and
+`test-builds.js` covers them.
+
+**Finishes.** A fitted part can take one of five built-in finishes: matte black,
+tan, olive, brushed metal and two-tone camo. `finishes.js` holds a colour, a
+shader pattern and a shine value for each, and the patterns are drawn in the
+fragment shader, so there is no image file. A finish applies to one part, and
+**Same finish on all** and **Reset finishes** cover the whole build. A finish is
+a look only: it changes no stat, no price and no fit rule. The export carries a
+`[finishes]` table so a build reads back the same; the mod ignores that table.
 
 **Compare.** Hover or focus a part in the list and the sheet shows a new
 column, "if fitted": the value that part would give and the gain or the loss

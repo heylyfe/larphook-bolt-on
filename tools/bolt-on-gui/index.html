@@ -73,6 +73,17 @@
   <section class="parts" aria-labelledby="parts-title">
     <h2 id="parts-title">Mounts</h2>
     <p class="hint">Buy any part on its own. No bundles, nothing locked. A mount left on stock changes nothing.</p>
+    <div class="finish-bar">
+      <p class="hint">A finish is a look. It changes no stat, price or rule.</p>
+      <div class="finish-actions">
+        <label class="field">
+          <span>Finish for all</span>
+          <select id="finish-all-pick"></select>
+        </label>
+        <button id="finish-all" class="ghost small" type="button">Same finish on all</button>
+        <button id="finish-reset" class="ghost small" type="button">Reset finishes</button>
+      </div>
+    </div>
     <div id="slots" class="slots"></div>
   </section>
 
@@ -147,6 +158,8 @@
 <!-- THUMBS:END -->
 
 <script src="logic.js"></script>
+<script src="finishes.js"></script>
+<script src="builds.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

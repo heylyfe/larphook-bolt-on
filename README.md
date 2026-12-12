@@ -85,8 +85,17 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
    marksman. Every fitted part re-seats on the rifle you pick.
 4. Hover or focus a part to see its gain and loss beside the current values in
    the sheet. A part is bought on its own: no bundles, nothing locked.
-5. Press **Export config.toml** and put the file at
-   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`.
+5. Give the build a name and press **Save build**. The list under the gun keeps
+   it in the browser, so it is there after a reload. **Load** puts it back,
+   **Delete** removes it, and you rename a build by typing in its name.
+   **Copy build list** and **Read in** move every build to another browser as
+   plain text. A broken text is refused with one line and nothing is lost.
+6. A fitted part can take a finish: matte black, tan, olive, brushed metal or
+   two-tone camo. The colours and the patterns are made in code, so there is no
+   image file. A finish is a look only: it changes no stat, price or rule.
+7. Press **Export config.toml** and put the file at
+   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
+   finish on each part in a `[finishes]` table, which the mod ignores.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 173,965 bytes,
 with no 3D view. It fits every part from the slot list and keeps the same sheet,
@@ -208,6 +217,7 @@ package to download.
 cargo test
 node tools/bolt-on-gui/verify.js
 node tools/bolt-on-gui/test-logic.js
+node tools/bolt-on-gui/test-builds.js
 node tools/bolt-on-gui/test-viewer.js
 ```
 
@@ -218,4 +228,7 @@ conflicts, and fits every part on the shipped rifle one at a time: 1,639
 comparisons, and no part that only one side knows. `test-logic.js` also proves
 that the compare numbers equal the numbers after fitting the part (149 cases),
 and `test-viewer.js` parses all 47 `.glb` models and the three rifles, and
-checks every mount on every rifle.
+checks every mount on every rifle. `test-builds.js` saves, loads, renames and
+deletes builds, moves them through the text form, refuses 16 broken texts with
+the saved list unchanged, and proves that a finish changes no stat, price or
+rule.

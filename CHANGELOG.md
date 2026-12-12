@@ -23,6 +23,22 @@ version here matches `mod.toml`.
 - `test-viewer.js` checks the three rifles: the part count and the triangle
   count stay in a band, each rifle has a body, barrel, stock and magazine
   group, and every rifle reports a mount for all nine slots.
+- Saved builds. The 3D screen keeps a build list in the browser's own storage:
+  save the current build under a name, load it, rename it and delete it. Each
+  row shows the gun, the number of parts and the build price. One button copies
+  the whole list as plain text and one reads it back in, so a build can move to
+  another browser by copy and paste. A broken or unknown build is refused with
+  one line and the saved list is left alone.
+- Finishes. A part can take one of five built-in finishes: matte black, tan,
+  olive, brushed metal and two-tone camo. The colours and the patterns are made
+  in code, with no image file. A finish applies to one part, and there is a
+  "same finish on all" button and a reset. A finish changes no stat, price or
+  rule, and the screen says so.
+- The `config.toml` export carries a `[finishes]` table, so a build reads back
+  the same. The mod ignores that table.
+- `test-builds.js` checks the build list: save, load, rename, delete, the text
+  round trip, 16 broken texts refused with the saved list unchanged, a finish
+  that changes no stat, price or rule, and the export read back in.
 
 ## 1.2.2
 
