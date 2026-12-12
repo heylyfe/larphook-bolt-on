@@ -19,11 +19,11 @@ version here matches `mod.toml`.
 - The code is short: 51 characters for an empty build, 71 for a build with all
   nine mounts filled and a name. It holds no player name and no time, and a code
   re-exports to the same `config.toml` it came from. `share.js` holds the form;
-  `bolt-on-3d.html` is now 984,791 bytes and `bolt-on-editor.html` 554,171.
+  `bolt-on-3d.html` is now 984,810 bytes and `bolt-on-editor.html` 554,190.
 - `test-share.js` covers the round trip for every starter build and a full
   9-slot build, every refusal, and the two-press load, and writes a picture of
-  the share panel at 1024×768 and 390×844. CI runs it. The guide has a **Share a
-  build** section.
+  the share panel at 1024×768 and 390×844. CI runs it. The guide has a **Share
+  a build** section.
 - The twelve shot sounds can be heard in the attachment screen. A **Shot
   sounds** section beside the finish picker has one row per sound: a press
   plays it, a second press stops it, and only one sound plays at a time. Each
