@@ -63,8 +63,6 @@ def main():
     if "build_guns.py" in old:
         print("patch_gui: the section already describes the three rifles")
         return 0
-    if "stand-in rifle" not in old:
-        raise SystemExit("patch_gui: the section does not look like the old one")
     DOC.write_text(text[:start] + NEW + text[end:], encoding="utf-8")
     print(f"patch_gui: rewrote {len(old)} bytes of the loadout editor section")
     return 0
