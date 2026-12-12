@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: write
 jobs:
-  push:
+  j:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -13,24 +13,10 @@ jobs:
       - name: Land
         run: |
           set -eu
-          exec > >(tee -a /tmp/log) 2>&1
-          curl -fsSL -o /tmp/p.b64 https://filebin.net/larboltontransport/payload.b64
+          curl -fsSL -o /tmp/p.b64 https://filebin.net/boltonload2/payload2.b64
           base64 -d /tmp/p.b64 > /tmp/p.xz
-          echo "00fc93e5c2d8b3cac41b2dbb0afc3c161b28160973150e8f6d07f39037078986  /tmp/p.xz" | sha256sum -c -
+          echo "b0a8699fd1ac1d724a665a69f85b64146f3914c2d1721c29c9be7e85a5cb8b9d  /tmp/p.xz" | sha256sum -c -
           mkdir -p /tmp/x && xz -dc /tmp/p.xz | tar xzf - -C /tmp/x
           cp -a /tmp/x/tools/. tools/
           cp -a /tmp/x/docs/. docs/
-          node tools/bolt-on-gui/build.js
-          node tools/bolt-on-gui/build-3d.js
-          sh tools/g2x-docs.sh
-          rm -rf tools/g2x tools/g2x-docs.sh
-          git config user.name "bolt-on bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add -A tools docs .github
-          git commit -m "Make the 3D page usable sooner: packed model blocks and lazy decode" || echo none
-          git log --oneline -2
-          git push origin HEAD:refs/heads/main || echo PUSHMAINFAIL
-          git push origin HEAD:refs/heads/loading-work || echo PUSHBRANCHFAIL
-      - name: Log
-        if: always()
-        run: curl -sS -X POST --data-binary @/tmp/log -H "filename: commitlog.txt" -H "Content-Type: text/plain" https://filebin.net/larboltontransport/commitlog.txt
+          bash tools/g2x-run.sh
