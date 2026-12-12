@@ -230,7 +230,7 @@ async function main() {
     );
     check(
       "the clips are short and mono",
-      packed.clips === 12 && packed.rate === 22050 && packed.maxSeconds <= 0.5,
+      packed.clips === 12 && packed.rate === sounds.RATE && packed.maxSeconds <= 0.5,
       packed.rawBytes + " bytes of sound at " + packed.rate + " Hz"
     );
   } finally {

@@ -8,22 +8,23 @@ const path = require("node:path");
 
 const here = __dirname;
 const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
+// The page carries the code without comments or spare space. The source files
+// keep both.
+const pack = require("./pack.js");
 
 let html = read("index.html");
 
-const style = read("style.css");
 html = html.replace(
   '<link rel="stylesheet" href="style.css">',
-  `<style>\n${style}\n</style>`,
+  () => `<style>\n${pack.css(read("style.css"))}\n</style>`,
 );
 
 for (const name of ["logic.js", "finishes.js", "builds.js", "share.js", "app.js"]) {
-  const code = read(name);
   const tag = `<script src="${name}"></script>`;
   if (!html.includes(tag)) {
     throw new Error(`index.html has no ${tag}`);
   }
-  html = html.replace(tag, `<script>\n${code}\n</script>`);
+  html = html.replace(tag, () => `<script>\n${pack.js(read(name))}\n</script>`);
 }
 
 // The part pictures: one sheet and one rectangle per part.

@@ -5,6 +5,24 @@ version here matches `mod.toml`.
 
 ## Unreleased
 
+- The attachment screen is much smaller. `bolt-on-3d.html` went from 984,810 to
+  793,970 bytes and `bolt-on-editor.html` from 554,190 to 438,209, with nothing
+  taken out: 59 parts, three rifles, twelve sounds, five finishes and every test
+  are still there. Three cuts did it, and none can be seen. The shot sounds are
+  mixed at 15,000 samples a second instead of 22,050, which takes the block from
+  248,924 to 169,392 bytes and keeps every clip 0.40 s long, within 0.05 of its
+  old peak and 0.8 dB of its old level. The part models carry no texture
+  coordinates, which the viewer never read, and their positions are written in
+  16 bits with one scale for the part: the model blocks go from 311,236 to
+  253,136 bytes. The code and the style sheet go into the page without comments
+  or spare space, from 147,824 to 102,933 bytes and from 28,501 to 22,443; the
+  source files keep both.
+- `models.js` makes the small copy of each model at build time, `pack.js` strips
+  the page's own code, and `BOLT_ON_FULL=1` builds the old page beside the new
+  one for a picture comparison. `test-models.js` checks all 62 files: the same
+  triangles, normals and colours, and a box that moves by 0.006 mm at most. CI
+  runs it. `docs/LOADING.md` has what the page held, biggest first, and the
+  before and after of every cut.
 - A build can be shared with another player with no server. **Share build**
   turns the current build into one short text code: every part, its mount, its
   finish, the magazine, the stance and the sound picked for the build. **Copy
@@ -22,8 +40,8 @@ version here matches `mod.toml`.
   `bolt-on-3d.html` is now 984,810 bytes and `bolt-on-editor.html` 554,190.
 - `test-share.js` covers the round trip for every starter build and a full
   9-slot build, every refusal, and the two-press load, and writes a picture of
-  the share panel at 1024×768 and 390×844. CI runs it. The guide has a **Share
-  a build** section.
+  the share panel at 1024×768 and 390×844. CI runs it. The guide has a **Share a
+  build** section.
 - The twelve shot sounds can be heard in the attachment screen. A **Shot
   sounds** section beside the finish picker has one row per sound: a press
   plays it, a second press stops it, and only one sound plays at a time. Each

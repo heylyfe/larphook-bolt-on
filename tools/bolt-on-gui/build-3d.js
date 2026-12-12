@@ -15,6 +15,24 @@ const zlib = require("node:zlib");
 const here = __dirname;
 const root = path.resolve(here, "..", "..");
 const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
+// The page carries the code without comments or spare space. The source files
+// keep both.
+const shrink = require("./pack.js");
+// The models go in as a smaller copy: no texture coordinates, positions in 16
+// bits. `models.js` says what that costs and why it cannot be seen.
+// `BOLT_ON_FULL=1` keeps the files as they are, for a picture of the page beside
+// a picture of the small one.
+const modelFile = require("./models.js");
+const keepFull = process.env.BOLT_ON_FULL === "1";
+// A model that is already tight can come out a few bytes bigger once its views
+// are split, so the smaller of the two goes in.
+const smaller = (bytes) => {
+  if (keepFull) {
+    return bytes;
+  }
+  const small = modelFile.compact(bytes);
+  return small.length <= bytes.length ? small : bytes;
+};
 
 let html = read("index.html");
 
@@ -91,7 +109,7 @@ html = html.replace(
 
 html = html.replace(
   '<link rel="stylesheet" href="style.css">',
-  () => `<style>\n${read("style.css")}\n</style>`,
+  () => `<style>\n${shrink.css(read("style.css"))}\n</style>`,
 );
 
 // The part pictures: one sheet and one rectangle per part.
@@ -123,7 +141,7 @@ const models = {};
 let bytes = 0;
 for (const entry of index.models) {
   const file = path.join(root, "assets", "models", entry.file);
-  const data = fs.readFileSync(file);
+  const data = smaller(fs.readFileSync(file));
   bytes += data.length;
   models[entry.id] = data.toString("base64");
 }
@@ -135,7 +153,7 @@ const gunIndex = JSON.parse(
 const rifles = {};
 let gunBytes = 0;
 for (const entry of gunIndex.rifles) {
-  const data = fs.readFileSync(path.join(root, "assets", "models", "guns", entry.file));
+  const data = smaller(fs.readFileSync(path.join(root, "assets", "models", "guns", entry.file)));
   gunBytes += data.length;
   rifles[entry.id] = data.toString("base64");
 }
@@ -168,13 +186,13 @@ html = html.replace(
   '<script src="logic.js"></script>\n<script src="finishes.js"></script>\n<script src="builds.js"></script>\n' +
     '<script src="share.js"></script>',
   () =>
-    `<script>\n${read("logic.js")}\n</script>\n<script>\n${read("finishes.js")}\n</script>\n` +
-    `<script>\n${read("builds.js")}\n</script>\n<script>\n${read("share.js")}\n</script>\n` +
-    `<script>\n${read("viewer.js")}\n</script>`,
+    `<script>\n${shrink.js(read("logic.js"))}\n</script>\n<script>\n${shrink.js(read("finishes.js"))}\n</script>\n` +
+    `<script>\n${shrink.js(read("builds.js"))}\n</script>\n<script>\n${shrink.js(read("share.js"))}\n</script>\n` +
+    `<script>\n${shrink.js(read("viewer.js"))}\n</script>`,
 );
 html = html.replace(
   '<script src="app.js"></script>',
-  () => `<script>\n${read("app.js")}\n</script>`,
+  () => `<script>\n${shrink.js(read("app.js"))}\n</script>`,
 );
 
 const leftovers = html.match(/(?:src|href)="[^"#]+\.(?:js|css)"/g);

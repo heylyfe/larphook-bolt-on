@@ -36,6 +36,8 @@ jobs:
         run: node tools/bolt-on-gui/test-parts.js
       - name: Editor viewer
         run: node tools/bolt-on-gui/test-viewer.js
+      - name: Model files in the page
+        run: node tools/bolt-on-gui/test-models.js
       - name: Part pictures
         run: node tools/bolt-on-gui/test-icons.js
       - name: Player guide

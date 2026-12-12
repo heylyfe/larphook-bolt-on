@@ -47,6 +47,9 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `test-guide.js` | Checks the built guide: the size budget, no external link and no script, a row for every part, the stamp against `mod.toml`, and one picture per starter build. |
 | `sounds.js` | Packs the twelve shot sounds into one block: each clip mixed to one channel at 22,050 Hz, cut to 0.40 s and faded, then all gzipped. `build.js` and `build-3d.js` write the block and its list into the page; `node sounds.js` prints the sizes. |
 | `test-sounds.js` | Works the sounds in a headless Chrome: twelve rows with a play button and a length, one press plays one sound and a second press stops it, a second row takes over, the volume, the mute and the picked sound survive a reload, the page asks the network for nothing, and the page and the block stay inside their budgets. Skips with exit 0 when there is no Chrome. |
+| `models.js` | Makes the small copy of a part model the page carries: no attribute the viewer does not read, positions as int16 with one scale and one offset on the node, one packed view per accessor. `build-3d.js` runs it on every part and rifle; `test-models.js` checks the result. |
+| `pack.js` | Strips a page's own code and style sheet: comments and spare space go, names and order stay. Only the built page is stripped; the source files keep both. |
+| `test-models.js` | Compares the small copy of all 62 models against the files on disk: same triangles, normals and colours, box within 0.1 mm, and every block in the page no bigger than its file. No browser. |
 | `share.js` | A build as one short text code, and back: a version, a checksum, the gun, the stance, the magazine, one entry per mount with its finish, the sound and the name. Node and the page both use it. |
 | `test-share.js` | Sends every starter build and a full 9-slot build out as a code and back, compares the `config.toml` of both, refuses an old code, a bad checksum, junk, an empty paste and a missing part with one sentence each, and in a headless Chrome proves a pasted code shows before it loads and changes nothing until the second press. Writes a picture of the share panel at 1024×768 and 390×844 to `shots/share/`. Skips the page half with exit 0 when there is no Chrome. |
 | `test-touch.js` | Puts a touch screen on a headless Chrome and works the page with a finger: drag turns, pinch zooms, a tap is not a drag, a tap on a mount opens it, a tap on a part row fits it, a drag scrolls nothing, and the part list slides up from the bottom. Opens the page at 1024×768, 820×1180 and 390×844, checks that nothing goes sideways, and writes one picture per size to `shots/sizes/`. Skips with exit 0 when there is no Chrome. |
@@ -78,6 +81,7 @@ node embed.js                    # after a catalogue change
 node ../bolt-on-models/build_icons.js  # after a model change: redraws the pictures
 node build.js         # rebuild bolt-on-editor.html
 node build-3d.js      # rebuild bolt-on-3d.html with the models
+BOLT_ON_FULL=1 node build-3d.js   # the same page with the uncut models and sounds, for a picture comparison
 node shots.js         # redraw shots/guide/ from the real screen (needs Chrome)
 node build-guide.js   # rebuild guide.html
 cargo test --test bolt_on the_gui_catalogue_matches_the_mod
@@ -91,6 +95,7 @@ node test-load.js     # opens the real page from file:// and works it (needs Chr
 node test-touch.js    # a finger on the page, and three screen sizes (needs Chrome)
 node test-sounds.js   # the shot sounds, their settings and the page budget (needs Chrome)
 node test-share.js    # a build out as one code and back, and the code boxes (needs Chrome)
+node test-models.js   # the small models in the page draw what the files draw
 node measure-load.js  # time to a usable screen, 5 runs, 4x slower processor
 ```
 
