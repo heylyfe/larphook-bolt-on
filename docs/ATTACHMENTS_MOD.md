@@ -641,7 +641,7 @@ mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
 turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
 mouse both work. The file is one page with the CSS, the scripts, the catalogue,
 the 59 part models, the three rifles and the picture sheet inside, so it opens
-from `file://` with no server. It is 1,989,666 bytes.
+from `file://` with no server. It is 2,163,066 bytes.
 
 The rifle is a stand-in: the repo still has no real gun meshes. The three rifles
 are our own models in `assets/models/guns/`, built by
@@ -660,7 +660,7 @@ muzzle mount follows the fitted barrel. The view is a dark studio: a soft key
 light, a rim light, a gradient background and a soft shadow under the gun.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain one-file version, for a
-browser without WebGL or when one file must stay small. It is 208,432 bytes and
+browser without WebGL or when one file must stay small. It is 259,541 bytes and
 has no 3D view; every part still fits from the slot list.
 
 Both pages keep the stat sheet, the fit rules, the two conflicts, the storage of
@@ -690,7 +690,7 @@ build time from the part models themselves.
 `tools/bolt-on-models/build_icons.js` reads every `.glb` with the same parser the
 page uses, fits it to its own outline, renders it in a plain three-quarter view
 (96 px a side, 3× oversampled and box-filtered) and writes all 59 into one sheet
-with a small PNG writer of its own: `assets/models/icons/parts.png`, 81,522
+with a small PNG writer of its own: `assets/models/icons/parts.png`, 111,972
 bytes, with `assets/models/icons/index.json` giving each part its rectangle. The
 icons have straight alpha and no background, so the dark page and the dark plate
 under each picture show through. The bytes are the same on every run. The page
@@ -704,7 +704,7 @@ beside the current value. The part list also shows up to four changes per row.
 `BoltOnLogic.compare` computes those numbers by planning the loadout with the
 part fitted and subtracting the plan without it, so they cannot drift from the
 mod. The test `node test-logic.js` checks that for every fitting part on four
-loadouts: 149 cases.
+loadouts: 192 cases.
 
 **Buying.** Every part is bought on its own. There are no bundles and no locks.
 Each row shows its own price, and the sheet shows the build price, which is the

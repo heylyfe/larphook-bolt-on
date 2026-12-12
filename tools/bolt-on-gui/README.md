@@ -11,7 +11,7 @@ the working substitute: it writes the same `config.toml` the mod reads.
 ## Use it
 
 1. Open `bolt-on-3d.html` in a browser. It is one file with the CSS, the
-   scripts, the catalogue and the 47 models inside, so it needs no server.
+   scripts, the catalogue and the 59 models inside, so it needs no server.
    `index.html` is the source page; run `node build-3d.js` to rebuild it, or
    `node build.js` for the plain version.
 2. Click the plus sign on a mount, then pick a part. Hover or focus a part to
@@ -34,39 +34,40 @@ slot. **Copy summary** copies the same lines the mod logs.
 
 | File | What it is |
 |---|---|
-| `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 1,982,314 bytes. |
-| `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 201,080 bytes. |
+| `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 2,163,066 bytes. |
+| `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 259,541 bytes. |
 | `bolt-on-3d.html` source | `index.html` plus `viewer.js` and the models; `build-3d.js` also writes the models in. |
 | `viewer.js` | Hand-written `.glb` parser and WebGL 1 renderer: the dark studio, the shadow, the three rifles and the mount points. |
-| `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts, the 47 part models and the three rifles. |
+| `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts, the 59 part models and the three rifles. |
 | `test-viewer.js` | Parses every part model and the three rifles, and checks each one and every mount. |
 | `finishes.js` | The five built-in finishes: a colour, a shader pattern and a shine value. No image file. |
 | `builds.js` | The saved build list: the store, the text form, the checks and the `config.toml` reader. |
 | `test-builds.js` | Saves, loads, renames and deletes builds, moves them through the text form, refuses broken texts, and proves a finish changes no stat. |
-| `build.js` | Inlines `style.css`, `logic.js`, `app.js` and `thumbs.json` into `bolt-on-editor.html`. |
-| `thumbs.json` | One 200 px JPEG per item as a data URI, made by `make_thumbs.py`. |
-| `make_thumbs.py` | Compresses `../bolt-on-models/out/thumbs/*.png` into `thumbs.json`. |
+| `build.js` | Inlines `style.css`, `logic.js`, `app.js` and the part pictures into `bolt-on-editor.html`. |
+| `icons.js` | Reads `assets/models/icons/parts.png` and `index.json` and writes the sheet into a page. Node only, so it is not shipped. |
+| `test-icons.js` | Checks the picture sheet: a rectangle for all 59 parts, no two the same, under 200 KB, the same bytes on a rebuild, and a picture in every part row of both pages. |
 | `index.html` | The source page. It also carries a copy of the catalogue, because a browser cannot read a local JSON file from `file://`. |
 | `catalogue.json` | The catalogue, copied from `main.lua`. This is the file to edit. |
 | `embed.js` | Copies `catalogue.json` into `index.html`. Run it after every catalogue change. |
 | `logic.js` | The stat maths. Same rules as the mod: percent effects add to stock 100, zoom and pen are absolute, a stance adds the conditional effects. |
-| `app.js` | Page wiring: mounts, pickers, compare column, sheet, storage, export. |
-| `style.css` | Dark theme, readable at 360 px, visible focus rings. |
+| `app.js` | Page wiring: mounts, pickers, part pictures, the selected part card, the slide-over parts sheet, compare column, sheet, storage, export. |
+| `style.css` | Dark theme, readable at 360 px, visible focus rings. The desktop layout above 1200 px wide; at 1200 px and below the parts move into a slide-over sheet with two rows of slot tabs and 40 px buttons. |
 | `verify.js` | Checks the catalogue against `main.lua` and the page. |
 | `test-logic.js` | Checks the maths against the mod's shipped example. |
 
 ## Checks
 
 ```bash
-node embed.js         # after a catalogue change
-py -3 make_thumbs.py  # after new model thumbnails
+node embed.js                    # after a catalogue change
+node ../bolt-on-models/build_icons.js  # after a model change: redraws the pictures
 node build.js         # rebuild bolt-on-editor.html
 node build-3d.js      # rebuild bolt-on-3d.html with the models
 cargo test --test bolt_on the_gui_catalogue_matches_the_mod
-node verify.js        # 47 items, prices, effects, tags, conflicts, no network
-node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 149 cases
+node verify.js        # 59 items, prices, effects, tags, conflicts, no network
+node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 192 cases
 node test-builds.js   # save, load, rename, delete, text round trip, 16 broken texts refused
-node test-viewer.js   # 47 models, 14,888 triangles; 3 rifles, 5,844 triangles, 291 KB
+node test-viewer.js   # 59 models, 16,016 triangles; 3 rifles, 5,844 triangles, 291 KB
+node test-icons.js    # 59 rectangles, no two shared, under 200 KB, same bytes on a rebuild
 ```
 
 `verify.js` reads `main.lua` at the repo root and compares every `add(...)` call

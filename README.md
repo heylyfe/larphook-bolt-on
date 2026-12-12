@@ -2,7 +2,7 @@
 
 A gun-attachments mod for LarpCity, made for the LarpHook loader.
 
-It adds 47 parts in 9 slots: muzzle, barrel, optic, underbarrel, magazine,
+It adds 59 parts in 9 slots: muzzle, barrel, optic, underbarrel, magazine,
 stock, ammo, charm and paint. Each part changes the gun's stats and gives
 something back. The mod writes its plan, one line per part and the net change
 against the stock gun into the LarpHook log.
@@ -20,7 +20,7 @@ Neither the prompt nor the sound can be seen or heard until the game gives the
 loader a draw hook and an audio hook. Both backends record the call and do
 nothing else today, and the mod never pretends to draw or play.
 
-The package ships a model for every item, 47 files in `assets/models/`, named
+The package ships a model for every item, 59 files in `assets/models/`, named
 after the item id. `assets/models/index.json` lists each id and its file. The
 mod reads the index and every model at start through `Larp.Assets`, then logs
 one line: how many models, the total bytes and any that failed. Nothing draws
@@ -63,8 +63,8 @@ load.
    Without the CLI, unzip the file into
    `Larp\mods\LarpHook\packages\larp.bolt-on`.
 4. Start the game with `run --execute`. The log shows
-   `catalogue 47 items in 9 slots` and one line such as
-   `model assets: 47 models, 1011172 bytes, 0 failed`.
+   `catalogue 59 items in 9 slots` and one line such as
+   `model assets: 59 models, 1102716 bytes, 0 failed`.
 5. To remove it, delete the `larp.bolt-on` folder. It changes no save file.
 
 The package holds `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
@@ -78,9 +78,11 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
 ### The attachment screen
 
 1. Open `tools/bolt-on-gui/bolt-on-3d.html` in a browser. It is one file of
-   1,952,115 bytes and needs no server.
+   2,163,066 bytes and needs no server. It opens straight from disk.
 2. The gun sits in the middle. Click the plus sign on a mount, pick a part and
-   the part appears on the gun. Drag to turn, scroll to zoom.
+   the part appears on the gun. Every part in the list shows a small picture of
+   itself beside its name, and the picture of the part you picked sits in the
+   left panel. Drag to turn, scroll to zoom.
 3. The small switch over the gun picks the stand-in rifle: carbine, rifle or
    marksman. Every fitted part re-seats on the rifle you pick.
 4. Hover or focus a part to see its gain and loss beside the current values in
@@ -97,9 +99,22 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
    `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
    finish on each part in a `[finishes]` table, which the mod ignores.
 
-`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 173,965 bytes,
+`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 259,541 bytes,
 with no 3D view. It fits every part from the slot list and keeps the same sheet,
 compare button and export.
+
+Both pages work on a tablet and in a small window. Above 1200 pixels wide the
+screen is the desktop one: the gun, the parts under it and the sheet on the
+right. At 1200 pixels and below the parts move into a slide-over sheet that a
+**Parts** button opens and a tap on the dimmed screen closes, the slot tabs sit
+in two rows, the saved builds and the finish controls stack, and every button is
+at least 40 pixels tall. Nothing needs a hover.
+
+The pictures are made at build time from the part models themselves:
+`tools/bolt-on-models/build_icons.js` draws each of the 59 parts in a plain
+three-quarter view into one sheet, `assets/models/icons/parts.png`, 111,972 bytes
+for all 59, with `assets/models/icons/index.json` giving each part its rectangle.
+The bytes are the same on every run.
 
 After a catalogue change, run `node tools/bolt-on-gui/embed.js`, then
 `node tools/bolt-on-gui/build.js` and `node tools/bolt-on-gui/build-3d.js`.
@@ -172,13 +187,19 @@ the generator can be regenerated without a sound editor.
    "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/build_models.py
    ```
 
-3. Make the small pictures and rebuild the page:
+3. Redraw the small pictures and rebuild the pages. The pictures are made in
+   code from the models, so no Blender pass and no image file is involved:
 
    ```text
-   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/make_thumbs.py
-   py -3 tools/bolt-on-gui/make_thumbs.py
+   node tools/bolt-on-models/build_icons.js
+   node tools/bolt-on-gui/test-icons.js
    node tools/bolt-on-gui/build.js
+   node tools/bolt-on-gui/build-3d.js
    ```
+
+   `build_icons.js` writes `assets/models/icons/parts.png` and
+   `assets/models/icons/index.json`. The bytes are the same on every run, so a
+   rebuild with no model change leaves the sheet alone.
 
 The models are primitives on proxy guns. This repository has no real gun
 meshes, so the fit is geometric only.
@@ -219,16 +240,19 @@ node tools/bolt-on-gui/verify.js
 node tools/bolt-on-gui/test-logic.js
 node tools/bolt-on-gui/test-builds.js
 node tools/bolt-on-gui/test-viewer.js
+node tools/bolt-on-gui/test-icons.js
 ```
 
 The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
-compares all 47 items against the mod, the editor's catalogue and the model
+compares all 59 items against the mod, the editor's catalogue and the model
 index, checks the fit rules both ways for 54 family and slot pairs, checks both
-conflicts, and fits every part on the shipped rifle one at a time: 1,639
+conflicts, and fits every part on the shipped rifle one at a time: 2,040
 comparisons, and no part that only one side knows. `test-logic.js` also proves
-that the compare numbers equal the numbers after fitting the part (149 cases),
-and `test-viewer.js` parses all 47 `.glb` models and the three rifles, and
+that the compare numbers equal the numbers after fitting the part (192 cases),
+and `test-viewer.js` parses all 59 `.glb` models and the three rifles, and
 checks every mount on every rifle. `test-builds.js` saves, loads, renames and
 deletes builds, moves them through the text form, refuses 16 broken texts with
 the saved list unchanged, and proves that a finish changes no stat, price or
-rule.
+rule. `test-icons.js` checks the picture sheet: all 59 parts have a rectangle,
+no two share one, the sheet stays under 200 KB, a rebuild gives the same bytes,
+and both built pages carry the sheet and draw a picture in every part row.
