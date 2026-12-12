@@ -37,6 +37,7 @@ load.
 | `mod.toml` | The manifest the loader reads |
 | `config.toml` | The shipped rifle loadout |
 | `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
+| `assets/models/guns/` | Three stand-in rifles and their mount table, drawn by the attachment screen |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
 | `docs/SOUNDS.md` | Every muzzle and barrel part, the sound it picks and why |
@@ -44,7 +45,7 @@ load.
 | `CHANGELOG.md` | What changed in each version |
 | `assets/sounds/` | Twelve shot sounds and `index.json`, made by `tools/make_sounds.py`; `BoltOn.fire` asks the loader for one |
 | `tools/bolt-on-gui` | The attachment screen: one 3D page and one plain page |
-| `tools/bolt-on-models` | The Blender builder, the models and the renders |
+| `tools/bolt-on-models` | The Blender builder for the parts, the rifle builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
 
 ## Install
@@ -77,23 +78,31 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
 ### The attachment screen
 
 1. Open `tools/bolt-on-gui/bolt-on-3d.html` in a browser. It is one file of
-   1,554,318 bytes and needs no server.
+   1,952,115 bytes and needs no server.
 2. The gun sits in the middle. Click the plus sign on a mount, pick a part and
    the part appears on the gun. Drag to turn, scroll to zoom.
-3. Hover or focus a part to see its gain and loss beside the current values in
+3. The small switch over the gun picks the stand-in rifle: carbine, rifle or
+   marksman. Every fitted part re-seats on the rifle you pick.
+4. Hover or focus a part to see its gain and loss beside the current values in
    the sheet. A part is bought on its own: no bundles, nothing locked.
-4. Press **Export config.toml** and put the file at
+5. Press **Export config.toml** and put the file at
    `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`.
 
-`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 171,655 bytes,
+`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 173,965 bytes,
 with no 3D view. It fits every part from the slot list and keeps the same sheet,
 compare button and export.
 
 After a catalogue change, run `node tools/bolt-on-gui/embed.js`, then
 `node tools/bolt-on-gui/build.js` and `node tools/bolt-on-gui/build-3d.js`.
 
-The part models are the real `.glb` files from `assets/models/`, drawn on a
-stand-in gun: the repo still has no real gun meshes.
+The part models are the real `.glb` files from `assets/models/`. The three
+rifles are our own stand-in models in `assets/models/guns/`, built by
+`tools/bolt-on-models/build_guns.py` in plain Python: a short carbine, a
+standard rifle and a long marksman rifle. Each has a stock, a pistol grip, a
+magazine well, a handguard with a top rail, a barrel, a muzzle thread and a
+receiver with an ejection port. `assets/models/guns/index.json` gives the mount
+offset and rotation for all nine slots on each rifle. The repo still has no real
+gun meshes, so the fit stays geometric.
 
 ### The prices
 
@@ -208,4 +217,5 @@ index, checks the fit rules both ways for 54 family and slot pairs, checks both
 conflicts, and fits every part on the shipped rifle one at a time: 1,639
 comparisons, and no part that only one side knows. `test-logic.js` also proves
 that the compare numbers equal the numbers after fitting the part (149 cases),
-and `test-viewer.js` parses all 47 `.glb` models.
+and `test-viewer.js` parses all 47 `.glb` models and the three rifles, and
+checks every mount on every rifle.
