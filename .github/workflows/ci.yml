@@ -48,5 +48,7 @@ jobs:
         run: node tools/bolt-on-gui/test-touch.js
       - name: Shot sounds
         run: node tools/bolt-on-gui/test-sounds.js
+      - name: Shot sound shape
+        run: node tools/bolt-on-gui/test-sound-bands.js
       - name: Share code
         run: node tools/bolt-on-gui/test-share.js
