@@ -34,6 +34,30 @@ html = html.replace(
       <div id="mounts" class="mounts"></div>
       <p class="view-fallback" id="view-fallback" hidden></p>
     </div>
+    <section class="builds" aria-labelledby="builds-title">
+      <div class="builds-head">
+        <h3 id="builds-title">Saved builds</h3>
+        <span id="builds-count" class="builds-count">0 saved</span>
+      </div>
+      <div class="builds-save">
+        <label class="field">
+          <span>Name</span>
+          <input id="build-name" type="text" maxlength="40" placeholder="Quiet rifle" autocomplete="off">
+        </label>
+        <button id="build-save" class="small" type="button">Save build</button>
+      </div>
+      <ul id="build-list" class="build-list"></ul>
+      <p id="build-status" class="status" role="status"></p>
+      <details class="export-box">
+        <summary>Move builds to another browser</summary>
+        <p class="hint">Press Copy build list, then paste the text into this box in the other browser and press Read in. A broken text is refused and nothing is lost.</p>
+        <textarea id="build-text" rows="6" spellcheck="false"></textarea>
+        <div class="actions">
+          <button id="build-copy" class="ghost small" type="button">Copy build list</button>
+          <button id="build-read" class="small" type="button">Read in</button>
+        </div>
+      </details>
+    </section>
     <!-- VIEW:END -->`,
 );
 
@@ -92,9 +116,10 @@ html = html.replace(
 
 // The viewer must load before app.js, which asks for window.BoltOnViewer at once.
 html = html.replace(
-  '<script src="logic.js"></script>',
+  '<script src="logic.js"></script>\n<script src="finishes.js"></script>\n<script src="builds.js"></script>',
   () =>
-    `<script>\n${read("logic.js")}\n</script>\n<script>\n${read("viewer.js")}\n</script>`,
+    `<script>\n${read("logic.js")}\n</script>\n<script>\n${read("finishes.js")}\n</script>\n` +
+    `<script>\n${read("builds.js")}\n</script>\n<script>\n${read("viewer.js")}\n</script>`,
 );
 html = html.replace(
   '<script src="app.js"></script>',

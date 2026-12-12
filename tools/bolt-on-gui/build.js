@@ -17,7 +17,7 @@ html = html.replace(
   `<style>\n${style}\n</style>`,
 );
 
-for (const name of ["logic.js", "app.js"]) {
+for (const name of ["logic.js", "finishes.js", "builds.js", "app.js"]) {
   const code = read(name);
   const tag = `<script src="${name}"></script>`;
   if (!html.includes(tag)) {
