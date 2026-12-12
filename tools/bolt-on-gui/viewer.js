@@ -528,12 +528,14 @@
     "varying vec3 vNormal;",
     "varying vec3 vColor;",
     "varying vec3 vEye;",
+    "varying vec3 vLocal;",
     "void main() {",
     "  vec4 world = uModel * vec4(aPos, 1.0);",
     "  vec4 eye = uView * world;",
     "  vEye = eye.xyz;",
     "  vNormal = uNormal * aNormal;",
     "  vColor = aColor;",
+    "  vLocal = aPos;",
     "  gl_Position = uProj * eye;",
     "}"
   ].join("\n");
@@ -543,7 +545,11 @@
     "varying vec3 vNormal;",
     "varying vec3 vColor;",
     "varying vec3 vEye;",
+    "varying vec3 vLocal;",
     "uniform vec3 uTint;",
+    "uniform vec3 uFinish;",
+    "uniform float uPattern;",
+    "uniform float uShine;",
     "void main() {",
     "  vec3 n = normalize(vNormal);",
     "  vec3 v = normalize(-vEye);",
@@ -556,9 +562,20 @@
     "  float hemi = 0.5 + 0.5 * n.y;",
     "  float ambient = 0.34 + 0.30 * hemi;",
     "  vec3 halfDir = normalize(keyDir + v);",
-    "  float spec = pow(max(dot(n, halfDir), 0.0), 34.0) * 0.40;",
+    "  float spec = pow(max(dot(n, halfDir), 0.0), 34.0) * 0.40 * uShine;",
     "  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(dot(n, rimDir), 0.0);",
     "  vec3 base = vColor * uTint;",
+    "  if (uPattern > 0.5) {",
+    "    vec3 paint = uFinish;",
+    "    if (uPattern > 2.5) {",
+    "      float grain = sin(vLocal.x * 150.0) * sin(vLocal.y * 170.0 + 1.7) * sin(vLocal.z * 140.0 + 3.1);",
+    "      paint = mix(uFinish * 0.30, uFinish, smoothstep(-0.05, 0.25, grain));",
+    "    } else if (uPattern > 1.5) {",
+    "      float stripe = 0.5 + 0.5 * sin(vLocal.x * 1500.0 + sin(vLocal.y * 70.0) * 2.0);",
+    "      paint = uFinish * (0.82 + 0.26 * stripe);",
+    "    }",
+    "    base = paint * 0.62;",
+    "  }", 
     "  vec3 color = base * (ambient + key * 0.88 + fill + wrap);",
     "  color += vec3(0.58, 0.70, 0.95) * rim * 0.62;",
     "  color += vec3(0.96, 0.98, 1.0) * spec;",
@@ -654,6 +671,11 @@
       throw new Error("viewer: this browser has no WebGL");
     }
 
+    var finishTable = {};
+    (options.finishes || []).forEach(function (finish) {
+      finishTable[finish.id] = finish;
+    });
+
     var index = options.gunIndex || { rifles: [] };
     var rifleList = (index.rifles || []).slice();
     var rifleById = {};
@@ -680,6 +702,7 @@
       paint: options.paint || null,
       tint: null,
       fitted: {},
+      finishes: {},
       models: {},
       guns: {},
       parsed: 0,
@@ -700,7 +723,10 @@
       view: gl.getUniformLocation(modelProgram, "uView"),
       model: gl.getUniformLocation(modelProgram, "uModel"),
       normal: gl.getUniformLocation(modelProgram, "uNormal"),
-      tint: gl.getUniformLocation(modelProgram, "uTint")
+      tint: gl.getUniformLocation(modelProgram, "uTint"),
+      finish: gl.getUniformLocation(modelProgram, "uFinish"),
+      pattern: gl.getUniformLocation(modelProgram, "uPattern"),
+      shine: gl.getUniformLocation(modelProgram, "uShine")
     };
     var backdropPos = gl.getAttribLocation(backdropProgram, "aPos");
     var shadowAttrs = { pos: gl.getAttribLocation(shadowProgram, "aPos") };
@@ -763,7 +789,7 @@
       return mesh.gpu;
     }
 
-    function drawMesh(mesh, modelMatrix, ranges, tint) {
+    function drawMesh(mesh, modelMatrix, ranges, tint, finish) {
       var buffer = upload(mesh);
       gl.useProgram(modelProgram);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer.vertex);
@@ -784,6 +810,10 @@
         mat3Multiply(mat3FromMat4(state.view), mat3FromMat4(modelMatrix))
       );
       gl.uniform3f(modelUniforms.tint, tint[0], tint[1], tint[2]);
+      var paint = finish && finish.color ? finish.color : [1, 1, 1];
+      gl.uniform3f(modelUniforms.finish, paint[0], paint[1], paint[2]);
+      gl.uniform1f(modelUniforms.pattern, finish ? finish.pattern : 0);
+      gl.uniform1f(modelUniforms.shine, finish ? finish.shine : 1);
       if (ranges && ranges.length) {
         ranges.forEach(function (range) {
           gl.drawElements(gl.TRIANGLES, range[1], gl.UNSIGNED_SHORT, range[0] * 2);
@@ -1008,7 +1038,7 @@
         if (!mesh || !matrix) {
           return;
         }
-        drawMesh(mesh, matrix, null, [1, 1, 1]);
+        drawMesh(mesh, matrix, null, [1, 1, 1], finishTable[state.finishes[slot]] || null);
         state.drawn += 1;
       });
     }
@@ -1048,6 +1078,18 @@
       Object.keys(map || {}).forEach(function (slot) {
         if (slot !== "paint" && map[slot] && state.models[map[slot]] && mounts[slot]) {
           state.fitted[slot] = map[slot];
+        }
+      });
+      requestDraw();
+    }
+
+    /// The finish on each fitted part, by slot. A finish is a look only.
+    function setFinishes(map) {
+      state.finishes = {};
+      Object.keys(map || {}).forEach(function (slot) {
+        var finish = finishTable[map[slot]];
+        if (finish && finish.pattern > 0 && state.fitted[slot]) {
+          state.finishes[slot] = map[slot];
         }
       });
       requestDraw();
@@ -1120,6 +1162,7 @@
         triangles: state.triangles,
         parts: state.drawn,
         fitted: Object.keys(state.fitted).length,
+        painted: Object.keys(state.finishes).length,
         distance: state.distance,
         bounds: state.centre
       };
@@ -1207,6 +1250,7 @@
 
     return {
       setParts: setParts,
+      setFinishes: setFinishes,
       setPaint: setPaint,
       setRifle: setRifle,
       project: project,
