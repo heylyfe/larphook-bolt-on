@@ -245,12 +245,23 @@ end
 -- `assets/sounds/index.json` says which part uses which sound. The sandbox has
 -- no JSON decoder, so the index is read once with a pattern, like the model
 -- index. The mapping below is the rule the index describes.
+--
+-- Each case has three variants, listed as `shot.plain.1`, `shot.plain.2` and
+-- `shot.plain.3`. The case is the id without its last dot and number, so the
+-- four ids below are the four cases.
 local SOUND_SUPPRESSED = "shot.suppressed"
 local SOUND_COMPENSATED = "shot.compensated"
 local SOUND_LONG_BARREL = "shot.long-barrel"
 local SOUND_PLAIN = "shot.plain"
 local SOUND_FILES = nil
+local SHOTS = 0
 
+-- Trim the variant number: shot.plain.2 becomes shot.plain.
+local function case_of(id)
+    return (id:gsub("%.%d+$", ""))
+end
+
+-- Case id to the list of its files, in index order.
 local function sound_files()
     if SOUND_FILES ~= nil then
         return SOUND_FILES
@@ -265,7 +276,13 @@ local function sound_files()
         return SOUND_FILES
     end
     for id, file in text:gmatch('"id"%s*:%s*"([^"]+)"%s*,%s*"file"%s*:%s*"([^"]+)"') do
-        SOUND_FILES[id] = "assets/sounds/" .. file
+        local case_id = case_of(id)
+        local list = SOUND_FILES[case_id]
+        if list == nil then
+            list = {}
+            SOUND_FILES[case_id] = list
+        end
+        list[#list + 1] = "assets/sounds/" .. file
     end
     return SOUND_FILES
 end
@@ -293,18 +310,29 @@ local function shot_sound_id(loadout)
 end
 
 -- The sound id and its package file for a loadout, for a test or a log line.
-function BoltOn.shot_sound(loadout)
+-- `variant` picks one of the three files of the case and wraps around; with no
+-- variant it gives the first file. A case the index does not list gives
+-- `id, nil`, and the caller stays quiet.
+function BoltOn.shot_sound(loadout, variant)
     local id = shot_sound_id(loadout)
-    return id, sound_files()[id]
+    local files = sound_files()[id]
+    if files == nil or #files == 0 then
+        return id, nil
+    end
+    local index = math.floor(tonumber(variant) or 1)
+    index = ((index - 1) % #files) + 1
+    return id, files[index]
 end
 
--- A shot fired with this loadout. The loader records the request; it plays
--- nothing until the game gives it an audio hook. A missing permission, a
--- refused call or a sound the index does not list is not an error: the mod
--- stays quiet and the shot still counts. The mod never raises the master
--- volume; the player owns it.
+-- A shot fired with this loadout. Each shot asks for the next variant of its
+-- case, so repeated fire does not sound identical. The loader records the
+-- request; it plays nothing until the game gives it an audio hook. A missing
+-- permission, a refused call or a sound the index does not list is not an
+-- error: the mod stays quiet and the shot still counts. The mod never raises
+-- the master volume; the player owns it.
 function BoltOn.fire(loadout)
-    local id, file = BoltOn.shot_sound(loadout)
+    SHOTS = SHOTS + 1
+    local id, file = BoltOn.shot_sound(loadout, SHOTS)
     if file == nil then
         return nil, "NOT_FOUND: assets/sounds/index.json has no " .. id
     end
