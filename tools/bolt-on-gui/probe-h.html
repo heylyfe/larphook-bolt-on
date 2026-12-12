@@ -1,0 +1,44 @@
+<!DOCTYPE html><html><head><meta charset=utf-8></head><body>            <p class="part-card-name" id="part-card-name"></p>
+            <p class="part-card-line" id="part-card-line"></p>
+            <p class="part-card-desc" id="part-card-desc"></p>
+          </div>
+        </div>
+        <button id="parts-toggle" class="parts-toggle" type="button" aria-controls="parts-panel" aria-expanded="false">Parts</button>
+        <div class="zoom">
+          <button id="zoom-in" class="ghost small" type="button" aria-label="Zoom in">+</button>
+          <button id="zoom-out" class="ghost small" type="button" aria-label="Zoom out">&minus;</button>
+        </div>
+      </div>
+    </div>
+    <p id="view-note" class="hint">Click a plus sign on the gun to fit a part. Drag to turn, scroll to zoom.</p>
+
+    <!-- VIEW:START -->
+    <div id="view" class="view">
+      <p class="view-fallback" id="view-fallback">
+        This is the plain one-file editor. The gun with the 3D parts is in
+        <code>bolt-on-3d.html</code>. Every part still fits from the list below.
+      </p>
+    </div>
+    <!-- VIEW:END -->
+
+    <div class="legend">
+      <span><i class="swatch fitted"></i> fitted</span>
+      <span><i class="swatch empty"></i> empty mount</span>
+      <span>Prices are the mod's own.</span>
+    </div>
+    <div id="status" class="status" role="status"></div>
+  </section>
+
+  <div id="parts-scrim" class="parts-scrim" hidden></div>
+
+  <section id="parts-panel" class="parts" aria-labelledby="parts-title">
+    <div class="parts-head">
+      <h2 id="parts-title">Mounts</h2>
+      <button id="parts-close" class="parts-close ghost small" type="button">Close</button>
+    </div>
+    <p class="hint">Buy any part on its own. No bundles, nothing locked. A mount left on stock changes nothing.</p>
+    <div class="finish-bar">
+      <p class="hint">A finish is a look. It changes no stat, price or rule.</p>
+      <div class="finish-actions">
+        <label class="field">
+          <span>Finish for all</span></body></html>

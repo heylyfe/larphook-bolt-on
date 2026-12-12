@@ -5,6 +5,46 @@ version here matches `mod.toml`.
 
 ## Unreleased
 
+- The attachment screen works under a finger. One finger drags to turn the gun,
+  two fingers pinch to zoom by the ratio they move, and a tap is a tap: a wobble
+  of up to 8 px turns nothing and counts as a tap, so the page can tell the two
+  apart. The canvas takes the whole gesture, so the page never scrolls under a
+  finger, and the mouse keeps its old drag and wheel. A tap on a mount opens that
+  mount, and a tap on a part row fits the part; a mouse click on a row still
+  previews it.
+- The screen folds for a tablet held upright and for a phone. Below 900 px the
+  gun keeps the top of the screen and the nine mounts become a strip along the
+  foot of the screen, which scrolls sideways inside itself; the part list is a
+  drawer that slides up from the bottom with a Close button. No text is smaller
+  than the desktop page, and no page has a sideways scroll at 1024×768,
+  820×1180 or 390×844. The camera measures every corner of the gun and its
+  parts where the perspective puts it, so a wide short view no longer crops the
+  barrel.
+- `test-touch.js` sends real touch events to a headless Chrome with a touch
+  screen: drag, pinch, a tap that must not turn the gun, a tap on a mount, a tap
+  on a part row, a drag that must not scroll, and the drawer. It opens the page
+  at 1024×768, 820×1180 and 390×844, checks every size for a sideways scroll and
+  a reachable gun, mount strip and part list, and writes a picture per size to
+  `shots/sizes/`. `test-load.js` gained two checks for the wide layout. CI runs
+  both.
+- The attachment screen opens much faster. Each model is stored as a packed
+  block of its own and the browser unpacks a block when it is first needed, so
+  the page is 693,459 bytes instead of 2,166,146 with no library and no second
+  file. The layout and the part list are drawn before any model, the gun follows
+  with a small "Drawing the gun…" line that removes itself, and only the rifle
+  on screen is decoded: the other two wait for the rifle switch, and a part is
+  decoded when it is fitted. The picture sheet goes in on an idle moment after
+  the gun. At 4× slower processor the list is on screen in 99 ms instead of
+  417 ms and the screen is usable in 278 ms instead of 420 ms; at 8×, 232 ms
+  instead of 740 ms and 423 ms instead of 748 ms. `docs/LOADING.md` has the
+  method and every number.
+- `measure-load.js`, `load-probe.js` and `cdp.js` time a page from opening the
+  file to a usable screen in a headless Chrome, with the processor slowed down.
+- `test-load.js` opens the real page from `file://` in a headless Chrome and
+  checks that one rifle is decoded for the first screen, that the rifle switch
+  decodes the next one, that a fitted part is decoded when it fits, and that the
+  rows show their picture. It skips with exit 0 when there is no Chrome, and CI
+  runs it.
 - The player guide: `tools/bolt-on-gui/guide.html`, built by `build-guide.js`
   from `guide.src.html`. It says what Bolt-On is and that it is not usable in
   the game yet, how to open the screen, the nine mounts, how prices work, how to

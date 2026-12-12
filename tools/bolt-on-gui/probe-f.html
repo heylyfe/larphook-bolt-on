@@ -1,0 +1,88 @@
+<!DOCTYPE html><html><head><meta charset=utf-8></head><body>          <select id="finish-all-pick"></select>
+        </label>
+        <button id="finish-all" class="ghost small" type="button">Same finish on all</button>
+        <button id="finish-reset" class="ghost small" type="button">Reset finishes</button>
+      </div>
+    </div>
+    <div id="slots" class="slots"></div>
+  </section>
+
+  <section id="sheet" class="sheet" aria-labelledby="sheet-title" aria-live="polite">
+    <div class="sheet-head">
+      <h2 id="sheet-title">Sheet</h2>
+      <span id="price" class="price">0</span>
+    </div>
+    <p class="hint">Build price. The gun itself is free; the parts are not.</p>
+
+    <p id="conflict" class="conflict" hidden></p>
+
+    <div id="compare-bar" class="compare-bar" hidden>
+      <p><span class="label">If fitted</span> <b id="compare-name"></b> <span id="compare-price" class="price small"></span></p>
+      <div class="compare-actions">
+        <button id="compare-fit" class="small" type="button">Fit it</button>
+        <button id="compare-clear" class="ghost small" type="button">Clear</button>
+      </div>
+    </div>
+
+    <table class="stats">
+      <caption class="sr">Stats against the stock gun. Percent fields start at 100.</caption>
+      <thead>
+        <tr>
+          <th scope="col">Stat</th>
+          <th scope="col" class="num">Value</th>
+          <th scope="col" class="num">Change</th>
+          <th scope="col" class="num" id="compare-head" hidden>If fitted</th>
+        </tr>
+      </thead>
+      <tbody id="stats"></tbody>
+    </table>
+
+    <h3>Change per part</h3>
+    <pre id="changes" class="log">No part fitted.</pre>
+
+    <p id="net" class="log net">net vs stock: none</p>
+
+    <div class="actions">
+      <button id="export" type="button">Export config.toml</button>
+      <button id="copy" type="button" class="ghost">Copy summary</button>
+      <button id="reset" type="button" class="ghost">Reset</button>
+    </div>
+
+    <details id="export-box" class="export-box" hidden>
+      <summary>config.toml</summary>
+      <textarea id="export-text" rows="12" spellcheck="false" readonly></textarea>
+    </details>
+  </section>
+
+  <aside id="picker" class="picker" role="dialog" aria-labelledby="picker-title" hidden>
+    <div class="picker-head">
+      <h2 id="picker-title">Muzzle</h2>
+      <button id="picker-close" class="ghost small" type="button" aria-label="Close the part list">&times;</button>
+    </div>
+    <p class="hint">Buy any part on its own. Focus or hover one to see the gain and the loss beside the current values.</p>
+    <ul id="picker-list" class="picker-list"></ul>
+  </aside>
+</main>
+
+<footer class="foot">
+  <p>This screen writes the mod's <code>config.toml</code>. It does not touch the game, and it cannot play the shot sounds yet: LarpHook has no audio API with a real backend.</p>
+  <p>Numbers come from <code>main.lua</code> and the part models from <code>assets/models/</code>. Edit <code>catalogue.json</code>, then run <code>node embed.js &amp;&amp; node build.js &amp;&amp; node build-3d.js</code>.</p>
+</footer>
+
+<!-- CATALOGUE:START -->
+
+<!-- CATALOGUE:END -->
+
+<!-- ICONS:START -->
+
+<!-- ICONS:END -->
+
+<!-- STARTERS:START -->
+
+<!-- STARTERS:END -->
+
+
+
+
+
+</body></html>

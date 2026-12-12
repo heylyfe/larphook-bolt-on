@@ -707,7 +707,8 @@
       guns: {},
       parsed: 0,
       parsedRifles: 0,
-      drawn: 0
+      drawn: 0,
+      taps: 0
     };
 
     var modelProgram = makeProgram(gl, MODEL_VERTEX, MODEL_FRAGMENT);
@@ -945,19 +946,40 @@
         (bounds.min[1] + bounds.max[1]) / 2,
         0
       ];
-      var halfLength =
-        ((bounds.max[0] - bounds.min[0]) / 2) * Math.abs(Math.cos(state.yaw)) +
-        ((bounds.max[2] - bounds.min[2]) / 2) * Math.abs(Math.sin(state.yaw));
-      var halfHeight =
-        (bounds.max[1] - bounds.min[1]) / 2 +
-        (bounds.max[0] - bounds.min[0]) / 2 * Math.sin(state.pitch) * 0.75;
       var aspect = state.cssWidth / Math.max(1, state.cssHeight);
       var fov = (38 * Math.PI) / 180;
-      var horizontal = 2 * Math.atan(Math.tan(fov / 2) * aspect);
-      var fitWidth = (halfLength * 1.06) / Math.tan(horizontal / 2);
-      var fitHeight = (halfHeight * 1.08) / Math.tan(fov / 2);
-      var distance = Math.max(fitHeight, fitWidth, 0.4) * state.zoomLevel;
+      var tanV = Math.tan(fov / 2);
+      var tanH = tanV * aspect;
       var cos = Math.cos(state.pitch);
+
+      // The distance that puts every corner of the gun and its parts inside the
+      // glass, at any shape of view. A wide, short view fits by width and a tall
+      // one by height, and a corner nearer the eye needs more room than one far
+      // away, so each corner is measured where the perspective puts it.
+      var right = [Math.cos(state.yaw), 0, -Math.sin(state.yaw)];
+      var fwd = [-Math.sin(state.yaw) * cos, -Math.sin(state.pitch), -Math.cos(state.yaw) * cos];
+      var up = [
+        right[1] * fwd[2] - right[2] * fwd[1],
+        right[2] * fwd[0] - right[0] * fwd[2],
+        right[0] * fwd[1] - right[1] * fwd[0]
+      ];
+      var distance = 0.4;
+      for (var corner = 0; corner < 8; corner++) {
+        var offset = [
+          (corner & 1 ? bounds.max[0] : bounds.min[0]) - centre[0],
+          (corner & 2 ? bounds.max[1] : bounds.min[1]) - centre[1],
+          (corner & 4 ? bounds.max[2] : bounds.min[2]) - 0
+        ];
+        var along = offset[0] * right[0] + offset[1] * right[1] + offset[2] * right[2];
+        var sideways = offset[0] * up[0] + offset[1] * up[1] + offset[2] * up[2];
+        var toward = offset[0] * fwd[0] + offset[1] * fwd[1] + offset[2] * fwd[2];
+        distance = Math.max(
+          distance,
+          Math.abs(along) / tanH - toward,
+          Math.abs(sideways) / tanV - toward
+        );
+      }
+      distance = distance * 1.06 * state.zoomLevel;
       var eye = [
         centre[0] + Math.sin(state.yaw) * cos * distance,
         centre[1] + Math.sin(state.pitch) * distance,
@@ -1188,6 +1210,10 @@
         fitted: Object.keys(state.fitted).length,
         painted: Object.keys(state.finishes).length,
         distance: state.distance,
+        yaw: state.yaw,
+        pitch: state.pitch,
+        zoomLevel: state.zoomLevel,
+        taps: state.taps,
         bounds: state.centre
       };
     }
@@ -1308,32 +1334,121 @@
       return next();
     }
 
-    // ---- Input: drag to orbit, wheel to zoom.
+    // ---- Input: one finger or the mouse turns the gun, two fingers pinch to
+    // zoom, and a short tap is not a turn. The canvas takes the whole gesture
+    // (touch-action: none in the stylesheet), so the page under it never
+    // scrolls, and a little wobble during a tap moves nothing.
 
+    var TAP_SLOP = 8; // pixels of travel that still count as a tap
+    var TAP_MS = 700;
+    var pointers = {};
+    var pinch = null;
     var drag = null;
+    var tap = null;
+
+    function pointerCount() {
+      return Object.keys(pointers).length;
+    }
+
+    function spread() {
+      var keys = Object.keys(pointers);
+      var a = pointers[keys[0]];
+      var b = pointers[keys[1]];
+      return {
+        distance: Math.sqrt(
+          (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+        )
+      };
+    }
+
     canvas.addEventListener("pointerdown", function (event) {
-      if (event.button !== 0) {
+      if (event.pointerType === "mouse" && event.button !== 0) {
         return;
       }
-      drag = { x: event.clientX, y: event.clientY };
+      pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
       if (canvas.setPointerCapture) {
-        canvas.setPointerCapture(event.pointerId);
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch (error) {
+          // A capture that fails only costs a move outside the canvas.
+        }
+      }
+      if (pointerCount() === 1) {
+        drag = { x: event.clientX, y: event.clientY, moved: 0 };
+        tap = { at: Date.now(), x: event.clientX, y: event.clientY };
+      } else if (pointerCount() === 2) {
+        pinch = spread();
+        drag = null;
+        tap = null;
       }
       canvas.classList.add("dragging");
     });
+
     canvas.addEventListener("pointermove", function (event) {
+      if (!pointers[event.pointerId]) {
+        return;
+      }
+      pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
+
+      if (pinch && pointerCount() >= 2) {
+        var now = spread();
+        if (Math.abs(now.distance - pinch.distance) > 1) {
+          // Fingers apart zooms in, by the same ratio the fingers moved.
+          state.zoomLevel = Math.max(
+            0.55,
+            Math.min(2.4, state.zoomLevel * (pinch.distance / now.distance))
+          );
+          requestDraw();
+          pinch = now;
+        }
+        return;
+      }
+
       if (!drag) {
         return;
       }
-      orbit(event.clientX - drag.x, event.clientY - drag.y);
-      drag = { x: event.clientX, y: event.clientY };
+      drag.moved +=
+        Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
+      if (drag.moved > TAP_SLOP) {
+        tap = null;
+        orbit(event.clientX - drag.x, event.clientY - drag.y);
+      }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
     });
-    function stopDrag() {
-      drag = null;
-      canvas.classList.remove("dragging");
+
+    function endPointer(event) {
+      if (!pointers[event.pointerId]) {
+        return;
+      }
+      delete pointers[event.pointerId];
+
+      if (pinch) {
+        pinch = null;
+        tap = null;
+        drag = null;
+        if (pointerCount() === 1) {
+          // One finger stays down: it keeps turning without a jump.
+          var only = pointers[Object.keys(pointers)[0]];
+          drag = { x: only.x, y: only.y, moved: TAP_SLOP + 1 };
+        }
+      }
+
+      if (pointerCount() === 0) {
+        var wasTap = Boolean(tap) && Date.now() - tap.at < TAP_MS;
+        drag = null;
+        tap = null;
+        canvas.classList.remove("dragging");
+        if (wasTap) {
+          state.taps += 1;
+          canvas.dispatchEvent(
+            new CustomEvent("viewertap", { bubbles: true, detail: { source: "canvas" } })
+          );
+        }
+      }
     }
-    canvas.addEventListener("pointerup", stopDrag);
-    canvas.addEventListener("pointercancel", stopDrag);
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
     canvas.addEventListener(
       "wheel",
       function (event) {

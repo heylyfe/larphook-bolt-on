@@ -46,6 +46,16 @@
   var preview = null;
   var selectedPart = null;
   var pickerSlot = null;
+  // What touched the page last. A tap on a part row fits it; a mouse click
+  // keeps previewing it, as before.
+  var lastPointerType = "mouse";
+  document.addEventListener(
+    "pointerdown",
+    function (event) {
+      lastPointerType = event.pointerType || "mouse";
+    },
+    true
+  );
   var view = { canvas: null, viewer: null, mounts: null };
 
   var els = {
@@ -683,7 +693,9 @@
     }
     // On a tablet the mounts are a row of tabs under the gun, not markers on
     // it, so every one of them shows and nothing depends on the view angle.
-    var asTabs = window.getComputedStyle(view.mounts).position === "static";
+    // A finger layout makes the strip a bar along the foot of the screen, so
+    // any position but the desktop overlay counts as tabs.
+    var asTabs = window.getComputedStyle(view.mounts).position !== "absolute";
     Array.prototype.forEach.call(view.mounts.children, function (button) {
       var slot = button.getAttribute("data-slot");
       var item = mod.byId[state.items[slot]];
@@ -1148,6 +1160,13 @@
         setPreview(id);
       });
       main.addEventListener("click", function () {
+        // A finger has no hover and no second click: a tap on the row fits the
+        // part. The mouse keeps its preview click and its Fit button.
+        if (lastPointerType !== "mouse") {
+          fit(id);
+          closePicker();
+          return;
+        }
         setPreview(id);
       });
     }

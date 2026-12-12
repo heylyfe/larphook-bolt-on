@@ -78,7 +78,10 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
 ### The attachment screen
 
 1. Open `tools/bolt-on-gui/bolt-on-3d.html` in a browser. It is one file of
-   2,166,146 bytes and needs no server. It opens straight from disk.
+   693,459 bytes and needs no server. It opens straight from disk. The layout
+   and the part list are there at once and a small line says the gun is being
+   drawn; the gun follows, and the other rifles and the part pictures are read
+   when they are first needed. `docs/LOADING.md` has the numbers.
 2. The gun sits in the middle. Click the plus sign on a mount, pick a part and
    the part appears on the gun. Every part in the list shows a small picture of
    itself beside its name, and the picture of the part you picked sits in the
@@ -99,7 +102,7 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
    `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
    finish on each part in a `[finishes]` table, which the mod ignores.
 
-`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 262,621 bytes,
+`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 268,053 bytes,
 with no 3D view. It fits every part from the slot list and keeps the same sheet,
 compare button and export.
 
@@ -254,6 +257,7 @@ node tools/bolt-on-gui/test-builds.js
 node tools/bolt-on-gui/test-viewer.js
 node tools/bolt-on-gui/test-icons.js
 node tools/bolt-on-gui/test-guide.js
+node tools/bolt-on-gui/test-touch.js
 ```
 
 The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
@@ -271,4 +275,10 @@ no two share one, the sheet stays under 200 KB, a rebuild gives the same bytes,
 and both built pages carry the sheet and draw a picture in every part row.
 `test-guide.js` builds nothing: it reads `guide.html` and checks the size budget,
 the absent external links, every part's row, the stamp against `mod.toml` and
-the three gallery pictures.
+the three gallery pictures. `test-touch.js` puts a touch screen on a headless
+Chrome and works the page with a finger: one finger turns the gun, two fingers
+pinch to zoom, a tap is a tap and not a turn, a tap on a mount opens it, a tap on
+a part row fits it, and a drag on the gun scrolls nothing. It also opens the page
+at 1024×768, 820×1180 and 390×844 and checks that nothing goes sideways and that
+the gun, the mount strip and the part list are all reachable, then writes one
+picture per size to `shots/sizes/`. It skips with exit 0 when there is no Chrome.

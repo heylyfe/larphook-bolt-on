@@ -48,6 +48,17 @@ const SCRIPT = `
     location.protocol
   );
 
+  // The wide screen: the parts stay a column, and nothing goes sideways.
+  check(
+    "the wide page does not scroll sideways",
+    document.documentElement.scrollWidth <= window.innerWidth + 1,
+    document.documentElement.scrollWidth + " of " + window.innerWidth
+  );
+  check(
+    "the part list is a column beside the gun on a wide screen",
+    window.getComputedStyle(document.getElementById("parts-panel")).position === "static"
+  );
+
   // The rifle switch, with a rifle that has not been decoded yet.
   var marksman = document.querySelector('.rifle[data-rifle="marksman"]');
   check("the rifle switch is there", marksman);

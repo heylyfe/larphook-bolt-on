@@ -219,7 +219,8 @@ button.small { padding: 6px 10px; font-size: 13px; }
   background: radial-gradient(120% 90% at 50% 18%, #1c2731 0%, #0b0f12 72%);
   overflow: hidden;
 }
-.view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.view { overscroll-behavior: contain; }
+.view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
 .view canvas:active { cursor: grabbing; }
 .view-fallback { margin: 0; padding: 26px; color: var(--muted); font-size: 13px; max-width: 48ch; }
 .view-fallback code { color: var(--text); }
@@ -323,7 +324,7 @@ td.compare .change { font-size: 12px; }
 .pick-fit { background: var(--accent); color: #04120a; padding: 8px 12px; font-size: 13px; }
 
 @media (max-width: 900px) {
-  .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "parts" "sheet"; }
+  .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "sheet"; }
   .view { height: 46vh; min-height: 300px; }
 }
 
@@ -580,3 +581,85 @@ body.shot .stage { gap: 0; }
 body.shot .view { height: 100vh; min-height: 0; border: 0; border-radius: 0; }
 body.shot .view canvas { width: 100%; height: 100%; }
 body.shot .foot { margin: 0; padding: 0; border: 0; }
+
+/* ---- A tablet held upright, or a phone: the gun keeps the top of the screen,
+   the nine mounts are a strip along the foot of the screen, and the part list
+   is a drawer that slides up over the gun when it is asked for. Nothing on the
+   page goes sideways, and no text is smaller than the desktop page. */
+
+@media (max-width: 900px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "stage" "sheet";
+    gap: 12px; padding: 12px;
+  }
+
+  /* Room under the page for the strip, so the last row is never behind it. */
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+
+  .view { height: min(50vh, 430px); min-height: 260px; }
+  .view canvas { height: 100%; }
+  .sheet { padding: 12px; }
+
+  /* The build stamp goes into the footer, clear of the buttons. */
+  .build-stamp { position: static; display: inline-block; margin: 10px 12px 0; }
+
+  /* The nine mounts: one strip along the foot of the screen, scrolling
+     sideways inside itself so the page never does. */
+  .mounts {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    z-index: 25;
+    display: flex; flex-wrap: nowrap; align-items: stretch; gap: 6px;
+    margin: 0; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    overflow-x: auto; overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    background: rgba(13, 17, 20, 0.96);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(4px);
+    pointer-events: auto;
+  }
+  .mount {
+    position: static; transform: none; flex: 1 0 auto;
+    min-width: 76px; min-height: 46px;
+    justify-content: center; border-radius: 8px; padding: 6px 6px;
+  }
+  .mount .mount-name { display: block; max-width: 84px; }
+
+  /* The part list slides up from the bottom, over the gun, and the strip waits
+     behind it. */
+  .parts {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    width: auto; height: min(76vh, 560px); max-height: 86vh;
+    z-index: 40;
+    overflow-y: auto; overscroll-behavior: contain;
+    border-left: 0; border-right: 0; border-bottom: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    transform: translateY(104%);
+    transition: transform 0.2s ease;
+  }
+  .parts.open { transform: none; }
+  .parts-head { position: sticky; top: -14px; background: var(--panel); padding: 4px 0 8px; z-index: 1; }
+
+  /* The sheet and the compare view fit the width without a sideways scroll. */
+  table.stats { width: 100%; }
+  table.stats th, table.stats td { padding: 6px 3px; font-size: 13px; }
+  table.stats th { font-size: 11px; }
+  td.compare, td.compare .change { white-space: normal; }
+  .slot { grid-template-columns: 84px minmax(0, 1fr); }
+  .part-card { max-width: 100%; }
+  .picker { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 430px) {
+  .topbar { padding: 12px; gap: 10px; }
+  .layout { padding: 10px; }
+  .view { height: min(42vh, 330px); min-height: 210px; }
+  .mount { min-width: 72px; }
+  .mount .mount-name { font-size: 9.5px; }
+  .slot { grid-template-columns: minmax(0, 1fr); }
+  .slot .trade { grid-column: 1; }
+}
