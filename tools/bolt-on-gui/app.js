@@ -99,6 +99,21 @@
   };
   var rifleButtons = document.querySelectorAll(".rifle");
 
+  // ---- Where the page is. The loading test reads these back, and docs/LOADING.md
+  // quotes the same names.
+  var marks = {};
+  var iconSheetApplied = false;
+
+  function mark(name) {
+    if (marks[name] !== undefined) {
+      return;
+    }
+    var now =
+      window.performance && window.performance.now ? window.performance.now() : Date.now();
+    marks[name] = Math.round(now * 10) / 10;
+  }
+  mark("script");
+
   // The starters are checked against the catalogue, which needs every table
   // above to be in place already.
   STARTERS = readStarters();
@@ -115,8 +130,37 @@
   }
 
   bind();
-  initView();
+  buildMounts();
   render();
+  mark("list");
+
+  // The gun waits for the first paint. The layout, the mount list and the sheet
+  // are on screen and clickable before any model is decoded, and the gun joins
+  // them two frames later.
+  var nextFrame = window.requestAnimationFrame
+    ? function (run) {
+        window.requestAnimationFrame(run);
+      }
+    : function (run) {
+        setTimeout(run, 16);
+      };
+  nextFrame(function () {
+    nextFrame(initView);
+  });
+
+  window.BoltOnPage = {
+    marks: marks,
+    ready: function () {
+      return Boolean(view.viewer);
+    },
+    icons: function () {
+      return iconSheetApplied;
+    },
+    viewer: function () {
+      return view.viewer;
+    },
+    applyIcons: applyIconSheet
+  };
 
   /// The icon sheet: one picture and one rectangle per part, written in by
   /// build.js and build-3d.js.
@@ -130,11 +174,39 @@
       if (!data || !data.sheet || !data.icons || !data.cell) {
         return null;
       }
-      document.documentElement.style.setProperty("--icon-sheet", 'url("' + data.sheet + '")');
       return data;
     } catch (error) {
       return null;
     }
+  }
+
+  /// The sheet is a 112 KB picture. The page hands it to CSS after the gun is
+  /// drawn, or as soon as a part row is opened. Until then a row shows its dark
+  /// plate as a placeholder, so nothing is blank and nothing is blocked.
+  function applyIconSheet() {
+    if (iconSheetApplied || !ICONS) {
+      return false;
+    }
+    document.documentElement.style.setProperty("--icon-sheet", 'url("' + ICONS.sheet + '")');
+    iconSheetApplied = true;
+    mark("icons");
+    return true;
+  }
+
+  function applyIconsSoon() {
+    if (iconSheetApplied || !ICONS) {
+      return;
+    }
+    if (window.requestIdleCallback) {
+      window.requestIdleCallback(
+        function () {
+          applyIconSheet();
+        },
+        { timeout: 700 }
+      );
+      return;
+    }
+    setTimeout(applyIconSheet, 150);
   }
 
   /// The starter builds, written into the page by build.js and build-3d.js.
@@ -237,18 +309,26 @@
     }
   }
 
-  /// The three rifles and their mount tables, written in by build-3d.js.
+  /// The three rifles and their mount tables, written in by build-3d.js. The
+  /// mount tables are small and come in one block; each rifle's bytes have a
+  /// block of their own and are only read when that rifle is shown.
   function readGuns() {
-    var node = document.getElementById("gun-data");
+    var node = document.getElementById("gun-index");
+    if (!node) {
+      node = document.getElementById("gun-data");
+    }
     if (!node) {
       return null;
     }
     try {
       var data = JSON.parse(node.textContent || "{}");
-      if (!data || !data.index || !Array.isArray(data.index.rifles)) {
+      // The page has the mount tables alone, under `gun-index`; an older build
+      // had them wrapped with the bytes under `gun-data`. Both read the same.
+      var index = data && data.index ? data.index : data;
+      if (!index || !Array.isArray(index.rifles)) {
         return null;
       }
-      return data;
+      return { index: index, models: (data && data.models) || {} };
     } catch (error) {
       return null;
     }
@@ -263,16 +343,55 @@
     });
   }
 
-  function readModels() {
-    var node = document.getElementById("model-data");
+  function base64Bytes(text) {
+    var raw = window.atob(text);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i += 1) {
+      out[i] = raw.charCodeAt(i);
+    }
+    return out;
+  }
+
+  /// One model block, unpacked on first use. Each model has a block of its own,
+  /// and every block is gzipped base64: the 1.86 MB of plain base64 became
+  /// 365 KB, which is most of what a slow disk had to read for this page.
+  function unpackBlock(node) {
     if (!node) {
-      return null;
+      return Promise.resolve(null);
     }
-    try {
-      return JSON.parse(node.textContent || "{}");
-    } catch (error) {
-      return null;
+    var text = node.textContent || "";
+    if (!text) {
+      return Promise.resolve(null);
     }
+    if ((node.getAttribute("data-pack") || "") !== "gzip") {
+      return Promise.resolve(text);
+    }
+    if (!window.DecompressionStream) {
+      return Promise.resolve(null);
+    }
+    var stream = new Blob([base64Bytes(text)])
+      .stream()
+      .pipeThrough(new window.DecompressionStream("gzip"));
+    return new Response(stream).arrayBuffer().then(
+      function (buffer) {
+        return new Uint8Array(buffer);
+      },
+      function () {
+        return null;
+      }
+    );
+  }
+
+  function readPartModel(id) {
+    return unpackBlock(document.getElementById("model-" + id));
+  }
+
+  function readRifleModel(id) {
+    var node = document.getElementById("gun-" + id);
+    if (!node && GUNS && GUNS.models && GUNS.models[id]) {
+      return Promise.resolve(GUNS.models[id]);
+    }
+    return unpackBlock(node);
   }
 
   function defaults() {
@@ -443,34 +562,14 @@
     placeMounts();
   }
 
-  function initView() {
-    view.canvas = document.getElementById("view-canvas");
-    if (!view.canvas || !window.BoltOnViewer) {
-      return;
-    }
-    var models = readModels();
-    if (!models) {
-      return;
-    }
-    try {
-      view.viewer = window.BoltOnViewer.create(view.canvas, {
-        models: models,
-        guns: GUNS ? GUNS.models : null,
-        gunIndex: GUNS ? GUNS.index : null,
-        rifle: state.rifle,
-        parts: state.items,
-        finishes: FINISHES ? FINISHES.list() : [],
-        paint: state.items.paint || null,
-        tintFor: function (id) {
-          return PAINT_TINT[id] || null;
-        }
-      });
-    } catch (error) {
-      showViewNote("The 3D view did not start (" + error.message + "). The list still fits every part.");
-      return;
-    }
-
+  /// The nine mount buttons over the gun. They belong to the page, not to the
+  /// view, so they are built with the rest of the first screen and stay
+  /// clickable while the gun is still being drawn.
+  function buildMounts() {
     view.mounts = document.getElementById("mounts");
+    if (!view.mounts || view.mounts.children.length) {
+      return;
+    }
     CATALOGUE.slots.forEach(function (slot) {
       var button = document.createElement("button");
       button.type = "button";
@@ -490,6 +589,51 @@
       });
       view.mounts.appendChild(button);
     });
+  }
+
+  /// The gun view. Runs after the first paint, and decodes only the rifle on
+  /// screen and the parts already fitted.
+  function initView() {
+    if (view.viewer) {
+      return;
+    }
+    view.canvas = document.getElementById("view-canvas");
+    if (!view.canvas || !window.BoltOnViewer) {
+      setLoading(false);
+      return;
+    }
+    if (
+      !window.DecompressionStream &&
+      document.querySelector('script[data-pack="gzip"]')
+    ) {
+      setLoading(false);
+      showViewNote(
+        "This browser cannot unpack the model blocks. Every part still fits from the list."
+      );
+      return;
+    }
+    try {
+      view.viewer = window.BoltOnViewer.create(view.canvas, {
+        readModel: readPartModel,
+        readRifle: readRifleModel,
+        gunIndex: GUNS ? GUNS.index : null,
+        rifle: state.rifle,
+        parts: state.items,
+        finishes: FINISHES ? FINISHES.list() : [],
+        paint: state.items.paint || null,
+        tintFor: function (id) {
+          return PAINT_TINT[id] || null;
+        }
+      });
+    } catch (error) {
+      setLoading(false);
+      showViewNote("The 3D view did not start (" + error.message + "). The list still fits every part.");
+      return;
+    }
+
+    mark("gun");
+    setLoading(false);
+    buildMounts();
 
     ["pointermove", "pointerup", "pointerleave"].forEach(function (type) {
       view.canvas.addEventListener(type, placeMounts);
@@ -503,6 +647,25 @@
       placeMounts();
     });
     view.viewer.resize();
+    placeMounts();
+    applyIconsSoon();
+  }
+
+  /// Take the small line away once the gun is there. It is never the only
+  /// thing on screen: the part list and the sheet are drawn before it.
+  function setLoading(on) {
+    var node = document.getElementById("view-loading");
+    if (!node) {
+      return;
+    }
+    if (on) {
+      node.hidden = false;
+      return;
+    }
+    node.hidden = true;
+    if (node.parentNode) {
+      node.parentNode.removeChild(node);
+    }
   }
 
   function showViewNote(text) {
@@ -872,6 +1035,8 @@
 
   function openPicker(slot) {
     pickerSlot = slot;
+    // The rows are about to show pictures, so the sheet is needed now.
+    applyIconSheet();
     els.pickerTitle.textContent = slot + " parts";
     buildPickerList();
     els.picker.hidden = false;
@@ -1130,6 +1295,9 @@
   function setPartsOpen(open) {
     if (!els.partsPanel) {
       return;
+    }
+    if (open) {
+      applyIconSheet();
     }
     els.partsPanel.classList.toggle("open", open);
     document.body.classList.toggle("parts-open", open);

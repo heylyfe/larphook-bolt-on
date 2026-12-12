@@ -706,6 +706,7 @@
       models: {},
       guns: {},
       parsed: 0,
+      parsedRifles: 0,
       drawn: 0
     };
 
@@ -1073,12 +1074,27 @@
 
     function setParts(map) {
       state.fitted = {};
+      wanted = {};
       var rifle = currentRifle();
       var mounts = (rifle && rifle.mounts) || {};
       Object.keys(map || {}).forEach(function (slot) {
-        if (slot !== "paint" && map[slot] && state.models[map[slot]] && mounts[slot]) {
-          state.fitted[slot] = map[slot];
+        var id = map[slot];
+        if (slot === "paint" || !id || !mounts[slot]) {
+          return;
         }
+        // A part is decoded when it is first fitted, not at load time. Until it
+        // arrives the gun is drawn without it, and it joins on the next frame.
+        wanted[slot] = id;
+        if (state.models[id]) {
+          state.fitted[slot] = id;
+          return;
+        }
+        ensurePart(id).then(function (mesh) {
+          if (mesh && wanted[slot] === id) {
+            state.fitted[slot] = id;
+            requestDraw();
+          }
+        });
       });
       requestDraw();
     }
@@ -1105,20 +1121,27 @@
       requestDraw();
     }
 
+    /// Switch the rifle, decoding it on the way. The switch reads as done at
+    /// once; the gun changes on the next frame after its model arrives.
     function setRifle(id) {
-      if (!rifleById[id] || !state.guns[id]) {
-        return false;
+      if (!rifleById[id]) {
+        return Promise.resolve(false);
       }
-      state.rifle = id;
-      // Keep only the parts this rifle has a mount for.
-      var mounts = rifleById[id].mounts || {};
-      Object.keys(state.fitted).forEach(function (slot) {
-        if (!mounts[slot]) {
-          delete state.fitted[slot];
+      return ensureRifle(id).then(function (mesh) {
+        if (!mesh) {
+          return false;
         }
+        state.rifle = id;
+        // Keep only the parts this rifle has a mount for.
+        var mounts = rifleById[id].mounts || {};
+        Object.keys(state.fitted).forEach(function (slot) {
+          if (!mounts[slot]) {
+            delete state.fitted[slot];
+          }
+        });
+        requestDraw();
+        return true;
       });
-      requestDraw();
-      return true;
     }
 
     function project(slot) {
@@ -1158,6 +1181,7 @@
     function stats() {
       return {
         models: state.parsed,
+        rifles: state.parsedRifles,
         rifle: state.rifle,
         triangles: state.triangles,
         parts: state.drawn,
@@ -1168,39 +1192,120 @@
       };
     }
 
-    // ---- Load the models, then draw.
+    // ---- Load only what the first screen needs, then draw.
+    //
+    // The page used to decode all three rifles and all 59 parts before its first
+    // frame, which is most of the wait on a tablet. Now the rifle that is on
+    // screen is decoded, the parts already fitted are decoded, and every other
+    // model waits until the rifle switch or a part asks for it.
 
-    Object.keys(options.models || {}).forEach(function (id) {
-      try {
-        state.models[id] = parseGlb(options.models[id]);
-        state.parsed += 1;
-      } catch (error) {
-        if (root.console) {
-          root.console.warn("viewer: " + id + ": " + error.message);
-        }
+    // A reader returns the bytes of one model, or a promise of them. The pages
+    // hand in bytes they unpacked (the model blocks are gzipped); a plain map of
+    // base64 strings still works.
+    function sourceFor(kind, id) {
+      var reader = kind === "rifle" ? options.readRifle : options.readModel;
+      if (typeof reader === "function") {
+        return Promise.resolve(reader(id));
       }
-    });
-
-    var loadedRifles = [];
-    rifleList.forEach(function (entry) {
-      var source = options.guns && options.guns[entry.id];
-      if (!source) {
-        return;
-      }
-      try {
-        state.guns[entry.id] = parseGlb(source);
-        loadedRifles.push(entry.id);
-      } catch (error) {
-        if (root.console) {
-          root.console.warn("viewer: " + entry.id + ": " + error.message);
-        }
-      }
-    });
-    if (!loadedRifles.length) {
-      throw new Error("viewer: no rifle model loaded");
+      var table = kind === "rifle" ? options.guns : options.models;
+      var value = table ? table[id] : null;
+      return Promise.resolve(value || null);
     }
-    if (!state.guns[state.rifle]) {
-      state.rifle = loadedRifles[0];
+
+    var loading = {};
+    var wanted = {};
+
+    // Decode one model on first use, once. A miss is remembered, so a bad file
+    // is looked at once and not on every frame.
+    function decode(table, kind, id) {
+      if (table[id] !== undefined) {
+        return Promise.resolve(table[id]);
+      }
+      if (loading[id]) {
+        return loading[id];
+      }
+      loading[id] = sourceFor(kind, id).then(
+        function (source) {
+          if (!source) {
+            table[id] = null;
+            return null;
+          }
+          try {
+            table[id] = parseGlb(source);
+            if (kind === "rifle") {
+              state.parsedRifles += 1;
+            } else {
+              state.parsed += 1;
+            }
+          } catch (error) {
+            table[id] = null;
+            if (root.console) {
+              root.console.warn("viewer: " + id + ": " + error.message);
+            }
+          }
+          return table[id];
+        },
+        function () {
+          table[id] = null;
+          return null;
+        }
+      );
+      return loading[id];
+    }
+
+    function ensureRifle(id) {
+      if (!id || !rifleById[id]) {
+        return Promise.resolve(null);
+      }
+      return decode(state.guns, "rifle", id);
+    }
+
+    function ensurePart(id) {
+      if (!id) {
+        return Promise.resolve(null);
+      }
+      return decode(state.models, "part", id);
+    }
+
+    function loadedRifles() {
+      return rifleList
+        .map(function (entry) {
+          return entry.id;
+        })
+        .filter(function (id) {
+          return Boolean(state.guns[id]);
+        });
+    }
+
+    // Only the rifle on screen is decoded, and the first frame waits for it and
+    // nothing else. If it will not load, the next one is tried.
+    function loadFirstRifle() {
+      var order = [state.rifle].concat(
+        rifleList
+          .map(function (entry) {
+            return entry.id;
+          })
+          .filter(function (id) {
+            return id !== state.rifle;
+          })
+      );
+      var step = 0;
+      function next() {
+        if (step >= order.length) {
+          throw new Error("viewer: no rifle model loaded");
+        }
+        var id = order[step];
+        step += 1;
+        return ensureRifle(id).then(function (mesh) {
+          if (!mesh) {
+            return next();
+          }
+          state.rifle = id;
+          requestDraw();
+          return mesh;
+        });
+      }
+      return next();
     }
 
     // ---- Input: drag to orbit, wheel to zoom.
@@ -1246,7 +1351,18 @@
     if (options.parts) {
       setParts(options.parts);
     }
-    render();
+    // The first frame is the rifle on screen, and nothing waits behind it.
+    var firstFrame = loadFirstRifle();
+    firstFrame.then(
+      function () {
+        render();
+      },
+      function (error) {
+        if (root.console) {
+          root.console.warn(error.message);
+        }
+      }
+    );
 
     return {
       setParts: setParts,

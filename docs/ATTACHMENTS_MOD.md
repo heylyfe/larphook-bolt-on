@@ -641,7 +641,13 @@ mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
 turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
 mouse both work. The file is one page with the CSS, the scripts, the catalogue,
 the 59 part models, the three rifles and the picture sheet inside, so it opens
-from `file://` with no server. It is 2,166,146 bytes.
+from `file://` with no server. It is 693,459 bytes. Each model is stored as a
+packed block of its own, so the page reads one rifle and the fitted parts when
+it needs them, and the browser unpacks a block itself: no library and no second
+file. The layout and the part list are drawn before any model, a small line says
+"Drawing the gun…" until it is there, and the other two rifles and the picture
+sheet wait until they are first needed. `docs/LOADING.md` records what that did
+to the time from opening the file to a usable screen.
 
 The rifle is a stand-in: the repo still has no real gun meshes. The three rifles
 are our own models in `assets/models/guns/`, built by
@@ -660,7 +666,7 @@ muzzle mount follows the fitted barrel. The view is a dark studio: a soft key
 light, a rim light, a gradient background and a soft shadow under the gun.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain one-file version, for a
-browser without WebGL or when one file must stay small. It is 262,621 bytes and
+browser without WebGL or when one file must stay small. It is 268,053 bytes and
 has no 3D view; every part still fits from the slot list.
 
 `tools/bolt-on-gui/guide.html` is the player guide: what Bolt-On is, that it is
