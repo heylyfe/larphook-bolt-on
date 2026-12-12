@@ -4,12 +4,13 @@
 //! `Larp` API (log, config and storage only). None of them starts LarpCity,
 //! and none of them needs the LarpHook runtime: this repository is the mod.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use mlua::Lua;
+use serde_json::Value;
 
 type Store = Rc<RefCell<HashMap<String, String>>>;
 
@@ -17,16 +18,204 @@ fn package_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// What the loader gates a call on. It refuses with `nil, reason` when the
+/// manifest permission is off or the build lacks the capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gate {
+    Allowed,
+    PermissionDenied,
+    Unsupported,
+}
+
+impl Gate {
+    fn refusal(self, permission: &str) -> Option<String> {
+        match self {
+            Gate::Allowed => None,
+            Gate::PermissionDenied => Some(format!(
+                "PERMISSION_DENIED: the {permission} permission is off in mod.toml"
+            )),
+            Gate::Unsupported => Some(format!(
+                "UNSUPPORTED: the {permission} capability is off for this build"
+            )),
+        }
+    }
+}
+
+/// A prompt a mod asked to show. The same shape as `larphook_host::PromptSpec`.
+#[derive(Debug, Clone, PartialEq)]
+struct PromptSpec {
+    label: String,
+    distance: f32,
+}
+
+/// A recording prompt backend. It is the same contract as
+/// `larphook_host::NullUi`: it draws nothing, lists the prompts a mod
+/// registered and reports an activation when a test asks for one. The mod
+/// repository cannot fetch the private loader crate in CI, so the double lives
+/// here and is kept to that contract.
+#[derive(Debug)]
+struct NullUi {
+    prompts: RefCell<Vec<(u64, PromptSpec)>>,
+    activated: RefCell<Vec<u64>>,
+    next: Cell<u64>,
+}
+
+impl NullUi {
+    fn new() -> Self {
+        Self {
+            prompts: RefCell::new(Vec::new()),
+            activated: RefCell::new(Vec::new()),
+            next: Cell::new(1),
+        }
+    }
+
+    fn add(&self, spec: PromptSpec) -> u64 {
+        let handle = self.next.get();
+        self.next.set(handle + 1);
+        self.prompts.borrow_mut().push((handle, spec));
+        handle
+    }
+
+    fn remove(&self, handle: u64) -> Result<(), String> {
+        let mut prompts = self.prompts.borrow_mut();
+        let Some(index) = prompts.iter().position(|(id, _)| *id == handle) else {
+            return Err(format!("no prompt is registered with handle {handle}"));
+        };
+        prompts.remove(index);
+        drop(prompts);
+        self.activated
+            .borrow_mut()
+            .retain(|queued| *queued != handle);
+        Ok(())
+    }
+
+    fn list(&self) -> Vec<(u64, PromptSpec)> {
+        self.prompts.borrow().clone()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.prompts.borrow().is_empty()
+    }
+
+    fn activate(&self, handle: u64) -> bool {
+        if !self.prompts.borrow().iter().any(|(id, _)| *id == handle) {
+            return false;
+        }
+        self.activated.borrow_mut().push(handle);
+        true
+    }
+
+    fn take_activated(&self) -> Vec<u64> {
+        std::mem::take(&mut self.activated.borrow_mut())
+    }
+}
+
+/// One audio call. The same shape as `larphook_host::AudioCall`.
+#[derive(Debug, Clone, PartialEq)]
+enum AudioCall {
+    Play {
+        name: String,
+        volume: f32,
+        looping: bool,
+    },
+    Stop(u64),
+    SetMasterVolume(f32),
+}
+
+/// A recording audio backend. It is the same contract as
+/// `larphook_host::NullAudio`: it plays nothing and records every call.
+#[derive(Debug)]
+struct NullAudio {
+    calls: RefCell<Vec<AudioCall>>,
+    playing: RefCell<Vec<(u64, String)>>,
+    next: Cell<u64>,
+    master: Cell<f32>,
+}
+
+impl NullAudio {
+    fn new() -> Self {
+        Self {
+            calls: RefCell::new(Vec::new()),
+            playing: RefCell::new(Vec::new()),
+            next: Cell::new(1),
+            master: Cell::new(1.0),
+        }
+    }
+
+    fn play(&self, name: &str, volume: f32, looping: bool) -> u64 {
+        let handle = self.next.get();
+        self.next.set(handle + 1);
+        self.calls.borrow_mut().push(AudioCall::Play {
+            name: name.to_owned(),
+            volume,
+            looping,
+        });
+        self.playing.borrow_mut().push((handle, name.to_owned()));
+        handle
+    }
+
+    /// Reached through `Larp.Audio.stop` in Lua.
+    #[allow(dead_code)]
+    fn stop(&self, handle: u64) -> Result<(), String> {
+        let mut playing = self.playing.borrow_mut();
+        let Some(index) = playing.iter().position(|(id, _)| *id == handle) else {
+            return Err(format!("no sound is playing with handle {handle}"));
+        };
+        playing.remove(index);
+        drop(playing);
+        self.calls.borrow_mut().push(AudioCall::Stop(handle));
+        Ok(())
+    }
+
+    /// Reached through `Larp.Audio.setMasterVolume` in Lua.
+    #[allow(dead_code)]
+    fn set_master_volume(&self, volume: f32) {
+        self.master.set(volume);
+        self.calls
+            .borrow_mut()
+            .push(AudioCall::SetMasterVolume(volume));
+    }
+
+    fn master_volume(&self) -> f32 {
+        self.master.get()
+    }
+
+    fn calls(&self) -> Vec<AudioCall> {
+        self.calls.borrow().clone()
+    }
+}
+
 struct Harness {
     lua: Lua,
     logs: Rc<RefCell<Vec<String>>>,
+    errors: Rc<RefCell<Vec<String>>>,
     index: Rc<RefCell<Option<String>>>,
+    ui: Rc<NullUi>,
+    audio: Rc<NullAudio>,
+    /// Loader prompt token to backend handle, so a test can activate a prompt
+    /// the mod registered.
+    prompt_tokens: Rc<RefCell<Vec<(u64, u64)>>>,
 }
 
 impl Harness {
     fn new(storage: Store) -> Self {
+        Self::with_gates(storage, Gate::Allowed, Gate::Allowed)
+    }
+
+    /// A harness whose prompt or audio calls are refused, the way the loader
+    /// refuses them when the permission or the capability is off.
+    fn with_gates(storage: Store, prompts: Gate, sound: Gate) -> Self {
         let lua = Lua::new();
         let logs = Rc::new(RefCell::new(Vec::new()));
+        let errors = Rc::new(RefCell::new(Vec::new()));
+        let ui = Rc::new(NullUi::new());
+        let audio = Rc::new(NullAudio::new());
+        let prompt_gate = Rc::new(Cell::new(prompts));
+        let audio_gate = Rc::new(Cell::new(sound));
+        let prompt_tokens: Rc<RefCell<Vec<(u64, u64)>>> = Rc::new(RefCell::new(Vec::new()));
+        let next_token = Rc::new(Cell::new(1u64));
+        let callbacks = lua.create_table().unwrap();
+        lua.globals().set("__prompt_callbacks", callbacks).unwrap();
 
         let larp = lua.create_table().unwrap();
         larp.set("API_VERSION", 1).unwrap();
@@ -35,8 +224,13 @@ impl Harness {
         let log = lua.create_table().unwrap();
         for name in ["info", "warn", "error", "debug", "trace"] {
             let logs = Rc::clone(&logs);
+            let errors = Rc::clone(&errors);
+            let level = name;
             let write = lua
                 .create_function(move |_, message: String| -> mlua::Result<()> {
+                    if level == "error" {
+                        errors.borrow_mut().push(message.clone());
+                    }
                     logs.borrow_mut().push(message);
                     Ok(())
                 })
@@ -141,8 +335,219 @@ impl Harness {
         assets.set("size", size).unwrap();
         larp.set("Assets", assets).unwrap();
 
+        // `Larp.UI` in the loader's own shape: a prompt gets a token, the
+        // backend records it, and a refusal is `nil, "CODE: reason"` with no
+        // Lua error. Nothing is drawn.
+        let ui_table = lua.create_table().unwrap();
+        {
+            let backend = Rc::clone(&ui);
+            let tokens = Rc::clone(&prompt_tokens);
+            let next = Rc::clone(&next_token);
+            let gate = Rc::clone(&prompt_gate);
+            let prompt = lua
+                .create_function(
+                    move |lua, spec: mlua::Table| -> mlua::Result<mlua::MultiValue> {
+                        let mut out = mlua::MultiValue::new();
+                        if let Some(reason) = gate.get().refusal("ui.prompts") {
+                            out.push_back(mlua::Value::Nil);
+                            out.push_back(mlua::Value::String(lua.create_string(&reason)?));
+                            return Ok(out);
+                        }
+                        let label: String = spec.get("label")?;
+                        let label = label.trim().to_owned();
+                        if label.is_empty() || label.len() > 80 {
+                            return Err(mlua::Error::RuntimeError(
+                                "INVALID_ARGUMENT: prompt label must be 1..=80 characters"
+                                    .to_owned(),
+                            ));
+                        }
+                        let distance: f64 = spec.get("distance")?;
+                        if !distance.is_finite() || !(0.0..=50.0).contains(&distance) {
+                            return Err(mlua::Error::RuntimeError(
+                                "INVALID_ARGUMENT: prompt distance must be between 0 and 50"
+                                    .to_owned(),
+                            ));
+                        }
+                        let callback: mlua::Function = spec.get("on_activate")?;
+                        let handle = backend.add(PromptSpec {
+                            label,
+                            distance: distance as f32,
+                        });
+                        let token = next.get();
+                        next.set(token + 1);
+                        let callbacks: mlua::Table = lua.globals().get("__prompt_callbacks")?;
+                        callbacks.set(token, callback)?;
+                        tokens.borrow_mut().push((token, handle));
+                        out.push_back(mlua::Value::Integer(token as i64));
+                        Ok(out)
+                    },
+                )
+                .unwrap();
+            ui_table.set("prompt", prompt).unwrap();
+        }
+        {
+            let backend = Rc::clone(&ui);
+            let tokens = Rc::clone(&prompt_tokens);
+            let gate = Rc::clone(&prompt_gate);
+            let remove = lua
+                .create_function(move |lua, token: u64| -> mlua::Result<mlua::MultiValue> {
+                    let mut out = mlua::MultiValue::new();
+                    if let Some(reason) = gate.get().refusal("ui.prompts") {
+                        out.push_back(mlua::Value::Nil);
+                        out.push_back(mlua::Value::String(lua.create_string(&reason)?));
+                        return Ok(out);
+                    }
+                    let handle = tokens
+                        .borrow()
+                        .iter()
+                        .find(|(id, _)| *id == token)
+                        .map(|(_, handle)| *handle);
+                    let Some(handle) = handle else {
+                        out.push_back(mlua::Value::Nil);
+                        out.push_back(mlua::Value::String(lua.create_string(format!(
+                            "INVALID_HANDLE: no prompt with handle {token}"
+                        ))?));
+                        return Ok(out);
+                    };
+                    tokens.borrow_mut().retain(|(id, _)| *id != token);
+                    let callbacks: mlua::Table = lua.globals().get("__prompt_callbacks")?;
+                    callbacks.set(token, mlua::Value::Nil)?;
+                    match backend.remove(handle) {
+                        Ok(()) => out.push_back(mlua::Value::Boolean(true)),
+                        Err(error) => {
+                            out.push_back(mlua::Value::Nil);
+                            out.push_back(mlua::Value::String(
+                                lua.create_string(format!("INVALID_HANDLE: {error}"))?,
+                            ));
+                        }
+                    }
+                    Ok(out)
+                })
+                .unwrap();
+            ui_table.set("removePrompt", remove).unwrap();
+        }
+        {
+            let backend = Rc::clone(&ui);
+            let tokens = Rc::clone(&prompt_tokens);
+            let list = lua
+                .create_function(move |lua, ()| -> mlua::Result<mlua::Table> {
+                    let table = lua.create_table()?;
+                    let specs = backend.list();
+                    for (index, (token, handle)) in tokens.borrow().iter().enumerate() {
+                        let Some((_, spec)) = specs.iter().find(|(id, _)| id == handle) else {
+                            continue;
+                        };
+                        let item = lua.create_table()?;
+                        item.set("id", *token)?;
+                        item.set("label", spec.label.as_str())?;
+                        item.set("distance", spec.distance as f64)?;
+                        table.set(index + 1, item)?;
+                    }
+                    Ok(table)
+                })
+                .unwrap();
+            ui_table.set("prompts", list).unwrap();
+        }
+        larp.set("UI", ui_table).unwrap();
+
+        // `Larp.Audio` in the loader's own shape: `play` returns a handle or
+        // `nil, "CODE: reason"`. Nothing is played.
+        let audio_table = lua.create_table().unwrap();
+        {
+            let backend = Rc::clone(&audio);
+            let gate = Rc::clone(&audio_gate);
+            let play = lua
+                .create_function(move |lua, (name, opts): (String, Option<mlua::Table>)| {
+                    let mut out = mlua::MultiValue::new();
+                    if let Some(reason) = gate.get().refusal("audio") {
+                        out.push_back(mlua::Value::Nil);
+                        out.push_back(mlua::Value::String(lua.create_string(&reason)?));
+                        return Ok(out);
+                    }
+                    let mut volume = 1.0f32;
+                    let mut looping = false;
+                    if let Some(opts) = opts {
+                        if let Some(value) = opts.get::<Option<f64>>("volume")? {
+                            volume = value as f32;
+                        }
+                        if let Some(value) = opts.get::<Option<bool>>("looping")? {
+                            looping = value;
+                        }
+                    }
+                    let handle = backend.play(&name, volume, looping);
+                    out.push_back(mlua::Value::Integer(handle as i64));
+                    Ok(out)
+                })
+                .unwrap();
+            audio_table.set("play", play).unwrap();
+        }
+        {
+            let backend = Rc::clone(&audio);
+            let gate = Rc::clone(&audio_gate);
+            let stop = lua
+                .create_function(move |lua, handle: u64| -> mlua::Result<mlua::MultiValue> {
+                    let mut out = mlua::MultiValue::new();
+                    if let Some(reason) = gate.get().refusal("audio") {
+                        out.push_back(mlua::Value::Nil);
+                        out.push_back(mlua::Value::String(lua.create_string(&reason)?));
+                        return Ok(out);
+                    }
+                    match backend.stop(handle) {
+                        Ok(()) => out.push_back(mlua::Value::Boolean(true)),
+                        Err(error) => {
+                            out.push_back(mlua::Value::Nil);
+                            out.push_back(mlua::Value::String(
+                                lua.create_string(format!("INVALID_HANDLE: {error}"))?,
+                            ));
+                        }
+                    }
+                    Ok(out)
+                })
+                .unwrap();
+            audio_table.set("stop", stop).unwrap();
+        }
+        {
+            let backend = Rc::clone(&audio);
+            let gate = Rc::clone(&audio_gate);
+            let set = lua
+                .create_function(move |lua, volume: f64| -> mlua::Result<mlua::MultiValue> {
+                    let mut out = mlua::MultiValue::new();
+                    if let Some(reason) = gate.get().refusal("audio") {
+                        out.push_back(mlua::Value::Nil);
+                        out.push_back(mlua::Value::String(lua.create_string(&reason)?));
+                        return Ok(out);
+                    }
+                    if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
+                        return Err(mlua::Error::RuntimeError(
+                            "INVALID_ARGUMENT: master volume must be between 0 and 1".to_owned(),
+                        ));
+                    }
+                    backend.set_master_volume(volume as f32);
+                    out.push_back(mlua::Value::Boolean(true));
+                    Ok(out)
+                })
+                .unwrap();
+            audio_table.set("setMasterVolume", set).unwrap();
+        }
+        {
+            let backend = Rc::clone(&audio);
+            let master = lua
+                .create_function(move |_, ()| Ok(backend.master_volume() as f64))
+                .unwrap();
+            audio_table.set("masterVolume", master).unwrap();
+        }
+        larp.set("Audio", audio_table).unwrap();
+
         lua.globals().set("Larp", larp).unwrap();
-        Self { lua, logs, index }
+        Self {
+            lua,
+            logs,
+            errors,
+            index,
+            ui,
+            audio,
+            prompt_tokens,
+        }
     }
 
     /// Serve a chosen `index.json` instead of the shipped one.
@@ -173,6 +578,49 @@ impl Harness {
             .load("local callback = __unload; if callback then callback() end")
             .exec()
             .unwrap();
+    }
+
+    fn prompt_specs(&self) -> Vec<PromptSpec> {
+        self.ui.list().into_iter().map(|(_, spec)| spec).collect()
+    }
+
+    fn prompt_handles(&self) -> Vec<u64> {
+        self.ui
+            .list()
+            .into_iter()
+            .map(|(handle, _)| handle)
+            .collect()
+    }
+
+    /// Simulate the game activating a prompt, then run the mod's callback the
+    /// way the loader does.
+    fn activate_prompt(&self, handle: u64) -> usize {
+        assert!(
+            self.ui.activate(handle),
+            "the backend knows no prompt {handle}"
+        );
+        self.pump_prompts()
+    }
+
+    fn pump_prompts(&self) -> usize {
+        let mut ran = 0;
+        for handle in self.ui.take_activated() {
+            let token = self
+                .prompt_tokens
+                .borrow()
+                .iter()
+                .find(|(_, registered)| *registered == handle)
+                .map(|(token, _)| *token);
+            let Some(token) = token else { continue };
+            let callback: mlua::Function = self
+                .lua
+                .load(format!("return __prompt_callbacks[{token}]"))
+                .eval()
+                .unwrap();
+            callback.call::<()>(()).unwrap();
+            ran += 1;
+        }
+        ran
     }
 }
 
@@ -983,4 +1431,646 @@ return tostring(ok) .. "|" .. tostring(why)
     );
     assert_eq!(out, "nil|UNSUPPORTED: no verified weapon interface");
     assert_eq!(*storage.borrow(), before);
+}
+
+// ---- The Customize prompt and the shot sound
+
+#[test]
+fn the_customize_prompt_is_its_own_prompt() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    assert_eq!(
+        harness.prompt_specs(),
+        [PromptSpec {
+            label: "Customize".to_owned(),
+            distance: 2.5,
+        }],
+        "one prompt, with its own label and distance"
+    );
+    let token: i64 = harness
+        .lua
+        .load("return BoltOn.prompt_id()")
+        .eval()
+        .unwrap();
+    assert!(token > 0, "the loader gave a prompt token: {token}");
+
+    // The game's NPC talk prompt is a second prompt. It still registers, and it
+    // stays when the mod takes its own prompt away.
+    harness
+        .lua
+        .load(
+            r#"return Larp.UI.prompt({
+                label = "Talk",
+                distance = 2.0,
+                on_activate = function() Larp.Log.info("talked") end,
+            })"#,
+        )
+        .exec()
+        .unwrap();
+    assert_eq!(
+        harness.prompt_specs().len(),
+        2,
+        "talk and customize live side by side"
+    );
+    assert_eq!(
+        harness.eval(&format!("return tostring(Larp.UI.removePrompt({token}))")),
+        "true"
+    );
+    assert_eq!(
+        harness.prompt_specs(),
+        [PromptSpec {
+            label: "Talk".to_owned(),
+            distance: 2.0,
+        }]
+    );
+}
+
+#[test]
+fn activating_the_customize_prompt_opens_the_editor() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let handle = harness.prompt_handles()[0];
+    assert_eq!(harness.activate_prompt(handle), 1, "one callback runs");
+    assert!(
+        harness
+            .logs
+            .borrow()
+            .iter()
+            .any(|line| line.contains("customize: loadout editor open")),
+        "the prompt opened the editing path: {:?}",
+        harness.logs.borrow()
+    );
+    assert_eq!(harness.eval("return tostring(BoltOn.editing())"), "true");
+    assert!(
+        harness.errors.borrow().is_empty(),
+        "{:?}",
+        harness.errors.borrow()
+    );
+}
+
+#[test]
+fn unloading_removes_the_customize_prompt() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    assert_eq!(harness.prompt_specs().len(), 1);
+    harness.fire_unload();
+    assert!(
+        harness.ui.is_empty(),
+        "the unload leaves no prompt: {:?}",
+        harness.prompt_specs()
+    );
+    assert_eq!(harness.eval("return tostring(BoltOn.prompt_id())"), "nil");
+}
+
+#[test]
+fn a_fitted_suppressor_picks_the_suppressed_sound() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let out = harness.eval(
+        r#"
+local cases = {
+    { muzzle = "muzzle.suppressor" },
+    { muzzle = "muzzle.oilcan" },
+    { muzzle = "muzzle.compensator" },
+    { muzzle = "muzzle.brake" },
+    { muzzle = "muzzle.flashhider" },
+    { barrel = "barrel.long" },
+    {},
+    { muzzle = "muzzle.suppressor", barrel = "barrel.long" },
+    { muzzle = "muzzle.none", barrel = "barrel.none" },
+}
+local lines = {}
+for _, loadout in ipairs(cases) do
+    local id, file = BoltOn.shot_sound(loadout)
+    lines[#lines + 1] = id .. "|" .. tostring(file)
+end
+return table.concat(lines, ",")
+"#,
+    );
+    let expected = [
+        "shot.suppressed",
+        "shot.suppressed",
+        "shot.compensated",
+        "shot.compensated",
+        "shot.plain",
+        "shot.long-barrel",
+        "shot.plain",
+        "shot.suppressed",
+        "shot.plain",
+    ];
+    let index_files = model_index_files_at("assets/sounds/index.json", "sounds");
+    let actual: Vec<(&str, &str)> = out
+        .split(',')
+        .map(|pair| pair.split_once('|').expect("id|file"))
+        .collect();
+    assert_eq!(actual.len(), expected.len(), "{out}");
+    for (pair, sound) in actual.iter().zip(expected) {
+        assert_eq!(pair.0, sound, "the wrong sound for a fitted part");
+        let file = index_files.get(sound).expect("the index lists the sound");
+        assert_eq!(
+            pair.1,
+            format!("assets/sounds/{file}"),
+            "{sound}: the mod must use the file in assets/sounds/index.json"
+        );
+    }
+}
+
+#[test]
+fn a_shot_is_requested_through_the_audio_host() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let out = harness.eval(
+        r#"local handle, why = BoltOn.fire({ muzzle = "muzzle.suppressor" })
+return tostring(handle ~= nil) .. "|" .. tostring(why)"#,
+    );
+    assert_eq!(out, "true|nil", "the shot asked the host for its sound");
+    assert_eq!(
+        harness.audio.calls(),
+        [AudioCall::Play {
+            name: "assets/sounds/shot.suppressed.wav".to_owned(),
+            volume: 1.0,
+            looping: false,
+        }],
+        "one play request, at the default volume, not looping"
+    );
+    assert!(
+        (harness.audio.master_volume() - 1.0).abs() < f32::EPSILON,
+        "the master volume stays where the player left it"
+    );
+}
+
+#[test]
+fn a_missing_prompt_permission_registers_nothing() {
+    for gate in [Gate::PermissionDenied, Gate::Unsupported] {
+        let harness =
+            Harness::with_gates(Rc::new(RefCell::new(HashMap::new())), gate, Gate::Allowed);
+        harness.load();
+        assert!(harness.ui.is_empty(), "{gate:?}: no prompt is registered");
+        assert_eq!(harness.eval("return tostring(BoltOn.prompt_id())"), "nil");
+        assert!(
+            harness.errors.borrow().is_empty(),
+            "{gate:?}: no error reaches the game: {:?}",
+            harness.errors.borrow()
+        );
+        assert!(
+            harness
+                .logs
+                .borrow()
+                .iter()
+                .any(|line| line.contains("catalogue 47 items")),
+            "{gate:?}: the mod still starts"
+        );
+    }
+}
+
+#[test]
+fn a_missing_audio_permission_means_no_request_and_no_error() {
+    for (gate, prefix) in [
+        (Gate::PermissionDenied, "nil|PERMISSION_DENIED:"),
+        (Gate::Unsupported, "nil|UNSUPPORTED:"),
+    ] {
+        let harness =
+            Harness::with_gates(Rc::new(RefCell::new(HashMap::new())), Gate::Allowed, gate);
+        harness.load();
+        let out = harness.eval(
+            r#"local handle, why = BoltOn.fire({ muzzle = "muzzle.suppressor" })
+return tostring(handle) .. "|" .. tostring(why)"#,
+        );
+        assert!(out.starts_with(prefix), "{gate:?}: {out}");
+        assert!(
+            harness.audio.calls().is_empty(),
+            "{gate:?}: no request reaches the host"
+        );
+        assert!(
+            harness.errors.borrow().is_empty(),
+            "{gate:?}: nothing is thrown or logged as an error"
+        );
+    }
+}
+
+// ---- The all-parts proof
+
+/// The stock gun every plan starts from. `logic.js` holds the same table.
+const BASE: [(&str, f64); 12] = [
+    ("damage", 100.0),
+    ("rate", 100.0),
+    ("recoil", 100.0),
+    ("spread", 100.0),
+    ("range", 100.0),
+    ("ads", 100.0),
+    ("reload", 100.0),
+    ("noise", 100.0),
+    ("capacity", 100.0),
+    ("move", 100.0),
+    ("zoom", 1.0),
+    ("pen", 1.0),
+];
+
+const STAT_FIELDS: [&str; 12] = [
+    "damage", "rate", "recoil", "spread", "range", "ads", "reload", "noise", "capacity", "move",
+    "zoom", "pen",
+];
+
+/// Lua reads a plan back as `field=value` pairs, so the test compares every
+/// number without a second catalogue in Rust.
+const READ_STATS: &str = r#"local fields = { "damage", "rate", "recoil", "spread", "range", "ads", "reload", "noise", "capacity", "move", "zoom", "pen", "price", "rounds" }
+local out = {}
+for _, field in ipairs(fields) do
+    if stats[field] ~= nil then
+        out[#out + 1] = field .. "=" .. string.format("%.6f", stats[field])
+    end
+end
+return table.concat(out, ",")"#;
+
+fn close(left: f64, right: f64) -> bool {
+    (left - right).abs() < 1e-6
+}
+
+fn absolute(field: &str) -> bool {
+    field == "zoom" || field == "pen"
+}
+
+fn parse_pairs(text: &str) -> BTreeMap<String, f64> {
+    text.split(',')
+        .filter_map(|part| part.split_once('='))
+        .map(|(key, value)| {
+            (
+                key.to_owned(),
+                value
+                    .parse::<f64>()
+                    .unwrap_or_else(|error| panic!("{key}: {error}")),
+            )
+        })
+        .collect()
+}
+
+fn item_effects(value: &Value) -> BTreeMap<String, f64> {
+    value
+        .as_object()
+        .map(|map| {
+            map.iter()
+                .map(|(key, value)| (key.clone(), value.as_f64().expect("a number")))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The editor's plan: the stock numbers, then each fitted effect, with zoom and
+/// pen absolute. `logic.js` does the same, and `test-logic.js` checks that its
+/// compare numbers equal its own plan.
+fn editor_plan(effects: &[&BTreeMap<String, f64>], rounds: Option<f64>) -> BTreeMap<String, f64> {
+    let mut stats: BTreeMap<String, f64> = BASE
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), *value))
+        .collect();
+    for effect in effects {
+        for (field, value) in *effect {
+            if absolute(field) {
+                stats.insert(field.clone(), *value);
+            } else {
+                *stats.get_mut(field).expect("a known field") += *value;
+            }
+        }
+    }
+    if let Some(rounds) = rounds {
+        let capacity = stats["capacity"];
+        stats.insert(
+            "rounds".to_owned(),
+            (rounds * capacity / 100.0).floor().max(1.0),
+        );
+    }
+    stats
+}
+
+/// The items of the shipped `config.toml`.
+fn shipped_items() -> Vec<(String, String)> {
+    let text =
+        std::fs::read_to_string(package_dir().join("config.toml")).expect("read config.toml");
+    let value: toml::Value = toml::from_str(&text).expect("parse config.toml");
+    let items = value
+        .get("items")
+        .and_then(|entry| entry.as_table())
+        .expect("an items table");
+    items
+        .iter()
+        .map(|(slot, id)| (slot.clone(), id.as_str().expect("an item id").to_owned()))
+        .collect()
+}
+
+/// `id` to `file` from an asset index, which is the only part of it a test
+/// needs.
+fn model_index_files_at(path: &str, key: &str) -> BTreeMap<String, String> {
+    let text = std::fs::read_to_string(package_dir().join(path))
+        .unwrap_or_else(|error| panic!("read {path}: {error}"));
+    let json: Value =
+        serde_json::from_str(&text).unwrap_or_else(|error| panic!("parse {path}: {error}"));
+    json[key]
+        .as_array()
+        .unwrap_or_else(|| panic!("{path} has no {key} array"))
+        .iter()
+        .map(|entry| {
+            (
+                entry["id"].as_str().expect("an id").to_owned(),
+                entry["file"].as_str().expect("a file").to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn model_index_files() -> BTreeMap<String, String> {
+    model_index_files_at("assets/models/index.json", "models")
+}
+
+/// Every part, against the editor's catalogue and the model index, then every
+/// part on the shipped rifle. A mismatch names the item and the field.
+#[test]
+fn every_part_agrees_with_the_editor_and_the_models() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+
+    let catalogue: Value = serde_json::from_str(
+        &std::fs::read_to_string(package_dir().join("tools/bolt-on-gui/catalogue.json"))
+            .expect("read the editor catalogue"),
+    )
+    .expect("parse the editor catalogue");
+    let editor_items: BTreeMap<String, Value> = catalogue["items"]
+        .as_array()
+        .expect("an items array")
+        .iter()
+        .map(|item| (item["id"].as_str().expect("an id").to_owned(), item.clone()))
+        .collect();
+    assert_eq!(
+        editor_items.len(),
+        47,
+        "the editor catalogue lists {} items",
+        editor_items.len()
+    );
+    let editor_effects: BTreeMap<String, BTreeMap<String, f64>> = editor_items
+        .iter()
+        .map(|(id, item)| (id.clone(), item_effects(&item["effect"])))
+        .collect();
+    let editor_prices: BTreeMap<String, f64> = editor_items
+        .iter()
+        .map(|(id, item)| (id.clone(), item["price"].as_f64().expect("a price")))
+        .collect();
+    let index_files = model_index_files();
+    let mut comparisons = 0usize;
+
+    // ---- 1. Every item: the mod's effect, the editor's effect and the model.
+    let items_text = harness.eval(
+        r#"
+local lines = {}
+for _, entry in ipairs(BoltOn.items()) do
+    local effects = {}
+    for field, value in pairs(entry.effect) do
+        effects[#effects + 1] = field .. "=" .. string.format("%.6f", value)
+    end
+    table.sort(effects)
+    lines[#lines + 1] = entry.id .. "|" .. entry.slot .. "|" .. table.concat(effects, ",")
+end
+return table.concat(lines, "\n")
+"#,
+    );
+    let mut mod_slots: BTreeMap<String, String> = BTreeMap::new();
+    let mut mod_effects: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+    for line in items_text.lines() {
+        let mut parts = line.split('|');
+        let id = parts.next().expect("an id").to_owned();
+        let slot = parts.next().expect("a slot").to_owned();
+        mod_effects.insert(id.clone(), parse_pairs(parts.next().expect("effects")));
+        mod_slots.insert(id, slot);
+    }
+    assert_eq!(
+        mod_slots.len(),
+        47,
+        "the mod lists {} items",
+        mod_slots.len()
+    );
+
+    for (id, slot) in &mod_slots {
+        let mod_effect = &mod_effects[id];
+        let editor_item = editor_items
+            .get(id)
+            .unwrap_or_else(|| panic!("{id}: the editor catalogue has no such item"));
+        let editor_effect = &editor_effects[id];
+        comparisons += 1;
+        assert_eq!(
+            editor_item["slot"].as_str().expect("a slot"),
+            slot.as_str(),
+            "{id}: slot: the editor says {}, the mod says {slot}",
+            editor_item["slot"]
+        );
+
+        let fields: BTreeSet<&String> = mod_effect.keys().chain(editor_effect.keys()).collect();
+        for field in fields {
+            comparisons += 1;
+            match (mod_effect.get(field), editor_effect.get(field)) {
+                (Some(left), Some(right)) => assert!(
+                    close(*left, *right),
+                    "{id}: {field}: the mod effect is {left}, the editor effect is {right}"
+                ),
+                _ => panic!(
+                    "{id}: {field}: the mod has {:?}, the editor has {:?}",
+                    mod_effect.get(field),
+                    editor_effect.get(field)
+                ),
+            }
+        }
+
+        // The mod's own plan for that one part, against the editor's numbers.
+        let planned = parse_pairs(&harness.eval(
+            &(format!("local stats = assert(BoltOn.plan(\"rifle\", {{ {slot} = \"{id}\" }}))\n")
+                + READ_STATS),
+        ));
+        for (field, base) in BASE {
+            let expected = match editor_effect.get(field) {
+                Some(value) if absolute(field) => *value,
+                Some(value) => base + value,
+                None => base,
+            };
+            comparisons += 1;
+            let actual = planned[field];
+            assert!(
+                close(actual, expected),
+                "{id}: {field}: the mod plans {actual}, the editor catalogue says {expected}"
+            );
+        }
+        comparisons += 1;
+        assert!(
+            close(planned["price"], editor_prices[id]),
+            "{id}: price: the mod plans {}, the editor says {}",
+            planned["price"],
+            editor_prices[id]
+        );
+
+        comparisons += 1;
+        let file = index_files
+            .get(id)
+            .unwrap_or_else(|| panic!("{id}: the model index has no entry"));
+        assert_eq!(
+            file,
+            &format!("{id}.glb"),
+            "{id}: model index file: the index says {file}"
+        );
+        comparisons += 1;
+        let prefix = id.split('.').next().unwrap_or_default();
+        assert_eq!(
+            prefix,
+            slot.as_str(),
+            "{id}: model index id: it names slot {prefix}, the mod says {slot}"
+        );
+        comparisons += 1;
+        let path = package_dir().join("assets/models").join(file);
+        assert!(
+            path.is_file(),
+            "{id}: model index file: {} is missing",
+            path.display()
+        );
+    }
+    for id in index_files.keys() {
+        comparisons += 1;
+        assert!(
+            mod_slots.contains_key(id),
+            "{id}: the model index lists an item the mod does not have"
+        );
+    }
+
+    // ---- 2. The fit rules, both ways, for every family and slot.
+    let fits_text = harness.eval(
+        r#"
+local lines = {}
+for _, family in ipairs({ "pistol", "smg", "rifle", "sniper", "lmg", "shotgun" }) do
+    for _, entry in ipairs(BoltOn.items()) do
+        lines[#lines + 1] = family .. "|" .. entry.id .. "|" .. tostring(BoltOn.fits(entry.id, family))
+    end
+end
+return table.concat(lines, "\n")
+"#,
+    );
+    let mut mod_fits: BTreeMap<String, bool> = BTreeMap::new();
+    for line in fits_text.lines() {
+        let mut parts = line.split('|');
+        let family = parts.next().expect("a family");
+        let id = parts.next().expect("an id");
+        mod_fits.insert(format!("{family}|{id}"), parts.next() == Some("true"));
+    }
+    let slots: BTreeSet<String> = mod_slots.values().cloned().collect();
+    assert_eq!(slots.len(), 9, "nine slots");
+    let mut fit_pairs = 0usize;
+    for family in ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"] {
+        for slot in &slots {
+            let accepted: BTreeSet<&String> = mod_slots
+                .iter()
+                .filter(|(_, item_slot)| *item_slot == slot)
+                .filter(|(id, _)| *mod_fits.get(&format!("{family}|{id}")).unwrap_or(&false))
+                .map(|(id, _)| id)
+                .collect();
+            let editor_offers_this_slot = slot.as_str();
+            let offers_family = catalogue["families"][editor_offers_this_slot]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|value| value.as_str() == Some(family)));
+            let offered: BTreeSet<&String> = if offers_family {
+                mod_slots
+                    .iter()
+                    .filter(|(_, item_slot)| *item_slot == slot)
+                    .map(|(id, _)| id)
+                    .collect()
+            } else {
+                BTreeSet::new()
+            };
+            fit_pairs += 1;
+            assert_eq!(
+                accepted, offered,
+                "{family}/{slot}: the mod accepts {accepted:?}, the editor offers {offered:?}"
+            );
+        }
+    }
+
+    // ---- 3. Both conflicts: named the same, and refused by the mod.
+    let mod_conflicts = harness.eval(
+        r#"local lines = {}
+for _, pair in ipairs(BoltOn.conflicts()) do
+    lines[#lines + 1] = pair.a .. "+" .. pair.b
+end
+return table.concat(lines, ",")"#,
+    );
+    let editor_conflicts: Vec<String> = catalogue["conflicts"]
+        .as_array()
+        .expect("a conflicts array")
+        .iter()
+        .map(|pair| {
+            format!(
+                "{}+{}",
+                pair["a"].as_str().expect("a"),
+                pair["b"].as_str().expect("b")
+            )
+        })
+        .collect();
+    comparisons += 1;
+    assert_eq!(
+        mod_conflicts,
+        editor_conflicts.join(","),
+        "the mod and the editor must refuse the same pairs"
+    );
+    for pair in &editor_conflicts {
+        let (left, right) = pair.split_once('+').expect("a+b");
+        let left_slot = left.split('.').next().expect("a slot");
+        let right_slot = right.split('.').next().expect("a slot");
+        let out = harness.eval(&format!(
+            "local stats, why = BoltOn.plan(\"rifle\", {{ {left_slot} = \"{left}\", {right_slot} = \"{right}\" }})\nreturn tostring(stats) .. \"|\" .. tostring(why)"
+        ));
+        comparisons += 1;
+        assert_eq!(
+            out,
+            format!("nil|INVALID_ARGUMENT: {left} cannot go with {right}"),
+            "the mod must refuse {pair}"
+        );
+    }
+
+    // ---- 4. Every part, one at a time, on the shipped rifle.
+    let shipped: BTreeMap<String, String> = shipped_items().into_iter().collect();
+    assert_eq!(shipped.len(), 7, "the shipped rifle fits seven parts");
+    let mut rifle_cases = 0usize;
+    for (id, slot) in &mod_slots {
+        let mut items = shipped.clone();
+        items.insert(slot.clone(), id.clone());
+        let literal = items
+            .iter()
+            .map(|(slot, item)| format!("{slot} = \"{item}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let planned = parse_pairs(&harness.eval(
+            &(format!("local stats = assert(BoltOn.plan(\"rifle\", {{ {literal} }}, 30))\n")
+                + READ_STATS),
+        ));
+        let effects: Vec<&BTreeMap<String, f64>> = items
+            .values()
+            .map(|chosen| editor_effects.get(chosen).expect("a known item"))
+            .collect();
+        let expected = editor_plan(&effects, Some(30.0));
+        rifle_cases += 1;
+        for field in STAT_FIELDS.iter().chain(["rounds"].iter()) {
+            comparisons += 1;
+            let actual = planned[*field];
+            let wanted = expected[*field];
+            assert!(
+                close(actual, wanted),
+                "{id} on the shipped rifle: {field}: the mod plans {actual}, the editor says {wanted}"
+            );
+        }
+        comparisons += 1;
+        let price: f64 = items.values().map(|chosen| editor_prices[chosen]).sum();
+        assert!(
+            close(planned["price"], price),
+            "{id} on the shipped rifle: price: the mod plans {}, the editor says {price}",
+            planned["price"]
+        );
+    }
+
+    println!(
+        "all-parts proof: {items} items, {fit_pairs} family/slot pairs, {conflicts} conflicts, \
+         {rifle_cases} rifle cases, {comparisons} comparisons",
+        items = mod_slots.len(),
+        conflicts = editor_conflicts.len()
+    );
 }
