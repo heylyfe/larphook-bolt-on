@@ -34,7 +34,9 @@ const smaller = (bytes) => {
   return small.length <= bytes.length ? small : bytes;
 };
 
-let html = read("index.html");
+// A Windows checkout reads the file with CRLF endings; the joins below are
+// written with LF, and the built page ships LF like the sources in git.
+let html = read("index.html").replace(/\r\n/g, "\n");
 
 const block = /<!-- VIEW:START -->[\s\S]*?<!-- VIEW:END -->/;
 if (!block.test(html)) {

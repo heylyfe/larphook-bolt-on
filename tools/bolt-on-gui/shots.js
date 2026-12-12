@@ -89,9 +89,10 @@ const shots = [];
 for (const build of starters.builds) {
   const file = build.id + ".png";
   const target = path.join(outDir, file);
+  const parts = page.split(path.sep).map((part, index) =>
+    index === 0 && /^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part));
   const url =
-    "file://" +
-    page.split(path.sep).map(encodeURIComponent).join("/") +
+    "file://" + (/^[a-zA-Z]:$/.test(parts[0]) ? "/" : "") + parts.join("/") +
     "?build=" +
     encodeURIComponent(build.id) +
     "&shot=1";
