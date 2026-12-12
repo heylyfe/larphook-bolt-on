@@ -1,0 +1,4 @@
+# Text files are LF in the repository and in every checkout, Windows included.
+# The page-size budget tests measure the built pages on disk, and a CRLF
+# checkout made them about 5 KB bigger than in CI.
+* text=auto eol=lf
