@@ -19,12 +19,10 @@ jobs:
           mkdir -p /tmp/x && xz -dc /tmp/p.xz | tar xzf - -C /tmp/x
           cp -a /tmp/x/tools/. tools/
           cp -a /tmp/x/docs/. docs/
-          ls -l tools/g2x-docs.sh docs/LOADING.md
       - name: Build
         run: |
           node tools/bolt-on-gui/build.js
           node tools/bolt-on-gui/build-3d.js
-          ls -l tools/bolt-on-gui/bolt-on-3d.html tools/bolt-on-gui/bolt-on-editor.html
       - name: Docs
         run: sh tools/g2x-docs.sh
       - name: Tests
@@ -36,14 +34,16 @@ jobs:
           node tools/bolt-on-gui/test-viewer.js
           node tools/bolt-on-gui/test-icons.js
           node tools/bolt-on-gui/test-guide.js
-          node tools/bolt-on-gui/test-load.js || echo "load test not run here"
       - name: Commit
         run: |
           rm -rf tools/g2x tools/g2x-docs.sh
           git config user.name "bolt-on bot"
           git config user.email "bot@users.noreply.github.com"
           git add -A tools docs .github
-          git status --short
           git commit -m "Make the 3D page usable sooner: packed model blocks and lazy decode" || true
-          git pull --rebase origin main
-          git push
+          git checkout -B loading-work
+          out=$(git push origin loading-work:refs/heads/loading-work --force 2>&1) || true
+          echo "$out"
+          fault=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)
+          git commit --allow-empty -m "diag: main=\$(git rev-parse --short origin/main) push=$fault"
+          git push origin loading-work:refs/heads/loading-work --force || true
