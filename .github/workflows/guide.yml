@@ -1,0 +1,46 @@
+name: Player guide
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  guide:
+    name: Build the pages and the guide
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: Unpack the guide changes
+        run: |
+          cat tools/g2x.b64.* | tr -d '\n' | base64 -d | xz -d > /tmp/g2.patch
+          patch -p1 --batch < /tmp/g2.patch
+      - name: Build the two screens
+        run: |
+          node tools/bolt-on-gui/build.js
+          node tools/bolt-on-gui/build-3d.js
+      - name: Draw the gallery from the real screen
+        run: node tools/bolt-on-gui/shots.js
+      - name: Build the guide
+        run: node tools/bolt-on-gui/build-guide.js
+      - name: Check everything
+        run: |
+          node tools/bolt-on-gui/verify.js
+          node tools/bolt-on-gui/test-logic.js
+          node tools/bolt-on-gui/test-parts.js
+          node tools/bolt-on-gui/test-builds.js
+          node tools/bolt-on-gui/test-viewer.js
+          node tools/bolt-on-gui/test-icons.js
+          node tools/bolt-on-gui/test-guide.js
+      - name: Commit
+        run: |
+          git config user.name Lyfe
+          git config user.email 355038656+heylyfe@users.noreply.github.com
+          git rm -q tools/g2.b64.* tools/g2x.b64.*
+          git add -A
+          git commit -m "Add the player guide, the gallery and the build stamp"
+          git push
