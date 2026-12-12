@@ -126,15 +126,74 @@ page passes 1,000,000 bytes or the block passes 320,000 bytes. If a later clip
 needs more room, cut the length or the rate first; the row, the length and the
 sound itself stay.
 
+## Giving the page its room back
+
+The page was 984,810 bytes against a 1,000,000-byte budget, so the next feature
+had nowhere to go. Nothing was dropped: the same 59 parts, three rifles, twelve
+sounds, five finishes and all the tests are there. What changed is how the same
+content is written down.
+
+What the page held, biggest first, before the cuts:
+
+| part of the page | bytes |
+| --- | --- |
+| the twelve shot sounds, packed | 248,924 |
+| the part pictures, sheet and rectangles | 152,217 |
+| the editor code: `logic`, `finishes`, `builds`, `share`, `viewer`, `app` | 147,824 |
+| the 59 part models, packed | 311,236 |
+| the three rifles, packed | 64,585 |
+| the style sheet | 28,501 |
+| the catalogue | 12,556 |
+| the page itself: markup, the sound list, the starter builds | 18,967 |
+
+Three cuts did the work, and none of them can be seen:
+
+1. **The sounds at 15,000 samples a second, not 22,050.** A gunshot has almost
+   nothing above 7 kHz, so the cut costs nothing a player hears. The block went
+   from 248,924 to 169,392 bytes. The peak stays within 0.05 of the old clip
+   (0.90 to 0.86) and the level within 0.8 dB (−21.4 to −22.1 dB RMS on the
+   quietest clip), and every clip is still 0.40 s long. A 0.45 s cut and a 30 ms
+   fade were tried and made no difference worth taking.
+2. **The part models without texture coordinates, with positions in 16 bits.**
+   No part has a texture, so the coordinates were 201 KB of bytes the viewer
+   never reads. The positions were 12 bytes each; the same point as a signed
+   16-bit number is 6, and one scale and one offset for the whole part put them
+   back where they were: the worst corner of any of the 62 models moves 0.006 mm.
+   The model blocks went from 311,236 to 253,136 bytes and the rifles from
+   64,585 to 62,329. `test-models.js` checks the triangles, the normals, the
+   colours and the box of every file against the original.
+3. **The code and the style, without comments or spare space.** The source files
+   keep both; only the copy in the page is stripped. That took the scripts from
+   147,824 to 102,933 bytes and the style sheet from 28,501 to 22,443.
+
+The pictures were looked at: the page was opened in a headless Chrome at
+1024×768 and at 390×844, with a build on all nine mounts and with the suppressed
+build, before the cuts and after. At 1024×768, 96 pixels of 786,432 moved by
+more than 2 of 255 on the full build and 89 on the suppressed one (0.01%), with
+a mean difference of 0.002 of 255: the edge of the gun, one step darker. At
+390×844 both builds differ by 5%, and all of it is the strip of mounts at the
+foot of the screen, which one capture caught and the other did not; the gun, the
+mounts and the text are the same.
+
+| Page | Before | After |
+| --- | --- | --- |
+| `bolt-on-3d.html` | 984,810 bytes | 793,970 bytes |
+| `bolt-on-editor.html` | 554,190 bytes | 438,209 bytes |
+
+The bare text of the page is not compressed: it opens from `file://`, where no
+server can gzip it. Everything that can be packed already is, in blocks the
+browser unpacks with its own `DecompressionStream`.
+
 ## The share code, and the page it costs
 
-A build goes out as one short text code (`share.js`): 51 characters for an
+A build goes out as one short text code (`share.js`): about 51 characters for an
 empty build and 71 for a build with all nine mounts filled, including the name.
-The code adds about 17 KB to each page: `bolt-on-3d.html` is now 984,810 bytes
-and `bolt-on-editor.html` 554,190, so the 1,000,000-byte budget still holds with
-about 15 KB to spare. There is no lookup table in the page: a part is one
-number, its place in the catalogue, and a version number in the code makes a
-page with a different catalogue refuse a code from another version.
+The code adds about 17 KB to each page: `bolt-on-3d.html` came out of that work
+at 984,810 bytes and `bolt-on-editor.html` at 554,190. That was within 15 KB of
+the 1,000,000-byte budget, which is why the page was cut down afterwards; it is
+now 793,970 and 438,209, as the section above says. There is no lookup table in the page: a part is
+one number, its place in the catalogue, and a version number in the code makes
+a page with a different catalogue refuse a code from another version.
 
 ## What did not help
 

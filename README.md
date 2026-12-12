@@ -260,6 +260,7 @@ node tools/bolt-on-gui/test-guide.js
 node tools/bolt-on-gui/test-touch.js
 node tools/bolt-on-gui/test-sounds.js
 node tools/bolt-on-gui/test-share.js
+node tools/bolt-on-gui/test-models.js
 ```
 
 The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
@@ -292,4 +293,8 @@ for nothing, and the page and the sound block stay inside their budgets.
 starter and a full 9-slot build come back as the same build with the same
 `config.toml`, an old code, a bad checksum, junk, an empty paste and a part this
 page does not have each get one sentence, and the page half proves that a pasted
-code changes nothing until the second press.
+code changes nothing until the second press. `test-models.js` compares the small
+copy of every model in the page against the file on disk: the same triangles, the
+same normals and colours, and a box that moves by 0.006 mm at most. The page is
+793,970 bytes and the plain editor 438,209; `docs/LOADING.md` has what it held
+before, biggest part first, and what each cut cost.

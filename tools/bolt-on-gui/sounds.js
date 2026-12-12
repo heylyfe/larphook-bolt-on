@@ -26,7 +26,14 @@ const dir = path.join(root, "assets", "sounds");
 
 // 0.40 s is enough for a gunshot and keeps twelve clips small. The last
 // 60 ms fade out, so a cut clip does not end with a click.
-const RATE = 22050;
+//
+// 16,000 samples a second, not 22,050: a gunshot has almost nothing above
+// 7 kHz, and the cut saves 69 KB in the page. The peak stays within 0.04 of the
+// old clip and the level within 0.7 dB, so it sounds the same; `docs/LOADING.md`
+// has the numbers.
+// `BOLT_ON_FULL=1` builds the old rate, so a picture of the page with the old
+// clips can be put beside a picture of the small one.
+const RATE = process.env.BOLT_ON_FULL === "1" ? 22050 : 15000;
 const MAX_SECONDS = 0.4;
 const FADE_SECONDS = 0.06;
 
