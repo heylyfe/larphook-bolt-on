@@ -159,19 +159,85 @@ frequency weighted by that power; the envelope is the largest sample in each
 5 ms block and the decay is the time from the envelope's peak until it falls to
 a tenth of it.
 
+## Each gun's own shot, in the editor
+
+The twelve files above are one set for every gun. The editor now makes a shot
+for the gun that is picked instead, from numbers measured for that gun. It
+carries no audio to do it.
+
+**The numbers.** `assets/guns/guns.json` holds, for 54 of the 63 guns, the band
+shares (20-200 Hz, 200-1000 Hz, 1-4 kHz, 4 kHz and up), the centroid and the
+decay to -20 dB, measured from gameplay video in two rounds (`R1`: 25 guns;
+`R2`: 29 more, with Duke 556 and Kozlov KZ-59 measured again, and the second
+numbers kept). A decay that ran into the next shot is a lower bound and is
+marked `decay_censored`. The other nine guns (the flasher, the three
+`generic-*` guns, the bullhead and the four thrown items) were in neither
+recording; they use their class's `sound_fallback`, which is the mean of the
+measured guns of that class and says `basis: "class-average"`. The thrown class
+has no measured gun at all, so its fallback is the mean of every measured gun,
+`basis: "all-measured-average"`. The editor says when a gun's shot is an
+average. No audio from the video is in this repository.
+
+**The rules.** No recording pairs one gun with and without a suppressor, a
+compensator or a long barrel, so the other three cases are fixed rules applied
+to the gun's measured plain shot, and they are labelled as rules, not
+measurements (`sound_transforms` in `guns.json`):
+
+| case | 20-200 Hz | 200-1000 Hz | 1-4 kHz | 4 kHz+ | decay | level |
+| --- | --- | --- | --- | --- | --- | --- |
+| `shot.plain` | ×1 | ×1 | ×1 | ×1 | ×1 | 1 |
+| `shot.suppressed` | ×1 | ×0.85 | ×0.3 | ×0.15 | ×0.8 | 0.35 |
+| `shot.compensated` | ×0.9 | ×1 | ×1.3 | ×1.5 | ×0.85 | 1.12 |
+| `shot.long-barrel` | ×1.2 | ×1.1 | ×0.9 | ×0.85 | ×1.15 | 1 |
+
+The band shares are multiplied and then scaled back to sum to 1. The centroid
+moves by the ratio of the band means (110, 600, 2500 and 8000 Hz) weighted by
+the new and the old shares. The same arithmetic is in `logic.js` and in
+`main.lua` (`BoltOn.shot_target`), and `fit-fixture.json` checks that both give
+the same numbers for every gun and every case.
+
+**Which case.** `sound_rules` in `guns.json`, first match wins: a suppressor or
+an oil can is suppressed, a compensator or a brake is compensated, a long barrel
+is long-barrel, anything else is plain. `embed.js` writes this one table into
+`main.lua` and the page, so the mod and the editor cannot pick differently. A
+sound picked by hand in the editor is an override saved with the build; builds
+saved with one still load and keep it.
+
+**The synth.** `tools/bolt-on-gui/synth.js` is a port of the recipe in
+`tools/make_sounds.py` to the page, seeded so the same gun, case and take give
+the same samples every time, in Node and in the browser. A shot is four bands of
+noise, each shaped in the frequency domain to its band (30-160 Hz,
+220-950 Hz, 1.1-3.8 kHz, and 4.3 kHz up to a top edge set by the centroid), each
+with its own attack and fall, a falling low tone in the bottom band, and a room
+tail. The gain of each band and the length of the tail are set by measuring the
+clip the same way the target was measured and correcting it, twelve passes, and
+the best of up to six seeded noise draws is kept. A clip is 44,100 samples a
+second, 0.3 to 1.8 s long; one takes about 35 ms to make in Node (170 ms at
+worst), and the editor makes each clip only when it is first played and keeps
+it.
+
+**The check.** `test-sound-bands.js` makes every case and every take for every
+gun and every family, 828 clips, and measures each one. The margins are wider
+than for the twelve files because a synthesised shot has to land on 54
+different targets, not one window: **0.08 on a share, 25% on the centroid, 40%
+on the decay**; a censored decay is a lower bound, and the clip must reach at
+least 60% of it. It also checks that the suppressed shot is darker, shorter and
+has less crack than the plain one, that the compensated shot is brighter where
+the rule moves it by 5% or more, that the long-barrel shot is not shorter or
+thinner in the low band than the plain one (allowing for the spread between
+takes), and that the takes differ while each take is the same on every run.
+`test-sounds.js` checks in the browser that the page makes the same samples as
+Node.
+
 ## What it costs the page
 
-The WAVs in `assets/sounds/` stay at 44.1 kHz mono, 16-bit, 0.52 to 0.62 s:
-that is what the mod ships. The page packs a copy of each clip at
-**32,000 Hz, cut to 0.38 s** with a 60 ms fade, because twelve clips at 44.1 kHz
-would not fit the page's 1,000,000-byte budget: 0.38 s at 32 kHz puts the sound
-block at 358,268 bytes against 169,392 for the old 15 kHz clips, and the page at
-982,862 bytes, which is 17,138 bytes under the budget.
-
-The 0.38 s cut is after the end of the shot: every clip reaches -20 dB by
-0.344 s. The rest of the room, from -20 dB down, is in the mod's WAV and not in
-the page copy. The page rate went back up from 15,000 Hz to 32,000 Hz, because
-the crack lives between 1 and 8 kHz and the old rate cut it off.
+Nothing is packed. The page used to carry the twelve clips as one compressed
+block of about 358 KB; that block and its loader, `sounds.js`, are gone, and
+`synth.js` adds about 17 KB of source (less in the page, where comments are
+stripped). Each page is about 323 KB smaller: `bolt-on-3d.html` went from
+985,079 to 661,949 bytes and `bolt-on-editor.html` from 629,209 to 306,188
+(`docs/LOADING.md`). The WAVs in `assets/sounds/` are unchanged; the mod still
+ships and asks for them.
 
 ## What was not checked
 
@@ -179,6 +245,11 @@ There is no audio output on the machine that rendered these files, so nobody
 has heard them yet: the numbers above are measurements, not listening. The
 clips should be listened to on Nate's PC before they are called good. Nothing
 was checked on Windows.
+
+The per-gun shots have not been listened to against the game either. They
+land inside the measured numbers; whether they sound like the gun is for a
+listener to say, and the rules for the suppressor, the compensator and the long
+barrel are a guess at the direction and the size of the change.
 
 The mod cannot play these files yet: the loader's only audio backend records
 the request and plays nothing. `main.lua` reads `index.json` and asks

@@ -5,6 +5,30 @@ version here matches `mod.toml`.
 
 ## Unreleased
 
+- A gun registry: `assets/guns/guns.json` lists the 63 named guns, each in one of
+  ten classes (pistol, revolver, SMG, assault rifle, shotgun, sniper, machine
+  gun, launcher, thrown, stun), with the slots the class takes and the parts it
+  refuses (`docs/GUNS.md`). `BoltOn.fits` and the editor's `fits` take a gun id
+  as well as a family: a launcher refuses a suppressor, a revolver a magazine,
+  with the slot named. A family name answers exactly as before. `BoltOn.gun`,
+  `BoltOn.guns` and a `gun = "<id>"` config key are new. The editor has a gun
+  list; picking a gun removes the parts it refuses and says which, and the 3D
+  view says its model is a stand-in. `test-fit.js` and a fixture keep the mod and
+  the editor in step.
+- The shot sound follows the parts. One rule table, `sound_rules` in
+  `guns.json`, picks the case in both the mod and the editor; the editor marks
+  that case and **Fire** plays it. A sound picked by hand is now an override,
+  and builds saved with one still load. `BoltOn.shot_target` gives a gun's own
+  shot for the case: its measured numbers changed by fixed, documented rules.
+- The editor makes each shot in the page (`synth.js`) from the picked gun's
+  measured numbers, and carries no audio: the 358 KB sound block and `sounds.js`
+  are gone. `bolt-on-3d.html` went from 985,079 to 661,949 bytes and
+  `bolt-on-editor.html` from 629,209 to 306,188. `test-sound-bands.js` measures
+  all 828 clips against their targets. The mod still ships and asks for the
+  twelve WAVs, and the loader still has no audio hook, so nothing is heard in the
+  game.
+- The repository stores text with LF line ends (`.gitattributes`).
+
 - The twelve shot sounds are rebuilt so a shot sounds like a shot. Nate
   measured two recordings of a real sidearm as the target, and every clip is
   now inside those windows: the share of energy in 200-1000 Hz went from 0.002

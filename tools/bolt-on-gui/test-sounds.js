@@ -4,12 +4,18 @@
  *
  * Covers: every sound row exists with its play button, the length and its mute;
  * one tap starts exactly one sound and a second tap stops it; a second row stops
- * the first; the volume and the mute survive a reload; the picked sound travels
- * with the build; the page still opens from file:// and asks the network for
- * nothing; and the sound block is unpacked only when a sound is first played.
+ * the first; the sound the build makes is worked out from its parts and its gun
+ * (the rule table main.lua uses), and Fire plays it; a gun that refuses a part
+ * takes it off and the sound follows; a sound picked by hand is an override
+ * that travels with the build; the volume, the mute, the gun and the pick
+ * survive a reload; the page synthesises the same clip Node does; the page
+ * still opens from file:// and asks the network for nothing; and nothing is
+ * made before the first play.
  *
- * It also writes the page size and the block size, which the load test and
- * docs/LOADING.md quote. No Chrome, no test: it prints a skip line and exits 0.
+ * It also writes the page size, which the load test and docs/LOADING.md
+ * quote. No Chrome, no test: it prints a skip line and exits 0. Nothing here
+ * listens to a sound: the page has no speaker in a headless Chrome, and the
+ * numbers are measurements of the samples.
  */
 
 "use strict";
@@ -18,12 +24,13 @@ const fs = require("fs");
 const path = require("path");
 
 const cdp = require("./cdp.js");
-const sounds = require("./sounds.js");
+const synth = require("./synth.js");
+const { make } = require("./logic.js");
+const registry = require("./guns.js").load();
 
 const page = path.join(__dirname, "bolt-on-3d.html");
 
 const PAGE_BUDGET = 1_000_000;
-const BLOCK_BUDGET = 360_000;
 
 const READY = "Boolean(window.BoltOnPage && window.BoltOnPage.ready())";
 
@@ -56,6 +63,10 @@ function state(tab) {
   return tab.evaluate("window.BoltOnPage.sound()", true);
 }
 
+function build(tab) {
+  return tab.evaluate("window.BoltOnPage.build()", true);
+}
+
 async function main() {
   const results = [];
   const check = (name, ok, detail) => {
@@ -72,6 +83,10 @@ async function main() {
     return;
   }
 
+  const expectedRows = registry.sound_cases.flatMap((entry) =>
+    Array.from({ length: entry.takes }, (_, at) => `${entry.case}.${at + 1}`)
+  );
+
   const browser = await cdp.launch(chrome, ["--window-size=1280,900"]);
   try {
     const tab = await cdp.openPage(browser);
@@ -84,6 +99,10 @@ async function main() {
         "if (window.XMLHttpRequest) { var o = window.XMLHttpRequest.prototype.open; window.XMLHttpRequest.prototype.open = function () { window.__soundNet += 1; return o.apply(this, arguments); }; }"
     });
     await open(tab);
+    // Start from a clean build: no gun, rifle family, no parts.
+    await tab.evaluate('document.getElementById("reset").click()');
+    await tab.evaluate("window.BoltOnPage.pickGun(null)");
+    await sleep(150);
 
     // ---- The rows: twelve, each with a play button, a length and a mute.
     const rows = await tab.evaluate(
@@ -99,14 +118,14 @@ async function main() {
             id: row.getAttribute("data-sound"),
             button: Boolean(play),
             length: len ? len.textContent.trim() : "",
-            mute: Boolean(mute)
+            mute: Boolean(mute),
+            derived: row.classList.contains("derived")
           });
         }
         return out;
       })()`,
       true
     );
-    const catalogue = sounds.load().clips;
     check("twelve sound rows", rows.length === 12, rows.length);
     check(
       "every row has a play button, a length and a mute",
@@ -114,12 +133,17 @@ async function main() {
       rows.map((row) => row.length).join(" ")
     );
     check(
-      "the rows are the mod's twelve sounds",
-      rows.map((row) => row.id).join() === catalogue.map((clip) => clip.id).join()
+      "the rows are the four cases, three takes each, in the mod's order",
+      rows.map((row) => row.id).join() === expectedRows.join(),
+      rows.map((row) => row.id).join(" ")
+    );
+    check(
+      "with no part fitted, the plain rows are this build's",
+      rows.filter((row) => row.derived).map((row) => row.id).join() === "shot.plain.1,shot.plain.2,shot.plain.3"
     );
 
     const before = await state(tab);
-    check("nothing is unpacked before a play", before.decoded === false);
+    check("nothing is made before a play", before.made === 0, before.made);
     check("nothing plays before a play", before.playing === null, before.playing);
 
     // ---- One tap: one sound starts.
@@ -127,7 +151,7 @@ async function main() {
     await sleep(500);
     const started = await state(tab);
     check("a tap starts a sound", started.plays === 1 && started.playing === "shot.plain.1", started.playing);
-    check("the block is unpacked for that sound", started.decoded === true);
+    check("the clip is made for that play", started.made === 1, started.made);
 
     // ---- A second tap on the same row: it stops.
     await tab.evaluate('document.querySelector(\'.sound-row[data-sound="shot.plain.1"]\').click()');
@@ -151,8 +175,114 @@ async function main() {
       "the row says it is playing",
       (await tab.evaluate('document.querySelector(\'.sound-row[data-sound="shot.suppressed.2"]\').classList.contains("playing")')) === true
     );
+    check("a replay of a made clip makes nothing new", second.made === 2, second.made);
     await tab.evaluate('document.querySelector(".sound-row.playing").click()');
     await sleep(200);
+
+    // ---- The sound follows the gun and the parts.
+    await tab.evaluate(
+      `(function () {
+        var pick = document.getElementById("gun");
+        pick.value = "duke-556";
+        pick.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`
+    );
+    await sleep(200);
+    const duke = await state(tab);
+    check(
+      "picking the Duke 556 uses its measured shot",
+      duke.gun === "duke-556" && duke.derived === "shot.plain" && duke.target.basis === "measured" &&
+        duke.target.centroid_hz === 907 && duke.target.decay_ms === 150,
+      JSON.stringify(duke.target)
+    );
+    await tab.evaluate('window.BoltOnPage.fitPart("muzzle.suppressor")');
+    await sleep(200);
+    const quiet = await state(tab);
+    const logic = make(Object.assign(JSON.parse(fs.readFileSync(path.join(__dirname, "catalogue.json"), "utf8")), { guns: registry }));
+    const want = logic.soundTarget("duke-556", { muzzle: "muzzle.suppressor" });
+    check(
+      "a fitted suppressor makes the build's sound suppressed, by the shared rule table",
+      quiet.derived === "shot.suppressed" && JSON.stringify(quiet.target) === JSON.stringify(want),
+      quiet.derived
+    );
+    check(
+      "the suppressed rows are marked as this build's",
+      (await tab.evaluate(
+        'Array.prototype.map.call(document.querySelectorAll("#sound-list .sound-row.derived"), function (row) { return row.getAttribute("data-sound"); }).join()'
+      )) === "shot.suppressed.1,shot.suppressed.2,shot.suppressed.3"
+    );
+    check(
+      "the page says which shot the build fires and what it is built from",
+      /suppressed shot, built from the Duke 556's measured shot/.test(
+        await tab.evaluate('document.getElementById("sound-derived").textContent')
+      ),
+      await tab.evaluate('document.getElementById("sound-derived").textContent')
+    );
+    await tab.evaluate("window.BoltOnPage.fire()");
+    await sleep(200);
+    const shot1 = (await state(tab)).playing;
+    await tab.evaluate("window.BoltOnPage.fire()");
+    await sleep(200);
+    const shot2 = (await state(tab)).playing;
+    check(
+      "Fire plays the build's sound, the next take each shot",
+      shot1 === "shot.suppressed.1" && shot2 === "shot.suppressed.2",
+      shot1 + " then " + shot2
+    );
+    await tab.evaluate("window.BoltOnPage.fire()");
+    await tab.evaluate('document.querySelector(".sound-row.playing") && document.querySelector(".sound-row.playing").click()');
+    await sleep(150);
+
+    // ---- A launcher takes no muzzle part: the suppressor comes off.
+    await tab.evaluate('window.BoltOnPage.pickGun("hillinger-boomer")');
+    await sleep(200);
+    const boomer = await build(tab);
+    const boomerSound = await state(tab);
+    const status = await tab.evaluate('document.getElementById("status").textContent');
+    check(
+      "a launcher takes the suppressor off and says why",
+      boomer.gun === "hillinger-boomer" && !boomer.items.muzzle && /Removed Suppressor \(no muzzle slot\)/.test(status),
+      status
+    );
+    check("the launcher's sound is plain again", boomerSound.derived === "shot.plain", boomerSound.derived);
+    check(
+      "the 3D view says it shows a stand-in, not the gun",
+      /stand-in, not a model of this gun/.test(status) && boomer.rifle === "marksman",
+      boomer.rifle
+    );
+    await tab.evaluate('window.BoltOnPage.pickGun("duke-556")');
+    await sleep(150);
+
+    // ---- The same clip in the page as in Node.
+    const pageMeasure = await tab.evaluate(
+      `(function () {
+        var target = window.BoltOnPage.sound().target;
+        var clip = window.BoltOnSynth.render(Object.assign({ seed: "duke-556|shot.plain" }, target), 1);
+        var m = window.BoltOnSynth.measure(clip.samples, clip.rate);
+        var sum = 0;
+        for (var i = 0; i < clip.samples.length; i += 1) { sum += clip.samples[i] * (i % 7 + 1); }
+        return { shares: m.shares, centroid: m.centroid, decay: m.decay, length: clip.samples.length, sum: sum };
+      })()`,
+      true
+    );
+    const nodeClip = synth.render(Object.assign({ seed: "duke-556|shot.plain" }, logic.soundTarget("duke-556", {})), 1);
+    let nodeSum = 0;
+    for (let i = 0; i < nodeClip.samples.length; i += 1) {
+      nodeSum += nodeClip.samples[i] * ((i % 7) + 1);
+    }
+    check(
+      "the page makes the same samples Node does",
+      pageMeasure.length === nodeClip.samples.length && Math.abs(pageMeasure.sum - nodeSum) < 1e-3,
+      pageMeasure.length + " samples, checksum " + pageMeasure.sum.toFixed(4) + " vs " + nodeSum.toFixed(4)
+    );
+    check(
+      "the page's clip has the Duke 556's measured shape",
+      Math.abs(pageMeasure.shares[0] - 0.616) <= 0.08 &&
+        Math.abs(pageMeasure.centroid / 907 - 1) <= 0.25 &&
+        Math.abs(pageMeasure.decay / 0.15 - 1) <= 0.4,
+      pageMeasure.shares.map((value) => value.toFixed(3)).join(" ") +
+        ", " + Math.round(pageMeasure.centroid) + " Hz, " + Math.round(pageMeasure.decay * 1000) + " ms"
+    );
 
     // ---- Volume and mute go into the saved state.
     await tab.evaluate(
@@ -168,7 +298,7 @@ async function main() {
     check("the volume is set", Math.abs(set.volume - 0.3) < 0.001, set.volume);
     check("the mute is on", set.muted === true);
 
-    // ---- A tap on "Pick a sound for this build" stays in the build.
+    // ---- A sound picked by hand is an override: Fire plays it.
     await tab.evaluate(
       `(function () {
         var pick = document.getElementById("sound-pick");
@@ -176,26 +306,37 @@ async function main() {
         pick.dispatchEvent(new Event("change", { bubbles: true }));
       })()`
     );
+    await tab.evaluate("window.BoltOnPage.fire()");
+    await sleep(200);
+    const override = await state(tab);
+    check(
+      "a picked sound overrides the parts when Fire is pressed",
+      override.playing === "shot.compensated.3" && override.derived === "shot.plain",
+      override.playing
+    );
+    await tab.evaluate('document.querySelector(".sound-row.playing") && document.querySelector(".sound-row.playing").click()');
 
-    // ---- Reload: the volume, the mute and the pick come back.
+    // ---- Reload: the volume, the mute, the gun and the pick come back.
     await open(tab);
     const after = await state(tab);
     check("the volume survives a reload", Math.abs(after.volume - 0.3) < 0.001, after.volume);
     check("the mute survives a reload", after.muted === true);
     check("the picked sound survives a reload", after.picked === "shot.compensated.3", after.picked);
+    check("the gun survives a reload", after.gun === "duke-556", after.gun);
     const shown = await tab.evaluate(
       `(function () {
         return {
           volume: document.getElementById("sound-volume").value,
           mute: document.getElementById("sound-mute").getAttribute("aria-pressed"),
-          pick: document.getElementById("sound-pick").value
+          pick: document.getElementById("sound-pick").value,
+          gun: document.getElementById("gun").value
         };
       })()`,
       true
     );
     check(
       "the controls show the saved settings",
-      shown.volume === "30" && shown.mute === "true" && shown.pick === "shot.compensated.3",
+      shown.volume === "30" && shown.mute === "true" && shown.pick === "shot.compensated.3" && shown.gun === "duke-556",
       JSON.stringify(shown)
     );
 
@@ -217,27 +358,22 @@ async function main() {
       net.requests + " requests, " + net.resources + " resources"
     );
 
-    // ---- The weight: the page and the one sound block.
-    const pageBytes = fs.statSync(page).size;
+    // Leave the saved state as a player would find it.
+    await tab.evaluate(
+      `(function () {
+        var pick = document.getElementById("sound-pick");
+        pick.value = "";
+        pick.dispatchEvent(new Event("change", { bubbles: true }));
+        window.BoltOnPage.pickGun(null);
+      })()`
+    );
+
+    // ---- The weight: the page, with no sound block in it.
     const source = fs.readFileSync(page, "utf8");
-    const blockText = (source.match(/id="sound-block"[^>]*>([^<]*)</) || [])[1] || "";
-    const packed = sounds.summary();
+    const pageBytes = Buffer.byteLength(source.replace(/\r\n/g, "\n"), "utf8");
     check("the page stays inside the size budget", pageBytes <= PAGE_BUDGET, pageBytes + " of " + PAGE_BUDGET + " bytes");
-    check(
-      "the sound block stays inside its budget",
-      blockText.length > 0 && blockText.length <= BLOCK_BUDGET,
-      blockText.length + " of " + BLOCK_BUDGET + " bytes"
-    );
-    check(
-      "the clips are short and mono",
-      packed.clips === 12 && packed.rate === sounds.RATE && packed.maxSeconds <= 0.5,
-      packed.rawBytes + " bytes of sound at " + packed.rate + " Hz"
-    );
-    check(
-      "the page keeps the crack: 32 kHz or better",
-      packed.rate >= 32000,
-      packed.rate + " Hz"
-    );
+    check("the page carries no sound block", !/id="sound-block"/.test(source));
+    check("the page carries the synth", /BoltOnSynth/.test(source));
   } finally {
     try {
       await browser.close();
@@ -259,7 +395,7 @@ async function main() {
     console.error("sounds: " + bad + " check(s) failed");
     process.exit(1);
   }
-  console.log("sounds: " + results.length + " checks, the twelve clips in one block");
+  console.log("sounds: " + results.length + " checks, every shot made in the page from the gun's numbers");
 }
 
 main().catch((error) => {

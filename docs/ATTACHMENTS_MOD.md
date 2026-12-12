@@ -53,7 +53,7 @@ Rejected:
 | A2 | Save and load loadouts per gun, text stat sheet | Built |
 | B | Applier: write the planned stats to the real weapon | Blocked: needs a verified weapon read/write path |
 
-The Bolt-On suite has 34 tests in `tests/bolt_on.rs`. Run
+The Bolt-On suite has 38 tests in `tests/bolt_on.rs`. Run
 `cargo test --test bolt_on`. A1 and A2 share this one file,
 so the suite size is stated once here. The test
 `the_doc_lists_every_test_in_this_suite` fails when this number, or a test name
@@ -488,7 +488,9 @@ Public Lua functions on `BoltOn`:
 | Call | Returns |
 |---|---|
 | `BoltOn.items(slot)` | item tables, sorted by price |
-| `BoltOn.fits(item_id, family)` | `true`, or `false` and the reason |
+| `BoltOn.fits(item_id, family_or_gun)` | `true`, or `false` and the reason; a gun id from `assets/guns/guns.json` uses that gun's class slots |
+| `BoltOn.guns()` | every gun id in the registry, in list order |
+| `BoltOn.gun(id)` | name, class, family, placeholder model, slots, refused parts and measured sound, or `NOT_FOUND` |
 | `BoltOn.plan(family, loadout, rounds?, stance?)` | final stat table, or the first rule that fails |
 | `BoltOn.save(name, family, loadout)` | `true`, or an error |
 | `BoltOn.load(name)` | family and loadout table |
@@ -503,7 +505,8 @@ Public Lua functions on `BoltOn`:
 | `BoltOn.applied()` | number of guns changed right now |
 | `BoltOn.conflicts()` | the conflict pairs as `{ a = id, b = id }` |
 | `BoltOn.shot_sound(loadout)` | the sound id and its file for that loadout |
-| `BoltOn.fire(loadout)` | asks `Larp.Audio` for the shot sound, or `nil` and the reason |
+| `BoltOn.shot_target(family_or_gun, loadout)` | the sound case and the shot it should have on that gun: bands, centroid, decay, level and where the numbers came from |
+| `BoltOn.fire(loadout, gun?)` | asks `Larp.Audio` for the shot sound, or `nil` and the reason |
 | `BoltOn.customize()` | opens the loadout editing path and returns `true` |
 | `BoltOn.editing()` | `true` after the prompt opened the editor once |
 | `BoltOn.prompt_id()` | the loader's prompt token, or `nil` when there is no prompt |
@@ -783,6 +786,14 @@ barrel has its own sound, and every other part or no part at all keeps the
 plain shot. A refused permission or capability is not an error: the mod stays
 quiet.
 
+The rule that picks the case is one table, `sound_rules` in
+`assets/guns/guns.json`, which `embed.js` writes into both `main.lua` and the
+editor, so the mod and the editor cannot disagree. `BoltOn.shot_target` goes one
+step further: given a gun id it returns the shot that gun should have, its own
+measured numbers changed by the fixed rule of the case. `docs/SOUNDS.md` gives
+the numbers and the rules. The mod still plays the twelve shared files above
+for every gun; the per-gun shot is only made in the editor, from those numbers.
+
 **Nothing is heard yet.** The loader has no audio hook, so the only backend is
 a null one that records the request. The mod does not pretend to play anything.
 The test `every_sound_listed_exists_and_is_a_valid_wav` in `tests/sounds.rs`
@@ -813,6 +824,10 @@ fit rules. A drift fails the suite.
 | `a_missing_or_refused_model_is_counted_and_the_rest_load` | a missing file and a refused name are counted; the other 45 load |
 | `every_item_trades_off` | each non-default item has one field worse than 100 |
 | `fit_rules` | pistol refuses barrel and stock; scope8 fits rifle only |
+| `a_gun_refuses_what_its_class_cannot_take` | a launcher refuses a suppressor, a revolver refuses a magazine, each with the slot named; family calls answer as before |
+| `the_mod_and_the_editor_agree_on_every_gun` | every part on every gun and family, and every derived sound, matches `fit-fixture.json` written from the editor's rules |
+| `the_gun_registry_matches_the_mod` | the gun table in `main.lua` is the one generated from `assets/guns/guns.json` |
+| `a_config_gun_is_planned_against_that_gun` | `gun = "duke-556"` in the config plans against that gun, and a part it refuses is reported |
 | `conflict_rules` | short barrel plus bipod is refused |
 | `worked_example` | the table above comes out number for number |
 | `plan_rejects_unknown_item` | error code, not a silent skip |

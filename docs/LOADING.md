@@ -102,6 +102,11 @@ and the WebGL setup, so it is about 70 ms quicker, not five times quicker.
 
 ## The shot sounds, and the page they cost
 
+**This block is gone.** The page now makes each shot itself from a few
+measured numbers per gun (`synth.js`, `docs/SOUNDS.md`) and carries no audio;
+the section below is the history of the block. See *The sound block removed*
+further down for the numbers now.
+
 The twelve shot sounds are 759,930 bytes as the mod ships them (WAV, 44.1 kHz,
 16-bit mono, 0.62 s to 0.95 s each). They travel inside the page in one block of
 their own, `#sound-block`, gzipped and base64, next to the models. The page
@@ -192,14 +197,40 @@ The bare text of the page is not compressed: it opens from `file://`, where no
 server can gzip it. Everything that can be packed already is, in blocks the
 browser unpacks with its own `DecompressionStream`.
 
+## The sound block removed
+
+The packed clips were the largest single thing in the page. They are replaced by
+`synth.js`, which makes a shot for the picked gun when it is first played, so the
+page carries no audio at all: no `#sound-block`, no `#sound-index`, no
+`sounds.js`. `test-load.js` fails if a sound block or packed audio comes back,
+and checks that no sound is made before one is played, so the first screen does
+no sound work.
+
+| Page | With the sound block | Now |
+| --- | --- | --- |
+| `bolt-on-3d.html` | 985,079 bytes | 661,949 bytes |
+| `bolt-on-editor.html` | 629,209 bytes | 306,188 bytes |
+
+The difference, about 323 KB per page, is the 358 KB block less what the synth,
+the gun registry (`#gun-registry`, the 63 guns with their measured numbers) and
+the gun picker add. The bytes are counted with LF line ends, as the repository
+now stores every text file (`.gitattributes`). Making a shot costs about 35 ms
+in Node and up to 170 ms for the slowest, once per gun, case and take; it
+happens on the first press of a sound, not on load.
+
+The load times in the tables above were measured with the block in the page.
+They were not measured again for this change: the block was never unpacked on
+the first screen, so its cost was its bytes, which are now gone.
+
 ## The share code, and the page it costs
 
 A build goes out as one short text code (`share.js`): about 51 characters for an
 empty build and 71 for a build with all nine mounts filled, including the name.
 The code adds about 17 KB to each page: `bolt-on-3d.html` came out of that work
 at 984,810 bytes and `bolt-on-editor.html` at 554,190. That was within 15 KB of
-the 1,000,000-byte budget, which is why the page was cut down afterwards; it is
-now 985,079 and 629,209, as the table above says. There is no lookup table in the page: a part is
+the 1,000,000-byte budget, which is why the page was cut down afterwards; it was
+later 985,079 and 629,209, and since the sound block went it is 661,949 and
+306,188. There is no lookup table in the page: a part is
 one number, its place in the catalogue, and a version number in the code makes
 a page with a different catalogue refuse a code from another version.
 

@@ -1,5 +1,5 @@
 -- Bolt-On: gun attachments for LarpCity.
--- Phase A1: catalogue, fit rules, planner and loadout storage.
+-- Catalogue, gun registry, fit rules, planner, shot sounds and loadout storage.
 --
 -- The Lua sandbox has no file access and no `require`, so the catalogue lives
 -- in this file. Every number is a percent change against the unmodified gun;
@@ -34,6 +34,265 @@ local CONFLICTS = {
     { a = "barrel.short", b = "underbarrel.bipod" },
     { a = "magazine.drum", b = "stock.folding" },
 }
+
+-- GUNS:START
+-- Generated from assets/guns/guns.json by tools/bolt-on-gui/embed.js. Do not
+-- edit by hand: change guns.json, then run `node tools/bolt-on-gui/embed.js`.
+-- The class table (slots and refused parts) is a judgement, not a fact about
+-- the game: docs/GUNS.md gives the reasons. Sound numbers are measured from
+-- gameplay video; a gun without them uses its class average, marked as such.
+local GUN_CLASSES = {
+    ["pistol"] = {
+        name = "Pistol",
+        family = "pistol",
+        placeholder = "carbine",
+        slots = { "muzzle", "optic", "magazine", "ammo", "charm", "paint" },
+        deny = { "magazine.belt", "optic.scope8x" },
+        sound = { bands = { 0.4947, 0.3117, 0.0972, 0.0964 }, centroid_hz = 1077, decay_ms = 244, decay_censored = false, basis = "class-average" },
+    },
+    ["revolver"] = {
+        name = "Revolver",
+        family = "pistol",
+        placeholder = "carbine",
+        slots = { "optic", "ammo", "charm", "paint" },
+        deny = { "optic.scope8x" },
+        sound = { bands = { 0.0152, 0.1853, 0.1955, 0.6039 }, centroid_hz = 5437, decay_ms = 334, decay_censored = false, basis = "class-average" },
+    },
+    ["smg"] = {
+        name = "SMG",
+        family = "smg",
+        placeholder = "carbine",
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        deny = { "magazine.belt", "optic.scope8x" },
+        sound = { bands = { 0.2736, 0.341, 0.2037, 0.1817 }, centroid_hz = 1964, decay_ms = 160, decay_censored = false, basis = "class-average" },
+    },
+    ["assault-rifle"] = {
+        name = "Assault rifle",
+        family = "rifle",
+        placeholder = "rifle",
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        deny = { },
+        sound = { bands = { 0.4785, 0.2853, 0.1299, 0.1062 }, centroid_hz = 1274, decay_ms = 160, decay_censored = false, basis = "class-average" },
+    },
+    ["shotgun"] = {
+        name = "Shotgun",
+        family = "shotgun",
+        placeholder = "marksman",
+        slots = { "muzzle", "optic", "ammo", "charm", "paint" },
+        deny = { "muzzle.suppressor", "muzzle.oilcan", "optic.scope8x" },
+        sound = { bands = { 0.5411, 0.2729, 0.1369, 0.0491 }, centroid_hz = 778, decay_ms = 354, decay_censored = false, basis = "class-average" },
+    },
+    ["sniper"] = {
+        name = "Sniper rifle",
+        family = "sniper",
+        placeholder = "marksman",
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        deny = { "magazine.drum", "magazine.belt" },
+        sound = { bands = { 0.5706, 0.252, 0.1052, 0.0722 }, centroid_hz = 904, decay_ms = 294, decay_censored = false, basis = "class-average" },
+    },
+    ["machine-gun"] = {
+        name = "Machine gun",
+        family = "lmg",
+        placeholder = "rifle",
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        deny = { },
+        sound = { bands = { 0.423, 0.2858, 0.2057, 0.0856 }, centroid_hz = 1185, decay_ms = 273, decay_censored = false, basis = "class-average" },
+    },
+    ["launcher"] = {
+        name = "Launcher",
+        family = nil,
+        placeholder = "marksman",
+        slots = { "optic", "charm", "paint" },
+        deny = { },
+        sound = { bands = { 0.3318, 0.3592, 0.1939, 0.115 }, centroid_hz = 1413, decay_ms = 318, decay_censored = false, basis = "class-average" },
+    },
+    ["thrown"] = {
+        name = "Thrown",
+        family = nil,
+        placeholder = "carbine",
+        slots = { },
+        deny = { },
+        sound = { bands = { 0.4103, 0.2827, 0.1483, 0.1588 }, centroid_hz = 1714, decay_ms = 279, decay_censored = false, basis = "all-measured-average" },
+    },
+    ["stun"] = {
+        name = "Stun gun",
+        family = nil,
+        placeholder = "carbine",
+        slots = { "charm", "paint" },
+        deny = { },
+        sound = { bands = { 0.0217, 0.0667, 0.1691, 0.7425 }, centroid_hz = 7354, decay_ms = 245, decay_censored = false, basis = "class-average" },
+    },
+}
+
+local GUN_LIST = {
+    { id = "scorpio-nipper-38", name = "Scorpio Nipper .38", class = "pistol", deny = { },
+        sound = { bands = { 0.6677, 0.2382, 0.0688, 0.0254 }, centroid_hz = 497, decay_ms = 180, decay_censored = false, source = "R1" } },
+    { id = "girardi-es9", name = "Girardi ES9", class = "pistol", deny = { },
+        sound = { bands = { 0.0825, 0.4378, 0.1401, 0.3396 }, centroid_hz = 2899, decay_ms = 254, decay_censored = false, source = "R1" } },
+    { id = "klose-k17", name = "Klose K17", class = "pistol", deny = { },
+        sound = { bands = { 0.7177, 0.2031, 0.0439, 0.0353 }, centroid_hz = 550, decay_ms = 244, decay_censored = false, source = "R1" } },
+    { id = "duke-1922", name = "Duke 1922", class = "pistol", deny = { },
+        sound = { bands = { 0.3754, 0.3979, 0.1568, 0.0699 }, centroid_hz = 1000, decay_ms = 239, decay_censored = true, source = "R1" } },
+    { id = "klose-k17-mcd", name = "Klose K17 MCD", class = "pistol", deny = { },
+        sound = { bands = { 0.4681, 0.331, 0.1233, 0.0776 }, centroid_hz = 1025, decay_ms = 50, decay_censored = true, source = "R1" } },
+    { id = "schlamm-drx", name = "Schlamm DRX", class = "pistol", deny = { },
+        sound = { bands = { 0.1529, 0.5829, 0.1413, 0.1229 }, centroid_hz = 1334, decay_ms = 239, decay_censored = true, source = "R1" } },
+    { id = "fairview-kalinga-50", name = "Fairview Kalinga .50", class = "pistol", deny = { },
+        sound = { bands = { 0.9586, 0.0342, 0.0045, 0.0027 }, centroid_hz = 126, decay_ms = 274, decay_censored = false, source = "R1" } },
+    { id = "girardi-es18", name = "Girardi ES18", class = "pistol", deny = { },
+        sound = { bands = { 0.5345, 0.2685, 0.0992, 0.0979 }, centroid_hz = 1185, decay_ms = 220, decay_censored = false, source = "R2" } },
+    { id = "arras-flasher", name = "Arras Flasher", class = "pistol", deny = { },
+        sound = nil },
+    { id = "generic-pistol", name = "Pistol", class = "pistol", deny = { },
+        sound = nil },
+    { id = "wortham-wcr1", name = "Wortham WCR1", class = "revolver", deny = { },
+        sound = { bands = { 0.0405, 0.4848, 0.2678, 0.2068 }, centroid_hz = 2395, decay_ms = 274, decay_censored = false, source = "R1" } },
+    { id = "hawk-little-38", name = "Hawk & Little .38", class = "revolver", deny = { },
+        sound = { bands = { 0.0031, 0.032, 0.1524, 0.8124 }, centroid_hz = 7069, decay_ms = 354, decay_censored = false, source = "R1" } },
+    { id = "duke-mustang-357", name = "Duke Mustang .357", class = "revolver", deny = { },
+        sound = { bands = { 0.0101, 0.3694, 0.3502, 0.2704 }, centroid_hz = 2893, decay_ms = 329, decay_censored = false, source = "R1" } },
+    { id = "scorpio-akulus", name = "Scorpio Akulus", class = "revolver", deny = { },
+        sound = { bands = { 0.0218, 0.0285, 0.0778, 0.8719 }, centroid_hz = 7520, decay_ms = 334, decay_censored = false, source = "R1" } },
+    { id = "hawk-little-morgan", name = "Hawk & Little Morgan", class = "revolver", deny = { },
+        sound = { bands = { 0.0006, 0.0119, 0.1294, 0.858 }, centroid_hz = 7309, decay_ms = 344, decay_censored = false, source = "R1" } },
+    { id = "wortham-w-10", name = "Wortham W-10", class = "smg", deny = { },
+        sound = { bands = { 0.179, 0.6837, 0.0794, 0.058 }, centroid_hz = 856, decay_ms = 60, decay_censored = true, source = "R1" } },
+    { id = "zhang-wu-type-9", name = "Zhang Wu Type 9", class = "smg", deny = { },
+        sound = { bands = { 0.4823, 0.2731, 0.1141, 0.1304 }, centroid_hz = 1372, decay_ms = 75, decay_censored = true, source = "R1" } },
+    { id = "deever-tech-dsg", name = "Deever Tech DSG", class = "smg", deny = { },
+        sound = { bands = { 0.0024, 0.1383, 0.4738, 0.3856 }, centroid_hz = 3889, decay_ms = 229, decay_censored = false, source = "R1" } },
+    { id = "adb-pd-90", name = "AdB PD-90", class = "smg", deny = { },
+        sound = { bands = { 0.332, 0.2633, 0.2338, 0.1709 }, centroid_hz = 1989, decay_ms = 125, decay_censored = false, source = "R2" } },
+    { id = "bzi-vatra", name = "BZI Vatra", class = "smg", deny = { },
+        sound = { bands = { 0.3547, 0.2701, 0.1995, 0.1757 }, centroid_hz = 1841, decay_ms = 205, decay_censored = false, source = "R2" } },
+    { id = "schlamm-dw-9", name = "Schlamm DW-9", class = "smg", deny = { },
+        sound = { bands = { 0.4086, 0.3054, 0.1364, 0.1496 }, centroid_hz = 1551, decay_ms = 160, decay_censored = false, source = "R2" } },
+    { id = "vom-feuer-vf5", name = "Vom Feuer VF5", class = "smg", deny = { },
+        sound = { bands = { 0.243, 0.4011, 0.1739, 0.1821 }, centroid_hz = 1990, decay_ms = 160, decay_censored = false, source = "R2" } },
+    { id = "vom-feuer-vf5c", name = "Vom Feuer VF5C", class = "smg", deny = { },
+        sound = { bands = { 0.1872, 0.3927, 0.2188, 0.2013 }, centroid_hz = 2225, decay_ms = 155, decay_censored = false, source = "R2" } },
+    { id = "duke-556", name = "Duke 556", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.616, 0.2237, 0.0793, 0.081 }, centroid_hz = 907, decay_ms = 150, decay_censored = false, source = "R2" } },
+    { id = "kozlov-kz-59", name = "Kozlov KZ-59", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.3665, 0.3569, 0.1496, 0.127 }, centroid_hz = 1408, decay_ms = 155, decay_censored = false, source = "R2" } },
+    { id = "hawk-little-mediator", name = "Hawk & Little Mediator", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.1054, 0.3572, 0.2514, 0.2859 }, centroid_hz = 3269, decay_ms = 264, decay_censored = false, source = "R1" } },
+    { id = "wortham-w-14", name = "Wortham W-14", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.7227, 0.1817, 0.0782, 0.0173 }, centroid_hz = 408, decay_ms = 135, decay_censored = false, source = "R1" } },
+    { id = "hillinger-m306", name = "Hillinger M306", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.6532, 0.236, 0.0626, 0.0483 }, centroid_hz = 743, decay_ms = 284, decay_censored = false, source = "R1" } },
+    { id = "adb-fra", name = "AdB FRA", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.4395, 0.2707, 0.1262, 0.1636 }, centroid_hz = 1698, decay_ms = 130, decay_censored = false, source = "R2" } },
+    { id = "generic-assault-rifle", name = "Assault Rifle", class = "assault-rifle", deny = { },
+        sound = nil },
+    { id = "hillinger-heathen", name = "Hillinger Heathen", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.3043, 0.3762, 0.2157, 0.1039 }, centroid_hz = 1418, decay_ms = 290, decay_censored = false, source = "R2" } },
+    { id = "hillinger-m306-tmr", name = "Hillinger M306 TMR", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.5424, 0.2702, 0.1116, 0.0759 }, centroid_hz = 964, decay_ms = 310, decay_censored = false, source = "R2" } },
+    { id = "kozlov-hind", name = "Kozlov Hind", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.4278, 0.2971, 0.15, 0.1251 }, centroid_hz = 1346, decay_ms = 160, decay_censored = false, source = "R2" } },
+    { id = "vom-feuer-vf-g1", name = "Vom Feuer VF-G1", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.625, 0.2146, 0.0839, 0.0766 }, centroid_hz = 929, decay_ms = 110, decay_censored = false, source = "R2" } },
+    { id = "wortham-w-22", name = "Wortham W-22", class = "assault-rifle", deny = { },
+        sound = { bands = { 0.4606, 0.3545, 0.1209, 0.0639 }, centroid_hz = 923, decay_ms = 240, decay_censored = false, source = "R2" } },
+    { id = "fortune-son-moreland-850", name = "Fortune & Son Moreland 850", class = "shotgun", deny = { },
+        sound = { bands = { 0.2573, 0.4303, 0.2209, 0.0915 }, centroid_hz = 1272, decay_ms = 374, decay_censored = false, source = "R1" } },
+    { id = "fortune-son-gorse-425", name = "Fortune & Son Gorse 425", class = "shotgun", deny = { },
+        sound = { bands = { 0.2755, 0.3215, 0.2909, 0.1121 }, centroid_hz = 1572, decay_ms = 444, decay_censored = false, source = "R1" } },
+    { id = "shrewsbury-drifter", name = "Shrewsbury Drifter", class = "shotgun", deny = { },
+        sound = { bands = { 0.5129, 0.2985, 0.1431, 0.0455 }, centroid_hz = 731, decay_ms = 354, decay_censored = false, source = "R1" } },
+    { id = "shrewsbury-hobo", name = "Shrewsbury Hobo", class = "shotgun", deny = { },
+        sound = { bands = { 0.526, 0.2659, 0.152, 0.056 }, centroid_hz = 787, decay_ms = 404, decay_censored = false, source = "R1" } },
+    { id = "girardi-az1200", name = "Girardi AZ1200", class = "shotgun", deny = { },
+        sound = { bands = { 0.6498, 0.2473, 0.0797, 0.0231 }, centroid_hz = 482, decay_ms = 295, decay_censored = false, source = "R2" } },
+    { id = "girardi-super400", name = "Girardi Super400", class = "shotgun", deny = { },
+        sound = { bands = { 0.651, 0.208, 0.1043, 0.0368 }, centroid_hz = 620, decay_ms = 375, decay_censored = false, source = "R2" } },
+    { id = "girardi-verro", name = "Girardi Verro", class = "shotgun", deny = { },
+        sound = { bands = { 0.5137, 0.339, 0.1243, 0.023 }, centroid_hz = 574, decay_ms = 325, decay_censored = false, source = "R2" } },
+    { id = "goodwin-comshot-12", name = "Goodwin Comshot 12", class = "shotgun", deny = { },
+        sound = { bands = { 0.6262, 0.2488, 0.0921, 0.0329 }, centroid_hz = 594, decay_ms = 320, decay_censored = false, source = "R2" } },
+    { id = "kozlov-kvga-12", name = "Kozlov KVGA-12", class = "shotgun", deny = { },
+        sound = { bands = { 0.6845, 0.1945, 0.0846, 0.0364 }, centroid_hz = 567, decay_ms = 215, decay_censored = false, source = "R2" } },
+    { id = "mason-keen-longshot", name = "Mason & Keen Longshot", class = "shotgun", deny = { },
+        sound = { bands = { 0.6212, 0.231, 0.1, 0.0478 }, centroid_hz = 709, decay_ms = 315, decay_censored = false, source = "R2" } },
+    { id = "mason-keen-shortstraw", name = "Mason & Keen Shortstraw", class = "shotgun", deny = { },
+        sound = { bands = { 0.6335, 0.2169, 0.114, 0.0355 }, centroid_hz = 650, decay_ms = 370, decay_censored = false, source = "R2" } },
+    { id = "generic-shotgun", name = "Shotgun", class = "shotgun", deny = { },
+        sound = nil },
+    { id = "fortune-son-laird-350", name = "Fortune & Son Laird 350", class = "sniper", deny = { },
+        sound = { bands = { 0.7227, 0.1773, 0.0479, 0.0522 }, centroid_hz = 646, decay_ms = 294, decay_censored = false, source = "R1" } },
+    { id = "fairview-ff-50", name = "Fairview FF-50", class = "sniper", deny = { },
+        sound = { bands = { 0.6465, 0.2299, 0.0771, 0.0465 }, centroid_hz = 680, decay_ms = 290, decay_censored = false, source = "R2" } },
+    { id = "fairview-ff-sr", name = "Fairview FF-SR", class = "sniper", deny = { },
+        sound = { bands = { 0.6046, 0.2936, 0.0742, 0.0276 }, centroid_hz = 539, decay_ms = 340, decay_censored = false, source = "R2" } },
+    { id = "shrewsbury-sm-69", name = "Shrewsbury SM-69", class = "sniper", deny = { },
+        sound = { bands = { 0.4297, 0.2909, 0.1684, 0.1111 }, centroid_hz = 1312, decay_ms = 290, decay_censored = false, source = "R2" } },
+    { id = "shrewsbury-sms-01", name = "Shrewsbury SMS-01", class = "sniper", deny = { },
+        sound = { bands = { 0.4496, 0.2682, 0.1586, 0.1236 }, centroid_hz = 1342, decay_ms = 400, decay_censored = false, source = "R2" } },
+    { id = "adb-m350", name = "AdB M350", class = "machine-gun", deny = { },
+        sound = { bands = { 0.5074, 0.2724, 0.1299, 0.0903 }, centroid_hz = 1096, decay_ms = 190, decay_censored = false, source = "R2" } },
+    { id = "goodwin-lmg-6", name = "Goodwin LMG 6", class = "machine-gun", deny = { },
+        sound = { bands = { 0.3385, 0.2992, 0.2814, 0.0809 }, centroid_hz = 1274, decay_ms = 355, decay_censored = false, source = "R2" } },
+    { id = "arras-bullhead", name = "Arras Bullhead", class = "launcher", deny = { },
+        sound = nil },
+    { id = "deever-tech-glr40", name = "Deever Tech GLR40", class = "launcher", deny = { },
+        sound = { bands = { 0.3887, 0.3209, 0.1626, 0.1279 }, centroid_hz = 1425, decay_ms = 805, decay_censored = true, source = "R2" } },
+    { id = "hauners-h-at", name = "Hauners H-AT", class = "launcher", deny = { },
+        sound = { bands = { 0.3882, 0.2995, 0.1954, 0.1169 }, centroid_hz = 1480, decay_ms = 605, decay_censored = false, source = "R2" } },
+    { id = "hillinger-boomer", name = "Hillinger Boomer", class = "launcher", deny = { },
+        sound = { bands = { 0.2185, 0.4573, 0.2238, 0.1003 }, centroid_hz = 1335, decay_ms = 30, decay_censored = false, source = "R2" } },
+    { id = "flash", name = "Flash", class = "thrown", deny = { },
+        sound = nil },
+    { id = "frag", name = "Frag", class = "thrown", deny = { },
+        sound = nil },
+    { id = "molotov", name = "Molotov", class = "thrown", deny = { },
+        sound = nil },
+    { id = "sticky-bomb", name = "Sticky Bomb", class = "thrown", deny = { },
+        sound = nil },
+    { id = "coil-shocker", name = "Coil Shocker", class = "stun", deny = { },
+        sound = { bands = { 0.0217, 0.0667, 0.1691, 0.7425 }, centroid_hz = 7354, decay_ms = 245, decay_censored = false, source = "R2" } },
+}
+
+local FAMILY_CLASS = {
+    pistol = "pistol",
+    smg = "smg",
+    rifle = "assault-rifle",
+    sniper = "sniper",
+    lmg = "machine-gun",
+    shotgun = "shotgun",
+}
+
+local SOUND_RULES = {
+    { slot = "muzzle", items = { "muzzle.suppressor", "muzzle.oilcan" }, case = "shot.suppressed" },
+    { slot = "muzzle", items = { "muzzle.compensator", "muzzle.brake" }, case = "shot.compensated" },
+    { slot = "barrel", items = { "barrel.long" }, case = "shot.long-barrel" },
+}
+local SOUND_DEFAULT = "shot.plain"
+
+-- Fixed rules, not measurements: no recording pairs a gun with and without
+-- the part. docs/SOUNDS.md says why each number is what it is.
+local SOUND_TRANSFORMS = {
+    ["shot.plain"] = { bands = { 1, 1, 1, 1 }, decay = 1, level = 1 },
+    ["shot.suppressed"] = { bands = { 1, 0.85, 0.3, 0.15 }, decay = 0.8, level = 0.35 },
+    ["shot.compensated"] = { bands = { 0.9, 1, 1.3, 1.5 }, decay = 0.85, level = 1.12 },
+    ["shot.long-barrel"] = { bands = { 1.2, 1.1, 0.9, 0.85 }, decay = 1.15, level = 1 },
+}
+local BAND_MEANS = { 110, 600, 2500, 8000 }
+-- GUNS:END
+
+local GUN_BY_ID = {}
+for _, gun in ipairs(GUN_LIST) do
+    GUN_BY_ID[gun.id] = gun
+end
+
+local function contains(list, value)
+    for _, entry in ipairs(list) do
+        if entry == value then
+            return true
+        end
+    end
+    return false
+end
 
 local SLOT_SET = {}
 for _, slot in ipairs(SLOTS) do
@@ -235,10 +494,36 @@ function BoltOn.items(slot)
     return out
 end
 
+-- A part against one registry gun: the slot must be one the gun's class
+-- takes, the part must not be refused by the class or the gun, and the old
+-- family rule must pass for a class that has a family. The words match
+-- logic.js in the editor.
+local function gun_fits(entry, gun)
+    local class = GUN_CLASSES[gun.class]
+    if not contains(class.slots, entry.slot) then
+        return false, string.format("%s does not fit the %s (%s): no %s slot",
+            entry.id, gun.name, gun.class, entry.slot)
+    end
+    if contains(class.deny, entry.id) or contains(gun.deny, entry.id) then
+        return false, string.format("%s does not fit the %s (%s): refused on this gun",
+            entry.id, gun.name, gun.class)
+    end
+    if class.family ~= nil and not contains(FAMILIES[entry.slot], class.family) then
+        return false, entry.id .. " does not fit a " .. class.family
+    end
+    return true
+end
+
+-- `family` is one of the six families, as before, or a gun id from the
+-- registry. A family call behaves exactly as it always did.
 function BoltOn.fits(id, family)
     local entry = BY_ID[id]
     if entry == nil then
         return false, "no item " .. tostring(id)
+    end
+    local gun = GUN_BY_ID[family]
+    if gun ~= nil then
+        return gun_fits(entry, gun)
     end
     for _, name in ipairs(FAMILIES[entry.slot]) do
         if name == family then
@@ -246,6 +531,49 @@ function BoltOn.fits(id, family)
         end
     end
     return false, entry.id .. " does not fit a " .. tostring(family)
+end
+
+-- Every gun id in the registry, in registry order.
+function BoltOn.guns()
+    local out = {}
+    for index, gun in ipairs(GUN_LIST) do
+        out[index] = gun.id
+    end
+    return out
+end
+
+-- One gun with its class folded in, or nil, "NOT_FOUND: ...". `sound` is the
+-- gun's measured sound, or its class average when it has none; `basis` says
+-- which. `placeholder` is the stand-in model the editor shows: not a model of
+-- this gun.
+function BoltOn.gun(id)
+    local gun = GUN_BY_ID[id]
+    if gun == nil then
+        return nil, "NOT_FOUND: no gun " .. tostring(id)
+    end
+    local class = GUN_CLASSES[gun.class]
+    local deny = {}
+    for _, item in ipairs(class.deny) do
+        deny[#deny + 1] = item
+    end
+    for _, item in ipairs(gun.deny) do
+        deny[#deny + 1] = item
+    end
+    local slots = {}
+    for index, slot in ipairs(class.slots) do
+        slots[index] = slot
+    end
+    return {
+        id = gun.id,
+        name = gun.name,
+        class = gun.class,
+        family = class.family,
+        placeholder = class.placeholder,
+        slots = slots,
+        deny = deny,
+        sound = gun.sound or class.sound,
+        basis = gun.sound and "measured" or class.sound.basis,
+    }
 end
 
 -- The conflict pairs as a list of { a = id, b = id }, so a test can compare
@@ -264,12 +592,9 @@ end
 -- index. The mapping below is the rule the index describes.
 --
 -- Each case has three variants, listed as `shot.plain.1`, `shot.plain.2` and
--- `shot.plain.3`. The case is the id without its last dot and number, so the
--- four ids below are the four cases.
-local SOUND_SUPPRESSED = "shot.suppressed"
-local SOUND_COMPENSATED = "shot.compensated"
-local SOUND_LONG_BARREL = "shot.long-barrel"
-local SOUND_PLAIN = "shot.plain"
+-- `shot.plain.3`. The case is the id without its last dot and number. The
+-- cases and the rule that picks one are in the GUNS block (SOUND_RULES), the
+-- same table the editor uses.
 local SOUND_FILES = nil
 local SHOTS = 0
 
@@ -304,26 +629,72 @@ local function sound_files()
     return SOUND_FILES
 end
 
--- Which sound a shot makes: a suppressor first, then a compensator or a brake,
--- then the long barrel, then the plain shot. A muzzle part the index does not
--- name, such as the flash hider, keeps the plain shot.
+-- Which sound a shot makes: the first rule in SOUND_RULES whose slot holds
+-- one of its parts, else the default. The rules put a suppressor first, then a
+-- compensator or a brake, then the long barrel, then the plain shot. A muzzle
+-- part no rule names, such as the flash hider, keeps the plain shot.
 local function shot_sound_id(loadout)
-    local muzzle = nil
-    local barrel = nil
     if type(loadout) == "table" then
-        muzzle = loadout.muzzle
-        barrel = loadout.barrel
+        for _, rule in ipairs(SOUND_RULES) do
+            local fitted = loadout[rule.slot]
+            if fitted ~= nil and contains(rule.items, fitted) then
+                return rule.case
+            end
+        end
     end
-    if muzzle == "muzzle.suppressor" or muzzle == "muzzle.oilcan" then
-        return SOUND_SUPPRESSED
+    return SOUND_DEFAULT
+end
+
+-- The sound a shot with this loadout makes on a gun or a family, as numbers:
+-- { case, bands = { 4 shares }, centroid_hz, decay_ms, decay_censored, level,
+-- basis }. The base is the gun's measured sound, or its class average; the
+-- case's transform is a fixed rule on top (SOUND_TRANSFORMS). The editor works
+-- out the same numbers in the same order and synthesises the shot from them;
+-- the mod ships one clip per case and take, not one per gun, so this is what
+-- a per-gun sound would be, for the log and the tests.
+function BoltOn.shot_target(target, loadout)
+    local base, basis
+    local gun = GUN_BY_ID[target]
+    if gun ~= nil then
+        if gun.sound ~= nil then
+            base, basis = gun.sound, "measured"
+        else
+            base = GUN_CLASSES[gun.class].sound
+            basis = base.basis
+        end
+    elseif FAMILY_CLASS[target] ~= nil then
+        base = GUN_CLASSES[FAMILY_CLASS[target]].sound
+        basis = base.basis
+    else
+        return nil, "INVALID_ARGUMENT: unknown family or gun " .. tostring(target)
     end
-    if muzzle == "muzzle.compensator" or muzzle == "muzzle.brake" then
-        return SOUND_COMPENSATED
+    local case = shot_sound_id(loadout)
+    local rule = SOUND_TRANSFORMS[case]
+    local weighted = {}
+    local total = 0
+    for index = 1, 4 do
+        weighted[index] = base.bands[index] * rule.bands[index]
+        total = total + weighted[index]
     end
-    if barrel == "barrel.long" then
-        return SOUND_LONG_BARREL
+    local bands = {}
+    for index = 1, 4 do
+        bands[index] = weighted[index] / total
     end
-    return SOUND_PLAIN
+    local before = 0
+    local after = 0
+    for index = 1, 4 do
+        before = before + base.bands[index] * BAND_MEANS[index]
+        after = after + bands[index] * BAND_MEANS[index]
+    end
+    return {
+        case = case,
+        bands = bands,
+        centroid_hz = base.centroid_hz * after / before,
+        decay_ms = base.decay_ms * rule.decay,
+        decay_censored = base.decay_censored,
+        level = rule.level,
+        basis = basis,
+    }
 end
 
 -- The sound id and its package file for a loadout, for a test or a log line.
@@ -347,7 +718,12 @@ end
 -- permission, a refused call or a sound the index does not list is not an
 -- error: the mod stays quiet and the shot still counts. The mod never raises
 -- the master volume; the player owns it.
-function BoltOn.fire(loadout)
+--
+-- `gun` is optional: with a registry gun, the log names it. The file is the
+-- same either way, because the package ships one clip per case and take, not
+-- one per gun. Nothing in the game calls this yet: the loader has no shot
+-- event, so the request is only recorded.
+function BoltOn.fire(loadout, gun)
     SHOTS = SHOTS + 1
     local id, file = BoltOn.shot_sound(loadout, SHOTS)
     if file == nil then
@@ -365,14 +741,20 @@ function BoltOn.fire(loadout)
         Larp.Log.debug("shot sound not played: " .. tostring(why))
         return nil, why
     end
-    Larp.Log.debug("shot sound " .. id)
+    if gun ~= nil and GUN_BY_ID[gun] ~= nil then
+        Larp.Log.debug("shot sound " .. id .. " for " .. gun)
+    else
+        Larp.Log.debug("shot sound " .. id)
+    end
     return handle
 end
 
 -- ---- Planner
 
+-- `family` is one of the six families or a gun id from the registry. With a
+-- gun, a part the gun does not take is refused like a conflict is.
 function BoltOn.plan(family, loadout, rounds, stance)
-    if type(family) ~= "string" or not KNOWN_FAMILY[family] then
+    if type(family) ~= "string" or (not KNOWN_FAMILY[family] and GUN_BY_ID[family] == nil) then
         return nil, "INVALID_ARGUMENT: unknown family " .. tostring(family)
     end
     if type(loadout) ~= "table" then
@@ -936,9 +1318,15 @@ end
 
 local function report_config_loadout()
     local config = Larp.Config
-    if type(config) ~= "table" or config.family == nil then
+    if type(config) ~= "table" or (config.family == nil and config.gun == nil) then
         Larp.Log.info("no loadout in config.toml: set family and an [items] table")
         return
+    end
+    -- `gun = "duke-556"` is optional. With it, the parts must fit that gun;
+    -- without it, the family rule applies, as it always did.
+    local target = config.family
+    if config.gun ~= nil then
+        target = config.gun
     end
 
     local items = config.items
@@ -959,12 +1347,12 @@ local function report_config_loadout()
         loadout[slot] = id
     end
 
-    local stats, why = BoltOn.plan(config.family, loadout, config.rounds)
+    local stats, why = BoltOn.plan(target, loadout, config.rounds)
     if stats == nil then
         Larp.Log.error("config loadout: " .. why)
         return
     end
-    Larp.Log.info("config loadout " .. tostring(config.family) .. ": " .. BoltOn.describe(stats))
+    Larp.Log.info("config loadout " .. tostring(target) .. ": " .. BoltOn.describe(stats))
 
     local changes, why_change = BoltOn.changes(loadout)
     if changes == nil then

@@ -32,6 +32,8 @@ jobs:
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
         run: node tools/bolt-on-gui/test-logic.js
+      - name: Gun registry and fit rules
+        run: node tools/bolt-on-gui/test-fit.js
       - name: Part list
         run: node tools/bolt-on-gui/test-parts.js
       - name: Editor viewer

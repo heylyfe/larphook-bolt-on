@@ -252,6 +252,7 @@ package to download.
 ```text
 cargo test
 node tools/bolt-on-gui/verify.js
+node tools/bolt-on-gui/test-fit.js
 node tools/bolt-on-gui/test-logic.js
 node tools/bolt-on-gui/test-builds.js
 node tools/bolt-on-gui/test-viewer.js
@@ -285,10 +286,14 @@ a part row fits it, and a drag on the gun scrolls nothing. It also opens the pag
 at 1024×768, 820×1180 and 390×844 and checks that nothing goes sideways and that
 the gun, the mount strip and the part list are all reachable, then writes one
 picture per size to `shots/sizes/`. It skips with exit 0 when there is no Chrome.
-`test-sounds.js` does the same for the shot sounds: every row and its button, a
-press starts one sound and a second press stops it, a second row takes over, the
-volume, the mute and the picked sound survive a reload, the page asks the network
-for nothing, and the page and the sound block stay inside their budgets.
+`test-sounds.js` does the same for the shot sounds: every row and its button, the
+case worked out from the fitted parts, Fire, a gun from the list changing the
+shot and removing the parts it refuses, the page making the same samples as
+Node, the volume, the mute, the picked sound and the gun surviving a reload, no
+network, the page budget, and no packed sound block. `test-fit.js` checks the gun
+registry (`assets/guns/guns.json`, `docs/GUNS.md`): which parts each class takes,
+that a family name answers exactly as before, and the fixture the Rust test runs
+`main.lua` against, so the mod and the editor agree on every gun.
 `test-share.js` puts a build out as one short code and brings it back: every
 starter and a full 9-slot build come back as the same build with the same
 `config.toml`, an old code, a bad checksum, junk, an empty paste and a part this

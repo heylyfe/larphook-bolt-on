@@ -42,13 +42,159 @@
       byId[item.id] = item;
     });
 
-    function fits(id, family) {
-      var item = byId[id];
-      if (!item) {
-        return false;
-      }
+    // ---- The gun registry (assets/guns/guns.json, copied into the catalogue
+    // by embed.js). main.lua carries the same data in its GUNS block and the
+    // same rules below; test-fit.js and cargo test hold the two to one fixture.
+    var registry = catalogue.guns || null;
+    var gunById = {};
+    if (registry) {
+      registry.guns.forEach(function (gun) {
+        gunById[gun.id] = gun;
+      });
+    }
+
+    function familyFits(item, family) {
       var list = catalogue.families[item.slot] || [];
       return list.indexOf(family) !== -1;
+    }
+
+    /// Why a part does not fit, or null when it does. `target` is a gun id
+    /// from the registry or one of the six families; a family keeps the old
+    /// family-only rule, word for word. The words match main.lua's.
+    function refusal(id, target) {
+      var item = byId[id];
+      if (!item) {
+        return "no item " + id;
+      }
+      var gun = gunById[target];
+      if (gun) {
+        var group = registry.classes[gun.class];
+        if (group.slots.indexOf(item.slot) === -1) {
+          return item.id + " does not fit the " + gun.name + " (" + gun.class + "): no " + item.slot + " slot";
+        }
+        if (group.deny.indexOf(item.id) !== -1 || gun.deny.indexOf(item.id) !== -1) {
+          return item.id + " does not fit the " + gun.name + " (" + gun.class + "): refused on this gun";
+        }
+        if (group.family !== null && !familyFits(item, group.family)) {
+          return item.id + " does not fit a " + group.family;
+        }
+        return null;
+      }
+      if (familyFits(item, target)) {
+        return null;
+      }
+      return item.id + " does not fit a " + target;
+    }
+
+    function fits(id, target) {
+      return Boolean(byId[id]) && refusal(id, target) === null;
+    }
+
+    /// What the page fits against: the picked gun, or the family when no gun
+    /// is picked.
+    function targetOf(state) {
+      return state.gun && gunById[state.gun] ? state.gun : state.family;
+    }
+
+    /// One registry gun with its class folded in, or null.
+    function gun(id) {
+      var entry = gunById[id];
+      if (!entry) {
+        return null;
+      }
+      var group = registry.classes[entry.class];
+      return {
+        id: entry.id,
+        name: entry.name,
+        class: entry.class,
+        className: group.name,
+        family: group.family,
+        placeholder: group.placeholder,
+        slots: group.slots.slice(),
+        deny: group.deny.concat(entry.deny),
+        sound: entry.sound || group.sound_fallback,
+        basis: entry.sound ? "measured" : group.sound_fallback.basis
+      };
+    }
+
+    // ---- The shot sound. One rule table decides the case from the fitted
+    // parts; the gun gives the measured base; the case's transform is a fixed
+    // rule on top of it. main.lua does the same sums in the same order.
+
+    function soundCase(items) {
+      var rules = registry ? registry.sound_rules : [];
+      for (var i = 0; i < rules.length; i += 1) {
+        var fitted = items && items[rules[i].slot];
+        if (fitted && rules[i].items.indexOf(fitted) !== -1) {
+          return rules[i].case;
+        }
+      }
+      return registry ? registry.sound_default : "shot.plain";
+    }
+
+    /// The base sound for a gun id or a family: the gun's measurement, its
+    /// class average when it has none, or the family's class average.
+    function soundBase(target) {
+      var entry = gunById[target];
+      if (entry) {
+        if (entry.sound) {
+          return { sound: entry.sound, basis: "measured" };
+        }
+        var fallback = registry.classes[entry.class].sound_fallback;
+        return { sound: fallback, basis: fallback.basis };
+      }
+      var group = registry.family_class[target];
+      if (group) {
+        var average = registry.classes[group].sound_fallback;
+        return { sound: average, basis: average.basis };
+      }
+      return null;
+    }
+
+    /// The sound a shot makes: { case, bands, centroid_hz, decay_ms,
+    /// decay_censored, level, basis }. The bands are the base shares times the
+    /// case's band gains, made to add to one again; the centroid moves by the
+    /// ratio the band means give; the decay is multiplied.
+    function soundTarget(target, items) {
+      return soundTargetCase(target, soundCase(items));
+    }
+
+    /// The same, for one named case: what a row in the editor plays.
+    function soundTargetCase(target, name) {
+      if (!registry) {
+        return null;
+      }
+      var base = soundBase(target);
+      var rule = registry.sound_transforms[name];
+      if (!base || !rule) {
+        return null;
+      }
+      var means = registry.band_means_hz;
+      var weighted = [];
+      var total = 0;
+      for (var i = 0; i < 4; i += 1) {
+        weighted[i] = base.sound.bands[i] * rule.bands[i];
+        total = total + weighted[i];
+      }
+      var bands = [];
+      for (var j = 0; j < 4; j += 1) {
+        bands[j] = weighted[j] / total;
+      }
+      var before = 0;
+      var after = 0;
+      for (var k = 0; k < 4; k += 1) {
+        before = before + base.sound.bands[k] * means[k];
+        after = after + bands[k] * means[k];
+      }
+      return {
+        case: name,
+        bands: bands,
+        centroid_hz: (base.sound.centroid_hz * after) / before,
+        decay_ms: base.sound.decay_ms * rule.decay,
+        decay_censored: Boolean(base.sound.decay_censored),
+        level: rule.level,
+        basis: base.basis
+      };
     }
 
     function apply(stats, effect) {
@@ -179,11 +325,12 @@
     /// computes them.
     function compare(state, id) {
       var item = byId[id];
-      if (!item || !fits(id, state.family)) {
+      if (!item || !fits(id, targetOf(state))) {
         return null;
       }
       var next = {
         family: state.family,
+        gun: state.gun,
         stance: state.stance,
         rounds: state.rounds,
         items: Object.assign({}, state.items)
@@ -220,6 +367,11 @@
 
     function configText(state) {
       var lines = ["# Bolt-On loadout. Written by tools/bolt-on-gui.", 'family = "' + state.family + '"'];
+      // The gun, when one is picked: the mod fits the parts to it, not only to
+      // the family.
+      if (state.gun && gunById[state.gun]) {
+        lines.push('gun = "' + state.gun + '"');
+      }
       if (state.rounds) {
         lines.push("rounds = " + state.rounds);
       }
@@ -270,6 +422,15 @@
     return {
       byId: byId,
       fits: fits,
+      refusal: refusal,
+      targetOf: targetOf,
+      gun: gun,
+      guns: registry ? registry.guns.map(function (entry) {
+        return entry.id;
+      }) : [],
+      soundCase: soundCase,
+      soundTarget: soundTarget,
+      soundTargetCase: soundTargetCase,
       plan: plan,
       compare: compare,
       chosenItems: chosenItems,

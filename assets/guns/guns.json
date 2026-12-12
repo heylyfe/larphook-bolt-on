@@ -1,0 +1,1583 @@
+{
+  "schema_version": 1,
+  "about": [
+    "The Bolt-On gun registry: every gun on Nate's list (63 names; the list's heading says 64, the 64th has no name and is not here).",
+    "class decides which slots a gun takes and which parts it refuses (docs/GUNS.md has the table and the reasons; the table is a judgement, not a fact about the game).",
+    "sound holds numbers measured from gameplay video (band shares of 20-200 Hz, 200-1000 Hz, 1-4 kHz and 4 kHz+, centroid, decay to -20 dB). No audio is in this repository. A gun with sound null was not found in either recording; it uses its class's sound_fallback, which is an average and says so.",
+    "sound_transforms are fixed rules, not measurements: no recording pairs a gun with and without a suppressor or a long barrel.",
+    "placeholder is the existing stand-in model the 3D editor shows for the class. It is not a model of the gun.",
+    "Generated copies: the GUNS block in tools/bolt-on-gui/index.html (and so in both built pages) and the GUNS block in main.lua. Run node tools/bolt-on-gui/embed.js after any change."
+  ],
+  "sources": {
+    "R1": "Round one of the gameplay-video sound measurements: 25 guns, side-arm and weapon compilations, 1024-sample Hann window at 44.1 kHz.",
+    "R2": "Round two: 29 more guns and two re-measured (Duke 556, Kozlov KZ-59), same method."
+  },
+  "band_edges_hz": [
+    20,
+    200,
+    1000,
+    4000
+  ],
+  "band_means_hz": [
+    110,
+    600,
+    2500,
+    8000
+  ],
+  "family_class": {
+    "pistol": "pistol",
+    "smg": "smg",
+    "rifle": "assault-rifle",
+    "sniper": "sniper",
+    "lmg": "machine-gun",
+    "shotgun": "shotgun"
+  },
+  "classes": {
+    "pistol": {
+      "name": "Pistol",
+      "family": "pistol",
+      "placeholder": "carbine",
+      "slots": [
+        "muzzle",
+        "optic",
+        "magazine",
+        "ammo",
+        "charm",
+        "paint"
+      ],
+      "deny": [
+        "magazine.belt",
+        "optic.scope8x"
+      ],
+      "why": "No barrel, rail or stock (the pistol family rule). No belt box and no 8x scope on a handgun.",
+      "sound_fallback": {
+        "bands": [
+          0.4947,
+          0.3117,
+          0.0972,
+          0.0964
+        ],
+        "centroid_hz": 1077,
+        "decay_ms": 244,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "scorpio-nipper-38",
+          "girardi-es9",
+          "klose-k17",
+          "duke-1922",
+          "klose-k17-mcd",
+          "schlamm-drx",
+          "fairview-kalinga-50",
+          "girardi-es18"
+        ]
+      }
+    },
+    "revolver": {
+      "name": "Revolver",
+      "family": "pistol",
+      "placeholder": "carbine",
+      "slots": [
+        "optic",
+        "ammo",
+        "charm",
+        "paint"
+      ],
+      "deny": [
+        "optic.scope8x"
+      ],
+      "why": "A cylinder, not a detachable magazine, so no magazine part. The cylinder gap vents gas, so no muzzle device.",
+      "sound_fallback": {
+        "bands": [
+          0.0152,
+          0.1853,
+          0.1955,
+          0.6039
+        ],
+        "centroid_hz": 5437,
+        "decay_ms": 334,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "wortham-wcr1",
+          "hawk-little-38",
+          "duke-mustang-357",
+          "scorpio-akulus",
+          "hawk-little-morgan"
+        ]
+      }
+    },
+    "smg": {
+      "name": "SMG",
+      "family": "smg",
+      "placeholder": "carbine",
+      "slots": [
+        "muzzle",
+        "barrel",
+        "optic",
+        "underbarrel",
+        "magazine",
+        "stock",
+        "ammo",
+        "charm",
+        "paint"
+      ],
+      "deny": [
+        "magazine.belt",
+        "optic.scope8x"
+      ],
+      "why": "Every slot. No belt box and no 8x scope on a short pistol-calibre gun.",
+      "sound_fallback": {
+        "bands": [
+          0.2736,
+          0.341,
+          0.2037,
+          0.1817
+        ],
+        "centroid_hz": 1964,
+        "decay_ms": 160,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "wortham-w-10",
+          "zhang-wu-type-9",
+          "deever-tech-dsg",
+          "adb-pd-90",
+          "bzi-vatra",
+          "schlamm-dw-9",
+          "vom-feuer-vf5",
+          "vom-feuer-vf5c"
+        ]
+      }
+    },
+    "assault-rifle": {
+      "name": "Assault rifle",
+      "family": "rifle",
+      "placeholder": "rifle",
+      "slots": [
+        "muzzle",
+        "barrel",
+        "optic",
+        "underbarrel",
+        "magazine",
+        "stock",
+        "ammo",
+        "charm",
+        "paint"
+      ],
+      "deny": [],
+      "why": "Every slot and every part: the parts were designed on this class.",
+      "sound_fallback": {
+        "bands": [
+          0.4785,
+          0.2853,
+          0.1299,
+          0.1062
+        ],
+        "centroid_hz": 1274,
+        "decay_ms": 160,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "duke-556",
+          "kozlov-kz-59",
+          "hawk-little-mediator",
+          "wortham-w-14",
+          "hillinger-m306",
+          "adb-fra",
+          "hillinger-heathen",
+          "hillinger-m306-tmr",
+          "kozlov-hind",
+          "vom-feuer-vf-g1",
+          "wortham-w-22"
+        ]
+      }
+    },
+    "shotgun": {
+      "name": "Shotgun",
+      "family": "shotgun",
+      "placeholder": "marksman",
+      "slots": [
+        "muzzle",
+        "optic",
+        "ammo",
+        "charm",
+        "paint"
+      ],
+      "deny": [
+        "muzzle.suppressor",
+        "muzzle.oilcan",
+        "optic.scope8x"
+      ],
+      "why": "The shotgun family rule (no barrel, rail, magazine or stock part). No suppressor on a shot charge, no 8x scope.",
+      "sound_fallback": {
+        "bands": [
+          0.5411,
+          0.2729,
+          0.1369,
+          0.0491
+        ],
+        "centroid_hz": 778,
+        "decay_ms": 354,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "fortune-son-moreland-850",
+          "fortune-son-gorse-425",
+          "shrewsbury-drifter",
+          "shrewsbury-hobo",
+          "girardi-az1200",
+          "girardi-super400",
+          "girardi-verro",
+          "goodwin-comshot-12",
+          "kozlov-kvga-12",
+          "mason-keen-longshot",
+          "mason-keen-shortstraw"
+        ]
+      }
+    },
+    "sniper": {
+      "name": "Sniper rifle",
+      "family": "sniper",
+      "placeholder": "marksman",
+      "slots": [
+        "muzzle",
+        "barrel",
+        "optic",
+        "underbarrel",
+        "magazine",
+        "stock",
+        "ammo",
+        "charm",
+        "paint"
+      ],
+      "deny": [
+        "magazine.drum",
+        "magazine.belt"
+      ],
+      "why": "Every slot. No drum or belt box on a precision rifle.",
+      "sound_fallback": {
+        "bands": [
+          0.5706,
+          0.252,
+          0.1052,
+          0.0722
+        ],
+        "centroid_hz": 904,
+        "decay_ms": 294,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "fortune-son-laird-350",
+          "fairview-ff-50",
+          "fairview-ff-sr",
+          "shrewsbury-sm-69",
+          "shrewsbury-sms-01"
+        ]
+      }
+    },
+    "machine-gun": {
+      "name": "Machine gun",
+      "family": "lmg",
+      "placeholder": "rifle",
+      "slots": [
+        "muzzle",
+        "barrel",
+        "optic",
+        "underbarrel",
+        "magazine",
+        "stock",
+        "ammo",
+        "charm",
+        "paint"
+      ],
+      "deny": [],
+      "why": "Every slot and every part.",
+      "sound_fallback": {
+        "bands": [
+          0.423,
+          0.2858,
+          0.2057,
+          0.0856
+        ],
+        "centroid_hz": 1185,
+        "decay_ms": 273,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "adb-m350",
+          "goodwin-lmg-6"
+        ]
+      }
+    },
+    "launcher": {
+      "name": "Launcher",
+      "family": null,
+      "placeholder": "marksman",
+      "slots": [
+        "optic",
+        "charm",
+        "paint"
+      ],
+      "deny": [],
+      "why": "A sight and cosmetics only: no muzzle device, barrel, rail, magazine, stock or cartridge ammo on a launcher.",
+      "sound_fallback": {
+        "bands": [
+          0.3318,
+          0.3592,
+          0.1939,
+          0.115
+        ],
+        "centroid_hz": 1413,
+        "decay_ms": 318,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "deever-tech-glr40",
+          "hauners-h-at",
+          "hillinger-boomer"
+        ]
+      }
+    },
+    "thrown": {
+      "name": "Thrown",
+      "family": null,
+      "placeholder": "carbine",
+      "slots": [],
+      "deny": [],
+      "why": "A grenade takes no parts.",
+      "sound_fallback": {
+        "bands": [
+          0.4103,
+          0.2827,
+          0.1483,
+          0.1588
+        ],
+        "centroid_hz": 1714,
+        "decay_ms": 279,
+        "decay_censored": false,
+        "basis": "all-measured-average",
+        "from": [
+          "scorpio-nipper-38",
+          "girardi-es9",
+          "klose-k17",
+          "duke-1922",
+          "klose-k17-mcd",
+          "schlamm-drx",
+          "fairview-kalinga-50",
+          "girardi-es18",
+          "wortham-wcr1",
+          "hawk-little-38",
+          "duke-mustang-357",
+          "scorpio-akulus",
+          "hawk-little-morgan",
+          "wortham-w-10",
+          "zhang-wu-type-9",
+          "deever-tech-dsg",
+          "adb-pd-90",
+          "bzi-vatra",
+          "schlamm-dw-9",
+          "vom-feuer-vf5",
+          "vom-feuer-vf5c",
+          "duke-556",
+          "kozlov-kz-59",
+          "hawk-little-mediator",
+          "wortham-w-14",
+          "hillinger-m306",
+          "adb-fra",
+          "hillinger-heathen",
+          "hillinger-m306-tmr",
+          "kozlov-hind",
+          "vom-feuer-vf-g1",
+          "wortham-w-22",
+          "fortune-son-moreland-850",
+          "fortune-son-gorse-425",
+          "shrewsbury-drifter",
+          "shrewsbury-hobo",
+          "girardi-az1200",
+          "girardi-super400",
+          "girardi-verro",
+          "goodwin-comshot-12",
+          "kozlov-kvga-12",
+          "mason-keen-longshot",
+          "mason-keen-shortstraw",
+          "fortune-son-laird-350",
+          "fairview-ff-50",
+          "fairview-ff-sr",
+          "shrewsbury-sm-69",
+          "shrewsbury-sms-01",
+          "adb-m350",
+          "goodwin-lmg-6",
+          "deever-tech-glr40",
+          "hauners-h-at",
+          "hillinger-boomer",
+          "coil-shocker"
+        ]
+      }
+    },
+    "stun": {
+      "name": "Stun gun",
+      "family": null,
+      "placeholder": "carbine",
+      "slots": [
+        "charm",
+        "paint"
+      ],
+      "deny": [],
+      "why": "Cosmetics only: no muzzle, barrel, optic, rail, magazine, stock or ammo on a stun gun.",
+      "sound_fallback": {
+        "bands": [
+          0.0217,
+          0.0667,
+          0.1691,
+          0.7425
+        ],
+        "centroid_hz": 7354,
+        "decay_ms": 245,
+        "decay_censored": false,
+        "basis": "class-average",
+        "from": [
+          "coil-shocker"
+        ]
+      }
+    }
+  },
+  "sound_cases": [
+    {
+      "case": "shot.plain",
+      "name": "Plain",
+      "takes": 3,
+      "use": "Every gun with no muzzle part and no barrel part."
+    },
+    {
+      "case": "shot.suppressed",
+      "name": "Suppressed",
+      "takes": 3,
+      "use": "muzzle.suppressor or muzzle.oilcan."
+    },
+    {
+      "case": "shot.compensated",
+      "name": "Compensated",
+      "takes": 3,
+      "use": "muzzle.compensator or muzzle.brake."
+    },
+    {
+      "case": "shot.long-barrel",
+      "name": "Long barrel",
+      "takes": 3,
+      "use": "barrel.long."
+    }
+  ],
+  "sound_rules": [
+    {
+      "slot": "muzzle",
+      "items": [
+        "muzzle.suppressor",
+        "muzzle.oilcan"
+      ],
+      "case": "shot.suppressed"
+    },
+    {
+      "slot": "muzzle",
+      "items": [
+        "muzzle.compensator",
+        "muzzle.brake"
+      ],
+      "case": "shot.compensated"
+    },
+    {
+      "slot": "barrel",
+      "items": [
+        "barrel.long"
+      ],
+      "case": "shot.long-barrel"
+    }
+  ],
+  "sound_default": "shot.plain",
+  "sound_transforms": {
+    "shot.plain": {
+      "bands": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "decay": 1,
+      "level": 1
+    },
+    "shot.suppressed": {
+      "bands": [
+        1,
+        0.85,
+        0.3,
+        0.15
+      ],
+      "decay": 0.8,
+      "level": 0.35
+    },
+    "shot.compensated": {
+      "bands": [
+        0.9,
+        1,
+        1.3,
+        1.5
+      ],
+      "decay": 0.85,
+      "level": 1.12
+    },
+    "shot.long-barrel": {
+      "bands": [
+        1.2,
+        1.1,
+        0.9,
+        0.85
+      ],
+      "decay": 1.15,
+      "level": 1
+    }
+  },
+  "guns": [
+    {
+      "id": "scorpio-nipper-38",
+      "name": "Scorpio Nipper .38",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6677,
+          0.2382,
+          0.0688,
+          0.0254
+        ],
+        "centroid_hz": 497,
+        "decay_ms": 180,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "girardi-es9",
+      "name": "Girardi ES9",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0825,
+          0.4378,
+          0.1401,
+          0.3396
+        ],
+        "centroid_hz": 2899,
+        "decay_ms": 254,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "klose-k17",
+      "name": "Klose K17",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.7177,
+          0.2031,
+          0.0439,
+          0.0353
+        ],
+        "centroid_hz": 550,
+        "decay_ms": 244,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "duke-1922",
+      "name": "Duke 1922",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.3754,
+          0.3979,
+          0.1568,
+          0.0699
+        ],
+        "centroid_hz": 1000,
+        "decay_ms": 239,
+        "decay_censored": true,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "klose-k17-mcd",
+      "name": "Klose K17 MCD",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4681,
+          0.331,
+          0.1233,
+          0.0776
+        ],
+        "centroid_hz": 1025,
+        "decay_ms": 50,
+        "decay_censored": true,
+        "source": "R1",
+        "burst": true
+      }
+    },
+    {
+      "id": "schlamm-drx",
+      "name": "Schlamm DRX",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.1529,
+          0.5829,
+          0.1413,
+          0.1229
+        ],
+        "centroid_hz": 1334,
+        "decay_ms": 239,
+        "decay_censored": true,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "fairview-kalinga-50",
+      "name": "Fairview Kalinga .50",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.9586,
+          0.0342,
+          0.0045,
+          0.0027
+        ],
+        "centroid_hz": 126,
+        "decay_ms": 274,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "girardi-es18",
+      "name": "Girardi ES18",
+      "class": "pistol",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.5345,
+          0.2685,
+          0.0992,
+          0.0979
+        ],
+        "centroid_hz": 1185,
+        "decay_ms": 220,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "arras-flasher",
+      "name": "Arras Flasher",
+      "class": "pistol",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "generic-pistol",
+      "name": "Pistol",
+      "class": "pistol",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "wortham-wcr1",
+      "name": "Wortham WCR1",
+      "class": "revolver",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0405,
+          0.4848,
+          0.2678,
+          0.2068
+        ],
+        "centroid_hz": 2395,
+        "decay_ms": 274,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "hawk-little-38",
+      "name": "Hawk & Little .38",
+      "class": "revolver",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0031,
+          0.032,
+          0.1524,
+          0.8124
+        ],
+        "centroid_hz": 7069,
+        "decay_ms": 354,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "duke-mustang-357",
+      "name": "Duke Mustang .357",
+      "class": "revolver",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0101,
+          0.3694,
+          0.3502,
+          0.2704
+        ],
+        "centroid_hz": 2893,
+        "decay_ms": 329,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "scorpio-akulus",
+      "name": "Scorpio Akulus",
+      "class": "revolver",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0218,
+          0.0285,
+          0.0778,
+          0.8719
+        ],
+        "centroid_hz": 7520,
+        "decay_ms": 334,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "hawk-little-morgan",
+      "name": "Hawk & Little Morgan",
+      "class": "revolver",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0006,
+          0.0119,
+          0.1294,
+          0.858
+        ],
+        "centroid_hz": 7309,
+        "decay_ms": 344,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "wortham-w-10",
+      "name": "Wortham W-10",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.179,
+          0.6837,
+          0.0794,
+          0.058
+        ],
+        "centroid_hz": 856,
+        "decay_ms": 60,
+        "decay_censored": true,
+        "source": "R1",
+        "burst": true
+      }
+    },
+    {
+      "id": "zhang-wu-type-9",
+      "name": "Zhang Wu Type 9",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4823,
+          0.2731,
+          0.1141,
+          0.1304
+        ],
+        "centroid_hz": 1372,
+        "decay_ms": 75,
+        "decay_censored": true,
+        "source": "R1",
+        "burst": true
+      }
+    },
+    {
+      "id": "deever-tech-dsg",
+      "name": "Deever Tech DSG",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0024,
+          0.1383,
+          0.4738,
+          0.3856
+        ],
+        "centroid_hz": 3889,
+        "decay_ms": 229,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "adb-pd-90",
+      "name": "AdB PD-90",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.332,
+          0.2633,
+          0.2338,
+          0.1709
+        ],
+        "centroid_hz": 1989,
+        "decay_ms": 125,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "bzi-vatra",
+      "name": "BZI Vatra",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.3547,
+          0.2701,
+          0.1995,
+          0.1757
+        ],
+        "centroid_hz": 1841,
+        "decay_ms": 205,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "schlamm-dw-9",
+      "name": "Schlamm DW-9",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4086,
+          0.3054,
+          0.1364,
+          0.1496
+        ],
+        "centroid_hz": 1551,
+        "decay_ms": 160,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "vom-feuer-vf5",
+      "name": "Vom Feuer VF5",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.243,
+          0.4011,
+          0.1739,
+          0.1821
+        ],
+        "centroid_hz": 1990,
+        "decay_ms": 160,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "vom-feuer-vf5c",
+      "name": "Vom Feuer VF5C",
+      "class": "smg",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.1872,
+          0.3927,
+          0.2188,
+          0.2013
+        ],
+        "centroid_hz": 2225,
+        "decay_ms": 155,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "duke-556",
+      "name": "Duke 556",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.616,
+          0.2237,
+          0.0793,
+          0.081
+        ],
+        "centroid_hz": 907,
+        "decay_ms": 150,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "kozlov-kz-59",
+      "name": "Kozlov KZ-59",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.3665,
+          0.3569,
+          0.1496,
+          0.127
+        ],
+        "centroid_hz": 1408,
+        "decay_ms": 155,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "hawk-little-mediator",
+      "name": "Hawk & Little Mediator",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.1054,
+          0.3572,
+          0.2514,
+          0.2859
+        ],
+        "centroid_hz": 3269,
+        "decay_ms": 264,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "wortham-w-14",
+      "name": "Wortham W-14",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.7227,
+          0.1817,
+          0.0782,
+          0.0173
+        ],
+        "centroid_hz": 408,
+        "decay_ms": 135,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "hillinger-m306",
+      "name": "Hillinger M306",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6532,
+          0.236,
+          0.0626,
+          0.0483
+        ],
+        "centroid_hz": 743,
+        "decay_ms": 284,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "adb-fra",
+      "name": "AdB FRA",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4395,
+          0.2707,
+          0.1262,
+          0.1636
+        ],
+        "centroid_hz": 1698,
+        "decay_ms": 130,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "generic-assault-rifle",
+      "name": "Assault Rifle",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "hillinger-heathen",
+      "name": "Hillinger Heathen",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.3043,
+          0.3762,
+          0.2157,
+          0.1039
+        ],
+        "centroid_hz": 1418,
+        "decay_ms": 290,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "hillinger-m306-tmr",
+      "name": "Hillinger M306 TMR",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.5424,
+          0.2702,
+          0.1116,
+          0.0759
+        ],
+        "centroid_hz": 964,
+        "decay_ms": 310,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "kozlov-hind",
+      "name": "Kozlov Hind",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4278,
+          0.2971,
+          0.15,
+          0.1251
+        ],
+        "centroid_hz": 1346,
+        "decay_ms": 160,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "vom-feuer-vf-g1",
+      "name": "Vom Feuer VF-G1",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.625,
+          0.2146,
+          0.0839,
+          0.0766
+        ],
+        "centroid_hz": 929,
+        "decay_ms": 110,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "wortham-w-22",
+      "name": "Wortham W-22",
+      "class": "assault-rifle",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4606,
+          0.3545,
+          0.1209,
+          0.0639
+        ],
+        "centroid_hz": 923,
+        "decay_ms": 240,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "fortune-son-moreland-850",
+      "name": "Fortune & Son Moreland 850",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.2573,
+          0.4303,
+          0.2209,
+          0.0915
+        ],
+        "centroid_hz": 1272,
+        "decay_ms": 374,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "fortune-son-gorse-425",
+      "name": "Fortune & Son Gorse 425",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.2755,
+          0.3215,
+          0.2909,
+          0.1121
+        ],
+        "centroid_hz": 1572,
+        "decay_ms": 444,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "shrewsbury-drifter",
+      "name": "Shrewsbury Drifter",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.5129,
+          0.2985,
+          0.1431,
+          0.0455
+        ],
+        "centroid_hz": 731,
+        "decay_ms": 354,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "shrewsbury-hobo",
+      "name": "Shrewsbury Hobo",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.526,
+          0.2659,
+          0.152,
+          0.056
+        ],
+        "centroid_hz": 787,
+        "decay_ms": 404,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "girardi-az1200",
+      "name": "Girardi AZ1200",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6498,
+          0.2473,
+          0.0797,
+          0.0231
+        ],
+        "centroid_hz": 482,
+        "decay_ms": 295,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "girardi-super400",
+      "name": "Girardi Super400",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.651,
+          0.208,
+          0.1043,
+          0.0368
+        ],
+        "centroid_hz": 620,
+        "decay_ms": 375,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "girardi-verro",
+      "name": "Girardi Verro",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.5137,
+          0.339,
+          0.1243,
+          0.023
+        ],
+        "centroid_hz": 574,
+        "decay_ms": 325,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "goodwin-comshot-12",
+      "name": "Goodwin Comshot 12",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6262,
+          0.2488,
+          0.0921,
+          0.0329
+        ],
+        "centroid_hz": 594,
+        "decay_ms": 320,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "kozlov-kvga-12",
+      "name": "Kozlov KVGA-12",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6845,
+          0.1945,
+          0.0846,
+          0.0364
+        ],
+        "centroid_hz": 567,
+        "decay_ms": 215,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "mason-keen-longshot",
+      "name": "Mason & Keen Longshot",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6212,
+          0.231,
+          0.1,
+          0.0478
+        ],
+        "centroid_hz": 709,
+        "decay_ms": 315,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "mason-keen-shortstraw",
+      "name": "Mason & Keen Shortstraw",
+      "class": "shotgun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6335,
+          0.2169,
+          0.114,
+          0.0355
+        ],
+        "centroid_hz": 650,
+        "decay_ms": 370,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "generic-shotgun",
+      "name": "Shotgun",
+      "class": "shotgun",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "fortune-son-laird-350",
+      "name": "Fortune & Son Laird 350",
+      "class": "sniper",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.7227,
+          0.1773,
+          0.0479,
+          0.0522
+        ],
+        "centroid_hz": 646,
+        "decay_ms": 294,
+        "decay_censored": false,
+        "source": "R1"
+      }
+    },
+    {
+      "id": "fairview-ff-50",
+      "name": "Fairview FF-50",
+      "class": "sniper",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6465,
+          0.2299,
+          0.0771,
+          0.0465
+        ],
+        "centroid_hz": 680,
+        "decay_ms": 290,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "fairview-ff-sr",
+      "name": "Fairview FF-SR",
+      "class": "sniper",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.6046,
+          0.2936,
+          0.0742,
+          0.0276
+        ],
+        "centroid_hz": 539,
+        "decay_ms": 340,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "shrewsbury-sm-69",
+      "name": "Shrewsbury SM-69",
+      "class": "sniper",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4297,
+          0.2909,
+          0.1684,
+          0.1111
+        ],
+        "centroid_hz": 1312,
+        "decay_ms": 290,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "shrewsbury-sms-01",
+      "name": "Shrewsbury SMS-01",
+      "class": "sniper",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.4496,
+          0.2682,
+          0.1586,
+          0.1236
+        ],
+        "centroid_hz": 1342,
+        "decay_ms": 400,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "adb-m350",
+      "name": "AdB M350",
+      "class": "machine-gun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.5074,
+          0.2724,
+          0.1299,
+          0.0903
+        ],
+        "centroid_hz": 1096,
+        "decay_ms": 190,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "goodwin-lmg-6",
+      "name": "Goodwin LMG 6",
+      "class": "machine-gun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.3385,
+          0.2992,
+          0.2814,
+          0.0809
+        ],
+        "centroid_hz": 1274,
+        "decay_ms": 355,
+        "decay_censored": false,
+        "source": "R2"
+      }
+    },
+    {
+      "id": "arras-bullhead",
+      "name": "Arras Bullhead",
+      "class": "launcher",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "deever-tech-glr40",
+      "name": "Deever Tech GLR40",
+      "class": "launcher",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.3887,
+          0.3209,
+          0.1626,
+          0.1279
+        ],
+        "centroid_hz": 1425,
+        "decay_ms": 805,
+        "decay_censored": true,
+        "source": "R2",
+        "isolation": "uncertain"
+      }
+    },
+    {
+      "id": "hauners-h-at",
+      "name": "Hauners H-AT",
+      "class": "launcher",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.3882,
+          0.2995,
+          0.1954,
+          0.1169
+        ],
+        "centroid_hz": 1480,
+        "decay_ms": 605,
+        "decay_censored": false,
+        "source": "R2",
+        "isolation": "uncertain"
+      }
+    },
+    {
+      "id": "hillinger-boomer",
+      "name": "Hillinger Boomer",
+      "class": "launcher",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.2185,
+          0.4573,
+          0.2238,
+          0.1003
+        ],
+        "centroid_hz": 1335,
+        "decay_ms": 30,
+        "decay_censored": false,
+        "source": "R2",
+        "isolation": "uncertain"
+      }
+    },
+    {
+      "id": "flash",
+      "name": "Flash",
+      "class": "thrown",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "frag",
+      "name": "Frag",
+      "class": "thrown",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "molotov",
+      "name": "Molotov",
+      "class": "thrown",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "sticky-bomb",
+      "name": "Sticky Bomb",
+      "class": "thrown",
+      "deny": [],
+      "sound": null
+    },
+    {
+      "id": "coil-shocker",
+      "name": "Coil Shocker",
+      "class": "stun",
+      "deny": [],
+      "sound": {
+        "bands": [
+          0.0217,
+          0.0667,
+          0.1691,
+          0.7425
+        ],
+        "centroid_hz": 7354,
+        "decay_ms": 245,
+        "decay_censored": false,
+        "source": "R2",
+        "isolation": "uncertain"
+      }
+    }
+  ]
+}
