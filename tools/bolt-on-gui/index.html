@@ -100,6 +100,26 @@
         <button id="finish-reset" class="ghost small" type="button">Reset finishes</button>
       </div>
     </div>
+    <section id="sounds" class="sounds" aria-labelledby="sounds-title" hidden>
+      <div class="sounds-head">
+        <h3 id="sounds-title">Shot sounds</h3>
+        <div class="sound-controls">
+          <label class="field sound-volume-field">
+            <span>Volume</span>
+            <input id="sound-volume" type="range" min="0" max="100" step="5" value="70">
+          </label>
+          <button id="sound-mute" class="ghost small" type="button" aria-pressed="false">Mute</button>
+        </div>
+      </div>
+      <p class="hint">Tap a row to hear it. A second tap stops it, and only one sound plays at a time.</p>
+      <ul id="sound-list" class="sound-list"></ul>
+      <label class="field">
+        <span>Pick a sound for this build</span>
+        <select id="sound-pick"></select>
+      </label>
+      <p id="sound-note" class="hint sound-note"></p>
+    </section>
+
     <div id="slots" class="slots"></div>
   </section>
 

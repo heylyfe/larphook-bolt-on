@@ -5,6 +5,28 @@ version here matches `mod.toml`.
 
 ## Unreleased
 
+- The twelve shot sounds can be heard in the attachment screen. A **Shot
+  sounds** section beside the finish picker has one row per sound: a press
+  plays it, a second press stops it, and only one sound plays at a time. Each
+  row shows its length and has a mute of its own. There is a volume slider and a
+  mute button, and both are kept in the editor's saved settings, so a reload
+  brings them back.
+- **Pick a sound for this build** saves that choice with the build and in the
+  saved build list. The loader still cannot play a sound in the game: there is
+  no audio hook yet, so nothing in the game changes. A line under the section
+  says exactly that, and the guide says the same.
+- The sounds travel in one block, unpacked only when a sound is first played.
+  Each clip is mixed to 22,050 samples a second, cut to 0.40 s and faded, so all
+  twelve fit in 249 KB instead of 760 KB of WAV. `bolt-on-3d.html` went from
+  701,302 to 967,665 bytes; the budget is 1,000,000 and `docs/LOADING.md` has the
+  method and the numbers.
+- `test-sounds.js` works the section in a headless Chrome: every row and its
+  button, one press plays one sound, a second press stops it, a second row takes
+  over, the volume and the mute and the picked sound survive a reload, the page
+  asks the network for nothing, and the page and the block stay inside their
+  budgets. `test-load.js` gained the size check and a check that nothing is
+  unpacked before a play; `test-guide.js` fails if the guide names shot sounds
+  without saying the game has none. CI runs all of it.
 - The attachment screen works under a finger. One finger drags to turn the gun,
   two fingers pinch to zoom by the ratio they move, and a tap is a tap: a wobble
   of up to 8 px turns nothing and counts as a tap, so the page can tell the two

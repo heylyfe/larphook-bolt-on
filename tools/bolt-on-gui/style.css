@@ -345,6 +345,58 @@ td.compare .change { font-size: 12px; }
 .finish-actions { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
 .finish-actions .field select { min-width: 130px; }
 
+/* ---- Shot sounds: one row per clip, a play button, the length, a mute. */
+
+.sounds {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.sounds[hidden] { display: none; }
+.sounds-head {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 10px; flex-wrap: wrap;
+}
+.sounds-head h3 { margin: 0; }
+.sound-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sound-volume-field { min-width: 0; }
+.sound-volume-field input[type="range"] { width: 130px; accent-color: var(--accent); }
+.sound-list {
+  list-style: none; margin: 6px 0 12px; padding: 0;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.sound-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, auto) auto minmax(0, 1fr) auto;
+  align-items: center; gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  cursor: pointer;
+}
+.sound-row:hover { border-color: var(--accent); }
+.sound-row.playing { border-color: var(--accent); background: rgba(18, 40, 26, 0.9); }
+.sound-play {
+  width: 40px; height: 36px; min-height: 36px; padding: 0;
+  border-radius: 8px; font-size: 13px; line-height: 1;
+}
+.sound-name { font-weight: 650; font-size: 14px; white-space: nowrap; }
+.sound-len {
+  color: var(--muted); font-size: 12px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.sound-use {
+  color: var(--muted); font-size: 12px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sound-row .sound-mute { padding: 4px 10px; font-size: 12px; min-height: 32px; }
+.sounds .field { margin-top: 4px; }
+.sounds .field select { width: 100%; }
+.sound-note { margin: 8px 0 0; color: var(--accent-2); }
+
 .slot .finish { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .slot .finish > span {
   font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
@@ -652,6 +704,13 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
   .slot { grid-template-columns: 84px minmax(0, 1fr); }
   .part-card { max-width: 100%; }
   .picker { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+
+  /* Sound rows: the use line goes, so the row stays one line on a phone. */
+  .sounds { padding: 10px; }
+  .sound-row { grid-template-columns: 44px minmax(0, 1fr) auto auto; }
+  .sound-use { display: none; }
+  .sound-row .sound-mute { min-height: 40px; }
+  .sound-volume-field input[type="range"] { width: 100px; }
 }
 
 @media (max-width: 430px) {

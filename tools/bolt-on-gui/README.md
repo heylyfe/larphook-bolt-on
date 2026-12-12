@@ -45,6 +45,8 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `measure-load.js` | Opens the built page from disk in a headless Chrome, slows the processor down, runs it a few times and prints the median of each stage. `--runs`, `--throttle`, and `BOLT_ON_SAMPLES=1` for every run. |
 | `test-load.js` | Opens the page from `file://` in a headless Chrome: one rifle decoded for the first screen, the switch decodes the next one, a fitted part is decoded when it fits, and the rows show their picture. Skips with exit 0 when there is no Chrome. |
 | `test-guide.js` | Checks the built guide: the size budget, no external link and no script, a row for every part, the stamp against `mod.toml`, and one picture per starter build. |
+| `sounds.js` | Packs the twelve shot sounds into one block: each clip mixed to one channel at 22,050 Hz, cut to 0.40 s and faded, then all gzipped. `build.js` and `build-3d.js` write the block and its list into the page; `node sounds.js` prints the sizes. |
+| `test-sounds.js` | Works the sounds in a headless Chrome: twelve rows with a play button and a length, one press plays one sound and a second press stops it, a second row takes over, the volume, the mute and the picked sound survive a reload, the page asks the network for nothing, and the page and the block stay inside their budgets. Skips with exit 0 when there is no Chrome. |
 | `test-touch.js` | Puts a touch screen on a headless Chrome and works the page with a finger: drag turns, pinch zooms, a tap is not a drag, a tap on a mount opens it, a tap on a part row fits it, a drag scrolls nothing, and the part list slides up from the bottom. Opens the page at 1024×768, 820×1180 and 390×844, checks that nothing goes sideways, and writes one picture per size to `shots/sizes/`. Skips with exit 0 when there is no Chrome. |
 | `build-info.js` | The version from `mod.toml` and the build day from `build-date.txt`, written into the corner of every page. |
 | `build-date.txt` | One `YYYY-MM-DD` line: the day the pages were last built. |
@@ -85,6 +87,7 @@ node test-icons.js    # 59 rectangles, no two shared, under 200 KB, same bytes o
 node test-guide.js    # the guide is under budget, has no external link, names every part
 node test-load.js     # opens the real page from file:// and works it (needs Chrome)
 node test-touch.js    # a finger on the page, and three screen sizes (needs Chrome)
+node test-sounds.js   # the shot sounds, their settings and the page budget (needs Chrome)
 node measure-load.js  # time to a usable screen, 5 runs, 4x slower processor
 ```
 

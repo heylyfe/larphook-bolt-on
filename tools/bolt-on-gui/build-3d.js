@@ -73,6 +73,12 @@ const icons = require("./icons.js");
 html = icons.inject(html);
 const sheetBytes = icons.load().bytes;
 
+// The twelve shot sounds, in one packed block that the page unpacks on the
+// first play. They are not decoded with the page.
+const sounds = require("./sounds.js");
+html = sounds.inject(html);
+const soundBytes = sounds.block().length;
+
 // The starter builds that ship with the page.
 const starters = require("./starters.js");
 html = starters.inject(html);
@@ -153,5 +159,5 @@ fs.writeFileSync(out, html);
 console.log(
   `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${index.models.length} parts, ` +
     `${gunIndex.rifles.length} rifles, ${bytes} part bytes, ${gunBytes} rifle bytes, ` +
-    `${sheetBytes} icon bytes, ${starterCount} starter builds, ${stamp})`,
+    `${sheetBytes} icon bytes, ${soundBytes} sound bytes, ${starterCount} starter builds, ${stamp})`,
 );

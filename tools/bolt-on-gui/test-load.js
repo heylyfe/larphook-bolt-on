@@ -59,6 +59,22 @@ const SCRIPT = `
     window.getComputedStyle(document.getElementById("parts-panel")).position === "static"
   );
 
+  // The shot sounds: one packed block, and nothing unpacked until a play.
+  var soundBlock = document.getElementById("sound-block");
+  check(
+    "the sound block is there and still packed",
+    Boolean(soundBlock) && soundBlock.getAttribute("data-pack") === "gzip",
+    soundBlock ? soundBlock.textContent.length + " bytes" : "no block"
+  );
+  check(
+    "no sound is unpacked before a play",
+    api.sound && api.sound().decoded === false
+  );
+  check(
+    "the sound rows are there before a play",
+    document.querySelectorAll("#sound-list .sound-row").length === 12
+  );
+
   // The rifle switch, with a rifle that has not been decoded yet.
   var marksman = document.querySelector('.rifle[data-rifle="marksman"]');
   check("the rifle switch is there", marksman);
@@ -150,6 +166,22 @@ async function main() {
 
     const text = await opened.evaluate(SCRIPT, true);
     results = JSON.parse(text);
+
+    // The weight budget: the page, and the sound block inside it.
+    const pageBytes = fs.statSync(page).size;
+    results.push({
+      name: "the page stays inside the size budget",
+      ok: pageBytes <= 1_000_000,
+      detail: pageBytes + " of 1,000,000 bytes"
+    });
+    const source = fs.readFileSync(page, "utf8");
+    const blockText =
+      (source.match(/id="sound-block"[^>]*>([^<]*)</) || [])[1] || "";
+    results.push({
+      name: "the sound block stays small",
+      ok: blockText.length > 0 && blockText.length <= 320_000,
+      detail: blockText.length + " of 320,000 bytes"
+    });
     opened.close();
   } finally {
     try {

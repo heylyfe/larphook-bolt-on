@@ -107,6 +107,16 @@
       }
     }
 
+    // The sound picked for this build. It changes nothing in the game; the
+    // loader has no audio yet. An id this page does not know is dropped, not
+    // refused, so a build from another version still loads.
+    var sound = null;
+    if (typeof raw.sound === "string" && raw.sound) {
+      if (!ctx.soundIds || ctx.soundIds.indexOf(raw.sound) !== -1) {
+        sound = ctx.soundIds ? raw.sound : null;
+      }
+    }
+
     var rifle = null;
     if (typeof raw.rifle === "string" && ctx.rifles.indexOf(raw.rifle) !== -1) {
       rifle = raw.rifle;
@@ -121,7 +131,8 @@
         stance: stance,
         rounds: rounds,
         items: cleanItems,
-        finishes: cleanFinishes
+        finishes: cleanFinishes,
+        sound: sound
       }
     };
   }
@@ -136,7 +147,8 @@
       stance: build.stance,
       rounds: build.rounds === undefined ? null : build.rounds,
       items: Object.assign({}, build.items),
-      finishes: Object.assign({}, build.finishes)
+      finishes: Object.assign({}, build.finishes),
+      sound: build.sound || null
     };
   }
 

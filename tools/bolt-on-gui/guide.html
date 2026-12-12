@@ -157,6 +157,11 @@ tbody tr:last-child td { border-bottom: 0; }
   <p>A paint is a part on the paint mount. It has a price and it changes no number: it sets the colour of the gun in the 3D view.</p>
   <p>A finish is not a part. It is a look on one part: matte black, tan, olive, brushed metal or two-tone camo. A finish changes no stat, no price and no rule, and the screen says so. The export writes the finishes into a <code>[finishes]</code> table, and the mod ignores that table.</p>
 
+  <h2>Shot sounds</h2>
+  <p>The attachment screen carries the mod's twelve shot sounds: plain, suppressed, compensated and long-barrel, three of each. Open the <b>Shot sounds</b> section beside the finish picker and press a row to hear it. A second press stops it, and only one sound plays at a time. There is a volume slider and a mute button, and the screen remembers both. A sound can be muted on its own row as well.</p>
+  <p><b>Pick a sound for this build</b> saves that choice with the build only. The loader cannot play a sound in the game yet: the game has no audio hook, so nothing in the game changes and you hear nothing there. Do not expect a sound in the game until the mod gets that hook.</p>
+  <p class="note">The page keeps the first 0.4 s of each clip at 22,050 samples each second, which holds all twelve in one compressed block of about 249 KB, and unpacks that block only when a sound is first played. The clips in <code>assets/sounds</code> are the full-length ones the mod ships.</p>
+
   <h2>Three builds to start from</h2>
   <p>These are the three starters, drawn by the attachment screen itself. Each one fits its gun with no conflict.</p>
   <!-- GALLERY:START -->

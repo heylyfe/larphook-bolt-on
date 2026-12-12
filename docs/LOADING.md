@@ -100,6 +100,32 @@ and the WebGL setup, so it is about 70 ms quicker, not five times quicker.
    view while the rifle decodes and removes itself; the part list and the sheet
    beside it are already usable and are never covered by a spinner.
 
+## The shot sounds, and the page they cost
+
+The twelve shot sounds are 759,930 bytes as the mod ships them (WAV, 44.1 kHz,
+16-bit mono, 0.62 s to 0.95 s each). They travel inside the page in one block of
+their own, `#sound-block`, gzipped and base64, next to the models. The page
+unpacks that block only when a sound is first played: `test-load.js` checks that
+nothing is unpacked on the first screen.
+
+To keep the block small, each clip is mixed to 22,050 samples a second, cut to
+0.40 s and faded out over the last 60 ms. The twelve packed clips are 248,924
+bytes inside the page, and the small list beside them (`#sound-index`: id, use,
+where the clip starts, how long it is) is about 1 KB.
+
+| Page | Before the sounds | With the sounds |
+| --- | --- | --- |
+| `bolt-on-3d.html` | 701,302 bytes | 967,665 bytes |
+| `bolt-on-editor.html` | 271,152 bytes | 538,525 bytes |
+
+A 0.45 s cut came first and gave a 275,844-byte block and a 994,578-byte page,
+which is within 5 KB of 1,000,000 and too close for a budget to mean anything.
+The cut came from the clips, not the feature: 0.40 s gives 248,924 bytes of
+block and a 967,665-byte page. `test-sounds.js` and `test-load.js` fail if the
+page passes 1,000,000 bytes or the block passes 320,000 bytes. If a later clip
+needs more room, cut the length or the rate first; the row, the length and the
+sound itself stay.
+
 ## What did not help
 
 Unpacking the rifle's bytes during the first paint, so the gun would start from
