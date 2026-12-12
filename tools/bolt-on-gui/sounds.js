@@ -1,11 +1,11 @@
 /* The shot sounds: the twelve clips, packed small, in one block.
  *
  * A browser refuses to fetch a local folder from file://, so the clips travel
- * inside the page like the models do. The twelve WAVs are 776 KB as they ship,
+ * inside the page like the models do. The twelve WAVs are 600 KB as they ship,
  * which is too heavy for a page that must stay quick: each clip is mixed to
- * one channel at 22,050 Hz, cut to half a second with a short fade, and the
- * whole set is gzipped into one block that is unpacked only when a sound is
- * first played.
+ * one channel at 32,000 Hz, cut to 0.38 s with a short fade, and the whole set
+ * is gzipped into one block that is unpacked only when a sound is first
+ * played.
  *
  *   const sounds = require("./sounds.js");
  *   sounds.load();      // the twelve clips, as the mod ships them
@@ -24,17 +24,16 @@ const zlib = require("node:zlib");
 const root = path.resolve(__dirname, "..", "..");
 const dir = path.join(root, "assets", "sounds");
 
-// 0.40 s is enough for a gunshot and keeps twelve clips small. The last
-// 60 ms fade out, so a cut clip does not end with a click.
+// 0.38 s: the shot, its body and the room down to -20 dB, which every clip
+// reaches by 0.34 s. The last 60 ms fade out, so a cut clip does not end with
+// a click. The rest of the room stays in the mod's own WAV, which is 0.55 to
+// 0.62 s: the page carries what a player hears over the shot.
 //
-// 16,000 samples a second, not 22,050: a gunshot has almost nothing above
-// 7 kHz, and the cut saves 69 KB in the page. The peak stays within 0.04 of the
-// old clip and the level within 0.7 dB, so it sounds the same; `docs/LOADING.md`
-// has the numbers.
-// `BOLT_ON_FULL=1` builds the old rate, so a picture of the page with the old
-// clips can be put beside a picture of the small one.
-const RATE = process.env.BOLT_ON_FULL === "1" ? 22050 : 15000;
-const MAX_SECONDS = 0.4;
+// 32,000 samples a second, not 15,000: the crack of a real shot sits between 1
+// and 8 kHz, and a page at 15,000 Hz threw that away and left a low thump.
+// `docs/SOUNDS.md` has the numbers the clips are held to.
+const RATE = 32000;
+const MAX_SECONDS = 0.38;
 const FADE_SECONDS = 0.06;
 
 /// One WAV file: mono, 16-bit, as the mod ships them.

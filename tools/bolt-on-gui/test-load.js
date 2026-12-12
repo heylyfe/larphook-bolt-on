@@ -179,7 +179,7 @@ async function main() {
       (source.match(/id="sound-block"[^>]*>([^<]*)</) || [])[1] || "";
     results.push({
       name: "the sound block stays small",
-      ok: blockText.length > 0 && blockText.length <= 320_000,
+      ok: blockText.length > 0 && blockText.length <= 360_000,
       detail: blockText.length + " of 320,000 bytes"
     });
     opened.close();

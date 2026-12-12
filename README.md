@@ -295,6 +295,10 @@ starter and a full 9-slot build come back as the same build with the same
 page does not have each get one sentence, and the page half proves that a pasted
 code changes nothing until the second press. `test-models.js` compares the small
 copy of every model in the page against the file on disk: the same triangles, the
-same normals and colours, and a box that moves by 0.006 mm at most. The page is
-793,970 bytes and the plain editor 438,209; `docs/LOADING.md` has what it held
-before, biggest part first, and what each cut cost.
+same normals and colours, and a box that moves by 0.006 mm at most.
+`test-sound-bands.js` measures the twelve shot clips: the share of energy in
+four bands, the centroid and the decay to -20 dB, against the windows measured
+from two recordings of a real sidearm that Nate supplied. The page is 983,186
+bytes and the plain editor 627,425; `docs/LOADING.md` has what it held before,
+biggest part first, and what each cut cost, and `docs/SOUNDS.md` has the shape
+every shot clip is held to.

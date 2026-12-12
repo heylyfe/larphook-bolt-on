@@ -81,7 +81,7 @@ node embed.js                    # after a catalogue change
 node ../bolt-on-models/build_icons.js  # after a model change: redraws the pictures
 node build.js         # rebuild bolt-on-editor.html
 node build-3d.js      # rebuild bolt-on-3d.html with the models
-BOLT_ON_FULL=1 node build-3d.js   # the same page with the uncut models and sounds, for a picture comparison
+BOLT_ON_FULL=1 node build-3d.js   # the same page with the uncut models, for a picture comparison
 node shots.js         # redraw shots/guide/ from the real screen (needs Chrome)
 node build-guide.js   # rebuild guide.html
 cargo test --test bolt_on the_gui_catalogue_matches_the_mod
@@ -96,6 +96,7 @@ node test-touch.js    # a finger on the page, and three screen sizes (needs Chro
 node test-sounds.js   # the shot sounds, their settings and the page budget (needs Chrome)
 node test-share.js    # a build out as one code and back, and the code boxes (needs Chrome)
 node test-models.js   # the small models in the page draw what the files draw
+node test-sound-bands.js  # the twelve shot clips, by band share, centroid and decay
 node measure-load.js  # time to a usable screen, 5 runs, 4x slower processor
 ```
 

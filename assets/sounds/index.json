@@ -8,8 +8,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.62,
-      "bytes": 54728,
+      "seconds": 0.55,
+      "bytes": 48554,
       "use": "Every gun with no muzzle part and no barrel part."
     },
     {
@@ -18,8 +18,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.62,
-      "bytes": 54728,
+      "seconds": 0.55,
+      "bytes": 48554,
       "use": "Every gun with no muzzle part and no barrel part."
     },
     {
@@ -28,8 +28,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.62,
-      "bytes": 54728,
+      "seconds": 0.55,
+      "bytes": 48554,
       "use": "Every gun with no muzzle part and no barrel part."
     },
     {
@@ -38,8 +38,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.95,
-      "bytes": 83834,
+      "seconds": 0.62,
+      "bytes": 54728,
       "use": "muzzle.suppressor or muzzle.oilcan."
     },
     {
@@ -48,8 +48,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.95,
-      "bytes": 83834,
+      "seconds": 0.62,
+      "bytes": 54728,
       "use": "muzzle.suppressor or muzzle.oilcan."
     },
     {
@@ -58,8 +58,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.95,
-      "bytes": 83834,
+      "seconds": 0.62,
+      "bytes": 54728,
       "use": "muzzle.suppressor or muzzle.oilcan."
     },
     {
@@ -68,8 +68,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.5,
-      "bytes": 44144,
+      "seconds": 0.55,
+      "bytes": 48554,
       "use": "muzzle.compensator or muzzle.brake."
     },
     {
@@ -78,8 +78,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.5,
-      "bytes": 44144,
+      "seconds": 0.55,
+      "bytes": 48554,
       "use": "muzzle.compensator or muzzle.brake."
     },
     {
@@ -88,8 +88,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.5,
-      "bytes": 44144,
+      "seconds": 0.55,
+      "bytes": 48554,
       "use": "muzzle.compensator or muzzle.brake."
     },
     {
@@ -98,8 +98,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.8,
-      "bytes": 70604,
+      "seconds": 0.6,
+      "bytes": 52964,
       "use": "barrel.long."
     },
     {
@@ -108,8 +108,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.8,
-      "bytes": 70604,
+      "seconds": 0.6,
+      "bytes": 52964,
       "use": "barrel.long."
     },
     {
@@ -118,8 +118,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.8,
-      "bytes": 70604,
+      "seconds": 0.6,
+      "bytes": 52964,
       "use": "barrel.long."
     }
   ]
