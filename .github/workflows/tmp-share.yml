@@ -1,0 +1,25 @@
+name: tmp share
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Take the payload onto the branch
+        run: |
+          curl -fsSL https://filebin.net/share-code-x1/p.b64 -o p.b64
+          base64 -d p.b64 > p.xz
+          echo "a8e91ebdcb327efeadfc8f678f4c9787658772ad13caec5e1341c555767de699  p.xz" | sha256sum -c -
+          xz -dc p.xz | tar -xzf -
+          rm -f p.b64 p.xz
+          git config user.name "Lyfe"
+          git config user.email "355038656+heylyfe@users.noreply.github.com"
+          git checkout -B share
+          git add -A
+          git status --short | head -40
+          git commit -m "Share a build as one short code"
+          git push -f origin share
