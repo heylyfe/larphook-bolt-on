@@ -1,0 +1,42 @@
+name: Models
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Rebuild the rifles and the pages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - name: Patch the page scripts
+        run: |
+          if [ -f tools/patch_gui.py ]; then
+            python3 tools/patch_gui.py
+          fi
+      - name: Build the rifles
+        run: python3 tools/bolt-on-models/build_guns.py
+      - name: Build the pages
+        run: |
+          node tools/bolt-on-gui/build.js
+          node tools/bolt-on-gui/build-3d.js
+      - name: Check the viewer
+        run: node tools/bolt-on-gui/test-viewer.js
+      - name: Commit what changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f tools/patch_gui.py
+          git add -A assets/models/guns tools/bolt-on-gui tools/patch_gui.py
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "Rebuild the rifles and the attachment screen"
+            git push
+          fi
