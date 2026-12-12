@@ -3,7 +3,7 @@ schema_version = 1
 [mod]
 id = "larp.bolt-on"
 name = "Bolt-On"
-version = "1.2.0"
+version = "1.2.1"
 author = "LarpHook"
 description = "Gun attachments: muzzle, barrel, optic, underbarrel, magazine, stock, ammo and cosmetic parts."
 type = "lua"
@@ -17,4 +17,6 @@ storage = true
 assets = true
 input = false
 ui = false
+"ui.prompts" = true
+audio = true
 network = false

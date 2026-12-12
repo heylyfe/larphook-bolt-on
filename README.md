@@ -11,6 +11,15 @@ The mod is Lua and runs in the LarpHook sandbox. The weapon applier is not
 built: `BoltOn.apply` returns `UNSUPPORTED` until the game gives a verified
 weapon interface.
 
+It registers one "Customize" interaction prompt through `Larp.UI.prompt`, at
+2.5 m, next to the game's NPC talk prompt. `BoltOn.fire` asks `Larp.Audio` for
+the shot sound that matches the fitted parts. A refused permission or
+capability is not an error: the mod stays quiet and carries on.
+
+Neither the prompt nor the sound can be seen or heard until the game gives the
+loader a draw hook and an audio hook. Both backends record the call and do
+nothing else today, and the mod never pretends to draw or play.
+
 The package ships a model for every item, 47 files in `assets/models/`, named
 after the item id. `assets/models/index.json` lists each id and its file. The
 mod reads the index and every model at start through `Larp.Assets`, then logs
@@ -30,20 +39,21 @@ load.
 | `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
-| `assets/sounds/` | Four shot sounds and `index.json`, made by `tools/make_sounds.py`. Nothing plays them yet |
+| `CHANGELOG.md` | What changed in each version |
+| `assets/sounds/` | Four shot sounds and `index.json`, made by `tools/make_sounds.py`; `BoltOn.fire` asks the loader for one |
 | `tools/bolt-on-gui` | The attachment screen: one 3D page and one plain page |
 | `tools/bolt-on-models` | The Blender builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
 
 ## Install
 
-1. Download `larp.bolt-on-1.2.0.larpmod` from the
-   [v1.2.0 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.0).
+1. Download `larp.bolt-on-1.2.1.larpmod` from the
+   [v1.2.1 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.1).
 2. Install LarpHook in LarpCity, so `Larp\mods\LarpHook.dll` exists.
 3. Install the package with the loader's CLI:
 
    ```text
-   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.2.0.larpmod
+   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.2.1.larpmod
    ```
 
    Without the CLI, unzip the file into
@@ -55,7 +65,9 @@ load.
 
 The package holds `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
 `assets/sounds/`. It has no editor. It needs a loader with `Larp.Assets`
-(loader commit `c1c8fae` or later).
+(loader commit `c1c8fae` or later), and it asks for `"ui.prompts" = true` and
+`audio = true` in `mod.toml`. A loader without them refuses those two calls
+with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
 
 ## Build it yourself
 
@@ -96,9 +108,18 @@ library only, same bytes every run): a plain shot, a suppressed shot, a
 compensated shot and a long-barrel shot. Each is 44.1 kHz mono 16-bit WAV under
 200 KB. `assets/sounds/index.json` says which part uses which sound.
 
-**Nothing plays them yet.** LarpHook has no audio API with a real backend, so
-the mod cannot play a sound and does not pretend to. The test
-`every_sound_listed_exists_and_is_a_valid_wav` checks every file.
+`BoltOn.fire` reads that index and asks `Larp.Audio.play` for the matching
+file, at the default volume. A suppressor or an oil can picks the suppressed
+shot, a compensator or a brake picks the compensated shot, a long barrel has
+its own sound, and every other part or no part at all keeps the plain shot. The
+mod never raises the master volume. A refused permission, a `nil` answer or a
+`nil, "UNSUPPORTED: ..."` answer means no request and no error: the mod stays
+quiet.
+
+**Nothing is heard yet.** The loader has no audio hook, so its only backend
+records the request and plays nothing. The test
+`every_sound_listed_exists_and_is_a_valid_wav` checks every file, and
+`a_shot_is_requested_through_the_audio_host` checks the request itself.
 
 To make them again:
 
@@ -130,10 +151,20 @@ meshes, so the fit is geometric only.
 
 1. Copy `main.lua`, `mod.toml`, `config.toml` and `assets/` into a folder named
    `bolt-on`.
-2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.2.0.larpmod`.
+2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.2.1.larpmod`.
 
 `mods pack` zips every file in the folder. Do not pack the repository root:
 it holds `target/` and `tools/`, and the archive is then too large.
+
+## Known gaps
+
+- The four cosmetic parts (`charm.brass-olive`, `charm.spent-case`,
+  `paint.olive`, `paint.worn`) have no effect in the game. They change no stat
+  and nothing draws them, so they are catalogued and priced but do nothing yet.
+  They are listed here instead of being hidden.
+- The "Customize" prompt is registered and its callback works, but no player
+  sees it. `BoltOn.fire` asks for a sound, but no player hears it. Both wait for
+  a game hook: a draw hook for the loader and an audio hook for the loader.
 
 ## Checks
 
@@ -144,7 +175,10 @@ node tools/bolt-on-gui/test-logic.js
 node tools/bolt-on-gui/test-viewer.js
 ```
 
-The tests need no game and no loader. One test compares the editor's catalogue
-with `main.lua`, so the two cannot drift. `test-logic.js` also proves that the
-compare numbers equal the numbers after fitting the part (149 cases), and
-`test-viewer.js` parses all 47 `.glb` models.
+The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
+compares all 47 items against the mod, the editor's catalogue and the model
+index, checks the fit rules both ways for 54 family and slot pairs, checks both
+conflicts, and fits every part on the shipped rifle one at a time: 1,639
+comparisons, and no part that only one side knows. `test-logic.js` also proves
+that the compare numbers equal the numbers after fitting the part (149 cases),
+and `test-viewer.js` parses all 47 `.glb` models.

@@ -5,6 +5,11 @@
 -- in this file. Every number is a percent change against the unmodified gun;
 -- zoom and pen are absolute. Nothing here touches the game: BoltOn.apply
 -- returns UNSUPPORTED until a verified weapon interface exists.
+--
+-- Two loader APIs merged for this version: Larp.UI.prompt registers a prompt,
+-- and Larp.Audio asks for a sound. Both backends record the call and do
+-- nothing else: the game has no draw hook and no audio hook yet, so a player
+-- sees no prompt and hears no shot. The mod never pretends otherwise.
 
 BoltOn = {}
 
@@ -224,6 +229,99 @@ function BoltOn.fits(id, family)
         end
     end
     return false, entry.id .. " does not fit a " .. tostring(family)
+end
+
+-- The conflict pairs as a list of { a = id, b = id }, so a test can compare
+-- them with the editor's catalogue and the two rule sets cannot drift.
+function BoltOn.conflicts()
+    local out = {}
+    for index, pair in ipairs(CONFLICTS) do
+        out[index] = { a = pair.a, b = pair.b }
+    end
+    return out
+end
+
+-- ---- Shot sound
+-- `assets/sounds/index.json` says which part uses which sound. The sandbox has
+-- no JSON decoder, so the index is read once with a pattern, like the model
+-- index. The mapping below is the rule the index describes.
+local SOUND_SUPPRESSED = "shot.suppressed"
+local SOUND_COMPENSATED = "shot.compensated"
+local SOUND_LONG_BARREL = "shot.long-barrel"
+local SOUND_PLAIN = "shot.plain"
+local SOUND_FILES = nil
+
+local function sound_files()
+    if SOUND_FILES ~= nil then
+        return SOUND_FILES
+    end
+    SOUND_FILES = {}
+    if not Larp.Assets then
+        return SOUND_FILES
+    end
+    local text, why = Larp.Assets.read("assets/sounds/index.json")
+    if text == nil then
+        Larp.Log.debug("sound index not read: " .. tostring(why))
+        return SOUND_FILES
+    end
+    for id, file in text:gmatch('"id"%s*:%s*"([^"]+)"%s*,%s*"file"%s*:%s*"([^"]+)"') do
+        SOUND_FILES[id] = "assets/sounds/" .. file
+    end
+    return SOUND_FILES
+end
+
+-- Which sound a shot makes: a suppressor first, then a compensator or a brake,
+-- then the long barrel, then the plain shot. A muzzle part the index does not
+-- name, such as the flash hider, keeps the plain shot.
+local function shot_sound_id(loadout)
+    local muzzle = nil
+    local barrel = nil
+    if type(loadout) == "table" then
+        muzzle = loadout.muzzle
+        barrel = loadout.barrel
+    end
+    if muzzle == "muzzle.suppressor" or muzzle == "muzzle.oilcan" then
+        return SOUND_SUPPRESSED
+    end
+    if muzzle == "muzzle.compensator" or muzzle == "muzzle.brake" then
+        return SOUND_COMPENSATED
+    end
+    if barrel == "barrel.long" then
+        return SOUND_LONG_BARREL
+    end
+    return SOUND_PLAIN
+end
+
+-- The sound id and its package file for a loadout, for a test or a log line.
+function BoltOn.shot_sound(loadout)
+    local id = shot_sound_id(loadout)
+    return id, sound_files()[id]
+end
+
+-- A shot fired with this loadout. The loader records the request; it plays
+-- nothing until the game gives it an audio hook. A missing permission, a
+-- refused call or a sound the index does not list is not an error: the mod
+-- stays quiet and the shot still counts. The mod never raises the master
+-- volume; the player owns it.
+function BoltOn.fire(loadout)
+    local id, file = BoltOn.shot_sound(loadout)
+    if file == nil then
+        return nil, "NOT_FOUND: assets/sounds/index.json has no " .. id
+    end
+    if type(Larp.Audio) ~= "table" then
+        return nil, "UNSUPPORTED: Larp.Audio is not available"
+    end
+    local ok, handle, why = pcall(Larp.Audio.play, file)
+    if not ok then
+        Larp.Log.debug("shot sound not played: " .. tostring(handle))
+        return nil, tostring(handle)
+    end
+    if handle == nil then
+        Larp.Log.debug("shot sound not played: " .. tostring(why))
+        return nil, why
+    end
+    Larp.Log.debug("shot sound " .. id)
+    return handle
 end
 
 -- ---- Planner
@@ -836,12 +934,81 @@ end
 
 report_config_loadout()
 
+-- ---- Customize prompt
+-- One prompt of its own, next to the game's NPC talk prompt: the loader keeps
+-- the two apart, so talk still works beside it. Nothing draws this prompt
+-- until the game gives the loader a draw hook, so a player sees no prompt
+-- today. That is why the mod never claims an on-screen button.
+local PROMPT_LABEL = "Customize"
+local PROMPT_DISTANCE = 2.5
+local PROMPT_ID = nil
+local EDITING = false
+
+-- The loadout editing path. There is no draw hook, so the editor is what the
+-- mod already has: the current plan from config.toml and the slot list. The
+-- prompt and this function are the seam a real screen plugs into later.
+function BoltOn.customize()
+    EDITING = true
+    Larp.Log.info(string.format(
+        "customize: loadout editor open, %d items in %d slots; set a loadout in config.toml",
+        #ITEMS, #SLOTS
+    ))
+    report_config_loadout()
+    return true
+end
+
+-- True after the prompt opened the editor once.
+function BoltOn.editing()
+    return EDITING
+end
+
+-- The prompt token the loader gave this mod, or nil when it has no prompt.
+function BoltOn.prompt_id()
+    return PROMPT_ID
+end
+
+local function register_customize_prompt()
+    if type(Larp.UI) ~= "table" or type(Larp.UI.prompt) ~= "function" then
+        -- An older loader has no Larp.UI. That is not an error.
+        Larp.Log.debug("customize prompt: Larp.UI.prompt is not available")
+        return
+    end
+    -- A missing `ui.prompts` permission or capability is refused with nil and
+    -- a code, not raised. The mod then carries on with no prompt.
+    local ok, id, why = pcall(Larp.UI.prompt, {
+        label = PROMPT_LABEL,
+        distance = PROMPT_DISTANCE,
+        on_activate = function()
+            BoltOn.customize()
+        end,
+    })
+    if not ok then
+        Larp.Log.debug("customize prompt not registered: " .. tostring(id))
+        return
+    end
+    if id == nil then
+        Larp.Log.debug("customize prompt not registered: " .. tostring(why))
+        return
+    end
+    PROMPT_ID = id
+end
+
+register_customize_prompt()
+
 -- A clean exit and a hot reload both put every changed gun back. The
 -- framework runs this on unload, and shutdown unloads every mod. A crash needs
 -- nothing: the change was only in memory and is gone with the process.
 --
 -- The journal dies with this state, so a gun that fails here cannot be retried.
 Larp.OnUnload(function()
+    -- The loader drops a mod's prompts on unload too. Removing our own keeps
+    -- the list clean when a reload leaves the old script alive for a moment.
+    if PROMPT_ID ~= nil then
+        if type(Larp.UI) == "table" and type(Larp.UI.removePrompt) == "function" then
+            pcall(Larp.UI.removePrompt, PROMPT_ID)
+        end
+        PROMPT_ID = nil
+    end
     local _, failed = BoltOn.revert_all()
     if failed > 0 then
         Larp.Log.error(string.format(

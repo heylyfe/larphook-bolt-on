@@ -53,7 +53,7 @@ Rejected:
 | A2 | Save and load loadouts per gun, text stat sheet | Built |
 | B | Applier: write the planned stats to the real weapon | Blocked: needs a verified weapon read/write path |
 
-The Bolt-On suite has 25 tests in `tests/bolt_on.rs`. Run
+The Bolt-On suite has 33 tests in `tests/bolt_on.rs`. Run
 `cargo test --test bolt_on`. A1 and A2 share this one file,
 so the suite size is stated once here. The test
 `the_doc_lists_every_test_in_this_suite` fails when this number, or a test name
@@ -408,9 +408,11 @@ local CONFLICTS = {
 }
 ```
 
-## Using it today (no UI, no input)
+## Using it today (no draw hook, no input)
 
-There is no UI and no input API. Set a loadout in `config.toml` and read
+There is no draw hook and no input API. The mod registers one `Customize`
+prompt, but nothing draws it until the game gives the loader a draw hook, so a
+player cannot see or press it yet. Set a loadout in `config.toml` and read
 `larphook.log`.
 
 ```toml
@@ -439,14 +441,14 @@ Rules:
 The log line, from the shipped `config.toml`:
 
 ```text
-config loadout rifle: damage 93  recoil 60  spread 92  range 91  aim 117  reload 112  noise 28  capacity 150  move 79  zoom 1.20  pen 1  rounds 45  price 4400
-change muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1200
+config loadout rifle: damage 93  recoil 60  spread 92  range 91  aim 117  reload 112  noise 28  capacity 150  move 79  zoom 1.20  pen 1  rounds 45  price 3900
+change muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1400
 change barrel.long: damage +6, range +18, aim +10, noise +8, move -4, price 900
-change optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 500
-change underbarrel.angled: recoil -8, spread -4, aim -5, move -2, price 400
-change magazine.extended: reload +12, capacity +50, move -2, price 500
-change stock.heavy: recoil -20, aim +14, move -8, price 600
-change ammo.subsonic: damage -5, range -15, noise -25, price 300
+change optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 150
+change underbarrel.angled: recoil -8, spread -4, aim -5, move -2, price 250
+change magazine.extended: reload +12, capacity +50, move -2, price 450
+change stock.heavy: recoil -20, aim +14, move -8, price 550
+change ammo.subsonic: damage -5, range -15, noise -25, price 200
 net vs stock: damage -7, recoil -40, spread -8, range -9, aim +17, reload +12, noise -72, capacity +50, move -21, zoom +0.20
 ```
 
@@ -474,6 +476,12 @@ Without development mode, restart the game.
    loadouts are only counted when they are loaded by name.
 4. Plan the loadout from `config.toml` and log one line with the stats. A
    config the planner refuses logs the code and the reason instead.
+5. Register the `Customize` prompt through `Larp.UI.prompt` at 2.5 m, with an
+   `on_activate` that calls `BoltOn.customize`. The loader keeps it apart from
+   the game's NPC talk prompt. A refused `ui.prompts` permission or capability
+   registers nothing and throws nothing. Nothing draws the prompt yet.
+6. On unload, remove the prompt and put every changed gun back. The loader also
+   drops a mod's prompts, so the prompt list is clean either way.
 
 Public Lua functions on `BoltOn`:
 
@@ -493,6 +501,12 @@ Public Lua functions on `BoltOn`:
 | `BoltOn.revert(gun_id)` | `true`, or the reason |
 | `BoltOn.revert_all()` | count reverted and count failed |
 | `BoltOn.applied()` | number of guns changed right now |
+| `BoltOn.conflicts()` | the conflict pairs as `{ a = id, b = id }` |
+| `BoltOn.shot_sound(loadout)` | the sound id and its file for that loadout |
+| `BoltOn.fire(loadout)` | asks `Larp.Audio` for the shot sound, or `nil` and the reason |
+| `BoltOn.customize()` | opens the loadout editing path and returns `true` |
+| `BoltOn.editing()` | `true` after the prompt opened the editor once |
+| `BoltOn.prompt_id()` | the loader's prompt token, or `nil` when there is no prompt |
 
 Every call fails with a code and a message. It never returns a guessed value.
 
@@ -677,12 +691,20 @@ kHz, mono, 16-bit PCM and under 200 KB, and its tail fades to zero.
 | `shot.compensated.wav` | 48,554 | `muzzle.compensator` or `muzzle.brake` |
 | `shot.long-barrel.wav` | 68,840 | `barrel.long` |
 
-`assets/sounds/index.json` lists each sound and where it is used. **Nothing
-plays them yet.** LarpHook has no audio API with a real backend, so the mod
-cannot play a sound, and it does not pretend to. The test
-`every_sound_listed_exists_and_is_a_valid_wav` in `tests/sounds.rs` checks that
-each listed file exists, is a valid 44.1 kHz mono 16-bit WAV, matches its
-declared size and length, and that the folder holds no unlisted `.wav`.
+`assets/sounds/index.json` lists each sound and where it is used. `BoltOn.fire`
+reads that index and asks `Larp.Audio.play` for the matching file, at the
+default volume; it never changes the master volume. A shot with a suppressor or
+an oil can is suppressed, a compensator or a brake is compensated, a long
+barrel has its own sound, and every other part or no part at all keeps the
+plain shot. A refused permission or capability is not an error: the mod stays
+quiet.
+
+**Nothing is heard yet.** The loader has no audio hook, so the only backend is
+a null one that records the request. The mod does not pretend to play anything.
+The test `every_sound_listed_exists_and_is_a_valid_wav` in `tests/sounds.rs`
+checks that each listed file exists, is a valid 44.1 kHz mono 16-bit WAV,
+matches its declared size and length, and that the folder holds no unlisted
+`.wav`.
 
 It is not an in-game menu. LarpHook has no render hook and no input hook, and
 `ui.overlay` is off, so a mod cannot draw or click inside the game. The editor is
@@ -722,6 +744,14 @@ fit rules. A drift fails the suite.
 | `hot_reload_puts_the_guns_back` | a reload reverts every applied gun before the new plan |
 | `the_doc_lists_every_test_in_this_suite` | the test count and every test name here match the test file |
 | `the_gui_catalogue_matches_the_mod` | the GUI's catalogue copy matches the mod: names, prices, effects, tags, flags and fit rules |
+| `the_customize_prompt_is_its_own_prompt` | the prompt registers with the label `Customize` at 2.5 m, and the talk prompt lives beside it |
+| `activating_the_customize_prompt_opens_the_editor` | an activation from the host runs the mod's editing path |
+| `unloading_removes_the_customize_prompt` | the unload callback leaves no prompt behind |
+| `a_fitted_suppressor_picks_the_suppressed_sound` | every muzzle and barrel case picks the sound `assets/sounds/index.json` names |
+| `a_shot_is_requested_through_the_audio_host` | one play request at the default volume, and no master-volume change |
+| `a_missing_prompt_permission_registers_nothing` | a refused permission or capability means no prompt, no error, and the mod still starts |
+| `a_missing_audio_permission_means_no_request_and_no_error` | a refused permission or capability means no request and no error |
+| `every_part_agrees_with_the_editor_and_the_models` | all 47 items against the editor catalogue and the model index, 54 fit pairs both ways, both conflicts, and all 47 parts on the shipped rifle: 1,639 comparisons |
 
 `tests/sounds.rs` holds one more test,
 `every_sound_listed_exists_and_is_a_valid_wav`, which checks the four shot
