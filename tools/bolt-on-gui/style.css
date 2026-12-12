@@ -370,3 +370,145 @@ td.compare .change { font-size: 12px; }
 .build-row button[data-delete] { grid-column: 3; }
 .build-empty { color: var(--muted); font-size: 13px; padding: 6px 2px; }
 .builds .export-box { margin-top: 12px; }
+
+/* ---- Part pictures, one sheet for every part. */
+
+.icon {
+  display: inline-block;
+  background-image: var(--icon-sheet, none);
+  background-repeat: no-repeat;
+  border-radius: 6px;
+  /* A dark plate, so a black part still reads as a picture. */
+  background-color: #0f151b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  flex: 0 0 auto;
+}
+.pick-icon-blank { background-image: none; box-shadow: none; background-color: transparent; }
+.slot .fitted .icon { margin-right: 2px; }
+
+.pick-main {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+.pick-icon { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+.pick-name { grid-column: 2; grid-row: 1; }
+.pick-price { grid-column: 3; grid-row: 1; }
+.pick-delta { grid-column: 2 / 4; grid-row: 2; }
+
+.part-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 6px;
+  max-width: 260px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.part-card-text { min-width: 0; }
+.part-card-name { margin: 0; font-weight: 650; font-size: 14px; }
+.part-card-line { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+
+/* ---- The parts panel: controls first, the slide-over comes at 1200 and under. */
+
+.stage-tools { display: flex; align-items: center; gap: 8px; }
+.parts-toggle, .parts-close { display: none; }
+.parts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.parts-scrim { display: none; }
+
+@media (max-width: 1200px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "stage" "sheet";
+    gap: 14px;
+    padding: 14px;
+  }
+  .stage { grid-area: stage; }
+  .sheet { grid-area: sheet; }
+
+  .parts {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    width: min(420px, 92vw);
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-104%);
+    transition: transform 0.2s ease;
+    border-radius: 0 var(--radius) var(--radius) 0;
+    padding: 14px;
+  }
+  .parts.open { transform: none; }
+  .parts.open .parts-close { display: inline-flex; }
+  .parts-toggle, .parts-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+  }
+  .parts-close { display: none; }
+  .parts-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgba(4, 6, 9, 0.74);
+  }
+  .parts-scrim[hidden] { display: none; }
+
+  /* The slot tabs leave the canvas and wrap to two rows of five and four. */
+  .view { height: auto; }
+  .view canvas { height: min(42vh, 340px); }
+  .mounts {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 10px;
+    padding: 0 2px 8px;
+    pointer-events: auto;
+  }
+  .mount {
+    position: static;
+    transform: none;
+    min-height: 40px;
+    justify-content: center;
+    border-radius: 8px;
+    padding: 6px 4px;
+  }
+  .mount .mount-name { display: block; max-width: 100%; }
+
+  /* The finish row and the saved-build row stack. */
+  .finish-bar,
+  .finish-actions,
+  .builds-save { flex-direction: column; align-items: stretch; }
+  .finish-actions .field,
+  .builds-save .field { flex: 1 1 auto; }
+  .build-row {
+    grid-template-columns: auto auto;
+    grid-template-rows: auto auto auto;
+    row-gap: 6px;
+  }
+  .build-name { grid-column: 1 / -1; grid-row: 1; }
+  .build-line { grid-column: 1 / -1; grid-row: 2; }
+  .build-row button[data-load] { grid-column: 1; grid-row: 3; }
+  .build-row button[data-delete] { grid-column: 2; grid-row: 3; }
+
+  /* Finger-sized targets, and nothing that a hover alone reveals. */
+  button,
+  select,
+  .field input,
+  summary { min-height: 40px; }
+  .pick-main,
+  .pick-fit { min-height: 48px; }
+  .picker {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 78vh;
+  }
+}

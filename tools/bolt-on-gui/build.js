@@ -26,21 +26,10 @@ for (const name of ["logic.js", "finishes.js", "builds.js", "app.js"]) {
   html = html.replace(tag, `<script>\n${code}\n</script>`);
 }
 
-const thumbsPath = path.join(here, "thumbs.json");
-if (fs.existsSync(thumbsPath)) {
-  const thumbs = fs.readFileSync(thumbsPath, "utf8").trim();
-  const block = /<!-- THUMBS:START -->[\s\S]*?<!-- THUMBS:END -->/;
-  if (!block.test(html)) {
-    throw new Error("index.html has no THUMBS block");
-  }
-  html = html.replace(
-    block,
-    () =>
-      `<!-- THUMBS:START -->\n<script type="application/json" id="thumb-data">${thumbs}</script>\n<!-- THUMBS:END -->`,
-  );
-} else {
-  console.warn("no thumbs.json; the editor will show no pictures");
-}
+// The part pictures: one sheet and one rectangle per part.
+const icons = require("./icons.js");
+html = icons.inject(html);
+const sheetBytes = icons.load().bytes;
 
 const leftovers = html.match(/(?:src|href)="[^"#]+\.(?:js|css)"/g);
 if (leftovers) {
@@ -49,4 +38,6 @@ if (leftovers) {
 
 const out = path.join(here, "bolt-on-editor.html");
 fs.writeFileSync(out, html);
-console.log(`wrote ${path.relative(process.cwd(), out)} (${html.length} bytes)`);
+console.log(
+  `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${sheetBytes} bytes of pictures)`,
+);

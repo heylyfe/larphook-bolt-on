@@ -9,7 +9,7 @@
     return;
   }
 
-  var THUMBS = readThumbs();
+  var ICONS = readIcons();
   var GUNS = readGuns();
   var FINISHES = window.BoltOnFinishes || null;
   var BUILDS = window.BoltOnBuilds || null;
@@ -43,6 +43,7 @@
   var state = loadState();
   var store = makeBuildStore();
   var preview = null;
+  var selectedPart = null;
   var pickerSlot = null;
   var view = { canvas: null, viewer: null, mounts: null };
 
@@ -74,6 +75,14 @@
     pickerClose: document.getElementById("picker-close"),
     zoomIn: document.getElementById("zoom-in"),
     zoomOut: document.getElementById("zoom-out"),
+    partsPanel: document.getElementById("parts-panel"),
+    partsToggle: document.getElementById("parts-toggle"),
+    partsClose: document.getElementById("parts-close"),
+    partsScrim: document.getElementById("parts-scrim"),
+    partCard: document.getElementById("part-card"),
+    partCardIcon: document.getElementById("part-card-icon"),
+    partCardName: document.getElementById("part-card-name"),
+    partCardLine: document.getElementById("part-card-line"),
     finishAll: document.getElementById("finish-all"),
     finishAllPick: document.getElementById("finish-all-pick"),
     finishReset: document.getElementById("finish-reset"),
@@ -92,16 +101,45 @@
   initView();
   render();
 
-  function readThumbs() {
-    var node = document.getElementById("thumb-data");
+  /// The icon sheet: one picture and one rectangle per part, written in by
+  /// build.js and build-3d.js.
+  function readIcons() {
+    var node = document.getElementById("icon-data");
     if (!node) {
-      return {};
+      return null;
     }
     try {
-      return JSON.parse(node.textContent || "{}");
+      var data = JSON.parse(node.textContent || "{}");
+      if (!data || !data.sheet || !data.icons || !data.cell) {
+        return null;
+      }
+      document.documentElement.style.setProperty("--icon-sheet", 'url("' + data.sheet + '")');
+      return data;
     } catch (error) {
-      return {};
+      return null;
     }
+  }
+
+  /// Place one part's picture in a node, at `size` pixels square.
+  function iconStyle(node, id, size) {
+    if (!node || !ICONS || !ICONS.icons[id]) {
+      return false;
+    }
+    var rect = ICONS.icons[id];
+    var scale = size / ICONS.cell;
+    node.style.width = size + "px";
+    node.style.height = size + "px";
+    node.style.backgroundSize = ICONS.width * scale + "px " + ICONS.height * scale + "px";
+    node.style.backgroundPosition =
+      -rect.x * scale + "px " + -rect.y * scale + "px";
+    return true;
+  }
+
+  function iconNode(className, id, size) {
+    var node = document.createElement("span");
+    node.className = "icon " + className;
+    node.setAttribute("aria-hidden", "true");
+    return iconStyle(node, id, size) ? node : null;
   }
 
   function readCatalogue() {
@@ -229,6 +267,8 @@
     syncRifleButtons();
     bindFinishes();
     bindBuilds();
+    bindPartsPanel();
+    openFromHash();
 
     els.family.addEventListener("change", function () {
       state.family = els.family.value;
@@ -401,25 +441,34 @@
     if (!view.viewer || !view.mounts) {
       return;
     }
+    // On a tablet the mounts are a row of tabs under the gun, not markers on
+    // it, so every one of them shows and nothing depends on the view angle.
+    var asTabs = window.getComputedStyle(view.mounts).position === "static";
     Array.prototype.forEach.call(view.mounts.children, function (button) {
       var slot = button.getAttribute("data-slot");
-      var point = view.viewer.project(slot);
-      if (!point || !point.visible) {
-        button.hidden = true;
-        return;
-      }
-      button.hidden = false;
       var item = mod.byId[state.items[slot]];
       var fitted = Boolean(item && item.slot !== "paint");
       button.classList.toggle("has", fitted);
-      button.style.left = point.x + "px";
-      button.style.top = point.y + "px";
       button.querySelector(".plus").textContent = fitted ? "\u2713" : "+";
       button.querySelector(".mount-name").textContent = fitted ? item.name : slot;
       button.setAttribute(
         "aria-label",
         fitted ? item.name + " on the " + slot + ". Click to change it." : "Fit a part to the " + slot
       );
+      if (asTabs) {
+        button.hidden = false;
+        button.style.left = "";
+        button.style.top = "";
+        return;
+      }
+      var point = view.viewer.project(slot);
+      if (!point || !point.visible) {
+        button.hidden = true;
+        return;
+      }
+      button.hidden = false;
+      button.style.left = point.x + "px";
+      button.style.top = point.y + "px";
     });
   }
 
@@ -439,6 +488,25 @@
     els.price.textContent = String(stats.price);
     renderView();
     renderBuilds();
+    renderPartCard();
+  }
+
+  /// The picture of the part you are looking at, in the left panel.
+  function renderPartCard() {
+    if (!els.partCard) {
+      return;
+    }
+    var id = preview || selectedPart;
+    var item = id ? mod.byId[id] : null;
+    if (!item || !ICONS) {
+      els.partCard.hidden = true;
+      return;
+    }
+    els.partCard.hidden = false;
+    els.partCardName.textContent = item.name;
+    els.partCardLine.textContent =
+      (item.price ? "Buy " + item.price : "Free") + " · " + item.slot;
+    iconStyle(els.partCardIcon, item.id, 48);
   }
 
   function renderView() {
@@ -485,15 +553,9 @@
       var fitted = document.createElement("p");
       fitted.className = "fitted";
       if (current) {
-        var thumb = THUMBS[current.id];
-        if (thumb) {
-          var picture = document.createElement("img");
-          picture.className = "thumb small";
-          picture.src = thumb;
-          picture.alt = "";
-          picture.width = 64;
-          picture.height = 48;
-          fitted.appendChild(picture);
+        var slotIcon = iconNode("slot-icon", current.id, 36);
+        if (slotIcon) {
+          fitted.appendChild(slotIcon);
         }
         var name = document.createElement("span");
         name.textContent = current.name;
@@ -791,6 +853,19 @@
       main.disabled = true;
     }
 
+    var picture = iconNode("pick-icon", id, 44);
+    if (picture) {
+      main.appendChild(picture);
+    } else {
+      // A row with no picture keeps the name in the same place as the others.
+      var blank = document.createElement("span");
+      blank.className = "icon pick-icon pick-icon-blank";
+      blank.setAttribute("aria-hidden", "true");
+      blank.style.width = "44px";
+      blank.style.height = "44px";
+      main.appendChild(blank);
+    }
+
     var title = document.createElement("span");
     title.className = "pick-name";
     title.textContent = name;
@@ -870,6 +945,9 @@
 
   function setPreview(id) {
     preview = id;
+    if (id && mod.byId[id]) {
+      selectedPart = id;
+    }
     render();
   }
 
@@ -888,7 +966,9 @@
     }
     state.items[item.slot] = id;
     preview = null;
+    selectedPart = id;
     persistAndRender();
+    setPartsOpen(false);
     setStatus("Fitted " + item.name + " on the " + item.slot + (item.price ? " for " + item.price + "." : "."));
   }
 
@@ -896,6 +976,9 @@
     delete state.items[slot];
     delete state.finishes[slot];
     preview = null;
+    if (selectedPart && mod.byId[selectedPart] && mod.byId[selectedPart].slot === slot) {
+      selectedPart = null;
+    }
     persistAndRender();
     setStatus("Removed the " + slot + " part. It is stock again.");
   }
@@ -951,6 +1034,50 @@
 
   function setStatus(message) {
     els.status.textContent = message;
+  }
+
+  // ---- The parts panel: a slide-over on a tablet, a column on a desktop.
+
+  function setPartsOpen(open) {
+    if (!els.partsPanel) {
+      return;
+    }
+    els.partsPanel.classList.toggle("open", open);
+    document.body.classList.toggle("parts-open", open);
+    if (els.partsToggle) {
+      els.partsToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    if (els.partsScrim) {
+      els.partsScrim.hidden = !open;
+    }
+    if (!open) {
+      closePicker();
+    }
+  }
+
+  function bindPartsPanel() {
+    if (els.partsToggle) {
+      els.partsToggle.addEventListener("click", function () {
+        setPartsOpen(!els.partsPanel.classList.contains("open"));
+      });
+    }
+    if (els.partsClose) {
+      els.partsClose.addEventListener("click", function () {
+        setPartsOpen(false);
+      });
+    }
+    if (els.partsScrim) {
+      els.partsScrim.addEventListener("click", function () {
+        setPartsOpen(false);
+      });
+    }
+  }
+
+  /// A link like #parts opens the panel, so a tablet can start there.
+  function openFromHash() {
+    if (window.location && window.location.hash === "#parts") {
+      setPartsOpen(true);
+    }
   }
 
   // ---- Finishes: a look on one part, and nothing else.

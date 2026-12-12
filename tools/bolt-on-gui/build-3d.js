@@ -66,17 +66,10 @@ html = html.replace(
   () => `<style>\n${read("style.css")}\n</style>`,
 );
 
-const thumbsPath = path.join(here, "thumbs.json");
-const thumbsBlock = /<!-- THUMBS:START -->[\s\S]*?<!-- THUMBS:END -->/;
-if (fs.existsSync(thumbsPath)) {
-  html = html.replace(
-    thumbsBlock,
-    () =>
-      `<!-- THUMBS:START -->\n<script type="application/json" id="thumb-data">${fs
-        .readFileSync(thumbsPath, "utf8")
-        .trim()}</script>\n<!-- THUMBS:END -->`,
-  );
-}
+// The part pictures: one sheet and one rectangle per part.
+const icons = require("./icons.js");
+html = icons.inject(html);
+const sheetBytes = icons.load().bytes;
 
 // The part models: one base64 GLB per id, in the order of the model index.
 const index = JSON.parse(
@@ -135,5 +128,6 @@ const out = path.join(here, "bolt-on-3d.html");
 fs.writeFileSync(out, html);
 console.log(
   `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${index.models.length} parts, ` +
-    `${gunIndex.rifles.length} rifles, ${bytes} part bytes, ${gunBytes} rifle bytes)`,
+    `${gunIndex.rifles.length} rifles, ${bytes} part bytes, ${gunBytes} rifle bytes, ` +
+    `${sheetBytes} icon bytes)`,
 );

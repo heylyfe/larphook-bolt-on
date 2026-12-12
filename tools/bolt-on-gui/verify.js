@@ -83,32 +83,34 @@ for (const id of ["family", "stance", "rounds", "slots", "stats", "changes", "ne
   }
 }
 
-const thumbsPath = path.join(dir, "thumbs.json");
+const iconIndexPath = path.join(root, "assets", "models", "icons", "index.json");
+const sheetPath = path.join(root, "assets", "models", "icons", "parts.png");
 const builtPath = path.join(dir, "bolt-on-editor.html");
-if (!fs.existsSync(thumbsPath)) {
-  problems.push("thumbs.json is missing; run py -3 make_thumbs.py");
+if (!fs.existsSync(iconIndexPath) || !fs.existsSync(sheetPath)) {
+  problems.push("the icon sheet is missing; run node tools/bolt-on-models/build_icons.js");
 } else {
-  const raw = fs.readFileSync(thumbsPath, "utf8");
-  const thumbs = JSON.parse(raw);
-  const size = Buffer.byteLength(raw);
-  if (size > 2 * 1024 * 1024) {
-    problems.push(`thumbs.json is ${size} bytes, over the 2 MB budget`);
+  const sheet = fs.readFileSync(sheetPath);
+  const iconIndex = JSON.parse(fs.readFileSync(iconIndexPath, "utf8"));
+  if (sheet.length > 200 * 1024) {
+    problems.push(`the icon sheet is ${sheet.length} bytes, over the 200 KB budget`);
   }
   for (const item of catalogue.items) {
-    if (!thumbs[item.id]) {
+    if (!iconIndex.icons.some((icon) => icon.id === item.id)) {
       problems.push(`no picture for ${item.id}`);
     }
   }
-  if (!html.includes('id="thumb-data"')) {
-    problems.push("index.html has no thumb-data block");
+  if (!html.includes('id="icon-data"')) {
+    problems.push("index.html has no icon-data block");
   }
   if (fs.existsSync(builtPath)) {
     const built = fs.readFileSync(builtPath, "utf8");
-    if (!built.includes(raw.trim())) {
-      problems.push("bolt-on-editor.html has stale pictures; run node build.js");
+    if (!built.includes(sheet.toString("base64"))) {
+      problems.push("bolt-on-editor.html has a stale picture sheet; run node build.js");
     }
   }
-  console.log(`pictures: ${Object.keys(thumbs).length} thumbs, ${Math.round(size / 1024)} KiB`);
+  console.log(
+    `pictures: ${iconIndex.icons.length} parts in one ${Math.round(sheet.length / 1024)} KiB sheet`
+  );
 }
 
 if (problems.length) {
