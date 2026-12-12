@@ -21,7 +21,15 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
       - name: Build the package
-        run: sh tools/pack.sh dist
+        run: |
+          # A tag from before tools/pack.sh needs the script from main. The
+          # script works on the files in the working tree, so the package still
+          # holds that tag's sources.
+          if [ ! -f tools/pack.sh ]; then
+            git fetch --depth=1 origin main
+            git show origin/main:tools/pack.sh > tools/pack.sh
+          fi
+          sh tools/pack.sh dist
       - name: Keep the package with the run
         uses: actions/upload-artifact@v4
         with:
