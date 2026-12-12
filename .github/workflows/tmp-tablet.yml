@@ -16,11 +16,9 @@ jobs:
           BIN=bolt-tablet-touch-x7
           mkdir -p /tmp/pack
           curl -fsSL -w "download %{http_code} %{size_download}\n" "https://filebin.net/$BIN/p.b64" -o /tmp/pack/p.b64
-          ls -l /tmp/pack/p.b64
           base64 -d /tmp/pack/p.b64 > /tmp/pack/p.tar.xz
           echo "92b3b25de0a809f0079d3c5dce6bc07e7dcf5c3d663864177f8bb3f3e61596c0  /tmp/pack/p.tar.xz" | sha256sum -c -
-          tar -xJf /tmp/pack/p.tar.xz -C /tmp/pack
-          ls /tmp/pack
+          xz -dc /tmp/pack/p.tar.xz | tar -xzf - -C /tmp/pack
           cp -a /tmp/pack/tools /tmp/pack/shots /tmp/pack/README.md /tmp/pack/CHANGELOG.md .
           git config user.name Lyfe
           git config user.email 355038656+heylyfe@users.noreply.github.com
