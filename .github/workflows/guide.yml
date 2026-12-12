@@ -18,6 +18,7 @@ jobs:
       - name: Unpack the guide changes
         run: |
           cat tools/g2x.b64.* | tr -d '\n' | base64 -d | xz -d > /tmp/g2.patch
+          echo "2d218774033cb14bc40d4ec78125b35b8d16f41f2b93b3d0d7c74c89781ba60b  /tmp/g2.patch" | sha256sum -c -
           patch -p1 --batch < /tmp/g2.patch
       - name: Build the two screens
         run: |
