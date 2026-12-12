@@ -1,0 +1,23 @@
+name: Doc patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Apply the doc patch
+        run: |
+          cat tools/docs.patch.b64 | tr -d '\n' | base64 -d | gunzip > /tmp/docs.patch
+          git apply --verbose /tmp/docs.patch
+          git config user.name Lyfe
+          git config user.email 355038656+heylyfe@users.noreply.github.com
+          git rm -q tools/docs.patch.b64
+          git add README.md docs/ATTACHMENTS_MOD.md tools/bolt-on-gui/README.md
+          git commit -m 'Bring the README and the docs up to date with the 59 parts'
+          git push
