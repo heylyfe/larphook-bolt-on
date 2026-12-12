@@ -16,7 +16,7 @@ jobs:
           curl -fsSL https://filebin.net/shot-sound-a1/p.b64 -o /tmp/p.b64
           base64 -d /tmp/p.b64 > /tmp/p.tar.xz
           echo "a728ea4072f772a70eb6e88c10d0de95a4935aebd517226f99c89a9523b4c60e  /tmp/p.tar.xz" | sha256sum -c -
-          tar xf /tmp/p.tar.xz -C .
+          xz -dc /tmp/p.tar.xz | tar xzf - -C .
           ls -l assets/sounds/shot.plain.1.wav tools/bolt-on-gui/bolt-on-3d.html
       - name: Commit on a branch
         run: |
