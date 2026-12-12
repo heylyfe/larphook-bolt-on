@@ -3,8 +3,8 @@
   "playback": "none: LarpHook has no audio API with a real backend yet, so the mod cannot play these files",
   "sounds": [
     {
-      "id": "shot.plain",
-      "file": "shot.plain.wav",
+      "id": "shot.plain.1",
+      "file": "shot.plain.1.wav",
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
@@ -13,33 +13,113 @@
       "use": "Every gun with no muzzle part and no barrel part."
     },
     {
-      "id": "shot.suppressed",
-      "file": "shot.suppressed.wav",
+      "id": "shot.plain.2",
+      "file": "shot.plain.2.wav",
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.9,
-      "bytes": 79424,
+      "seconds": 0.62,
+      "bytes": 54728,
+      "use": "Every gun with no muzzle part and no barrel part."
+    },
+    {
+      "id": "shot.plain.3",
+      "file": "shot.plain.3.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.62,
+      "bytes": 54728,
+      "use": "Every gun with no muzzle part and no barrel part."
+    },
+    {
+      "id": "shot.suppressed.1",
+      "file": "shot.suppressed.1.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.95,
+      "bytes": 83834,
       "use": "muzzle.suppressor or muzzle.oilcan."
     },
     {
-      "id": "shot.compensated",
-      "file": "shot.compensated.wav",
+      "id": "shot.suppressed.2",
+      "file": "shot.suppressed.2.wav",
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.55,
-      "bytes": 48554,
+      "seconds": 0.95,
+      "bytes": 83834,
+      "use": "muzzle.suppressor or muzzle.oilcan."
+    },
+    {
+      "id": "shot.suppressed.3",
+      "file": "shot.suppressed.3.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.95,
+      "bytes": 83834,
+      "use": "muzzle.suppressor or muzzle.oilcan."
+    },
+    {
+      "id": "shot.compensated.1",
+      "file": "shot.compensated.1.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.5,
+      "bytes": 44144,
       "use": "muzzle.compensator or muzzle.brake."
     },
     {
-      "id": "shot.long-barrel",
-      "file": "shot.long-barrel.wav",
+      "id": "shot.compensated.2",
+      "file": "shot.compensated.2.wav",
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.78,
-      "bytes": 68840,
+      "seconds": 0.5,
+      "bytes": 44144,
+      "use": "muzzle.compensator or muzzle.brake."
+    },
+    {
+      "id": "shot.compensated.3",
+      "file": "shot.compensated.3.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.5,
+      "bytes": 44144,
+      "use": "muzzle.compensator or muzzle.brake."
+    },
+    {
+      "id": "shot.long-barrel.1",
+      "file": "shot.long-barrel.1.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.8,
+      "bytes": 70604,
+      "use": "barrel.long."
+    },
+    {
+      "id": "shot.long-barrel.2",
+      "file": "shot.long-barrel.2.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.8,
+      "bytes": 70604,
+      "use": "barrel.long."
+    },
+    {
+      "id": "shot.long-barrel.3",
+      "file": "shot.long-barrel.3.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.8,
+      "bytes": 70604,
       "use": "barrel.long."
     }
   ]

@@ -3,6 +3,32 @@
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
 version here matches `mod.toml`.
 
+## 1.2.2
+
+- Reworked the shot sounds. Each shot is three layers added together: a short
+  mechanical click, a body of filtered noise with a fast attack and a low
+  thump, and a quiet room tail. The suppressed shot is duller with a longer
+  tail, the compensated shot is sharper with a shorter tail, and the
+  long-barrel shot is deeper.
+- Each case now has three variants that differ in their noise seeds and their
+  body pitch, listed in `assets/sounds/index.json`. `BoltOn.fire` asks for the
+  next variant on each shot and wraps around, so repeated fire does not sound
+  identical. Twelve files, 44.1 kHz mono 16-bit, each under 200 KB.
+- `tools/make_sounds.py` writes `index.json` too, so the list cannot drift from
+  the files, and the same script still gives the same bytes every run.
+- `tests/sounds.rs` now checks the twelve files: a valid WAV, the listed size
+  and length, that the variants of a case differ, that they share one length
+  band, and that the brightness and length order is right (zero-crossing rate).
+- New `docs/SOUNDS.md`: a table of every muzzle and barrel part, the sound it
+  picks and why, and the rule when two parts are fitted.
+- The release now has the package on it. `tools/pack.sh` builds
+  `larp.bolt-on-<version>.larpmod` from the sources and prints its size and
+  sha256, and `.github/workflows/package.yml` runs it when a release is
+  published and attaches the file, so a player always has something to
+  download.
+- Fixed v1.2.1, which was published without a package file on it: the same
+  workflow attaches `larp.bolt-on-1.2.1.larpmod` to that release.
+
 ## 1.2.1
 
 - Registered one "Customize" interaction prompt through `Larp.UI.prompt`, at
