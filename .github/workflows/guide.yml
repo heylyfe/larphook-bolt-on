@@ -28,6 +28,11 @@ jobs:
         run: node tools/bolt-on-gui/shots.js
       - name: Build the guide
         run: node tools/bolt-on-gui/build-guide.js
+      - name: Record the guide size in the docs
+        run: |
+          size=$(node -e "process.stdout.write((+process.argv[1]).toLocaleString('en-US'))" "$(stat -c %s tools/bolt-on-gui/guide.html)")
+          echo "guide.html is $size bytes"
+          sed -i "s/421,522/$size/g" README.md docs/ATTACHMENTS_MOD.md tools/bolt-on-gui/README.md
       - name: Check everything
         run: |
           node tools/bolt-on-gui/verify.js
@@ -44,4 +49,5 @@ jobs:
           git rm -q tools/g2.b64.* tools/g2x.b64.*
           git add -A
           git commit -m "Add the player guide, the gallery and the build stamp"
+          git pull --rebase origin main
           git push
