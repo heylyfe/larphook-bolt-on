@@ -6,17 +6,26 @@ Writes three variants of each of the four shot cases to assets/sounds/ as
 44.1 kHz mono 16-bit WAV files, and writes assets/sounds/index.json from the
 same data, so the index cannot drift from the files.
 
-Each shot is built from three layers:
+Each shot is three layers added together, each with its own envelope and its
+own pitch:
 
-1. A click: a very short, bright noise tick, the metal of the chamber.
-2. A body: a burst of filtered noise with a fast attack and a fast decay,
-   mixed with a low sine that falls in pitch, the chest punch.
-3. A tail: a quiet, low room decay after the shot.
+1. A crack: 0 to 15 ms, broadband, most of its energy between 1 and 5 kHz. The
+   gas leaving the muzzle.
+2. A body: peaks 5 to 20 ms after the crack, most of its energy between 150 and
+   900 Hz, gone in 60 to 150 ms. The chest punch. A low roar (45 to 190 Hz,
+   noise with a falling sine under it) carries the bottom of it.
+3. A tail: the room, 300 to 450 ms, falling away smoothly.
+
+The numbers this aims at came from two recordings of a real sidearm that Nate
+supplied, measured with tools/measure_sounds.py: 20-200 Hz 0.10-0.41,
+200-1000 Hz 0.22-0.55, 1-4 kHz 0.16-0.30, 4 kHz and up 0.05-0.11, centroid
+1000-1600 Hz, decay to -20 dB 200-700 ms. No part of those recordings is used
+in the build: the clips below are synthesised from fixed seeds.
 
 A case is one of plain, suppressed, compensated or long barrel. The three
 variants of a case share the length and the shape, and differ in their noise
-seeds and their body pitch, so repeated fire does not sound identical. Every
-seed is fixed, so the same script gives the same bytes on every run.
+seeds and their pitch, so repeated fire does not sound identical. Every seed is
+fixed, so the same script gives the same bytes on every run.
 
 The mod cannot play these files yet: the loader's only audio backend records
 the request and plays nothing. main.lua reads index.json and asks Larp.Audio
@@ -38,203 +47,325 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "assets", "sounds")
 MAX_BYTES = 204800
 
-# Three variants per case. The pitch moves the body filters and the thump, so a
-# burst of fire does not repeat one sound. The seed keeps every file fixed.
+# Three variants per case. The pitch moves the crack, the body filters and the
+# roar, so a burst of fire does not repeat one sound. The seed keeps every file
+# fixed.
 VARIANTS = [
-    {"n": 1, "seed": 0, "pitch": 1.00},
-    {"n": 2, "seed": 500, "pitch": 1.06},
-    {"n": 3, "seed": 1000, "pitch": 0.94},
+    {"n": 1, "pitch": 1.00},
+    {"n": 2, "pitch": 1.05},
+    {"n": 3, "pitch": 0.95},
 ]
 
+# The same five layers, balanced four ways: the crack sets the top end, the body
+# and the roar set 150-900 Hz, the tail sets the room.
+#
+#   crack_amp   level of the crack, a band of noise 1.1-5 kHz
+#   body_amp    level of the body noise, 155-900 Hz
+#   roar_amp    level of the low roar noise, 45-190 Hz
+#   roar_hz     the sine under the roar, and its fall in pitch
+#   tail_amp    level of the room, low-passed noise
 CASES = [
     {
         "case": "shot.plain",
-        "seed": 1101,
-        "seconds": 0.62,
-        "peak": 0.90,
-        "attack": 0.003,
-        "end_fade": 0.04,
-        "click_amp": 0.55,
-        "click_tau": 0.004,
-        "click_cut": 3800,
-        "body_amp": 1.00,
-        "body_tau": 0.048,
-        "body_cut": 9000,
-        "bright_cut": 5000,
-        "bright_mix": 0.30,
-        "thump_hz": 88,
-        "thump_slide": 0.60,
-        "thump_tau": 0.075,
-        "thump_amp": 0.55,
-        "tail_amp": 0.16,
-        "tail_tau": 0.20,
-        "tail_cut": 2400,
+        "seeds": [1250, 1250, 1300],
+        "seconds": 0.55,
+        "level": 0.20,
+        "crack_amp": 2.60,
+        "crack_low": 1100,
+        "crack_high": 9000,
+        "crack_tilt": 3800,
+        "crack_tau": 0.0030,
+        "body_amp": 0.60,
+        "body_low": 155,
+        "body_high": 900,
+        "body_delay": 0.005,
+        "body_attack": 0.007,
+        "body_tau": 0.045,
+        "roar_amp": 1.00,
+        "roar_tau": 0.060,
+        "roar_hz": 108,
+        "roar_slide": 0.55,
+        "roar_sine": 0.05,
+        "ring_amp": 0.0,
+        "ring_hz": 4200,
+        "ring_tau": 0.010,
+        "tail_amp": 1.00,
+        "tail_tau": 0.160,
+        "tail_cut": 3000,
         "use": "Every gun with no muzzle part and no barrel part.",
     },
     {
-        # Duller than plain: less bright mix and a low body filter. Longer tail:
-        # the can holds the gas, so the room decays for longer.
+        # The can takes the crack and the top end, and holds the gas, so the
+        # room lasts longer. Darker than plain on every layer.
         "case": "shot.suppressed",
-        "seed": 2202,
-        "seconds": 0.95,
-        "peak": 0.55,
-        "attack": 0.004,
-        "end_fade": 0.06,
-        "click_amp": 0.30,
-        "click_tau": 0.005,
-        "click_cut": 2000,
-        "body_amp": 0.85,
-        "body_tau": 0.060,
-        "body_cut": 1200,
-        "bright_cut": 3500,
-        "bright_mix": 0.06,
-        "thump_hz": 66,
-        "thump_slide": 0.45,
-        "thump_tau": 0.090,
-        "thump_amp": 0.50,
-        "tail_amp": 0.30,
-        "tail_tau": 0.45,
-        "tail_cut": 900,
+        "seeds": [1000, 1000, 1000],
+        "seconds": 0.62,
+        "level": 0.11,
+        "crack_amp": 2.40,
+        "crack_low": 800,
+        "crack_high": 6000,
+        "crack_tilt": 3600,
+        "crack_tau": 0.0036,
+        "body_amp": 0.95,
+        "body_low": 145,
+        "body_high": 820,
+        "body_delay": 0.006,
+        "body_attack": 0.008,
+        "body_tau": 0.046,
+        "roar_amp": 1.15,
+        "roar_tau": 0.070,
+        "roar_hz": 96,
+        "roar_slide": 0.45,
+        "roar_sine": 0.05,
+        "ring_amp": 0.0,
+        "ring_hz": 3000,
+        "ring_tau": 0.008,
+        "tail_amp": 1.00,
+        "tail_tau": 0.190,
+        "tail_cut": 2200,
         "use": "muzzle.suppressor or muzzle.oilcan.",
     },
     {
-        # Sharper than plain: more bright mix and a higher body filter. Shorter
-        # tail: the ports throw the gas out and the room dies fast.
+        # The ports throw the gas out: the crack stays and gets a short high
+        # ring, the body is quicker and the room dies fast.
         "case": "shot.compensated",
-        "seed": 3303,
-        "seconds": 0.50,
-        "peak": 0.90,
-        "attack": 0.001,
-        "end_fade": 0.03,
-        "click_amp": 0.75,
-        "click_tau": 0.003,
-        "click_cut": 6000,
-        "body_amp": 1.00,
-        "body_tau": 0.028,
-        "body_cut": 14000,
-        "bright_cut": 3000,
-        "bright_mix": 0.65,
-        "thump_hz": 96,
-        "thump_slide": 0.70,
-        "thump_tau": 0.055,
-        "thump_amp": 0.42,
-        "tail_amp": 0.12,
-        "tail_tau": 0.12,
-        "tail_cut": 5200,
+        "seeds": [1700, 1650, 1450],
+        "seconds": 0.55,
+        "level": 0.20,
+        "crack_amp": 2.40,
+        "crack_low": 1250,
+        "crack_high": 9000,
+        "crack_tilt": 2000,
+        "crack_tau": 0.0026,
+        "body_amp": 0.80,
+        "body_low": 170,
+        "body_high": 980,
+        "body_delay": 0.004,
+        "body_attack": 0.006,
+        "body_tau": 0.032,
+        "roar_amp": 0.85,
+        "roar_tau": 0.048,
+        "roar_hz": 116,
+        "roar_slide": 0.60,
+        "roar_sine": 0.05,
+        "ring_amp": 0.10,
+        "ring_hz": 4600,
+        "ring_tau": 0.011,
+        "tail_amp": 0.70,
+        "tail_tau": 0.120,
+        "tail_cut": 3600,
         "use": "muzzle.compensator or muzzle.brake.",
     },
     {
-        # Deeper than plain: a low body filter, a low thump and a strong one.
+        # More body and a longer tail: the long barrel swings the gas down
+        # slowly, so the low layers carry the shot.
         "case": "shot.long-barrel",
-        "seed": 4404,
-        "seconds": 0.80,
-        "peak": 0.90,
-        "attack": 0.003,
-        "end_fade": 0.05,
-        "click_amp": 0.45,
-        "click_tau": 0.004,
-        "click_cut": 3200,
-        "body_amp": 0.95,
-        "body_tau": 0.060,
-        "body_cut": 3800,
-        "bright_cut": 2200,
-        "bright_mix": 0.12,
-        "thump_hz": 52,
-        "thump_slide": 0.50,
-        "thump_tau": 0.105,
-        "thump_amp": 0.78,
-        "tail_amp": 0.20,
-        "tail_tau": 0.30,
-        "tail_cut": 1300,
+        "seeds": [1650, 1100, 1550],
+        "seconds": 0.60,
+        "level": 0.20,
+        "crack_amp": 2.80,
+        "crack_low": 1000,
+        "crack_high": 8000,
+        "crack_tilt": 4400,
+        "crack_tau": 0.0032,
+        "body_amp": 0.70,
+        "body_low": 145,
+        "body_high": 820,
+        "body_delay": 0.006,
+        "body_attack": 0.008,
+        "body_tau": 0.050,
+        "roar_amp": 1.10,
+        "roar_tau": 0.072,
+        "roar_hz": 92,
+        "roar_slide": 0.50,
+        "roar_sine": 0.05,
+        "ring_amp": 0.0,
+        "ring_hz": 3800,
+        "ring_tau": 0.009,
+        "tail_amp": 1.00,
+        "tail_tau": 0.180,
+        "tail_cut": 2400,
         "use": "barrel.long.",
     },
 ]
 
+# A short fade at the end, so a file does not stop on a click.
+END_FADE = 0.04
 
-def one_pole_low_pass(samples, cutoff, rate=RATE):
-    """A one-pole low pass. Lowers the top end, so the shot sounds dull."""
-    step = 1.0 - math.exp(-2.0 * math.pi * cutoff / rate)
-    out = [0.0] * len(samples)
-    value = 0.0
-    for index, sample in enumerate(samples):
-        value += step * (sample - value)
-        out[index] = value
+# The roar band: a low noise band and the sine that falls under it.
+ROAR_LOW = 45
+ROAR_HIGH = 190
+
+# How many independent draws each narrow layer averages, so one 23 ms window
+# lands near the band's share and not 60% away from it.
+ROAR_THROWS = 4
+
+
+def low_pass(samples, cutoff, rate=RATE, poles=1):
+    """One or more one-pole low passes: lowers the top end."""
+    out = list(samples)
+    for _ in range(poles):
+        step = 1.0 - math.exp(-2.0 * math.pi * cutoff / rate)
+        value = 0.0
+        filtered = [0.0] * len(out)
+        for index, sample in enumerate(out):
+            value += step * (sample - value)
+            filtered[index] = value
+        out = filtered
     return out
 
 
-def high_pass(samples, cutoff, rate=RATE):
+def high_pass(samples, cutoff, rate=RATE, poles=1):
     """Everything the low pass leaves behind: the bright part."""
-    low = one_pole_low_pass(samples, cutoff, rate)
-    return [sample - deep for sample, deep in zip(samples, low)]
+    out = list(samples)
+    for _ in range(poles):
+        low = low_pass(out, cutoff, rate)
+        out = [sample - deep for sample, deep in zip(out, low)]
+    return out
 
 
-def attack(index, rate, ramp):
-    """A short linear ramp, so a layer starts with a burst and not a click."""
-    length = max(1, int(rate * ramp))
-    if index >= length:
+def band_pass(samples, low, high, rate=RATE, poles=2):
+    """A band of noise between two corners, with steep-ish edges."""
+    return high_pass(low_pass(samples, high, rate, poles), low, rate, poles)
+
+
+def ramp(index, rate, length):
+    """A raised-cosine attack, so a layer starts with a burst, not a click."""
+    count = max(1, int(rate * length))
+    if index >= count:
         return 1.0
-    return index / length
+    return 0.5 - 0.5 * math.cos(math.pi * index / count)
 
 
-def fade_out(index, total, rate, tail):
+def fade_out(index, total, rate, length):
     """A cosine fade at the end, so the file does not stop on a click."""
-    length = max(1, int(rate * tail))
+    count = max(1, int(rate * length))
     left = total - index
-    if left >= length:
+    if left >= count:
         return 1.0
-    return 0.5 - 0.5 * math.cos(math.pi * left / length)
+    return 0.5 - 0.5 * math.cos(math.pi * left / count)
+
+
+def layer(samples, rate, total, delay, attack, tau, amp):
+    """One layer: silence, an attack, then an exponential fall."""
+    out = [0.0] * total
+    start = int(rate * delay)
+    for index in range(start, total):
+        time = (index - start) / rate
+        env = ramp(index - start, rate, attack) * math.exp(-time / tau)
+        out[index] = amp * samples[index] * env
+    return out
 
 
 def render(case, variant):
-    """Build one shot: the click, the body and the tail, added together."""
+    """Build one shot: the crack, the body and the tail, added together."""
     rate = RATE
     total = int(rate * case["seconds"])
     pitch = variant["pitch"]
-    seed = case["seed"] + variant["seed"]
-    rng = random.Random(seed)
+    rng = random.Random(case["seeds"][variant["n"] - 1])
 
-    noise = [rng.uniform(-1.0, 1.0) for _ in range(total)]
-    body = one_pole_low_pass(noise, case["body_cut"] * pitch)
-    bright = high_pass(noise, case["bright_cut"] * pitch)
+    def noise():
+        return [rng.uniform(-1.0, 1.0) for _ in range(total)]
 
-    click_noise = [rng.uniform(-1.0, 1.0) for _ in range(total)]
-    click = high_pass(click_noise, case["click_cut"])
+    def steady(band, count=ROAR_THROWS):
+        """Noise from several independent draws, added and scaled back.
 
-    tail_noise = [rng.uniform(-1.0, 1.0) for _ in range(total)]
-    tail = one_pole_low_pass(tail_noise, case["tail_cut"])
+        A narrow band of noise measured in a 23 ms window has few independent
+        values, so one draw can land 60% away from the band's share. Four draws
+        put the realised share much closer to the target, on every variant, and
+        do not change the spectrum's shape.
+        """
+        out = [0.0] * total
+        for _ in range(count):
+            for index, value in enumerate(band(noise())):
+                out[index] += value
+        scale = 1.0 / math.sqrt(count)
+        return [value * scale for value in out]
 
-    out = [0.0] * total
+    parts = []
+
+    # 1. The crack: broadband, most of it 1 to 5 kHz, gone in 15 ms. The tilt
+    #    leans the crack onto the low side, so it has weight and not only hiss.
+    def band_block(source):
+        return low_pass(
+            band_pass(source, case["crack_low"] * pitch, case["crack_high"] * pitch),
+            case["crack_tilt"] * pitch,
+        )
+
+    crack = band_block(noise())
+    parts.append(layer(crack, rate, total, 0.0, 0.0006, case["crack_tau"], case["crack_amp"]))
+
+    # 2. The body: 155-900 Hz noise that peaks just after the crack.
+    body = steady(
+        lambda source: band_pass(source, case["body_low"] * pitch, case["body_high"] * pitch),
+        2,
+    )
+    parts.append(
+        layer(
+            body,
+            rate,
+            total,
+            case["body_delay"],
+            case["body_attack"],
+            case["body_tau"],
+            case["body_amp"],
+        )
+    )
+
+    # 3. The roar under the body: 45-190 Hz noise, and a sine that falls in
+    #    pitch, so the low end has a voice and not just a hum.
+    roar = steady(lambda source: band_pass(source, ROAR_LOW, ROAR_HIGH * pitch))
+    parts.append(layer(roar, rate, total, 0.002, 0.005, case["roar_tau"], case["roar_amp"]))
+
+    thump = [0.0] * total
     phase = 0.0
     for index in range(total):
         time = index / rate
-
-        # 1. The click: a metal tick that is gone in a few milliseconds.
-        click_env = attack(index, rate, 0.0005) * math.exp(-time / case["click_tau"])
-        layer_click = click[index] * click_env
-
-        # 2. The body: filtered noise with a fast attack, plus the thump.
-        body_env = attack(index, rate, case["attack"]) * math.exp(-time / case["body_tau"])
-        burst = body[index] * (1.0 - case["bright_mix"]) + bright[index] * case["bright_mix"]
-        layer_body = case["body_amp"] * burst * body_env
-
-        frequency = case["thump_hz"] * pitch * (
-            1.0 + case["thump_slide"] * math.exp(-time / 0.02)
+        frequency = case["roar_hz"] * pitch * (
+            1.0 + case["roar_slide"] * math.exp(-time / 0.02)
         )
         phase += 2.0 * math.pi * frequency / rate
-        thump_env = attack(index, rate, 0.002) * math.exp(-time / case["thump_tau"])
-        layer_body += case["thump_amp"] * math.sin(phase) * thump_env
+        thump[index] = math.sin(phase)
+    parts.append(
+        layer(
+            thump,
+            rate,
+            total,
+            0.002,
+            0.004,
+            case["roar_tau"],
+            case["roar_amp"] * case["roar_sine"],
+        )
+    )
 
-        # 3. The tail: the room after the shot, quiet and low.
-        tail_env = attack(index, rate, 0.004) * math.exp(-time / case["tail_tau"])
-        layer_tail = case["tail_amp"] * tail[index] * tail_env
+    # 4. The tail: the room after the shot, quiet, low and long.
+    tail = steady(lambda source: low_pass(source, case["tail_cut"] * pitch, poles=2), 2)
+    parts.append(layer(tail, rate, total, 0.012, 0.012, case["tail_tau"], case["tail_amp"]))
 
-        out[index] = case["click_amp"] * layer_click + layer_body + layer_tail
+    # 5. The ring: a compensator's short high whistle, added to the crack.
+    if case["ring_amp"]:
+        ring = high_pass(noise(), case["ring_hz"] * pitch, poles=2)
+        parts.append(
+            layer(ring, rate, total, 0.0015, 0.0008, case["ring_tau"], case["ring_amp"])
+        )
 
-    # Normalise the peak, then fade the end.
-    peak = max(abs(sample) for sample in out) or 1.0
-    scale = case["peak"] / peak
+    out = [0.0] * total
+    for part in parts:
+        for index, value in enumerate(part):
+            out[index] += value
+
+    # Set the loudness by the level, not by the peak. The crack is a single
+    # tall sample and the body under it is not, so a peak normalisation makes
+    # one variant 4 dB louder than the next and moves every band share with it.
+    # The level is fixed on the first 300 ms; then the peak is held under 0.98.
+    head = out[: int(rate * 0.3)] or out
+    level = math.sqrt(sum(sample * sample for sample in head) / len(head)) or 1.0
+    scale = case["level"] / level
+    peak = max(abs(sample) for sample in out) * scale
+    if peak > 0.98:
+        scale *= 0.98 / peak
     return [
-        out[index] * scale * fade_out(index, total, rate, case["end_fade"])
+        out[index] * scale * fade_out(index, total, rate, END_FADE)
         for index in range(total)
     ]
 

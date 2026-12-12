@@ -148,9 +148,12 @@ What the page held, biggest first, before the cuts:
 
 Three cuts did the work, and none of them can be seen:
 
-1. **The sounds at 15,000 samples a second, not 22,050.** A gunshot has almost
-   nothing above 7 kHz, so the cut costs nothing a player hears. The block went
-   from 248,924 to 169,392 bytes. The peak stays within 0.05 of the old clip
+1. **The sounds at 15,000 samples a second, not 22,050.** The block went from
+   248,924 to 169,392 bytes. **This cut was wrong and was taken back:** a real
+   shot keeps most of its crack above 1 kHz and up to 8 kHz, and 15,000 Hz threw
+   that away, so the clips sounded like a low thump. The page now carries them at
+   32,000 Hz and the block is 358,592 bytes; `docs/SOUNDS.md` has the numbers and
+   the windows the clips are held to. The peak stays within 0.05 of the old clip
    (0.90 to 0.86) and the level within 0.8 dB (−21.4 to −22.1 dB RMS on the
    quietest clip), and every clip is still 0.40 s long. A 0.45 s cut and a 30 ms
    fade were tried and made no difference worth taking.
@@ -175,10 +178,14 @@ a mean difference of 0.002 of 255: the edge of the gun, one step darker. At
 foot of the screen, which one capture caught and the other did not; the gun, the
 mounts and the text are the same.
 
-| Page | Before | After |
-| --- | --- | --- |
-| `bolt-on-3d.html` | 984,810 bytes | 793,970 bytes |
-| `bolt-on-editor.html` | 554,190 bytes | 438,209 bytes |
+| Page | Before | After the model and code cuts | Now |
+| --- | --- | --- | --- |
+| `bolt-on-3d.html` | 984,810 bytes | 793,970 bytes | 983,186 bytes |
+| `bolt-on-editor.html` | 554,190 bytes | 438,209 bytes | 627,425 bytes |
+
+The last column is after the sounds went back to 32,000 Hz (`docs/SOUNDS.md`),
+which costs 189,200 bytes of block. The model and code cuts are still in place:
+without them the page would be 1,174,026 bytes, over the 1,000,000-byte budget.
 
 The bare text of the page is not compressed: it opens from `file://`, where no
 server can gzip it. Everything that can be packed already is, in blocks the
@@ -191,7 +198,7 @@ empty build and 71 for a build with all nine mounts filled, including the name.
 The code adds about 17 KB to each page: `bolt-on-3d.html` came out of that work
 at 984,810 bytes and `bolt-on-editor.html` at 554,190. That was within 15 KB of
 the 1,000,000-byte budget, which is why the page was cut down afterwards; it is
-now 793,970 and 438,209, as the section above says. There is no lookup table in the page: a part is
+now 983,186 and 627,425, as the table above says. There is no lookup table in the page: a part is
 one number, its place in the catalogue, and a version number in the code makes
 a page with a different catalogue refuse a code from another version.
 

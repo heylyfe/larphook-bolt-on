@@ -23,7 +23,7 @@ const sounds = require("./sounds.js");
 const page = path.join(__dirname, "bolt-on-3d.html");
 
 const PAGE_BUDGET = 1_000_000;
-const BLOCK_BUDGET = 320_000;
+const BLOCK_BUDGET = 360_000;
 
 const READY = "Boolean(window.BoltOnPage && window.BoltOnPage.ready())";
 
@@ -232,6 +232,11 @@ async function main() {
       "the clips are short and mono",
       packed.clips === 12 && packed.rate === sounds.RATE && packed.maxSeconds <= 0.5,
       packed.rawBytes + " bytes of sound at " + packed.rate + " Hz"
+    );
+    check(
+      "the page keeps the crack: 32 kHz or better",
+      packed.rate >= 32000,
+      packed.rate + " Hz"
     );
   } finally {
     try {
