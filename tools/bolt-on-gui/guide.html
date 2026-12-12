@@ -153,6 +153,11 @@ tbody tr:last-child td { border-bottom: 0; }
   <p>Three starter builds ship with the page: <b>Bargain rifle</b>, <b>Quiet rifle</b> and <b>Long-range rifle</b>. Their rows are read-only. <b>Copy</b> puts a copy in the editor, and you can change it and save it under a new name.</p>
   <p>To move a build to another browser, press <b>Copy build list</b>, then paste the text into the box on the other machine and press <b>Read in</b>. A broken or unknown text is refused with one line, and the saved list is left alone.</p>
 
+  <h2>Share a build</h2>
+  <p>Press <b>Share build</b> under the saved list and the screen turns the build into one short code: the gun, the stance, the magazine, every part with its finish, and the sound picked for the build. The code for a build with all nine mounts filled is about 71 characters. Press <b>Copy code</b>, or select the text in the box and copy it by hand when the clipboard is not allowed.</p>
+  <p>The code is text and nothing else: send it in a chat or a note. Another player pastes it into <b>Load build from code</b> on their own machine and presses <b>Read code</b>. The screen shows the name, the parts, the price and the stats first, and the build loads only when they press <b>Load this build</b>. A code from an older version of the page, a damaged or cut-short code, or a code with a part this page does not have is refused with one sentence, and the current build stays as it was.</p>
+  <p class="note">The code holds no player name and no time. It starts with its version, <code>B1</code>, and carries a checksum, so a code that lost a character is refused instead of loading the wrong build.</p>
+
   <h2>Paints and finishes</h2>
   <p>A paint is a part on the paint mount. It has a price and it changes no number: it sets the colour of the gun in the 3D view.</p>
   <p>A finish is not a part. It is a look on one part: matte black, tan, olive, brushed metal or two-tone camo. A finish changes no stat, no price and no rule, and the screen says so. The export writes the finishes into a <code>[finishes]</code> table, and the mod ignores that table.</p>

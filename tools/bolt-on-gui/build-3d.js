@@ -50,6 +50,32 @@ html = html.replace(
       </div>
       <ul id="build-list" class="build-list"></ul>
       <p id="build-status" class="status" role="status"></p>
+      <div class="share">
+        <div class="share-head">
+          <h3 id="share-title">Share build</h3>
+          <button id="share-build" class="small" type="button">Share build</button>
+        </div>
+        <p class="hint">One short code holds every part, its finish and the sound picked for it. Send it as text; another player pastes it in their own editor.</p>
+        <label class="field">
+          <span>Build code</span>
+          <textarea id="share-code" class="share-code" rows="3" spellcheck="false" readonly placeholder="Press Share build to make a code."></textarea>
+        </label>
+        <div class="share-actions">
+          <button id="share-copy" class="ghost small" type="button">Copy code</button>
+          <span id="share-length" class="share-length"></span>
+        </div>
+        <p id="share-status" class="status" role="status"></p>
+        <label class="field">
+          <span>Load build from code</span>
+          <textarea id="share-input" class="share-code" rows="3" spellcheck="false" placeholder="Paste a code here, then press Read code."></textarea>
+        </label>
+        <div class="share-actions">
+          <button id="share-read" class="small" type="button">Read code</button>
+          <button id="share-load" class="small" type="button" hidden>Load this build</button>
+        </div>
+        <div id="share-preview" class="share-preview" hidden></div>
+        <p id="share-message" class="status" role="status"></p>
+      </div>
       <details class="export-box">
         <summary>Move builds to another browser</summary>
         <p class="hint">Press Copy build list, then paste the text into this box in the other browser and press Read in. A broken text is refused and nothing is lost.</p>
@@ -139,10 +165,12 @@ html = html.replace("</main>", () => `</main>\n${blocks.join("\n")}`);
 
 // The viewer must load before app.js, which asks for window.BoltOnViewer at once.
 html = html.replace(
-  '<script src="logic.js"></script>\n<script src="finishes.js"></script>\n<script src="builds.js"></script>',
+  '<script src="logic.js"></script>\n<script src="finishes.js"></script>\n<script src="builds.js"></script>\n' +
+    '<script src="share.js"></script>',
   () =>
     `<script>\n${read("logic.js")}\n</script>\n<script>\n${read("finishes.js")}\n</script>\n` +
-    `<script>\n${read("builds.js")}\n</script>\n<script>\n${read("viewer.js")}\n</script>`,
+    `<script>\n${read("builds.js")}\n</script>\n<script>\n${read("share.js")}\n</script>\n` +
+    `<script>\n${read("viewer.js")}\n</script>`,
 );
 html = html.replace(
   '<script src="app.js"></script>',

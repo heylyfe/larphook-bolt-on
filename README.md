@@ -259,6 +259,7 @@ node tools/bolt-on-gui/test-icons.js
 node tools/bolt-on-gui/test-guide.js
 node tools/bolt-on-gui/test-touch.js
 node tools/bolt-on-gui/test-sounds.js
+node tools/bolt-on-gui/test-share.js
 ```
 
 The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
@@ -287,3 +288,8 @@ picture per size to `shots/sizes/`. It skips with exit 0 when there is no Chrome
 press starts one sound and a second press stops it, a second row takes over, the
 volume, the mute and the picked sound survive a reload, the page asks the network
 for nothing, and the page and the sound block stay inside their budgets.
+`test-share.js` puts a build out as one short code and brings it back: every
+starter and a full 9-slot build come back as the same build with the same
+`config.toml`, an old code, a bad checksum, junk, an empty paste and a part this
+page does not have each get one sentence, and the page half proves that a pasted
+code changes nothing until the second press.

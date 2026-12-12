@@ -14,6 +14,7 @@
   var GUNS = readGuns();
   var FINISHES = window.BoltOnFinishes || null;
   var BUILDS = window.BoltOnBuilds || null;
+  var SHARE = window.BoltOnShare || null;
   var LOGIC = window.BoltOnLogic;
   if (!LOGIC) {
     document.body.textContent = "logic.js did not load.";
@@ -120,6 +121,16 @@
     buildText: document.getElementById("build-text"),
     buildCopy: document.getElementById("build-copy"),
     buildRead: document.getElementById("build-read"),
+    shareBuild: document.getElementById("share-build"),
+    shareCode: document.getElementById("share-code"),
+    shareCopy: document.getElementById("share-copy"),
+    shareLength: document.getElementById("share-length"),
+    shareStatus: document.getElementById("share-status"),
+    shareInput: document.getElementById("share-input"),
+    shareRead: document.getElementById("share-read"),
+    shareLoad: document.getElementById("share-load"),
+    sharePreview: document.getElementById("share-preview"),
+    shareMessage: document.getElementById("share-message"),
     sounds: document.getElementById("sounds"),
     soundList: document.getElementById("sound-list"),
     soundVolume: document.getElementById("sound-volume"),
@@ -190,6 +201,23 @@
       return view.viewer;
     },
     applyIcons: applyIconSheet,
+    // The current build, and the share code, for the tests.
+    build: function () {
+      return JSON.parse(
+        JSON.stringify({
+          family: state.family,
+          rifle: state.rifle,
+          stance: state.stance,
+          rounds: state.rounds,
+          items: state.items,
+          finishes: state.finishes,
+          sound: state.sound
+        })
+      );
+    },
+    share: function () {
+      return { code: shareCode, ready: shareReady ? shareReady.name : null };
+    },
     // The shot sounds, for the tests: the rows, what is playing, and the two
     // settings that must survive a reload.
     sound: function () {
@@ -542,6 +570,7 @@
     syncRifleButtons();
     bindFinishes();
     bindSounds();
+    bindShare();
     bindBuilds();
     bindPartsPanel();
     openFromHash();
@@ -1745,6 +1774,217 @@
         saveState();
         paintSounds();
       });
+    }
+  }
+
+  // ---- Share a build as one short code. A code changes nothing until the
+  // second press: the first press only reads it and shows what would load.
+
+  var shareCode = "";
+  var shareReady = null;
+
+  function shareContext() {
+    return {
+      slots: CATALOGUE.slots,
+      itemIds: CATALOGUE.items.map(function (item) {
+        return item.id;
+      }),
+      items: mod.byId,
+      finishIds: FINISHES ? FINISHES.ids : [],
+      soundIds: soundIndex
+        ? soundIndex.map(function (entry) {
+            return entry.id;
+          })
+        : [],
+      families: FAMILIES,
+      rifles: rifleIds(),
+      stances: LOGIC.STANCES
+    };
+  }
+
+  function shareNote(text) {
+    if (els.shareStatus) {
+      els.shareStatus.textContent = text;
+    }
+  }
+
+  function shareMessage(text) {
+    if (els.shareMessage) {
+      els.shareMessage.textContent = text;
+    }
+  }
+
+  function shareName() {
+    var typed = els.buildName ? els.buildName.value.trim() : "";
+    return typed || "Shared build";
+  }
+
+  function makeShareCode() {
+    if (!SHARE) {
+      shareNote("This page cannot make a build code.");
+      return "";
+    }
+    shareCode = SHARE.encode(currentBuild(shareName()), shareContext());
+    if (els.shareCode) {
+      els.shareCode.value = shareCode;
+    }
+    if (els.shareLength) {
+      els.shareLength.textContent = shareCode.length + " characters";
+    }
+    shareNote("Code made. Press Copy code, or select the text and copy it by hand.");
+    return shareCode;
+  }
+
+  function copyShareCode() {
+    var code = els.shareCode ? els.shareCode.value : "";
+    if (!code) {
+      code = makeShareCode();
+    }
+    if (!code) {
+      return;
+    }
+    var byHand = function () {
+      if (els.shareCode) {
+        els.shareCode.focus();
+        els.shareCode.select();
+      }
+      shareNote(
+        "The clipboard is not allowed here. The code is selected: copy it by hand."
+      );
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(function () {
+        shareNote("Code copied. Send it as text.");
+      }, byHand);
+      return;
+    }
+    byHand();
+  }
+
+  function showSharePreview(build) {
+    var box = els.sharePreview;
+    if (!box) {
+      return;
+    }
+    box.textContent = "";
+    var plan = mod.plan(build);
+    var fitted = mod.chosenItems(build);
+
+    var name = document.createElement("p");
+    name.className = "share-name";
+    name.textContent = build.name;
+    box.appendChild(name);
+
+    var line = document.createElement("p");
+    line.className = "share-line";
+    line.textContent =
+      fitted.length +
+      (fitted.length === 1 ? " part · " : " parts · ") +
+      plan.price +
+      " build price · " +
+      build.family +
+      " · " +
+      (build.rifle || "no rifle") +
+      " · " +
+      build.stance;
+    box.appendChild(line);
+
+    var list = document.createElement("ul");
+    list.className = "share-parts";
+    if (!fitted.length) {
+      var empty = document.createElement("li");
+      empty.textContent = "Stock gun, no parts fitted.";
+      list.appendChild(empty);
+    }
+    fitted.forEach(function (item) {
+      var entry = document.createElement("li");
+      var finish = build.finishes ? build.finishes[item.slot] : "";
+      entry.textContent =
+        item.slot + ": " + item.name + (finish ? " (" + finish + ")" : "");
+      list.appendChild(entry);
+    });
+    box.appendChild(list);
+
+    var stats = document.createElement("p");
+    stats.className = "share-line";
+    stats.textContent =
+      FIELDS.map(function (pair) {
+        var field = pair[0];
+        return pair[1] + " " + (ABSOLUTE[field] ? plan[field].toFixed(2) : plan[field]);
+      }).join(" · ") +
+      (plan.rounds ? " · rounds " + plan.rounds : "");
+    box.appendChild(stats);
+
+    if (build.sound) {
+      var sound = document.createElement("p");
+      sound.className = "share-line share-sound";
+      sound.textContent =
+        "sound: " + build.sound + " (saved with the build; the game cannot play it yet)";
+      box.appendChild(sound);
+    }
+
+    box.hidden = false;
+  }
+
+  function readShare() {
+    if (!SHARE) {
+      shareMessage("This page cannot read a build code.");
+      return;
+    }
+    var result = SHARE.decode(els.shareInput ? els.shareInput.value : "", shareContext());
+    shareReady = null;
+    if (els.shareLoad) {
+      els.shareLoad.hidden = true;
+    }
+    if (els.sharePreview) {
+      els.sharePreview.hidden = true;
+      els.sharePreview.textContent = "";
+    }
+    if (!result.ok) {
+      shareMessage(result.error);
+      return;
+    }
+    shareReady = result.build;
+    showSharePreview(result.build);
+    if (els.shareLoad) {
+      els.shareLoad.hidden = false;
+    }
+    shareMessage("Read it. Nothing has changed yet: press Load this build to use it.");
+  }
+
+  function loadShareBuild() {
+    if (!shareReady) {
+      shareMessage("Press Read code first, so the build can be shown before it loads.");
+      return;
+    }
+    applyBuild(shareReady);
+    if (els.buildName) {
+      els.buildName.value = shareReady.name;
+    }
+    setBuildStatus('Loaded "' + shareReady.name + '" from a code.');
+    shareMessage("Loaded. The build is in the editor and kept with its settings.");
+    if (els.sharePreview) {
+      els.sharePreview.hidden = true;
+    }
+    if (els.shareLoad) {
+      els.shareLoad.hidden = true;
+    }
+    shareReady = null;
+  }
+
+  function bindShare() {
+    if (!SHARE || !els.shareBuild) {
+      return;
+    }
+    els.shareBuild.addEventListener("click", makeShareCode);
+    if (els.shareCopy) {
+      els.shareCopy.addEventListener("click", copyShareCode);
+    }
+    if (els.shareRead) {
+      els.shareRead.addEventListener("click", readShare);
+    }
+    if (els.shareLoad) {
+      els.shareLoad.addEventListener("click", loadShareBuild);
     }
   }
 

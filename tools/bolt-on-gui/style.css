@@ -448,6 +448,43 @@ td.compare .change { font-size: 12px; }
 }
 .builds .export-box { margin-top: 12px; }
 
+/* ---- Share a build: one short code, and the box that reads one back. */
+
+.share {
+  margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.share-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.share-head h3 { margin: 0; }
+.share .hint { margin: 0; }
+.share .field { gap: 6px; }
+.share-code {
+  width: 100%; min-width: 0; box-sizing: border-box; resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; line-height: 1.5; padding: 8px 10px;
+  background: #0b0f12; color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.share-code:read-only { color: var(--muted); }
+.share-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.share-length { color: var(--muted); font-size: 12px; }
+.share-preview {
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 10px 12px; font-size: 13px;
+}
+.share-preview p { margin: 0 0 6px; }
+.share-name { font-weight: 650; color: var(--text); }
+.share-line { color: var(--muted); font-size: 12.5px; }
+.share-parts { margin: 0 0 6px; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
+.share-parts li { margin: 1px 0; }
+.share-sound { color: var(--accent-2); }
+
+@media (max-width: 900px) {
+  .share { gap: 10px; }
+  .share-code { font-size: 12px; min-height: 76px; }
+  .share-actions button { flex: 1 1 auto; }
+}
+
 /* ---- Part pictures, one sheet for every part. */
 
 .icon {
