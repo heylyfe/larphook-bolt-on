@@ -3,12 +3,14 @@
 Checked against the loader source on 2026-12-11. No game was started.
 
 **Status:** `Larp.Assets` with `read` and `size` is merged into the loader
-`main` (commit `c1c8fae`), behind `assets = true`. The mod also ships four shot
-sounds in `assets/sounds/` with an index, but no audio API exists yet, so
-nothing plays them and the mod does not pretend to. The mod ships all 47 models
-in `assets/models/` with an index, reads them at start and logs one summary
-line. Drawing is still missing; the sections below record the gap and what is
-left.
+`main` (commit `c1c8fae`), behind `assets = true`. `Larp.UI.prompt` and
+`Larp.Audio` are merged too, behind `"ui.prompts" = true` and `audio = true`:
+the mod registers one `Customize` prompt and asks for its shot sound through
+them. Both loader backends only record the call, because the game exposes no
+draw hook and no audio hook, so a player sees no prompt and hears no shot. The
+mod does not pretend to. The mod ships all 47 models in `assets/models/` with an
+index, reads them at start and logs one summary line. Drawing is still missing;
+the sections below record the gap and what is left.
 
 ## What works
 
