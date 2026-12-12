@@ -10,7 +10,7 @@
       "file": "starter-bargain.png",
       "width": 1000,
       "height": 620,
-      "bytes": 65716,
+      "bytes": 55107,
       "price": 1430,
       "parts": [
         "Flash hider",
@@ -31,7 +31,7 @@
       "file": "starter-quiet.png",
       "width": 1000,
       "height": 620,
-      "bytes": 62583,
+      "bytes": 51689,
       "price": 3760,
       "parts": [
         "Suppressor",
@@ -52,7 +52,7 @@
       "file": "starter-long.png",
       "width": 1000,
       "height": 620,
-      "bytes": 65550,
+      "bytes": 54661,
       "price": 3920,
       "parts": [
         "Flash hider",

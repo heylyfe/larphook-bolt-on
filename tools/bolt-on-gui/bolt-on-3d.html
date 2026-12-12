@@ -226,7 +226,8 @@ button.small { padding: 6px 10px; font-size: 13px; }
   background: radial-gradient(120% 90% at 50% 18%, #1c2731 0%, #0b0f12 72%);
   overflow: hidden;
 }
-.view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.view { overscroll-behavior: contain; }
+.view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
 .view canvas:active { cursor: grabbing; }
 .view-fallback { margin: 0; padding: 26px; color: var(--muted); font-size: 13px; max-width: 48ch; }
 .view-fallback code { color: var(--text); }
@@ -330,7 +331,7 @@ td.compare .change { font-size: 12px; }
 .pick-fit { background: var(--accent); color: #04120a; padding: 8px 12px; font-size: 13px; }
 
 @media (max-width: 900px) {
-  .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "parts" "sheet"; }
+  .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "sheet"; }
   .view { height: 46vh; min-height: 300px; }
 }
 
@@ -588,6 +589,88 @@ body.shot .view { height: 100vh; min-height: 0; border: 0; border-radius: 0; }
 body.shot .view canvas { width: 100%; height: 100%; }
 body.shot .foot { margin: 0; padding: 0; border: 0; }
 
+/* ---- A tablet held upright, or a phone: the gun keeps the top of the screen,
+   the nine mounts are a strip along the foot of the screen, and the part list
+   is a drawer that slides up over the gun when it is asked for. Nothing on the
+   page goes sideways, and no text is smaller than the desktop page. */
+
+@media (max-width: 900px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "stage" "sheet";
+    gap: 12px; padding: 12px;
+  }
+
+  /* Room under the page for the strip, so the last row is never behind it. */
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+
+  .view { height: min(50vh, 430px); min-height: 260px; }
+  .view canvas { height: 100%; }
+  .sheet { padding: 12px; }
+
+  /* The build stamp goes into the footer, clear of the buttons. */
+  .build-stamp { position: static; display: inline-block; margin: 10px 12px 0; }
+
+  /* The nine mounts: one strip along the foot of the screen, scrolling
+     sideways inside itself so the page never does. */
+  .mounts {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    z-index: 25;
+    display: flex; flex-wrap: nowrap; align-items: stretch; gap: 6px;
+    margin: 0; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    overflow-x: auto; overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    background: rgba(13, 17, 20, 0.96);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(4px);
+    pointer-events: auto;
+  }
+  .mount {
+    position: static; transform: none; flex: 1 0 auto;
+    min-width: 76px; min-height: 46px;
+    justify-content: center; border-radius: 8px; padding: 6px 6px;
+  }
+  .mount .mount-name { display: block; max-width: 84px; }
+
+  /* The part list slides up from the bottom, over the gun, and the strip waits
+     behind it. */
+  .parts {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    width: auto; height: min(76vh, 560px); max-height: 86vh;
+    z-index: 40;
+    overflow-y: auto; overscroll-behavior: contain;
+    border-left: 0; border-right: 0; border-bottom: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    transform: translateY(104%);
+    transition: transform 0.2s ease;
+  }
+  .parts.open { transform: none; }
+  .parts-head { position: sticky; top: -14px; background: var(--panel); padding: 4px 0 8px; z-index: 1; }
+
+  /* The sheet and the compare view fit the width without a sideways scroll. */
+  table.stats { width: 100%; }
+  table.stats th, table.stats td { padding: 6px 3px; font-size: 13px; }
+  table.stats th { font-size: 11px; }
+  td.compare, td.compare .change { white-space: normal; }
+  .slot { grid-template-columns: 84px minmax(0, 1fr); }
+  .part-card { max-width: 100%; }
+  .picker { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 430px) {
+  .topbar { padding: 12px; gap: 10px; }
+  .layout { padding: 10px; }
+  .view { height: min(42vh, 330px); min-height: 210px; }
+  .mount { min-width: 72px; }
+  .mount .mount-name { font-size: 9.5px; }
+  .slot { grid-template-columns: minmax(0, 1fr); }
+  .slot .trade { grid-column: 1; }
+}
+
 </style>
 </head>
 <body>
@@ -646,7 +729,7 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
         </div>
       </div>
     </div>
-    <p id="view-note" class="hint">Click a plus sign on the gun to fit a part. Drag to turn, scroll to zoom.</p>
+    <p id="view-note" class="hint">One finger turns the gun and two fingers zoom; with a mouse, drag to turn and scroll to zoom. Tap a plus sign to fit a part.</p>
 
     <!-- VIEW:START -->
     <div id="view" class="view">
@@ -2319,7 +2402,8 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
       guns: {},
       parsed: 0,
       parsedRifles: 0,
-      drawn: 0
+      drawn: 0,
+      taps: 0
     };
 
     var modelProgram = makeProgram(gl, MODEL_VERTEX, MODEL_FRAGMENT);
@@ -2557,19 +2641,40 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
         (bounds.min[1] + bounds.max[1]) / 2,
         0
       ];
-      var halfLength =
-        ((bounds.max[0] - bounds.min[0]) / 2) * Math.abs(Math.cos(state.yaw)) +
-        ((bounds.max[2] - bounds.min[2]) / 2) * Math.abs(Math.sin(state.yaw));
-      var halfHeight =
-        (bounds.max[1] - bounds.min[1]) / 2 +
-        (bounds.max[0] - bounds.min[0]) / 2 * Math.sin(state.pitch) * 0.75;
       var aspect = state.cssWidth / Math.max(1, state.cssHeight);
       var fov = (38 * Math.PI) / 180;
-      var horizontal = 2 * Math.atan(Math.tan(fov / 2) * aspect);
-      var fitWidth = (halfLength * 1.06) / Math.tan(horizontal / 2);
-      var fitHeight = (halfHeight * 1.08) / Math.tan(fov / 2);
-      var distance = Math.max(fitHeight, fitWidth, 0.4) * state.zoomLevel;
+      var tanV = Math.tan(fov / 2);
+      var tanH = tanV * aspect;
       var cos = Math.cos(state.pitch);
+
+      // The distance that puts every corner of the gun and its parts inside the
+      // glass, at any shape of view. A wide, short view fits by width and a tall
+      // one by height, and a corner nearer the eye needs more room than one far
+      // away, so each corner is measured where the perspective puts it.
+      var right = [Math.cos(state.yaw), 0, -Math.sin(state.yaw)];
+      var fwd = [-Math.sin(state.yaw) * cos, -Math.sin(state.pitch), -Math.cos(state.yaw) * cos];
+      var up = [
+        right[1] * fwd[2] - right[2] * fwd[1],
+        right[2] * fwd[0] - right[0] * fwd[2],
+        right[0] * fwd[1] - right[1] * fwd[0]
+      ];
+      var distance = 0.4;
+      for (var corner = 0; corner < 8; corner++) {
+        var offset = [
+          (corner & 1 ? bounds.max[0] : bounds.min[0]) - centre[0],
+          (corner & 2 ? bounds.max[1] : bounds.min[1]) - centre[1],
+          (corner & 4 ? bounds.max[2] : bounds.min[2]) - 0
+        ];
+        var along = offset[0] * right[0] + offset[1] * right[1] + offset[2] * right[2];
+        var sideways = offset[0] * up[0] + offset[1] * up[1] + offset[2] * up[2];
+        var toward = offset[0] * fwd[0] + offset[1] * fwd[1] + offset[2] * fwd[2];
+        distance = Math.max(
+          distance,
+          Math.abs(along) / tanH - toward,
+          Math.abs(sideways) / tanV - toward
+        );
+      }
+      distance = distance * 1.06 * state.zoomLevel;
       var eye = [
         centre[0] + Math.sin(state.yaw) * cos * distance,
         centre[1] + Math.sin(state.pitch) * distance,
@@ -2800,6 +2905,10 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
         fitted: Object.keys(state.fitted).length,
         painted: Object.keys(state.finishes).length,
         distance: state.distance,
+        yaw: state.yaw,
+        pitch: state.pitch,
+        zoomLevel: state.zoomLevel,
+        taps: state.taps,
         bounds: state.centre
       };
     }
@@ -2920,32 +3029,121 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
       return next();
     }
 
-    // ---- Input: drag to orbit, wheel to zoom.
+    // ---- Input: one finger or the mouse turns the gun, two fingers pinch to
+    // zoom, and a short tap is not a turn. The canvas takes the whole gesture
+    // (touch-action: none in the stylesheet), so the page under it never
+    // scrolls, and a little wobble during a tap moves nothing.
 
+    var TAP_SLOP = 8; // pixels of travel that still count as a tap
+    var TAP_MS = 700;
+    var pointers = {};
+    var pinch = null;
     var drag = null;
+    var tap = null;
+
+    function pointerCount() {
+      return Object.keys(pointers).length;
+    }
+
+    function spread() {
+      var keys = Object.keys(pointers);
+      var a = pointers[keys[0]];
+      var b = pointers[keys[1]];
+      return {
+        distance: Math.sqrt(
+          (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+        )
+      };
+    }
+
     canvas.addEventListener("pointerdown", function (event) {
-      if (event.button !== 0) {
+      if (event.pointerType === "mouse" && event.button !== 0) {
         return;
       }
-      drag = { x: event.clientX, y: event.clientY };
+      pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
       if (canvas.setPointerCapture) {
-        canvas.setPointerCapture(event.pointerId);
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch (error) {
+          // A capture that fails only costs a move outside the canvas.
+        }
+      }
+      if (pointerCount() === 1) {
+        drag = { x: event.clientX, y: event.clientY, moved: 0 };
+        tap = { at: Date.now(), x: event.clientX, y: event.clientY };
+      } else if (pointerCount() === 2) {
+        pinch = spread();
+        drag = null;
+        tap = null;
       }
       canvas.classList.add("dragging");
     });
+
     canvas.addEventListener("pointermove", function (event) {
+      if (!pointers[event.pointerId]) {
+        return;
+      }
+      pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
+
+      if (pinch && pointerCount() >= 2) {
+        var now = spread();
+        if (Math.abs(now.distance - pinch.distance) > 1) {
+          // Fingers apart zooms in, by the same ratio the fingers moved.
+          state.zoomLevel = Math.max(
+            0.55,
+            Math.min(2.4, state.zoomLevel * (pinch.distance / now.distance))
+          );
+          requestDraw();
+          pinch = now;
+        }
+        return;
+      }
+
       if (!drag) {
         return;
       }
-      orbit(event.clientX - drag.x, event.clientY - drag.y);
-      drag = { x: event.clientX, y: event.clientY };
+      drag.moved +=
+        Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
+      if (drag.moved > TAP_SLOP) {
+        tap = null;
+        orbit(event.clientX - drag.x, event.clientY - drag.y);
+      }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
     });
-    function stopDrag() {
-      drag = null;
-      canvas.classList.remove("dragging");
+
+    function endPointer(event) {
+      if (!pointers[event.pointerId]) {
+        return;
+      }
+      delete pointers[event.pointerId];
+
+      if (pinch) {
+        pinch = null;
+        tap = null;
+        drag = null;
+        if (pointerCount() === 1) {
+          // One finger stays down: it keeps turning without a jump.
+          var only = pointers[Object.keys(pointers)[0]];
+          drag = { x: only.x, y: only.y, moved: TAP_SLOP + 1 };
+        }
+      }
+
+      if (pointerCount() === 0) {
+        var wasTap = Boolean(tap) && Date.now() - tap.at < TAP_MS;
+        drag = null;
+        tap = null;
+        canvas.classList.remove("dragging");
+        if (wasTap) {
+          state.taps += 1;
+          canvas.dispatchEvent(
+            new CustomEvent("viewertap", { bubbles: true, detail: { source: "canvas" } })
+          );
+        }
+      }
     }
-    canvas.addEventListener("pointerup", stopDrag);
-    canvas.addEventListener("pointercancel", stopDrag);
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
     canvas.addEventListener(
       "wheel",
       function (event) {
@@ -3055,6 +3253,16 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
   var preview = null;
   var selectedPart = null;
   var pickerSlot = null;
+  // What touched the page last. A tap on a part row fits it; a mouse click
+  // keeps previewing it, as before.
+  var lastPointerType = "mouse";
+  document.addEventListener(
+    "pointerdown",
+    function (event) {
+      lastPointerType = event.pointerType || "mouse";
+    },
+    true
+  );
   var view = { canvas: null, viewer: null, mounts: null };
 
   var els = {
@@ -3692,7 +3900,9 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
     }
     // On a tablet the mounts are a row of tabs under the gun, not markers on
     // it, so every one of them shows and nothing depends on the view angle.
-    var asTabs = window.getComputedStyle(view.mounts).position === "static";
+    // A finger layout makes the strip a bar along the foot of the screen, so
+    // any position but the desktop overlay counts as tabs.
+    var asTabs = window.getComputedStyle(view.mounts).position !== "absolute";
     Array.prototype.forEach.call(view.mounts.children, function (button) {
       var slot = button.getAttribute("data-slot");
       var item = mod.byId[state.items[slot]];
@@ -4157,6 +4367,13 @@ body.shot .foot { margin: 0; padding: 0; border: 0; }
         setPreview(id);
       });
       main.addEventListener("click", function () {
+        // A finger has no hover and no second click: a tap on the row fits the
+        // part. The mouse keeps its preview click and its Fit button.
+        if (lastPointerType !== "mouse") {
+          fit(id);
+          closePicker();
+          return;
+        }
         setPreview(id);
       });
     }

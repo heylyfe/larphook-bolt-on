@@ -36,7 +36,7 @@ slot. **Copy summary** copies the same lines the mod logs.
 |---|---|
 | `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 693,459 bytes. |
 | `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 268,053 bytes. |
-| `guide.html` | The player guide: the nine mounts, prices, saved builds, paints, the gallery and a row for every part. One file, no script, no external link. Built by `build-guide.js`, 445,292 bytes. |
+| `guide.html` | The player guide: the nine mounts, prices, saved builds, paints, the gallery and a row for every part. One file, no script, no external link. Built by `build-guide.js`, 445,470 bytes. |
 | `guide.src.html` | The guide source: the text, the styles and the markers the builder fills. |
 | `build-guide.js` | Builds `guide.html` from `guide.src.html`, the catalogue, the picture sheet, the starter builds and the gallery pictures. |
 | `shots.js` | Opens `bolt-on-3d.html` in a headless Chrome once per starter build and writes the gallery pictures and `shots/guide/index.json`. Needs a Chrome or Chromium; set `BOLT_ON_CHROME` to say which one. |
@@ -45,6 +45,7 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `measure-load.js` | Opens the built page from disk in a headless Chrome, slows the processor down, runs it a few times and prints the median of each stage. `--runs`, `--throttle`, and `BOLT_ON_SAMPLES=1` for every run. |
 | `test-load.js` | Opens the page from `file://` in a headless Chrome: one rifle decoded for the first screen, the switch decodes the next one, a fitted part is decoded when it fits, and the rows show their picture. Skips with exit 0 when there is no Chrome. |
 | `test-guide.js` | Checks the built guide: the size budget, no external link and no script, a row for every part, the stamp against `mod.toml`, and one picture per starter build. |
+| `test-touch.js` | Puts a touch screen on a headless Chrome and works the page with a finger: drag turns, pinch zooms, a tap is not a drag, a tap on a mount opens it, a tap on a part row fits it, a drag scrolls nothing, and the part list slides up from the bottom. Opens the page at 1024×768, 820×1180 and 390×844, checks that nothing goes sideways, and writes one picture per size to `shots/sizes/`. Skips with exit 0 when there is no Chrome. |
 | `build-info.js` | The version from `mod.toml` and the build day from `build-date.txt`, written into the corner of every page. |
 | `build-date.txt` | One `YYYY-MM-DD` line: the day the pages were last built. |
 | `bolt-on-3d.html` source | `index.html` plus `viewer.js` and the models; `build-3d.js` also writes the models in. |
@@ -83,6 +84,7 @@ node test-viewer.js   # 59 models, 16,016 triangles; 3 rifles, 5,844 triangles, 
 node test-icons.js    # 59 rectangles, no two shared, under 200 KB, same bytes on a rebuild
 node test-guide.js    # the guide is under budget, has no external link, names every part
 node test-load.js     # opens the real page from file:// and works it (needs Chrome)
+node test-touch.js    # a finger on the page, and three screen sizes (needs Chrome)
 node measure-load.js  # time to a usable screen, 5 runs, 4x slower processor
 ```
 
