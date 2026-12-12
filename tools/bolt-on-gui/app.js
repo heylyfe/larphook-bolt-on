@@ -818,9 +818,13 @@
         button.hidden = true;
         return;
       }
+      // Keep the tag inside the view: a mount at the muzzle or the stock
+      // must not run off the edge when the gun turns or zooms.
+      var wide = Math.max(48, view.mounts.clientWidth - 48);
+      var tall = Math.max(24, view.mounts.clientHeight - 24);
       button.hidden = false;
-      button.style.left = point.x + "px";
-      button.style.top = point.y + "px";
+      button.style.left = Math.min(Math.max(point.x, 48), wide) + "px";
+      button.style.top = Math.min(Math.max(point.y, 24), tall) + "px";
     });
   }
 

@@ -379,9 +379,13 @@ async function openPage(browser) {
   return new Page(ws, browser.port);
 }
 
-/// A file URL for a path, the way shots.js writes it.
+/// A file URL for a path, the way shots.js writes it. On Windows the drive
+/// letter keeps its colon: encoding it makes Chrome refuse the URL.
 function fileUrl(file) {
-  return "file://" + path.resolve(file).split(path.sep).map(encodeURIComponent).join("/");
+  const parts = path.resolve(file).split(path.sep).map((part, index) =>
+    index === 0 && /^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part));
+  const drive = /^[a-zA-Z]:$/.test(parts[0]);
+  return "file://" + (drive ? "/" : "") + parts.join("/");
 }
 
 module.exports = { findChrome, launch, openPage, fileUrl };
