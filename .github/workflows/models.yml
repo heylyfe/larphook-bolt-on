@@ -8,37 +8,51 @@ permissions:
 
 jobs:
   build:
-    name: Rebuild the rifles and the pages
+    name: Rebuild the pictures and the pages
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 20
+      - name: Apply the uploaded changes
+        run: |
+          if [ -f tools/upload.tar.gz.b64 ]; then
+            base64 -d tools/upload.tar.gz.b64 > /tmp/upload.tar.gz
+            tar xzf /tmp/upload.tar.gz -C .
+            rm -f tools/upload.tar.gz.b64
+          fi
+          if [ -f tools/upload.patch ]; then
+            git apply -v --recount tools/upload.patch
+            rm -f tools/upload.patch
+          fi
       - name: Patch the page and the docs
         run: |
           if [ -f tools/patch_gui.py ]; then
             python3 tools/patch_gui.py
           fi
+      - name: Build the part pictures
+        run: node tools/bolt-on-models/build_icons.js
       - name: Build the rifles
         run: python3 tools/bolt-on-models/build_guns.py
       - name: Build the pages
         run: |
           node tools/bolt-on-gui/build.js
           node tools/bolt-on-gui/build-3d.js
-      - name: Check the viewer and the build list
+      - name: Check the viewer, the build list and the pictures
         run: |
           node tools/bolt-on-gui/test-viewer.js
           node tools/bolt-on-gui/test-builds.js
+          node tools/bolt-on-gui/test-icons.js
       - name: Commit what changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          rm -f tools/patch_gui.py
+          rm -f tools/patch_gui.py tools/upload.patch
           git add -A
           if git diff --cached --quiet; then
             echo "nothing to commit"
           else
-            git commit -m "Rebuild the rifles and the attachment screen"
+            git commit -m "Rebuild the part pictures and the attachment screen"
             git push
           fi
