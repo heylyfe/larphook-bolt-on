@@ -232,6 +232,18 @@
           }
         });
       }
+      // The finish on each part. A finish is a look, so the mod ignores this
+      // table and the stats above do not change.
+      var finishes = state.finishes || {};
+      var painted = catalogue.slots.filter(function (slot) {
+        return state.items[slot] && finishes[slot] && finishes[slot] !== "stock";
+      });
+      if (painted.length) {
+        lines.push("", "[finishes]");
+        painted.forEach(function (slot) {
+          lines.push(slot + ' = "' + finishes[slot] + '"');
+        });
+      }
       return lines.join("\n") + "\n";
     }
 
