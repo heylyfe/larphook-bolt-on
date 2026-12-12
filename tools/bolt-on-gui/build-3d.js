@@ -76,6 +76,11 @@ const starters = require("./starters.js");
 html = starters.inject(html);
 const starterCount = starters.load().builds.length;
 
+// The version and the build day, in the corner of the page.
+const info = require("./build-info.js");
+html = info.inject(html);
+const stamp = info.text();
+
 // The part models: one base64 GLB per id, in the order of the model index.
 const index = JSON.parse(
   fs.readFileSync(path.join(root, "assets", "models", "index.json"), "utf8"),
@@ -134,5 +139,5 @@ fs.writeFileSync(out, html);
 console.log(
   `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${index.models.length} parts, ` +
     `${gunIndex.rifles.length} rifles, ${bytes} part bytes, ${gunBytes} rifle bytes, ` +
-    `${sheetBytes} icon bytes, ${starterCount} starter builds)`,
+    `${sheetBytes} icon bytes, ${starterCount} starter builds, ${stamp})`,
 );

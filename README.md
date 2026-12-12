@@ -78,7 +78,7 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
 ### The attachment screen
 
 1. Open `tools/bolt-on-gui/bolt-on-3d.html` in a browser. It is one file of
-   2,163,066 bytes and needs no server. It opens straight from disk.
+   2,166,146 bytes and needs no server. It opens straight from disk.
 2. The gun sits in the middle. Click the plus sign on a mount, pick a part and
    the part appears on the gun. Every part in the list shows a small picture of
    itself beside its name, and the picture of the part you picked sits in the
@@ -99,9 +99,21 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
    `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
    finish on each part in a `[finishes]` table, which the mod ignores.
 
-`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 259,541 bytes,
+`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 262,621 bytes,
 with no 3D view. It fits every part from the slot list and keeps the same sheet,
 compare button and export.
+
+`tools/bolt-on-gui/guide.html` is the player guide: what Bolt-On is, the nine
+mounts, how prices work, how to save a build and move it to another browser, how
+paints and finishes work, a gallery of the three starter builds and a row for
+every part with its picture, its price and what it changes. It is one file of
+445,470 bytes, with no script and no external link. `shots.js` draws the gallery
+pictures from the real attachment screen in a headless Chrome and writes them to
+`shots/guide/`, and `build-guide.js` puts the page together.
+
+Every page carries the package version and the build day in a corner, taken from
+`mod.toml` and `tools/bolt-on-gui/build-date.txt`, so a screenshot always shows
+which build it came from.
 
 Both pages work on a tablet and in a small window. Above 1200 pixels wide the
 screen is the desktop one: the gun, the parts under it and the sheet on the
@@ -241,6 +253,7 @@ node tools/bolt-on-gui/test-logic.js
 node tools/bolt-on-gui/test-builds.js
 node tools/bolt-on-gui/test-viewer.js
 node tools/bolt-on-gui/test-icons.js
+node tools/bolt-on-gui/test-guide.js
 ```
 
 The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
@@ -256,3 +269,6 @@ the saved list unchanged, and proves that a finish changes no stat, price or
 rule. `test-icons.js` checks the picture sheet: all 59 parts have a rectangle,
 no two share one, the sheet stays under 200 KB, a rebuild gives the same bytes,
 and both built pages carry the sheet and draw a picture in every part row.
+`test-guide.js` builds nothing: it reads `guide.html` and checks the size budget,
+the absent external links, every part's row, the stamp against `mod.toml` and
+the three gallery pictures.

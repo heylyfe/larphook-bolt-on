@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bolt-On player guide</title>
+<style>
+/* One page, one file: no web font, no picture file, no script. */
+:root {
+  color-scheme: dark;
+  --bg: #0d1114;
+  --panel: #151b20;
+  --panel-2: #1b232a;
+  --line: #2a353e;
+  --text: #e6edf2;
+  --muted: #93a4b1;
+  --accent: #7ad17a;
+  --accent-2: #ffd479;
+  --cell: 44px;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0;
+  padding: 0 18px 64px;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+main { max-width: 74ch; margin: 0 auto; }
+h1 { font-size: 30px; line-height: 1.15; margin: 34px 0 6px; letter-spacing: -0.01em; }
+h2 { font-size: 20px; margin: 34px 0 8px; }
+h3 { font-size: 16px; margin: 22px 0 6px; }
+p { margin: 0 0 10px; }
+.lead { color: var(--muted); font-size: 16px; }
+.notice {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid #4a3a12;
+  border-left: 4px solid var(--accent-2);
+  border-radius: 8px;
+  background: #1d1a10;
+}
+.notice b { color: var(--accent-2); }
+code {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-2);
+  font-size: 13px;
+}
+table { width: 100%; border-collapse: collapse; margin: 8px 0 4px; }
+th, td { padding: 7px 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+.slot-block { margin-top: 8px; }
+.slot-note { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
+.p-name { font-weight: 600; }
+.p-desc { color: var(--muted); font-size: 13px; }
+.p-change { font-variant-numeric: tabular-nums; font-size: 13px; }
+.p-change .good { color: var(--accent); }
+.p-change .bad { color: #ff9b93; }
+.p-change .flat { color: var(--muted); }
+.p-icon {
+  display: block;
+  width: var(--cell);
+  height: var(--cell);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-image: var(--sheet);
+  background-size: var(--sheet-size);
+  background-repeat: no-repeat;
+  background-color: #10161a;
+}
+.icon-cell { width: calc(var(--cell) + 10px); }
+.gallery { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 10px; }
+.card {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.card img { display: block; width: 100%; height: auto; border-radius: 8px; background: #0b0f12; }
+.card figcaption { margin-top: 8px; }
+.card .name { font-weight: 600; }
+.card .parts { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+.card .price { margin: 6px 0 0; color: var(--accent); font-weight: 600; }
+.card.more { display: flex; align-items: center; justify-content: center; text-align: center; border-style: dashed; color: var(--muted); font-size: 13px; min-height: 150px; }
+.note { color: var(--muted); font-size: 13px; }
+.build-stamp {
+  position: fixed;
+  left: 10px;
+  bottom: 8px;
+  z-index: 30;
+  margin: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(10, 13, 16, 0.78);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  pointer-events: none;
+}
+@media (max-width: 560px) {
+  body { padding: 0 12px 64px; }
+  h1 { font-size: 25px; }
+  .p-desc { display: none; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Bolt-On: player guide</h1>
+  <p class="lead">Bolt-On adds gun parts to LarpCity: muzzle, barrel, sight, grip, magazine, stock, ammo, charm and paint. Every part has a price and changes the gun's numbers, or only its look.</p>
+
+  <div class="notice">
+    <p><b>Not in the game yet.</b> The loader reads the mod and writes the plan to its log, but the game has no draw hook and no audio hook. In the game you see and hear nothing. This guide and the attachment screen show what each part would change.</p>
+  </div>
+
+  <h2>Open the attachment screen</h2>
+  <p>Open <code>tools/bolt-on-gui/bolt-on-3d.html</code> in a browser. Double-click the file; it needs no server and no internet. The gun sits in the middle with a plus sign on each of the nine mounts. Click a plus sign, pick a part, and the part goes on the gun. Drag to turn the gun. Scroll, or use the plus and minus buttons, to zoom.</p>
+  <p><code>tools/bolt-on-gui/bolt-on-editor.html</code> is the plain version. It has no 3D view, so it opens on a machine without WebGL, and every part still fits from the list.</p>
+
+  <h2>The nine mounts</h2>
+  <p>A mount holds one part at a time. A mount left on its stock part changes nothing and costs nothing.</p>
+  <!-- SLOTS:START -->
+  <!-- SLOTS:END -->
+
+  <h2>Prices</h2>
+  <p>You buy every part on its own. There are no bundles and nothing is locked. The gun is free; the parts are not. The sheet shows the build price: the sum of every fitted part. The prices in this guide are the mod's own prices, so the screen and the game agree.</p>
+
+  <h2>Save a build and move it</h2>
+  <p>In the attachment screen, fit some parts, type a name and press <b>Save build</b>. The build stays in that browser. Load it, rename it or delete it from the same list.</p>
+  <p>Three starter builds ship with the page: <b>Bargain rifle</b>, <b>Quiet rifle</b> and <b>Long-range rifle</b>. Their rows are read-only. <b>Copy</b> puts a copy in the editor, and you can change it and save it under a new name.</p>
+  <p>To move a build to another browser, press <b>Copy build list</b>, then paste the text into the box on the other machine and press <b>Read in</b>. A broken or unknown text is refused with one line, and the saved list is left alone.</p>
+
+  <h2>Paints and finishes</h2>
+  <p>A paint is a part on the paint mount. It has a price and it changes no number: it sets the colour of the gun in the 3D view.</p>
+  <p>A finish is not a part. It is a look on one part: matte black, tan, olive, brushed metal or two-tone camo. A finish changes no stat, no price and no rule, and the screen says so. The export writes the finishes into a <code>[finishes]</code> table, and the mod ignores that table.</p>
+
+  <h2>Three builds to start from</h2>
+  <p>These are the three starters, drawn by the attachment screen itself. Each one fits its gun with no conflict.</p>
+  <!-- GALLERY:START -->
+  <!-- GALLERY:END -->
+  <p class="note">There is room for more builds here. A new starter goes into <code>starter-builds.json</code>, and its picture comes from the same screen.</p>
+
+  <h2>Every part, mount by mount</h2>
+  <p>Each row shows the part's picture, its name, its price and what it changes. A green number helps the gun and a red number hurts it. Percent figures start at 100, so <span class="p-change"><span class="good">range +8</span></span> means 8 percent more reach.</p>
+  <!-- PARTS:START -->
+  <!-- PARTS:END -->
+
+  <h2>Files</h2>
+  <p>Everything is in the one page you are reading, and the page opens from disk. The pictures of the parts come from <code>assets/models/icons/parts.png</code>, the part numbers from <code>main.lua</code>, and the screenshots from the attachment screen in a headless browser.</p>
+  <p class="note">This is not a release. The mod is not installable for play yet.</p>
+  <!-- STAMP:START -->
+  <p class="build-stamp" id="build-stamp">Bolt-On</p>
+  <!-- STAMP:END -->
+</main>
+</body>
+</html>

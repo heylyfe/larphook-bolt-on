@@ -36,6 +36,11 @@ const starters = require("./starters.js");
 html = starters.inject(html);
 const starterCount = starters.load().builds.length;
 
+// The version and the build day, in the corner of the page.
+const info = require("./build-info.js");
+html = info.inject(html);
+const stamp = info.text();
+
 const leftovers = html.match(/(?:src|href)="[^"#]+\.(?:js|css)"/g);
 if (leftovers) {
   throw new Error(`still links to files: ${leftovers.join(", ")}`);
@@ -45,5 +50,5 @@ const out = path.join(here, "bolt-on-editor.html");
 fs.writeFileSync(out, html);
 console.log(
   `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${sheetBytes} bytes of pictures, ` +
-    `${starterCount} starter builds)`,
+    `${starterCount} starter builds, ${stamp})`,
 );

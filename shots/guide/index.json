@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "width": 1000,
+  "height": 620,
+  "shots": [
+    {
+      "id": "starter-bargain",
+      "name": "Bargain rifle",
+      "family": "rifle",
+      "file": "starter-bargain.png",
+      "width": 1000,
+      "height": 620,
+      "bytes": 65716,
+      "price": 1430,
+      "parts": [
+        "Flash hider",
+        "Short barrel",
+        "Canted sight",
+        "Sling",
+        "Extended magazine",
+        "Folding stock",
+        "Tracer ammo",
+        "Spare shell",
+        "Ranger green"
+      ]
+    },
+    {
+      "id": "starter-quiet",
+      "name": "Quiet rifle",
+      "family": "rifle",
+      "file": "starter-quiet.png",
+      "width": 1000,
+      "height": 620,
+      "bytes": 62583,
+      "price": 3760,
+      "parts": [
+        "Suppressor",
+        "Match barrel",
+        "Micro red dot",
+        "Angled grip",
+        "Quick-draw magazine",
+        "Light stock",
+        "Subsonic ammo",
+        "Paracord wrap",
+        "Worn paint"
+      ]
+    },
+    {
+      "id": "starter-long",
+      "name": "Long-range rifle",
+      "family": "sniper",
+      "file": "starter-long.png",
+      "width": 1000,
+      "height": 620,
+      "bytes": 65550,
+      "price": 3920,
+      "parts": [
+        "Flash hider",
+        "Long barrel",
+        "8x scope",
+        "Bipod",
+        "Extended magazine",
+        "Heavy stock",
+        "Armour-piercing ammo",
+        "Dog tag",
+        "Desert tan"
+      ]
+    }
+  ]
+}

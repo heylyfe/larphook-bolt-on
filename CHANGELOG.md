@@ -5,6 +5,21 @@ version here matches `mod.toml`.
 
 ## Unreleased
 
+- The player guide: `tools/bolt-on-gui/guide.html`, built by `build-guide.js`
+  from `guide.src.html`. It says what Bolt-On is and that it is not usable in
+  the game yet, how to open the screen, the nine mounts, how prices work, how to
+  save a build and move it to another browser, how paints and finishes work, a
+  gallery of the three starter builds, and a row for every part with its
+  picture, price and change. One file, no script, no external link.
+- The gallery pictures come from the real screen, not by hand: `shots.js` opens
+  `bolt-on-3d.html?build=<id>&shot=1` in a headless Chrome once per starter
+  build, which fits the build and leaves only the gun, and writes the PNGs to
+  `shots/guide/`.
+- Every page now carries the package version and the build day in a corner,
+  from `mod.toml` and `tools/bolt-on-gui/build-date.txt`.
+- `test-guide.js` checks the built guide: under the 1,200,000-byte budget, no
+  `http://`, `https://`, `src="/` or `@import`, no script, a row for every part,
+  the stamp against `mod.toml`, and one picture per starter build. CI runs it.
 - The attachment screen draws a real stand-in rifle instead of boxes. Three
   rifles: a short carbine, a standard rifle and a long marksman rifle. Each has
   a stock, a pistol grip, a magazine well, a handguard with a top rail, a
@@ -39,6 +54,25 @@ version here matches `mod.toml`.
 - `test-builds.js` checks the build list: save, load, rename, delete, the text
   round trip, 16 broken texts refused with the saved list unchanged, a finish
   that changes no stat, price or rule, and the export read back in.
+- Part pictures. The part list was text only. Now every part has a small picture
+  beside its name in the list, and the part you pick shows its picture in the
+  left panel with its name and price. The pictures are drawn in code at build
+  time from the part models themselves: a plain three-quarter view on a dark
+  plate, light enough to read at 48 pixels and made without a shader.
+  `tools/bolt-on-models/build_icons.js` renders all 47 into one sheet,
+  `assets/models/icons/parts.png`, 81,522 bytes, with
+  `assets/models/icons/index.json` giving each part its rectangle. The bytes are
+  the same on every run, so a rebuild changes nothing.
+- `test-icons.js` checks the sheet: every part has a rectangle, no two parts
+  share one, the sheet stays under 200 KB, a rebuild gives the same bytes and
+  the same index, and both built pages carry the sheet and draw a picture in
+  every part row.
+- A tablet and small-window layout. At 1200 pixels wide and below the parts move
+  into a slide-over sheet that a **Parts** button opens and a tap on the dimmed
+  screen closes, the slot tabs wrap to two rows, the saved builds and the finish
+  controls stack, and every button is at least 40 pixels tall. The gun stays
+  centred and nothing scrolls sideways at 1024 or 768 pixels wide. Above 1200
+  pixels the desktop layout is unchanged.
 
 ## 1.2.2
 

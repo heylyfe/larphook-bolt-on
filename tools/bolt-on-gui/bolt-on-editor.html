@@ -536,6 +536,48 @@ td.compare .change { font-size: 12px; }
   }
 }
 
+/* The build stamp: the package version and the build day, small, in a corner
+   of every page, so a screenshot shows which build it came from. */
+.build-stamp {
+  position: fixed;
+  left: 10px;
+  bottom: 8px;
+  z-index: 30;
+  margin: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(10, 13, 16, 0.78);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* A gallery picture: the real editor with only the gun view left, so a
+   screenshot of a starter build is the gun and the stamp, nothing else.
+   app.js adds this class for ?build=<id>&shot=1. */
+body.shot { background: #0b0f12; }
+body.shot .skip,
+body.shot .topbar,
+body.shot .stage-head,
+body.shot #view-note,
+body.shot .legend,
+body.shot #status,
+body.shot #parts-panel,
+body.shot #parts-scrim,
+body.shot #sheet,
+body.shot #picker,
+body.shot .builds,
+body.shot .rifles,
+body.shot .mounts,
+body.shot .foot p:not(.build-stamp) { display: none !important; }
+body.shot .layout { display: block; margin: 0; padding: 0; gap: 0; }
+body.shot .stage { gap: 0; }
+body.shot .view { height: 100vh; min-height: 0; border: 0; border-radius: 0; }
+body.shot .view canvas { width: 100%; height: 100%; }
+body.shot .foot { margin: 0; padding: 0; border: 0; }
+
 </style>
 </head>
 <body>
@@ -695,6 +737,9 @@ td.compare .change { font-size: 12px; }
 <footer class="foot">
   <p>This screen writes the mod's <code>config.toml</code>. It does not touch the game, and it cannot play the shot sounds yet: LarpHook has no audio API with a real backend.</p>
   <p>Numbers come from <code>main.lua</code> and the part models from <code>assets/models/</code>. Edit <code>catalogue.json</code>, then run <code>node embed.js &amp;&amp; node build.js &amp;&amp; node build-3d.js</code>.</p>
+  <!-- STAMP:START -->
+<p class="build-stamp" id="build-stamp">Bolt-On 1.2.2 · built 2026-12-12</p>
+<!-- STAMP:END -->
 </footer>
 
 <!-- CATALOGUE:START -->
@@ -1568,6 +1613,17 @@ td.compare .change { font-size: 12px; }
   // above to be in place already.
   STARTERS = readStarters();
 
+  // A gallery picture: ?build=<starter id>&shot=1 opens one starter build with
+  // the page chrome hidden, so a headless screenshot is just the gun. The guide
+  // is built from those pictures.
+  var shot = readShot();
+  if (shot) {
+    state = shotState(shot.build);
+    if (shot.hide) {
+      document.body.classList.add("shot");
+    }
+  }
+
   bind();
   initView();
   render();
@@ -1606,6 +1662,49 @@ td.compare .change { font-size: 12px; }
     } catch (error) {
       return [];
     }
+  }
+
+  /// The starter build named in the address bar, and whether the page should
+  /// show only its gun view. No query string means a normal page.
+  function readShot() {
+    var query = "";
+    try {
+      query = window.location.search || "";
+    } catch (error) {
+      return null;
+    }
+    if (query.length < 2) {
+      return null;
+    }
+    var params = {};
+    query.replace(/^\?/, "").split("&").forEach(function (pair) {
+      var at = pair.indexOf("=");
+      var key = at === -1 ? pair : pair.slice(0, at);
+      var value = at === -1 ? "" : pair.slice(at + 1);
+      params[decodeURIComponent(key)] = decodeURIComponent(value);
+    });
+    if (!params.build) {
+      return null;
+    }
+    var build = STARTERS.filter(function (entry) {
+      return entry.id === params.build;
+    })[0];
+    if (!build) {
+      return null;
+    }
+    return { build: build, hide: params.shot === "1" };
+  }
+
+  /// A page state for one starter build, without touching the saved loadout.
+  function shotState(build) {
+    var out = defaults();
+    out.family = build.family;
+    out.rifle = build.rifle || RIFLE_BY_FAMILY[build.family] || out.rifle;
+    out.stance = build.stance;
+    out.rounds = build.rounds;
+    out.items = Object.assign({}, build.items);
+    out.finishes = Object.assign({}, build.finishes);
+    return out;
   }
 
   /// Place one part's picture in a node, at `size` pixels square.

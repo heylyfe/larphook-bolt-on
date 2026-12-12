@@ -528,3 +528,45 @@ td.compare .change { font-size: 12px; }
     max-height: 78vh;
   }
 }
+
+/* The build stamp: the package version and the build day, small, in a corner
+   of every page, so a screenshot shows which build it came from. */
+.build-stamp {
+  position: fixed;
+  left: 10px;
+  bottom: 8px;
+  z-index: 30;
+  margin: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(10, 13, 16, 0.78);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* A gallery picture: the real editor with only the gun view left, so a
+   screenshot of a starter build is the gun and the stamp, nothing else.
+   app.js adds this class for ?build=<id>&shot=1. */
+body.shot { background: #0b0f12; }
+body.shot .skip,
+body.shot .topbar,
+body.shot .stage-head,
+body.shot #view-note,
+body.shot .legend,
+body.shot #status,
+body.shot #parts-panel,
+body.shot #parts-scrim,
+body.shot #sheet,
+body.shot #picker,
+body.shot .builds,
+body.shot .rifles,
+body.shot .mounts,
+body.shot .foot p:not(.build-stamp) { display: none !important; }
+body.shot .layout { display: block; margin: 0; padding: 0; gap: 0; }
+body.shot .stage { gap: 0; }
+body.shot .view { height: 100vh; min-height: 0; border: 0; border-radius: 0; }
+body.shot .view canvas { width: 100%; height: 100%; }
+body.shot .foot { margin: 0; padding: 0; border: 0; }

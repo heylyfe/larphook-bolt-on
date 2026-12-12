@@ -641,7 +641,7 @@ mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
 turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
 mouse both work. The file is one page with the CSS, the scripts, the catalogue,
 the 59 part models, the three rifles and the picture sheet inside, so it opens
-from `file://` with no server. It is 2,163,066 bytes.
+from `file://` with no server. It is 2,166,146 bytes.
 
 The rifle is a stand-in: the repo still has no real gun meshes. The three rifles
 are our own models in `assets/models/guns/`, built by
@@ -660,8 +660,24 @@ muzzle mount follows the fitted barrel. The view is a dark studio: a soft key
 light, a rim light, a gradient background and a soft shadow under the gun.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain one-file version, for a
-browser without WebGL or when one file must stay small. It is 259,541 bytes and
+browser without WebGL or when one file must stay small. It is 262,621 bytes and
 has no 3D view; every part still fits from the slot list.
+
+`tools/bolt-on-gui/guide.html` is the player guide: what Bolt-On is, that it is
+not usable in the game yet, how to open the screen, the nine mounts, how prices
+work, how to save a build and move it to another browser, how paints and
+finishes work, a gallery of the three starter builds and a row for every part
+with its picture, price and change. It is one file of 445,470 bytes, built by
+`build-guide.js` from `guide.src.html`, with no script and no external link. The
+gallery pictures are not drawn by hand: `shots.js` opens the real screen in a
+headless Chrome once per starter build, at `?build=<id>&shot=1`, and writes the
+PNGs to `shots/guide/`.
+
+Every page carries the package version and the build day in a corner of the
+screen, small and grey: `Bolt-On 1.2.2 · built 2026-12-12`. The version is read
+from `mod.toml`, so a page cannot claim a version the package does not have, and
+the day is read from `tools/bolt-on-gui/build-date.txt`, which the build step
+writes. A screenshot therefore always shows which build it came from.
 
 Both pages keep the stat sheet, the fit rules, the two conflicts, the storage of
 the last loadout and the export to `config.toml`.

@@ -34,8 +34,15 @@ slot. **Copy summary** copies the same lines the mod logs.
 
 | File | What it is |
 |---|---|
-| `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 2,163,066 bytes. |
-| `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 259,541 bytes. |
+| `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 2,166,146 bytes. |
+| `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 262,621 bytes. |
+| `guide.html` | The player guide: the nine mounts, prices, saved builds, paints, the gallery and a row for every part. One file, no script, no external link. Built by `build-guide.js`, 445,470 bytes. |
+| `guide.src.html` | The guide source: the text, the styles and the markers the builder fills. |
+| `build-guide.js` | Builds `guide.html` from `guide.src.html`, the catalogue, the picture sheet, the starter builds and the gallery pictures. |
+| `shots.js` | Opens `bolt-on-3d.html` in a headless Chrome once per starter build and writes the gallery pictures and `shots/guide/index.json`. Needs a Chrome or Chromium; set `BOLT_ON_CHROME` to say which one. |
+| `test-guide.js` | Checks the built guide: the size budget, no external link and no script, a row for every part, the stamp against `mod.toml`, and one picture per starter build. |
+| `build-info.js` | The version from `mod.toml` and the build day from `build-date.txt`, written into the corner of every page. |
+| `build-date.txt` | One `YYYY-MM-DD` line: the day the pages were last built. |
 | `bolt-on-3d.html` source | `index.html` plus `viewer.js` and the models; `build-3d.js` also writes the models in. |
 | `viewer.js` | Hand-written `.glb` parser and WebGL 1 renderer: the dark studio, the shadow, the three rifles and the mount points. |
 | `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts, the 59 part models and the three rifles. |
@@ -62,12 +69,15 @@ node embed.js                    # after a catalogue change
 node ../bolt-on-models/build_icons.js  # after a model change: redraws the pictures
 node build.js         # rebuild bolt-on-editor.html
 node build-3d.js      # rebuild bolt-on-3d.html with the models
+node shots.js         # redraw shots/guide/ from the real screen (needs Chrome)
+node build-guide.js   # rebuild guide.html
 cargo test --test bolt_on the_gui_catalogue_matches_the_mod
 node verify.js        # 59 items, prices, effects, tags, conflicts, no network
 node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 192 cases
 node test-builds.js   # save, load, rename, delete, text round trip, 16 broken texts refused
 node test-viewer.js   # 59 models, 16,016 triangles; 3 rifles, 5,844 triangles, 291 KB
 node test-icons.js    # 59 rectangles, no two shared, under 200 KB, same bytes on a rebuild
+node test-guide.js    # the guide is under budget, has no external link, names every part
 ```
 
 `verify.js` reads `main.lua` at the repo root and compares every `add(...)` call

@@ -103,6 +103,17 @@
   // above to be in place already.
   STARTERS = readStarters();
 
+  // A gallery picture: ?build=<starter id>&shot=1 opens one starter build with
+  // the page chrome hidden, so a headless screenshot is just the gun. The guide
+  // is built from those pictures.
+  var shot = readShot();
+  if (shot) {
+    state = shotState(shot.build);
+    if (shot.hide) {
+      document.body.classList.add("shot");
+    }
+  }
+
   bind();
   initView();
   render();
@@ -141,6 +152,49 @@
     } catch (error) {
       return [];
     }
+  }
+
+  /// The starter build named in the address bar, and whether the page should
+  /// show only its gun view. No query string means a normal page.
+  function readShot() {
+    var query = "";
+    try {
+      query = window.location.search || "";
+    } catch (error) {
+      return null;
+    }
+    if (query.length < 2) {
+      return null;
+    }
+    var params = {};
+    query.replace(/^\?/, "").split("&").forEach(function (pair) {
+      var at = pair.indexOf("=");
+      var key = at === -1 ? pair : pair.slice(0, at);
+      var value = at === -1 ? "" : pair.slice(at + 1);
+      params[decodeURIComponent(key)] = decodeURIComponent(value);
+    });
+    if (!params.build) {
+      return null;
+    }
+    var build = STARTERS.filter(function (entry) {
+      return entry.id === params.build;
+    })[0];
+    if (!build) {
+      return null;
+    }
+    return { build: build, hide: params.shot === "1" };
+  }
+
+  /// A page state for one starter build, without touching the saved loadout.
+  function shotState(build) {
+    var out = defaults();
+    out.family = build.family;
+    out.rifle = build.rifle || RIFLE_BY_FAMILY[build.family] || out.rifle;
+    out.stance = build.stance;
+    out.rounds = build.rounds;
+    out.items = Object.assign({}, build.items);
+    out.finishes = Object.assign({}, build.finishes);
+    return out;
   }
 
   /// Place one part's picture in a node, at `size` pixels square.
