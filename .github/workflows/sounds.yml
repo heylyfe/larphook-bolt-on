@@ -1,0 +1,27 @@
+name: Sounds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  make:
+    name: Regenerate the shot sounds
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make the sounds
+        run: python3 tools/make_sounds.py
+      - name: Commit them
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/sounds
+          if git diff --cached --quiet; then
+            echo "assets/sounds is already up to date"
+          else
+            git commit -m "Bolt-On 1.2.2: generate the twelve shot sounds"
+            git push
+          fi
