@@ -174,6 +174,50 @@
       return out.length ? out.join(" · ") : "no stat change";
     }
 
+    /// What a part would do to the current loadout, before it is fitted.
+    /// `delta` holds only the fields that change, in the same way plan()
+    /// computes them.
+    function compare(state, id) {
+      var item = byId[id];
+      if (!item || !fits(id, state.family)) {
+        return null;
+      }
+      var next = {
+        family: state.family,
+        stance: state.stance,
+        rounds: state.rounds,
+        items: Object.assign({}, state.items)
+      };
+      next.items[item.slot] = id;
+      var before = plan(state);
+      var after = plan(next);
+      var delta = {};
+      FIELDS.forEach(function (pair) {
+        var field = pair[0];
+        var change = after[field] - before[field];
+        if (change !== 0) {
+          delta[field] = change;
+        }
+      });
+      if (after.price !== before.price) {
+        delta.price = after.price - before.price;
+      }
+      if (before.rounds !== undefined && after.rounds !== undefined) {
+        var roundChange = after.rounds - before.rounds;
+        if (roundChange !== 0) {
+          delta.rounds = roundChange;
+        }
+      }
+      return {
+        id: id,
+        slot: item.slot,
+        price: item.price,
+        before: before,
+        after: after,
+        delta: delta
+      };
+    }
+
     function configText(state) {
       var lines = ["# Bolt-On loadout. Written by tools/bolt-on-gui.", 'family = "' + state.family + '"'];
       if (state.rounds) {
@@ -215,6 +259,7 @@
       byId: byId,
       fits: fits,
       plan: plan,
+      compare: compare,
       chosenItems: chosenItems,
       conflicts: conflicts,
       itemChanges: itemChanges,

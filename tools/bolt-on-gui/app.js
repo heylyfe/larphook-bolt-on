@@ -1,4 +1,5 @@
-/* Bolt-On loadout editor: page wiring only. The maths live in logic.js. */
+/* Bolt-On attachment screen: page wiring only. The maths live in logic.js and
+ * the 3D view lives in viewer.js, which only bolt-on-3d.html loads. */
 
 (function () {
   "use strict";
@@ -21,14 +22,28 @@
   var LOWER_IS_BETTER = LOGIC.LOWER_IS_BETTER;
   var STORE_KEY = "bolt-on-loadout-v1";
   var FAMILIES = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+  var PAINT_TINT = {
+    "paint.olive": [0.36, 0.4, 0.24],
+    "paint.worn": [0.52, 0.5, 0.44]
+  };
 
   var state = loadState();
+  var preview = null;
+  var pickerSlot = null;
+  var view = { canvas: null, viewer: null, mounts: null };
+
   var els = {
     family: document.getElementById("family"),
     stance: document.getElementById("stance"),
     rounds: document.getElementById("rounds"),
     slots: document.getElementById("slots"),
     stats: document.getElementById("stats"),
+    compareHead: document.getElementById("compare-head"),
+    compareBar: document.getElementById("compare-bar"),
+    compareName: document.getElementById("compare-name"),
+    comparePrice: document.getElementById("compare-price"),
+    compareFit: document.getElementById("compare-fit"),
+    compareClear: document.getElementById("compare-clear"),
     changes: document.getElementById("changes"),
     net: document.getElementById("net"),
     price: document.getElementById("price"),
@@ -38,10 +53,17 @@
     copyButton: document.getElementById("copy"),
     resetButton: document.getElementById("reset"),
     exportBox: document.getElementById("export-box"),
-    exportText: document.getElementById("export-text")
+    exportText: document.getElementById("export-text"),
+    picker: document.getElementById("picker"),
+    pickerTitle: document.getElementById("picker-title"),
+    pickerList: document.getElementById("picker-list"),
+    pickerClose: document.getElementById("picker-close"),
+    zoomIn: document.getElementById("zoom-in"),
+    zoomOut: document.getElementById("zoom-out")
   };
 
   bind();
+  initView();
   render();
 
   function readThumbs() {
@@ -70,6 +92,18 @@
       return data;
     } catch (error) {
       document.body.textContent = "The catalogue block is not valid JSON: " + error.message;
+      return null;
+    }
+  }
+
+  function readModels() {
+    var node = document.getElementById("model-data");
+    if (!node) {
+      return null;
+    }
+    try {
+      return JSON.parse(node.textContent || "{}");
+    } catch (error) {
       return null;
     }
   }
@@ -134,6 +168,7 @@
           delete state.items[slot];
         }
       });
+      dropPreview();
       persistAndRender();
     });
 
@@ -152,12 +187,142 @@
       state.items = {};
       state.rounds = 30;
       els.rounds.value = "30";
+      dropPreview();
       persistAndRender();
-      setStatus("Reset. Every slot is stock again.");
+      setStatus("Reset. Every mount is stock again.");
     });
 
     els.exportButton.addEventListener("click", exportConfig);
     els.copyButton.addEventListener("click", copySummary);
+    els.pickerClose.addEventListener("click", closePicker);
+    els.compareClear.addEventListener("click", dropPreview);
+    els.compareFit.addEventListener("click", function () {
+      if (preview) {
+        fit(preview);
+      }
+    });
+
+    if (els.zoomIn) {
+      els.zoomIn.addEventListener("click", function () {
+        zoomBy(1);
+      });
+    }
+    if (els.zoomOut) {
+      els.zoomOut.addEventListener("click", function () {
+        zoomBy(-1);
+      });
+    }
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        if (!els.picker.hidden) {
+          closePicker();
+        } else {
+          dropPreview();
+        }
+      }
+    });
+  }
+
+  function zoomBy(steps) {
+    if (!view.viewer) {
+      return;
+    }
+    view.viewer.zoom(steps);
+    placeMounts();
+  }
+
+  function initView() {
+    view.canvas = document.getElementById("view-canvas");
+    if (!view.canvas || !window.BoltOnViewer) {
+      return;
+    }
+    var models = readModels();
+    if (!models) {
+      return;
+    }
+    try {
+      view.viewer = window.BoltOnViewer.create(view.canvas, {
+        models: models,
+        parts: state.items,
+        paint: state.items.paint || null,
+        tintFor: function (id) {
+          return PAINT_TINT[id] || null;
+        }
+      });
+    } catch (error) {
+      showViewNote("The 3D view did not start (" + error.message + "). The list still fits every part.");
+      return;
+    }
+
+    view.mounts = document.getElementById("mounts");
+    CATALOGUE.slots.forEach(function (slot) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "mount";
+      button.setAttribute("data-slot", slot);
+      button.setAttribute("aria-label", "Fit a part to the " + slot);
+      var plus = document.createElement("span");
+      plus.className = "plus";
+      plus.textContent = "+";
+      var name = document.createElement("span");
+      name.className = "mount-name";
+      name.textContent = slot;
+      button.appendChild(plus);
+      button.appendChild(name);
+      button.addEventListener("click", function () {
+        openPicker(slot);
+      });
+      view.mounts.appendChild(button);
+    });
+
+    ["pointermove", "pointerup", "pointerleave"].forEach(function (type) {
+      view.canvas.addEventListener(type, placeMounts);
+    });
+    view.canvas.addEventListener("wheel", placeMounts, { passive: true });
+    window.addEventListener("resize", function () {
+      if (!view.viewer) {
+        return;
+      }
+      view.viewer.resize();
+      placeMounts();
+    });
+    view.viewer.resize();
+  }
+
+  function showViewNote(text) {
+    var node = document.getElementById("view-fallback");
+    if (!node) {
+      return;
+    }
+    node.hidden = false;
+    node.textContent = text;
+  }
+
+  function placeMounts() {
+    if (!view.viewer || !view.mounts) {
+      return;
+    }
+    Array.prototype.forEach.call(view.mounts.children, function (button) {
+      var slot = button.getAttribute("data-slot");
+      var point = view.viewer.project(slot);
+      if (!point || !point.visible) {
+        button.hidden = true;
+        return;
+      }
+      button.hidden = false;
+      var item = mod.byId[state.items[slot]];
+      var fitted = Boolean(item && item.slot !== "paint");
+      button.classList.toggle("has", fitted);
+      button.style.left = point.x + "px";
+      button.style.top = point.y + "px";
+      button.querySelector(".plus").textContent = fitted ? "\u2713" : "+";
+      button.querySelector(".mount-name").textContent = fitted ? item.name : slot;
+      button.setAttribute(
+        "aria-label",
+        fitted ? item.name + " on the " + slot + ". Click to change it." : "Fit a part to the " + slot
+      );
+    });
   }
 
   function persistAndRender() {
@@ -166,35 +331,76 @@
   }
 
   function render() {
-    renderSlots();
     var stats = mod.plan(state);
-    renderStats(stats);
+    var comparison = preview ? mod.compare(state, preview) : null;
+    renderSlots();
+    renderStats(stats, comparison);
+    renderCompareBar(comparison);
     renderLog(stats);
     renderConflict();
     els.price.textContent = String(stats.price);
+    renderView();
+  }
+
+  function renderView() {
+    if (!view.viewer) {
+      return;
+    }
+    view.viewer.setFamily(state.family);
+    view.viewer.setParts(state.items);
+    view.viewer.setPaint(state.items.paint || null);
+    placeMounts();
   }
 
   function renderSlots() {
     els.slots.textContent = "";
     CATALOGUE.slots.forEach(function (slot) {
+      var current = mod.byId[state.items[slot]];
       var wrap = document.createElement("div");
       wrap.className = "slot";
+      wrap.setAttribute("data-slot", slot);
 
-      var current = mod.byId[state.items[slot]];
-      var shown = current || defaultItem(slot);
-      var thumb = shown ? THUMBS[shown.id] : null;
-      if (thumb) {
-        var picture = document.createElement("img");
-        picture.className = "thumb";
-        picture.src = thumb;
-        picture.alt = shown.name;
-        picture.width = 200;
-        picture.height = 150;
-        wrap.appendChild(picture);
-      }
+      var head = document.createElement("div");
+      head.className = "slot-head";
 
       var label = document.createElement("span");
+      label.className = "slot-name";
       label.textContent = slot;
+
+      var add = document.createElement("button");
+      add.type = "button";
+      add.className = "add";
+      add.setAttribute("data-slot", slot);
+      add.setAttribute("aria-label", "Browse " + slot + " parts");
+      add.textContent = current ? "Change" : "+ Fit";
+      add.addEventListener("click", function () {
+        openPicker(slot);
+      });
+
+      head.appendChild(label);
+      head.appendChild(add);
+      wrap.appendChild(head);
+
+      var fitted = document.createElement("p");
+      fitted.className = "fitted";
+      if (current) {
+        var thumb = THUMBS[current.id];
+        if (thumb) {
+          var picture = document.createElement("img");
+          picture.className = "thumb small";
+          picture.src = thumb;
+          picture.alt = "";
+          picture.width = 64;
+          picture.height = 48;
+          fitted.appendChild(picture);
+        }
+        var name = document.createElement("span");
+        name.textContent = current.name;
+        fitted.appendChild(name);
+      } else {
+        fitted.textContent = "Stock";
+      }
+      wrap.appendChild(fitted);
 
       var row = document.createElement("div");
       row.className = "row";
@@ -210,29 +416,27 @@
       itemsFor(slot).forEach(function (item) {
         var option = document.createElement("option");
         option.value = item.id;
-        option.textContent = item.name;
+        option.textContent = item.name + " - " + item.price;
         select.appendChild(option);
       });
 
       select.value = state.items[slot] || "";
       select.addEventListener("change", function () {
         if (select.value) {
-          state.items[slot] = select.value;
+          fit(select.value);
         } else {
-          delete state.items[slot];
+          removePart(slot);
         }
-        persistAndRender();
       });
 
       var cost = document.createElement("span");
       cost.className = "cost";
-      cost.textContent = current && current.price ? String(current.price) : "0";
+      cost.textContent = current ? "Buy " + current.price : "Stock";
 
       row.appendChild(select);
       row.appendChild(cost);
-
-      wrap.appendChild(label);
       wrap.appendChild(row);
+
       if (current) {
         var trade = document.createElement("div");
         trade.className = "trade";
@@ -240,12 +444,6 @@
         wrap.appendChild(trade);
       }
       els.slots.appendChild(wrap);
-    });
-  }
-
-  function defaultItem(slot) {
-    return CATALOGUE.items.find(function (item) {
-      return item.slot === slot && item.default;
     });
   }
 
@@ -262,8 +460,9 @@
       });
   }
 
-  function renderStats(stats) {
+  function renderStats(stats, comparison) {
     els.stats.textContent = "";
+    els.compareHead.hidden = !comparison;
     FIELDS.forEach(function (pair) {
       var field = pair[0];
       var change = stats[field] - BASE[field];
@@ -274,7 +473,7 @@
 
       var value = document.createElement("td");
       value.className = "num";
-      value.textContent = ABSOLUTE[field] ? stats[field].toFixed(2) : String(stats[field]);
+      value.textContent = display(field, stats[field]);
 
       var delta = document.createElement("td");
       delta.className = "change";
@@ -283,13 +482,16 @@
         delta.classList.add("flat");
       } else {
         var good = LOWER_IS_BETTER[field] ? change < 0 : change > 0;
-        delta.textContent = (change >= 0 ? "+" : "") + (ABSOLUTE[field] ? change.toFixed(2) : Math.round(change));
+        delta.textContent = signed(field, change);
         delta.classList.add(good ? "up" : "down");
       }
 
       row.appendChild(name);
       row.appendChild(value);
       row.appendChild(delta);
+      if (comparison) {
+        row.appendChild(compareCell(field, comparison));
+      }
       els.stats.appendChild(row);
     });
 
@@ -306,8 +508,58 @@
       roundsRow.appendChild(roundsName);
       roundsRow.appendChild(roundsValue);
       roundsRow.appendChild(roundsDelta);
+      if (comparison) {
+        roundsRow.appendChild(compareCell("rounds", comparison));
+      }
       els.stats.appendChild(roundsRow);
     }
+  }
+
+  /// One cell of the "if fitted" column: the new value and its change.
+  function compareCell(field, comparison) {
+    var cell = document.createElement("td");
+    cell.className = "num compare";
+    var change = comparison.delta[field] || 0;
+    var after = comparison.after[field];
+    if (after === undefined) {
+      cell.textContent = "-";
+      cell.classList.add("flat");
+      return cell;
+    }
+    cell.textContent = display(field, after);
+    if (change === 0) {
+      cell.classList.add("flat");
+      return cell;
+    }
+    var good = LOWER_IS_BETTER[field] ? change < 0 : change > 0;
+    var suffix = document.createElement("span");
+    suffix.className = "change " + (good ? "up" : "down");
+    suffix.textContent = " " + signed(field, change);
+    cell.appendChild(suffix);
+    return cell;
+  }
+
+  function display(field, value) {
+    return ABSOLUTE[field] ? Number(value).toFixed(2) : String(value);
+  }
+
+  function signed(field, change) {
+    var sign = change >= 0 ? "+" : "";
+    return sign + (ABSOLUTE[field] ? Number(change).toFixed(2) : Math.round(change));
+  }
+
+  function renderCompareBar(comparison) {
+    var visible = Boolean(comparison);
+    els.compareBar.hidden = !visible;
+    if (!visible) {
+      els.compareName.textContent = "";
+      els.comparePrice.textContent = "";
+      return;
+    }
+    var item = mod.byId[comparison.id];
+    els.compareName.textContent = item.name + " (" + item.slot + ")";
+    els.comparePrice.textContent =
+      "Buy " + item.price + " · build " + comparison.after.price;
   }
 
   function renderLog(stats) {
@@ -342,12 +594,185 @@
         if (!item) {
           return;
         }
-        var select = document.getElementById("slot-" + item.slot);
-        if (select && select.parentNode.parentNode) {
-          select.parentNode.parentNode.classList.add("bad");
+        var node = els.slots.querySelector('.slot[data-slot="' + item.slot + '"]');
+        if (node) {
+          node.classList.add("bad");
         }
       });
     });
+  }
+
+  // ---- The part list for one mount.
+
+  function openPicker(slot) {
+    pickerSlot = slot;
+    els.pickerTitle.textContent = slot + " parts";
+    buildPickerList();
+    els.picker.hidden = false;
+    var first = els.pickerList.querySelector(".pick-main");
+    if (first) {
+      first.focus();
+    }
+  }
+
+  function closePicker() {
+    els.picker.hidden = true;
+    pickerSlot = null;
+    dropPreview();
+  }
+
+  function buildPickerList() {
+    els.pickerList.textContent = "";
+    var slot = pickerSlot;
+    if (!slot) {
+      return;
+    }
+
+    if (state.items[slot]) {
+      els.pickerList.appendChild(pickRow("stock", "Stock (no part)", 0, [], true));
+    }
+
+    CATALOGUE.items
+      .filter(function (item) {
+        return item.slot === slot;
+      })
+      .sort(function (a, b) {
+        if (a.price !== b.price) {
+          return a.price - b.price;
+        }
+        return a.id < b.id ? -1 : 1;
+      })
+      .forEach(function (item) {
+        var fits = mod.fits(item.id, state.family);
+        var comparison = fits ? mod.compare(state, item.id) : null;
+        var changes = comparison ? deltaList(comparison.delta) : [];
+        if (!fits) {
+          changes.push({ text: "does not fit a " + state.family, good: false, note: true });
+        }
+        els.pickerList.appendChild(
+          pickRow(item.id, item.name, item.price, changes, fits)
+        );
+      });
+  }
+
+  function pickRow(id, name, price, changes, enabled) {
+    var row = document.createElement("li");
+    row.className = "pick-row";
+
+    var main = document.createElement("button");
+    main.type = "button";
+    main.className = "pick-main";
+    main.setAttribute("data-id", id);
+    if (!enabled) {
+      main.disabled = true;
+    }
+
+    var title = document.createElement("span");
+    title.className = "pick-name";
+    title.textContent = name;
+    main.appendChild(title);
+
+    var cost = document.createElement("span");
+    cost.className = "pick-price";
+    cost.textContent = price ? "Buy " + price : "Free";
+    main.appendChild(cost);
+
+    var delta = document.createElement("span");
+    delta.className = "pick-delta";
+    changes.slice(0, 4).forEach(function (entry) {
+      var chip = document.createElement("span");
+      chip.className = "chip " + (entry.note || entry.neutral ? "flat" : entry.good ? "up" : "down");
+      chip.textContent = entry.text;
+      delta.appendChild(chip);
+    });
+    main.appendChild(delta);
+
+    if (enabled) {
+      main.addEventListener("mouseenter", function () {
+        setPreview(id);
+      });
+      main.addEventListener("focus", function () {
+        setPreview(id);
+      });
+      main.addEventListener("click", function () {
+        setPreview(id);
+      });
+    }
+
+    var fitButton = document.createElement("button");
+    fitButton.type = "button";
+    fitButton.className = "pick-fit";
+    fitButton.setAttribute("data-id", id);
+    fitButton.textContent = id === "stock" ? "Remove" : "Fit";
+    fitButton.disabled = !enabled;
+    fitButton.addEventListener("click", function () {
+      if (id === "stock") {
+        removePart(pickerSlot);
+        closePicker();
+      } else {
+        fit(id);
+        closePicker();
+      }
+    });
+
+    row.appendChild(main);
+    row.appendChild(fitButton);
+    return row;
+  }
+
+  /// The gain and the loss, biggest first, in the order the sheet uses.
+  function deltaList(delta) {
+    var out = [];
+    FIELDS.forEach(function (pair) {
+      var field = pair[0];
+      var change = delta[field];
+      if (!change) {
+        return;
+      }
+      var good = LOWER_IS_BETTER[field] ? change < 0 : change > 0;
+      out.push({ field: field, size: Math.abs(change), text: pair[1] + " " + signed(field, change), good: good });
+    });
+    out.sort(function (a, b) {
+      return b.size - a.size;
+    });
+    if (delta.rounds) {
+      out.push({ field: "rounds", size: 0, text: "rounds " + signed("rounds", delta.rounds), good: delta.rounds > 0 });
+    }
+    if (delta.price) {
+      out.push({ field: "price", size: 0, text: "build " + signed("price", delta.price), note: true });
+    }
+    return out;
+  }
+
+  function setPreview(id) {
+    preview = id;
+    render();
+  }
+
+  function dropPreview() {
+    if (!preview) {
+      return;
+    }
+    preview = null;
+    render();
+  }
+
+  function fit(id) {
+    var item = mod.byId[id];
+    if (!item) {
+      return;
+    }
+    state.items[item.slot] = id;
+    preview = null;
+    persistAndRender();
+    setStatus("Fitted " + item.name + " on the " + item.slot + (item.price ? " for " + item.price + "." : "."));
+  }
+
+  function removePart(slot) {
+    delete state.items[slot];
+    preview = null;
+    persistAndRender();
+    setStatus("Removed the " + slot + " part. It is stock again.");
   }
 
   function exportConfig() {

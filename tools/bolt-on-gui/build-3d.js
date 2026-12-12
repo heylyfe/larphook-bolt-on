@@ -1,0 +1,90 @@
+/* Build the optional 3D editor: bolt-on-3d.html.
+ *
+ * It is index.html with the gun canvas, the viewer and all 47 .glb models in
+ * one file, so it opens from file:// with no server. The models are inlined
+ * because a browser refuses to fetch a local folder from file://.
+ *
+ * Usage: node build-3d.js
+ */
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const here = __dirname;
+const root = path.resolve(here, "..", "..");
+const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
+
+let html = read("index.html");
+
+const block = /<!-- VIEW:START -->[\s\S]*?<!-- VIEW:END -->/;
+if (!block.test(html)) {
+  throw new Error("index.html has no VIEW block");
+}
+html = html.replace(
+  block,
+  () => `<!-- VIEW:START -->
+    <div id="view" class="view">
+      <canvas id="view-canvas" aria-label="The gun with the fitted parts"></canvas>
+      <div id="mounts" class="mounts"></div>
+      <p class="view-fallback" id="view-fallback" hidden></p>
+    </div>
+    <!-- VIEW:END -->`,
+);
+
+html = html.replace(
+  '<link rel="stylesheet" href="style.css">',
+  () => `<style>\n${read("style.css")}\n</style>`,
+);
+
+const thumbsPath = path.join(here, "thumbs.json");
+const thumbsBlock = /<!-- THUMBS:START -->[\s\S]*?<!-- THUMBS:END -->/;
+if (fs.existsSync(thumbsPath)) {
+  html = html.replace(
+    thumbsBlock,
+    () =>
+      `<!-- THUMBS:START -->\n<script type="application/json" id="thumb-data">${fs
+        .readFileSync(thumbsPath, "utf8")
+        .trim()}</script>\n<!-- THUMBS:END -->`,
+  );
+}
+
+// The models: one base64 GLB per id, in the order of the model index. They go
+// above the scripts, because app.js reads them as soon as it runs.
+const index = JSON.parse(
+  fs.readFileSync(path.join(root, "assets", "models", "index.json"), "utf8"),
+);
+const models = {};
+let bytes = 0;
+for (const entry of index.models) {
+  const file = path.join(root, "assets", "models", entry.file);
+  const data = fs.readFileSync(file);
+  bytes += data.length;
+  models[entry.id] = data.toString("base64");
+}
+html = html.replace(
+  "</main>",
+  () =>
+    `</main>\n<script type="application/json" id="model-data">${JSON.stringify(models)}</script>`,
+);
+
+// The viewer must load before app.js, which asks for window.BoltOnViewer at once.
+html = html.replace(
+  '<script src="logic.js"></script>',
+  () =>
+    `<script>\n${read("logic.js")}\n</script>\n<script>\n${read("viewer.js")}\n</script>`,
+);
+html = html.replace(
+  '<script src="app.js"></script>',
+  () => `<script>\n${read("app.js")}\n</script>`,
+);
+
+const leftovers = html.match(/(?:src|href)="[^"#]+\.(?:js|css)"/g);
+if (leftovers) {
+  throw new Error(`still links to files: ${leftovers.join(", ")}`);
+}
+
+const out = path.join(here, "bolt-on-3d.html");
+fs.writeFileSync(out, html);
+console.log(
+  `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${index.models.length} models, ${bytes} model bytes)`,
+);

@@ -195,3 +195,114 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   button { padding: 10px 12px; }
   .price { font-size: 17px; }
 }
+
+[hidden] { display: none !important; }
+
+/* ---- Attachment screen: the gun in the middle, the parts on it. */
+
+.layout {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  grid-template-areas: "stage sheet" "parts sheet";
+  align-items: start;
+}
+.stage { grid-area: stage; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.parts { grid-area: parts; min-width: 0; }
+.sheet { grid-area: sheet; min-width: 0; }
+
+.stage-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.zoom { display: flex; gap: 6px; }
+button.small { padding: 6px 10px; font-size: 13px; }
+
+.view {
+  position: relative; height: min(58vh, 540px); min-height: 360px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: radial-gradient(120% 90% at 50% 18%, #1c2731 0%, #0b0f12 72%);
+  overflow: hidden;
+}
+.view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.view canvas:active { cursor: grabbing; }
+.view-fallback { margin: 0; padding: 26px; color: var(--muted); font-size: 13px; max-width: 48ch; }
+.view-fallback code { color: var(--text); }
+
+.mounts { position: absolute; inset: 0; pointer-events: none; }
+.mount {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  background: rgba(13, 17, 20, .84); color: var(--text);
+  border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px 5px;
+  font-size: 11px; font-weight: 650; line-height: 1.15; cursor: pointer;
+}
+.mount .plus { font-size: 13px; color: var(--accent-2); }
+.mount .mount-name {
+  display: none;
+  text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
+  max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mount:hover .mount-name, .mount:focus-visible .mount-name, .mount.has .mount-name { display: block; }
+.mount:hover, .mount:focus-visible { border-color: var(--accent); }
+.mount.has { border-color: var(--accent); background: rgba(18, 40, 26, .92); }
+.mount.has .plus { color: var(--good); }
+.mount.has .mount-name { color: var(--text); }
+
+.legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.legend .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+.legend .fitted { background: var(--good); }
+.legend .empty { background: var(--line); border: 1px solid var(--muted); }
+
+.slot { display: block; }
+.slot-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.slot-name { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+.slot .add { padding: 4px 10px; font-size: 12px; }
+.slot .fitted { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+.slot .fitted .thumb.small { width: 64px; height: 48px; margin: 0; aspect-ratio: 4 / 3; }
+.slot .row { margin-top: 4px; }
+.slot .trade { margin-top: 6px; grid-column: auto; }
+
+.compare-bar {
+  margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--accent-2);
+  border-radius: 8px; background: rgba(255, 212, 121, .08);
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.compare-bar p { margin: 0; font-size: 13px; }
+.compare-bar .label {
+  color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-size: 11px;
+}
+.compare-bar .price.small { font-size: 13px; }
+.compare-actions { display: flex; gap: 6px; }
+td.compare { font-size: 13px; white-space: nowrap; }
+td.compare .change { font-size: 12px; }
+
+.picker {
+  position: fixed; left: 20px; bottom: 20px; z-index: 20;
+  width: min(440px, calc(100vw - 40px)); max-height: min(72vh, 640px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55); padding: 14px;
+}
+.picker-head { display: flex; justify-content: space-between; align-items: center; }
+.picker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pick-row { display: flex; gap: 8px; align-items: stretch; }
+.pick-main {
+  flex: 1; min-width: 0; text-align: left; background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-weight: 500;
+}
+.pick-main:hover:not(:disabled), .pick-main:focus-visible { border-color: var(--accent); }
+.pick-main:disabled { opacity: .48; cursor: not-allowed; }
+.pick-name { font-weight: 650; }
+.pick-price { color: var(--accent-2); font-variant-numeric: tabular-nums; text-align: right; font-size: 13px; }
+.pick-delta { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .06); }
+.chip.up { color: var(--good); }
+.chip.down { color: var(--bad); }
+.chip.flat { color: var(--muted); }
+.pick-fit { background: var(--accent); color: #04120a; padding: 8px 12px; font-size: 13px; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "parts" "sheet"; }
+  .view { height: 46vh; min-height: 300px; }
+}
+
+@media (max-width: 420px) {
+  .mount .mount-name { max-width: 62px; }
+  .picker { left: 8px; bottom: 8px; width: calc(100vw - 16px); }
+}

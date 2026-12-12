@@ -81,107 +81,107 @@ end
 
 -- ---- Muzzle
 add("muzzle", "none", "Bare muzzle", 0, nil, { default = true })
-add("muzzle", "suppressor", "Suppressor", 1200,
+add("muzzle", "suppressor", "Suppressor", 1400,
     { damage = -8, recoil = -12, range = -12, ads = 6, noise = -55, move = -3 })
-add("muzzle", "oilcan", "Oil-can suppressor", 250,
+add("muzzle", "oilcan", "Oil-can suppressor", 140,
     { damage = -5, recoil = -6, range = -18, ads = 3, noise = -45, move = -1 },
     { tags = { "junk" } })
-add("muzzle", "compensator", "Compensator", 700,
+add("muzzle", "compensator", "Compensator", 250,
     { recoil = -18, spread = 6, noise = 8, ads = 2, move = -1 })
-add("muzzle", "brake", "Muzzle brake", 800,
+add("muzzle", "brake", "Muzzle brake", 400,
     { recoil = -24, spread = 5, noise = 25, move = -2 })
-add("muzzle", "flashhider", "Flash hider", 300,
+add("muzzle", "flashhider", "Flash hider", 30,
     { spread = -6, recoil = -4, noise = 5 })
 
 -- ---- Barrel
 add("barrel", "none", "Stock barrel", 0, nil, { default = true })
 add("barrel", "long", "Long barrel", 900,
     { range = 18, damage = 6, ads = 10, move = -4, noise = 8 })
-add("barrel", "short", "Short barrel", 600,
+add("barrel", "short", "Short barrel", 350,
     { ads = -12, move = 5, range = -14, spread = 8, noise = 5 })
-add("barrel", "heavy", "Heavy barrel", 850,
+add("barrel", "heavy", "Heavy barrel", 800,
     { recoil = -14, spread = -8, ads = 12, move = -6 })
-add("barrel", "light", "Light barrel", 700,
+add("barrel", "light", "Light barrel", 600,
     { move = 8, ads = -6, recoil = 8, spread = 4 })
 
 -- ---- Optic
 add("optic", "irons", "Iron sights", 0, { zoom = 1.0 }, { default = true })
-add("optic", "reddot", "Red dot", 500,
+add("optic", "reddot", "Red dot", 150,
     { zoom = 1.2, ads = -8, spread = -4, move = -2 })
-add("optic", "holo", "Holographic sight", 750,
+add("optic", "holo", "Holographic sight", 300,
     { zoom = 1.4, ads = -6, spread = -5, move = -2 })
-add("optic", "prism2x", "2x prism", 900,
+add("optic", "prism2x", "2x prism", 500,
     { zoom = 2.0, ads = 4, spread = -8, range = 10 })
-add("optic", "scope4x", "4x scope", 1500,
+add("optic", "scope4x", "4x scope", 700,
     { zoom = 4.0, ads = 14, spread = -14, range = 25 })
-add("optic", "scope8x", "8x scope", 2400,
+add("optic", "scope8x", "8x scope", 1100,
     { zoom = 8.0, ads = 28, spread = -18, range = 40, move = -4 })
-add("optic", "thermal", "Thermal scope", 6000,
+add("optic", "thermal", "Thermal scope", 2200,
     { zoom = 3.0, ads = 18, range = 20, spread = -6, move = -5 },
     { tags = { "heat" } })
-add("optic", "nightvision", "Night vision", 3000,
+add("optic", "nightvision", "Night vision", 1300,
     { zoom = 1.6, ads = 6, move = -3 }, { tags = { "dark" } })
-add("optic", "canted", "Canted sight", 350,
+add("optic", "canted", "Canted sight", 90,
     { ads = -6, spread = -2, move = -1 })
 
 -- ---- Underbarrel
 add("underbarrel", "none", "Nothing", 0, nil, { default = true })
-add("underbarrel", "angled", "Angled grip", 400,
+add("underbarrel", "angled", "Angled grip", 250,
     { recoil = -8, spread = -4, ads = -5, move = -2 })
-add("underbarrel", "vertical", "Vertical grip", 450,
+add("underbarrel", "vertical", "Vertical grip", 220,
     { recoil = -14, spread = -2, ads = 4, move = -2 })
-add("underbarrel", "bipod", "Bipod", 800,
+add("underbarrel", "bipod", "Bipod", 400,
     { ads = 10, move = -8 },
     { conditional = { braced = { recoil = -30, spread = -10 } } })
-add("underbarrel", "laser", "Laser", 600,
+add("underbarrel", "laser", "Laser", 200,
     { move = -1 },
     { tags = { "beam" }, conditional = { hip = { spread = -18 } } })
-add("underbarrel", "flashlight", "Flashlight", 250,
+add("underbarrel", "flashlight", "Flashlight", 120,
     { move = -2 }, { tags = { "light" } })
-add("underbarrel", "sling", "Sling", 200,
+add("underbarrel", "sling", "Sling", 60,
     { ads = -6, move = 2, reload = 5 }, { tags = { "swap" } })
 
 -- ---- Magazine
 add("magazine", "standard", "Standard magazine", 0, nil, { default = true })
-add("magazine", "extended", "Extended magazine", 500,
+add("magazine", "extended", "Extended magazine", 450,
     { capacity = 50, reload = 12, move = -2 })
-add("magazine", "drum", "Drum magazine", 1400,
+add("magazine", "drum", "Drum magazine", 1200,
     { capacity = 150, reload = 45, ads = 12, move = -10 })
-add("magazine", "quickdraw", "Quick-draw magazine", 650,
+add("magazine", "quickdraw", "Quick-draw magazine", 300,
     { reload = -25, capacity = -15 })
-add("magazine", "taped", "Taped pair", 150,
+add("magazine", "taped", "Taped pair", 40,
     { capacity = 100, reload = 35, move = -3 }, { tags = { "junk" } })
 
 -- ---- Stock
 add("stock", "standard", "Stock stock", 0, nil, { default = true })
-add("stock", "heavy", "Heavy stock", 600,
+add("stock", "heavy", "Heavy stock", 550,
     { recoil = -20, ads = 14, move = -8 })
-add("stock", "light", "Light stock", 550,
+add("stock", "light", "Light stock", 420,
     { ads = -12, move = 6, recoil = 10 })
-add("stock", "folding", "Folding stock", 400,
+add("stock", "folding", "Folding stock", 300,
     { ads = -8, move = 4, recoil = 6 }, { tags = { "fold" } })
-add("stock", "riser", "Cheek riser", 350,
+add("stock", "riser", "Cheek riser", 260,
     { spread = -8, range = 8, ads = 4 })
 
 -- ---- Ammo
 add("ammo", "standard", "Standard ammo", 0, { pen = 1 }, { default = true })
-add("ammo", "ap", "Armour-piercing ammo", 400,
+add("ammo", "ap", "Armour-piercing ammo", 250,
     { damage = -8, range = 10, pen = 2 })
-add("ammo", "hollow", "Hollow-point ammo", 350,
+add("ammo", "hollow", "Hollow-point ammo", 200,
     { damage = 14, range = -10, pen = 0 })
-add("ammo", "tracer", "Tracer ammo", 150,
+add("ammo", "tracer", "Tracer ammo", 100,
     { spread = -5, damage = -2, pen = 1 }, { tags = { "trace" } })
-add("ammo", "rubber", "Rubber ammo", 200,
+add("ammo", "rubber", "Rubber ammo", 150,
     { damage = -45, recoil = -10, noise = -10, pen = 0 },
     { tags = { "stun" } })
-add("ammo", "subsonic", "Subsonic ammo", 300,
+add("ammo", "subsonic", "Subsonic ammo", 200,
     { noise = -25, range = -15, damage = -5, pen = 1 })
 
 -- ---- Charm and paint
-add("charm", "brass-olive", "Brass olive", 150, nil, { cosmetic = true })
-add("charm", "spent-case", "Spent case", 60, nil, { cosmetic = true })
-add("paint", "olive", "Olive paint", 300, nil, { cosmetic = true })
-add("paint", "worn", "Worn paint", 450, nil, { cosmetic = true })
+add("charm", "brass-olive", "Brass olive", 40, nil, { cosmetic = true })
+add("charm", "spent-case", "Spent case", 25, nil, { cosmetic = true })
+add("paint", "olive", "Olive paint", 150, nil, { cosmetic = true })
+add("paint", "worn", "Worn paint", 200, nil, { cosmetic = true })
 
 -- ---- Lookup
 

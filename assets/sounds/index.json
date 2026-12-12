@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "playback": "none: LarpHook has no audio API with a real backend yet, so the mod cannot play these files",
+  "sounds": [
+    {
+      "id": "shot.plain",
+      "file": "shot.plain.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.62,
+      "bytes": 54728,
+      "use": "Every gun with no muzzle part and no barrel part."
+    },
+    {
+      "id": "shot.suppressed",
+      "file": "shot.suppressed.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.9,
+      "bytes": 79424,
+      "use": "muzzle.suppressor or muzzle.oilcan."
+    },
+    {
+      "id": "shot.compensated",
+      "file": "shot.compensated.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.55,
+      "bytes": 48554,
+      "use": "muzzle.compensator or muzzle.brake."
+    },
+    {
+      "id": "shot.long-barrel",
+      "file": "shot.long-barrel.wav",
+      "channels": 1,
+      "sample_rate": 44100,
+      "bits": 16,
+      "seconds": 0.78,
+      "bytes": 68840,
+      "use": "barrel.long."
+    }
+  ]
+}

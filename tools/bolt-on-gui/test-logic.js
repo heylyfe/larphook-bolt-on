@@ -48,7 +48,7 @@ const expected = {
   zoom: 1.2,
   pen: 1,
   rounds: 45,
-  price: 4400
+  price: 3900
 };
 assert.deepStrictEqual(stats, expected);
 
@@ -59,14 +59,14 @@ assert.strictEqual(
 
 assert.deepStrictEqual(
   mod.itemChanges(mod.byId["muzzle.suppressor"]),
-  ["damage -8", "recoil -12", "range -12", "aim +6", "noise -55", "move -3", "price 1200"]
+  ["damage -8", "recoil -12", "range -12", "aim +6", "noise -55", "move -3", "price 1400"]
 );
 assert.deepStrictEqual(mod.itemChanges(mod.byId["optic.reddot"]), [
   "spread -4",
   "aim -8",
   "move -2",
   "zoom +0.20",
-  "price 500"
+  "price 150"
 ]);
 
 // The config export must be exactly what the mod reads.
@@ -130,3 +130,41 @@ console.log("logic matches the mod: shipped rifle", JSON.stringify({
   price: stats.price
 }));
 console.log("export, conflicts, stance and fit checks pass");
+
+// Compare must equal what fitting the part really does, for every part.
+const bases = [
+  shipped,
+  { family: "rifle", stance: "braced", rounds: 12, items: { optic: "optic.reddot", magazine: "magazine.drum" } },
+  { family: "pistol", stance: "hip", rounds: null, items: {} },
+  { family: "shotgun", stance: "aim", rounds: 8, items: { charm: "charm.brass-olive" } }
+];
+let compared = 0;
+for (const base of bases) {
+  const before = mod.plan(base);
+  for (const item of catalogue.items) {
+    if (!mod.fits(item.id, base.family)) {
+      assert.strictEqual(mod.compare(base, item.id), null, item.id + " must not compare on a " + base.family);
+      continue;
+    }
+    const result = mod.compare(base, item.id);
+    const next = Object.assign({}, base, { items: Object.assign({}, base.items) });
+    next.items[item.slot] = item.id;
+    const planned = mod.plan(next);
+    assert.deepStrictEqual(result.after, planned, "compare after " + item.id);
+    for (const field of Object.keys(result.delta)) {
+      assert.strictEqual(
+        result.delta[field],
+        planned[field] - before[field],
+        "compare delta " + field + " for " + item.id
+      );
+    }
+    const changed = Object.keys(planned).filter((key) => planned[key] !== before[key]);
+    assert.deepStrictEqual(
+      Object.keys(result.delta).sort(),
+      changed.sort(),
+      "compare delta fields for " + item.id
+    );
+    compared += 1;
+  }
+}
+console.log("compare matches the fitted plan: " + compared + " cases");

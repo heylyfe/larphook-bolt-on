@@ -10,10 +10,12 @@ the working substitute: it writes the same `config.toml` the mod reads.
 
 ## Use it
 
-1. Open `bolt-on-editor.html` in a browser. It is one file with the CSS, the
-   scripts and the catalogue inside, so it needs no server. `index.html` is the
-   source page; run `node build.js` to rebuild the single file.
-2. Pick a gun family, then one part per slot.
+1. Open `bolt-on-3d.html` in a browser. It is one file with the CSS, the
+   scripts, the catalogue and the 47 models inside, so it needs no server.
+   `index.html` is the source page; run `node build-3d.js` to rebuild it, or
+   `node build.js` for the plain version.
+2. Click the plus sign on a mount, then pick a part. Hover or focus a part to
+   see its gain and loss beside the current values.
 3. Read the sheet. Green is a gain, red is a loss, and the last line is the net
    change against the stock gun.
 4. Press **Export config.toml** and put the file at
@@ -27,7 +29,12 @@ slot. **Copy summary** copies the same lines the mod logs.
 
 | File | What it is |
 |---|---|
-| `bolt-on-editor.html` | The file to open. Built from the files below by `build.js`. |
+| `bolt-on-3d.html` | The attachment screen: the gun, the parts and a plus sign per mount. Built by `build-3d.js`, 1,554,318 bytes. |
+| `bolt-on-editor.html` | The plain one-file version, no 3D. Built by `build.js`, 171,655 bytes. |
+| `bolt-on-3d.html` source | `index.html` plus `viewer.js` and the models; `build-3d.js` also writes the models in. |
+| `viewer.js` | Hand-written `.glb` parser and WebGL 1 renderer, with the stand-in gun and the mount points. |
+| `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts and the 47 models. |
+| `test-viewer.js` | Parses every model in `assets/models/` and checks each one. |
 | `build.js` | Inlines `style.css`, `logic.js`, `app.js` and `thumbs.json` into `bolt-on-editor.html`. |
 | `thumbs.json` | One 200 px JPEG per item as a data URI, made by `make_thumbs.py`. |
 | `make_thumbs.py` | Compresses `../bolt-on-models/out/thumbs/*.png` into `thumbs.json`. |
@@ -35,7 +42,7 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `catalogue.json` | The catalogue, copied from `main.lua`. This is the file to edit. |
 | `embed.js` | Copies `catalogue.json` into `index.html`. Run it after every catalogue change. |
 | `logic.js` | The stat maths. Same rules as the mod: percent effects add to stock 100, zoom and pen are absolute, a stance adds the conditional effects. |
-| `app.js` | Page wiring: pickers, sheet, storage, export. |
+| `app.js` | Page wiring: mounts, pickers, compare column, sheet, storage, export. |
 | `style.css` | Dark theme, readable at 360 px, visible focus rings. |
 | `verify.js` | Checks the catalogue against `main.lua` and the page. |
 | `test-logic.js` | Checks the maths against the mod's shipped example. |
@@ -43,12 +50,14 @@ slot. **Copy summary** copies the same lines the mod logs.
 ## Checks
 
 ```bash
-node embed.js      # after a catalogue change
+node embed.js         # after a catalogue change
 py -3 make_thumbs.py  # after new model thumbnails
-node build.js      # rebuild bolt-on-editor.html
-cargo test -p larphook-runtime --test bolt_on the_gui_catalogue_matches_the_mod
-node verify.js     # 47 items, prices, effects, tags, conflicts, no network
-node test-logic.js # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1
+node build.js         # rebuild bolt-on-editor.html
+node build-3d.js      # rebuild bolt-on-3d.html with the models
+cargo test --test bolt_on the_gui_catalogue_matches_the_mod
+node verify.js        # 47 items, prices, effects, tags, conflicts, no network
+node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 149 cases
+node test-viewer.js   # 47 models, 14,888 triangles
 ```
 
 `verify.js` reads `main.lua` at the repo root and compares every `add(...)` call
@@ -59,7 +68,9 @@ the network.
 ## Limits
 
 - Fit is a rule check, not a model check. The editor says a part fits when the
-  mod's family table says so. It has no gun meshes.
+  mod's family table says so. The gun in the 3D view is a stand-in: the repo has
+  no real gun meshes. Only the parts are the real `.glb` files.
+- Every part is bought on its own. There are no bundles and no locks.
 - The editor plans aim stance by default. The stance selector shows what the
   mod's planner would do for hip and braced; the mod's `config.toml` path always
   uses aim, so keep the selector on **Aim** for an exported file.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bolt-On loadout editor</title>
+<title>Bolt-On attachment screen</title>
 <style>
 /* Bolt-On loadout editor. Dark, narrow-safe, no external assets. */
 
@@ -203,6 +203,117 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   .price { font-size: 17px; }
 }
 
+[hidden] { display: none !important; }
+
+/* ---- Attachment screen: the gun in the middle, the parts on it. */
+
+.layout {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  grid-template-areas: "stage sheet" "parts sheet";
+  align-items: start;
+}
+.stage { grid-area: stage; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.parts { grid-area: parts; min-width: 0; }
+.sheet { grid-area: sheet; min-width: 0; }
+
+.stage-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.zoom { display: flex; gap: 6px; }
+button.small { padding: 6px 10px; font-size: 13px; }
+
+.view {
+  position: relative; height: min(58vh, 540px); min-height: 360px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: radial-gradient(120% 90% at 50% 18%, #1c2731 0%, #0b0f12 72%);
+  overflow: hidden;
+}
+.view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.view canvas:active { cursor: grabbing; }
+.view-fallback { margin: 0; padding: 26px; color: var(--muted); font-size: 13px; max-width: 48ch; }
+.view-fallback code { color: var(--text); }
+
+.mounts { position: absolute; inset: 0; pointer-events: none; }
+.mount {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  background: rgba(13, 17, 20, .84); color: var(--text);
+  border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px 5px;
+  font-size: 11px; font-weight: 650; line-height: 1.15; cursor: pointer;
+}
+.mount .plus { font-size: 13px; color: var(--accent-2); }
+.mount .mount-name {
+  display: none;
+  text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
+  max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mount:hover .mount-name, .mount:focus-visible .mount-name, .mount.has .mount-name { display: block; }
+.mount:hover, .mount:focus-visible { border-color: var(--accent); }
+.mount.has { border-color: var(--accent); background: rgba(18, 40, 26, .92); }
+.mount.has .plus { color: var(--good); }
+.mount.has .mount-name { color: var(--text); }
+
+.legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.legend .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+.legend .fitted { background: var(--good); }
+.legend .empty { background: var(--line); border: 1px solid var(--muted); }
+
+.slot { display: block; }
+.slot-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.slot-name { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+.slot .add { padding: 4px 10px; font-size: 12px; }
+.slot .fitted { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+.slot .fitted .thumb.small { width: 64px; height: 48px; margin: 0; aspect-ratio: 4 / 3; }
+.slot .row { margin-top: 4px; }
+.slot .trade { margin-top: 6px; grid-column: auto; }
+
+.compare-bar {
+  margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--accent-2);
+  border-radius: 8px; background: rgba(255, 212, 121, .08);
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.compare-bar p { margin: 0; font-size: 13px; }
+.compare-bar .label {
+  color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-size: 11px;
+}
+.compare-bar .price.small { font-size: 13px; }
+.compare-actions { display: flex; gap: 6px; }
+td.compare { font-size: 13px; white-space: nowrap; }
+td.compare .change { font-size: 12px; }
+
+.picker {
+  position: fixed; left: 20px; bottom: 20px; z-index: 20;
+  width: min(440px, calc(100vw - 40px)); max-height: min(72vh, 640px); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55); padding: 14px;
+}
+.picker-head { display: flex; justify-content: space-between; align-items: center; }
+.picker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pick-row { display: flex; gap: 8px; align-items: stretch; }
+.pick-main {
+  flex: 1; min-width: 0; text-align: left; background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-weight: 500;
+}
+.pick-main:hover:not(:disabled), .pick-main:focus-visible { border-color: var(--accent); }
+.pick-main:disabled { opacity: .48; cursor: not-allowed; }
+.pick-name { font-weight: 650; }
+.pick-price { color: var(--accent-2); font-variant-numeric: tabular-nums; text-align: right; font-size: 13px; }
+.pick-delta { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .06); }
+.chip.up { color: var(--good); }
+.chip.down { color: var(--bad); }
+.chip.flat { color: var(--muted); }
+.pick-fit { background: var(--accent); color: #04120a; padding: 8px 12px; font-size: 13px; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "parts" "sheet"; }
+  .view { height: 46vh; min-height: 300px; }
+}
+
+@media (max-width: 420px) {
+  .mount .mount-name { max-width: 62px; }
+  .picker { left: 8px; bottom: 8px; width: calc(100vw - 16px); }
+}
+
 </style>
 </head>
 <body>
@@ -212,11 +323,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   <div class="brand">
     <span class="dot" aria-hidden="true"></span>
     <h1>Bolt-On</h1>
-    <p>Loadout editor</p>
+    <p>Attachment screen</p>
   </div>
   <div class="controls">
     <label class="field">
-      <span>Gun family</span>
+      <span>Gun</span>
       <select id="family">
         <option value="pistol">Pistol</option>
         <option value="smg">SMG</option>
@@ -242,9 +353,36 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 </header>
 
 <main class="layout">
+  <section class="stage" aria-labelledby="stage-title">
+    <div class="stage-head">
+      <h2 id="stage-title">The gun</h2>
+      <div class="zoom">
+        <button id="zoom-in" class="ghost small" type="button" aria-label="Zoom in">+</button>
+        <button id="zoom-out" class="ghost small" type="button" aria-label="Zoom out">&minus;</button>
+      </div>
+    </div>
+    <p id="view-note" class="hint">Click a plus sign on the gun to fit a part. Drag to turn, scroll to zoom.</p>
+
+    <!-- VIEW:START -->
+    <div id="view" class="view">
+      <p class="view-fallback" id="view-fallback">
+        This is the plain one-file editor. The gun with the 3D parts is in
+        <code>bolt-on-3d.html</code>. Every part still fits from the list below.
+      </p>
+    </div>
+    <!-- VIEW:END -->
+
+    <div class="legend">
+      <span><i class="swatch fitted"></i> fitted</span>
+      <span><i class="swatch empty"></i> empty mount</span>
+      <span>Prices are the mod's own.</span>
+    </div>
+    <div id="status" class="status" role="status"></div>
+  </section>
+
   <section class="parts" aria-labelledby="parts-title">
-    <h2 id="parts-title">Parts</h2>
-    <p class="hint">Pick one part per slot. A slot left on stock changes nothing.</p>
+    <h2 id="parts-title">Mounts</h2>
+    <p class="hint">Buy any part on its own. No bundles, nothing locked. A mount left on stock changes nothing.</p>
     <div id="slots" class="slots"></div>
   </section>
 
@@ -253,13 +391,27 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       <h2 id="sheet-title">Sheet</h2>
       <span id="price" class="price">0</span>
     </div>
+    <p class="hint">Build price. The gun itself is free; the parts are not.</p>
 
     <p id="conflict" class="conflict" hidden></p>
+
+    <div id="compare-bar" class="compare-bar" hidden>
+      <p><span class="label">If fitted</span> <b id="compare-name"></b> <span id="compare-price" class="price small"></span></p>
+      <div class="compare-actions">
+        <button id="compare-fit" class="small" type="button">Fit it</button>
+        <button id="compare-clear" class="ghost small" type="button">Clear</button>
+      </div>
+    </div>
 
     <table class="stats">
       <caption class="sr">Stats against the stock gun. Percent fields start at 100.</caption>
       <thead>
-        <tr><th scope="col">Stat</th><th scope="col">Value</th><th scope="col">Change</th></tr>
+        <tr>
+          <th scope="col">Stat</th>
+          <th scope="col" class="num">Value</th>
+          <th scope="col" class="num">Change</th>
+          <th scope="col" class="num" id="compare-head" hidden>If fitted</th>
+        </tr>
       </thead>
       <tbody id="stats"></tbody>
     </table>
@@ -271,25 +423,33 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
     <div class="actions">
       <button id="export" type="button">Export config.toml</button>
-      <button id="copy" type="button">Copy summary</button>
+      <button id="copy" type="button" class="ghost">Copy summary</button>
       <button id="reset" type="button" class="ghost">Reset</button>
     </div>
-    <p id="status" class="status" role="status"></p>
 
     <details id="export-box" class="export-box" hidden>
       <summary>config.toml</summary>
       <textarea id="export-text" rows="12" spellcheck="false" readonly></textarea>
     </details>
   </section>
+
+  <aside id="picker" class="picker" role="dialog" aria-labelledby="picker-title" hidden>
+    <div class="picker-head">
+      <h2 id="picker-title">Muzzle</h2>
+      <button id="picker-close" class="ghost small" type="button" aria-label="Close the part list">&times;</button>
+    </div>
+    <p class="hint">Buy any part on its own. Focus or hover one to see the gain and the loss beside the current values.</p>
+    <ul id="picker-list" class="picker-list"></ul>
+  </aside>
 </main>
 
 <footer class="foot">
-  <p>This editor writes the mod's <code>config.toml</code>. It does not touch the game. LarpHook has no render or input hook, so there is no in-game menu.</p>
-  <p>Numbers come from <code>examples/bolt-on/main.lua</code>. Edit <code>catalogue.json</code>, then run <code>node embed.js</code>.</p>
+  <p>This screen writes the mod's <code>config.toml</code>. It does not touch the game, and it cannot play the shot sounds yet: LarpHook has no audio API with a real backend.</p>
+  <p>Numbers come from <code>main.lua</code> and the part models from <code>assets/models/</code>. Edit <code>catalogue.json</code>, then run <code>node embed.js &amp;&amp; node build.js &amp;&amp; node build-3d.js</code>.</p>
 </footer>
 
 <!-- CATALOGUE:START -->
-<script type="application/json" id="catalogue-data">{"schema":1,"source":"examples/bolt-on/main.lua","slots":["muzzle","barrel","optic","underbarrel","magazine","stock","ammo","charm","paint"],"families":{"muzzle":["pistol","smg","rifle","sniper","lmg","shotgun"],"barrel":["smg","rifle","sniper","lmg"],"optic":["pistol","smg","rifle","sniper","lmg","shotgun"],"underbarrel":["smg","rifle","sniper","lmg"],"magazine":["pistol","smg","rifle","sniper","lmg"],"stock":["smg","rifle","sniper","lmg"],"ammo":["pistol","smg","rifle","sniper","lmg","shotgun"],"charm":["pistol","smg","rifle","sniper","lmg","shotgun"],"paint":["pistol","smg","rifle","sniper","lmg","shotgun"]},"conflicts":[{"a":"barrel.short","b":"underbarrel.bipod","reason":"A short barrel leaves no room for a bipod."},{"a":"magazine.drum","b":"stock.folding","reason":"A drum magazine blocks a folding stock."}],"items":[{"id":"muzzle.none","slot":"muzzle","name":"Bare muzzle","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"muzzle.suppressor","slot":"muzzle","name":"Suppressor","price":1200,"effect":{"damage":-8,"recoil":-12,"range":-12,"ads":6,"noise":-55,"move":-3},"tags":[],"default":false,"cosmetic":false},{"id":"muzzle.oilcan","slot":"muzzle","name":"Oil-can suppressor","price":250,"effect":{"damage":-5,"recoil":-6,"range":-18,"ads":3,"noise":-45,"move":-1},"tags":["junk"],"default":false,"cosmetic":false},{"id":"muzzle.compensator","slot":"muzzle","name":"Compensator","price":700,"effect":{"recoil":-18,"spread":6,"noise":8,"ads":2,"move":-1},"tags":[],"default":false,"cosmetic":false},{"id":"muzzle.brake","slot":"muzzle","name":"Muzzle brake","price":800,"effect":{"recoil":-24,"spread":5,"noise":25,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"muzzle.flashhider","slot":"muzzle","name":"Flash hider","price":300,"effect":{"spread":-6,"recoil":-4,"noise":5},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.none","slot":"barrel","name":"Stock barrel","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"barrel.long","slot":"barrel","name":"Long barrel","price":900,"effect":{"range":18,"damage":6,"ads":10,"move":-4,"noise":8},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.short","slot":"barrel","name":"Short barrel","price":600,"effect":{"ads":-12,"move":5,"range":-14,"spread":8,"noise":5},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.heavy","slot":"barrel","name":"Heavy barrel","price":850,"effect":{"recoil":-14,"spread":-8,"ads":12,"move":-6},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.light","slot":"barrel","name":"Light barrel","price":700,"effect":{"move":8,"ads":-6,"recoil":8,"spread":4},"tags":[],"default":false,"cosmetic":false},{"id":"optic.irons","slot":"optic","name":"Iron sights","price":0,"effect":{"zoom":1},"tags":[],"default":true,"cosmetic":false},{"id":"optic.reddot","slot":"optic","name":"Red dot","price":500,"effect":{"zoom":1.2,"ads":-8,"spread":-4,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"optic.holo","slot":"optic","name":"Holographic sight","price":750,"effect":{"zoom":1.4,"ads":-6,"spread":-5,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"optic.prism2x","slot":"optic","name":"2x prism","price":900,"effect":{"zoom":2,"ads":4,"spread":-8,"range":10},"tags":[],"default":false,"cosmetic":false},{"id":"optic.scope4x","slot":"optic","name":"4x scope","price":1500,"effect":{"zoom":4,"ads":14,"spread":-14,"range":25},"tags":[],"default":false,"cosmetic":false},{"id":"optic.scope8x","slot":"optic","name":"8x scope","price":2400,"effect":{"zoom":8,"ads":28,"spread":-18,"range":40,"move":-4},"tags":[],"default":false,"cosmetic":false},{"id":"optic.thermal","slot":"optic","name":"Thermal scope","price":6000,"effect":{"zoom":3,"ads":18,"range":20,"spread":-6,"move":-5},"tags":["heat"],"default":false,"cosmetic":false},{"id":"optic.nightvision","slot":"optic","name":"Night vision","price":3000,"effect":{"zoom":1.6,"ads":6,"move":-3},"tags":["dark"],"default":false,"cosmetic":false},{"id":"optic.canted","slot":"optic","name":"Canted sight","price":350,"effect":{"ads":-6,"spread":-2,"move":-1},"tags":[],"default":false,"cosmetic":false},{"id":"underbarrel.none","slot":"underbarrel","name":"Nothing","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"underbarrel.angled","slot":"underbarrel","name":"Angled grip","price":400,"effect":{"recoil":-8,"spread":-4,"ads":-5,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"underbarrel.vertical","slot":"underbarrel","name":"Vertical grip","price":450,"effect":{"recoil":-14,"spread":-2,"ads":4,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"underbarrel.bipod","slot":"underbarrel","name":"Bipod","price":800,"effect":{"ads":10,"move":-8},"tags":[],"default":false,"cosmetic":false,"conditional":{"braced":{"recoil":-30,"spread":-10}}},{"id":"underbarrel.laser","slot":"underbarrel","name":"Laser","price":600,"effect":{"move":-1},"tags":["beam"],"default":false,"cosmetic":false,"conditional":{"hip":{"spread":-18}}},{"id":"underbarrel.flashlight","slot":"underbarrel","name":"Flashlight","price":250,"effect":{"move":-2},"tags":["light"],"default":false,"cosmetic":false},{"id":"underbarrel.sling","slot":"underbarrel","name":"Sling","price":200,"effect":{"ads":-6,"move":2,"reload":5},"tags":["swap"],"default":false,"cosmetic":false},{"id":"magazine.standard","slot":"magazine","name":"Standard magazine","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"magazine.extended","slot":"magazine","name":"Extended magazine","price":500,"effect":{"capacity":50,"reload":12,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"magazine.drum","slot":"magazine","name":"Drum magazine","price":1400,"effect":{"capacity":150,"reload":45,"ads":12,"move":-10},"tags":[],"default":false,"cosmetic":false},{"id":"magazine.quickdraw","slot":"magazine","name":"Quick-draw magazine","price":650,"effect":{"reload":-25,"capacity":-15},"tags":[],"default":false,"cosmetic":false},{"id":"magazine.taped","slot":"magazine","name":"Taped pair","price":150,"effect":{"capacity":100,"reload":35,"move":-3},"tags":["junk"],"default":false,"cosmetic":false},{"id":"stock.standard","slot":"stock","name":"Stock stock","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"stock.heavy","slot":"stock","name":"Heavy stock","price":600,"effect":{"recoil":-20,"ads":14,"move":-8},"tags":[],"default":false,"cosmetic":false},{"id":"stock.light","slot":"stock","name":"Light stock","price":550,"effect":{"ads":-12,"move":6,"recoil":10},"tags":[],"default":false,"cosmetic":false},{"id":"stock.folding","slot":"stock","name":"Folding stock","price":400,"effect":{"ads":-8,"move":4,"recoil":6},"tags":["fold"],"default":false,"cosmetic":false},{"id":"stock.riser","slot":"stock","name":"Cheek riser","price":350,"effect":{"spread":-8,"range":8,"ads":4},"tags":[],"default":false,"cosmetic":false},{"id":"ammo.standard","slot":"ammo","name":"Standard ammo","price":0,"effect":{"pen":1},"tags":[],"default":true,"cosmetic":false},{"id":"ammo.ap","slot":"ammo","name":"Armour-piercing ammo","price":400,"effect":{"damage":-8,"range":10,"pen":2},"tags":[],"default":false,"cosmetic":false},{"id":"ammo.hollow","slot":"ammo","name":"Hollow-point ammo","price":350,"effect":{"damage":14,"range":-10,"pen":0},"tags":[],"default":false,"cosmetic":false},{"id":"ammo.tracer","slot":"ammo","name":"Tracer ammo","price":150,"effect":{"spread":-5,"damage":-2,"pen":1},"tags":["trace"],"default":false,"cosmetic":false},{"id":"ammo.rubber","slot":"ammo","name":"Rubber ammo","price":200,"effect":{"damage":-45,"recoil":-10,"noise":-10,"pen":0},"tags":["stun"],"default":false,"cosmetic":false},{"id":"ammo.subsonic","slot":"ammo","name":"Subsonic ammo","price":300,"effect":{"noise":-25,"range":-15,"damage":-5,"pen":1},"tags":[],"default":false,"cosmetic":false},{"id":"charm.brass-olive","slot":"charm","name":"Brass olive","price":150,"effect":{},"tags":[],"default":false,"cosmetic":true},{"id":"charm.spent-case","slot":"charm","name":"Spent case","price":60,"effect":{},"tags":[],"default":false,"cosmetic":true},{"id":"paint.olive","slot":"paint","name":"Olive paint","price":300,"effect":{},"tags":[],"default":false,"cosmetic":true},{"id":"paint.worn","slot":"paint","name":"Worn paint","price":450,"effect":{},"tags":[],"default":false,"cosmetic":true}]}</script>
+<script type="application/json" id="catalogue-data">{"schema":1,"source":"examples/bolt-on/main.lua","slots":["muzzle","barrel","optic","underbarrel","magazine","stock","ammo","charm","paint"],"families":{"muzzle":["pistol","smg","rifle","sniper","lmg","shotgun"],"barrel":["smg","rifle","sniper","lmg"],"optic":["pistol","smg","rifle","sniper","lmg","shotgun"],"underbarrel":["smg","rifle","sniper","lmg"],"magazine":["pistol","smg","rifle","sniper","lmg"],"stock":["smg","rifle","sniper","lmg"],"ammo":["pistol","smg","rifle","sniper","lmg","shotgun"],"charm":["pistol","smg","rifle","sniper","lmg","shotgun"],"paint":["pistol","smg","rifle","sniper","lmg","shotgun"]},"conflicts":[{"a":"barrel.short","b":"underbarrel.bipod","reason":"A short barrel leaves no room for a bipod."},{"a":"magazine.drum","b":"stock.folding","reason":"A drum magazine blocks a folding stock."}],"items":[{"id":"muzzle.none","slot":"muzzle","name":"Bare muzzle","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"muzzle.suppressor","slot":"muzzle","name":"Suppressor","price":1400,"effect":{"damage":-8,"recoil":-12,"range":-12,"ads":6,"noise":-55,"move":-3},"tags":[],"default":false,"cosmetic":false},{"id":"muzzle.oilcan","slot":"muzzle","name":"Oil-can suppressor","price":140,"effect":{"damage":-5,"recoil":-6,"range":-18,"ads":3,"noise":-45,"move":-1},"tags":["junk"],"default":false,"cosmetic":false},{"id":"muzzle.compensator","slot":"muzzle","name":"Compensator","price":250,"effect":{"recoil":-18,"spread":6,"noise":8,"ads":2,"move":-1},"tags":[],"default":false,"cosmetic":false},{"id":"muzzle.brake","slot":"muzzle","name":"Muzzle brake","price":400,"effect":{"recoil":-24,"spread":5,"noise":25,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"muzzle.flashhider","slot":"muzzle","name":"Flash hider","price":30,"effect":{"spread":-6,"recoil":-4,"noise":5},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.none","slot":"barrel","name":"Stock barrel","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"barrel.long","slot":"barrel","name":"Long barrel","price":900,"effect":{"range":18,"damage":6,"ads":10,"move":-4,"noise":8},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.short","slot":"barrel","name":"Short barrel","price":350,"effect":{"ads":-12,"move":5,"range":-14,"spread":8,"noise":5},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.heavy","slot":"barrel","name":"Heavy barrel","price":800,"effect":{"recoil":-14,"spread":-8,"ads":12,"move":-6},"tags":[],"default":false,"cosmetic":false},{"id":"barrel.light","slot":"barrel","name":"Light barrel","price":600,"effect":{"move":8,"ads":-6,"recoil":8,"spread":4},"tags":[],"default":false,"cosmetic":false},{"id":"optic.irons","slot":"optic","name":"Iron sights","price":0,"effect":{"zoom":1},"tags":[],"default":true,"cosmetic":false},{"id":"optic.reddot","slot":"optic","name":"Red dot","price":150,"effect":{"zoom":1.2,"ads":-8,"spread":-4,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"optic.holo","slot":"optic","name":"Holographic sight","price":300,"effect":{"zoom":1.4,"ads":-6,"spread":-5,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"optic.prism2x","slot":"optic","name":"2x prism","price":500,"effect":{"zoom":2,"ads":4,"spread":-8,"range":10},"tags":[],"default":false,"cosmetic":false},{"id":"optic.scope4x","slot":"optic","name":"4x scope","price":700,"effect":{"zoom":4,"ads":14,"spread":-14,"range":25},"tags":[],"default":false,"cosmetic":false},{"id":"optic.scope8x","slot":"optic","name":"8x scope","price":1100,"effect":{"zoom":8,"ads":28,"spread":-18,"range":40,"move":-4},"tags":[],"default":false,"cosmetic":false},{"id":"optic.thermal","slot":"optic","name":"Thermal scope","price":2200,"effect":{"zoom":3,"ads":18,"range":20,"spread":-6,"move":-5},"tags":["heat"],"default":false,"cosmetic":false},{"id":"optic.nightvision","slot":"optic","name":"Night vision","price":1300,"effect":{"zoom":1.6,"ads":6,"move":-3},"tags":["dark"],"default":false,"cosmetic":false},{"id":"optic.canted","slot":"optic","name":"Canted sight","price":90,"effect":{"ads":-6,"spread":-2,"move":-1},"tags":[],"default":false,"cosmetic":false},{"id":"underbarrel.none","slot":"underbarrel","name":"Nothing","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"underbarrel.angled","slot":"underbarrel","name":"Angled grip","price":250,"effect":{"recoil":-8,"spread":-4,"ads":-5,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"underbarrel.vertical","slot":"underbarrel","name":"Vertical grip","price":220,"effect":{"recoil":-14,"spread":-2,"ads":4,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"underbarrel.bipod","slot":"underbarrel","name":"Bipod","price":400,"effect":{"ads":10,"move":-8},"tags":[],"default":false,"cosmetic":false,"conditional":{"braced":{"recoil":-30,"spread":-10}}},{"id":"underbarrel.laser","slot":"underbarrel","name":"Laser","price":200,"effect":{"move":-1},"tags":["beam"],"default":false,"cosmetic":false,"conditional":{"hip":{"spread":-18}}},{"id":"underbarrel.flashlight","slot":"underbarrel","name":"Flashlight","price":120,"effect":{"move":-2},"tags":["light"],"default":false,"cosmetic":false},{"id":"underbarrel.sling","slot":"underbarrel","name":"Sling","price":60,"effect":{"ads":-6,"move":2,"reload":5},"tags":["swap"],"default":false,"cosmetic":false},{"id":"magazine.standard","slot":"magazine","name":"Standard magazine","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"magazine.extended","slot":"magazine","name":"Extended magazine","price":450,"effect":{"capacity":50,"reload":12,"move":-2},"tags":[],"default":false,"cosmetic":false},{"id":"magazine.drum","slot":"magazine","name":"Drum magazine","price":1200,"effect":{"capacity":150,"reload":45,"ads":12,"move":-10},"tags":[],"default":false,"cosmetic":false},{"id":"magazine.quickdraw","slot":"magazine","name":"Quick-draw magazine","price":300,"effect":{"reload":-25,"capacity":-15},"tags":[],"default":false,"cosmetic":false},{"id":"magazine.taped","slot":"magazine","name":"Taped pair","price":40,"effect":{"capacity":100,"reload":35,"move":-3},"tags":["junk"],"default":false,"cosmetic":false},{"id":"stock.standard","slot":"stock","name":"Stock stock","price":0,"effect":{},"tags":[],"default":true,"cosmetic":false},{"id":"stock.heavy","slot":"stock","name":"Heavy stock","price":550,"effect":{"recoil":-20,"ads":14,"move":-8},"tags":[],"default":false,"cosmetic":false},{"id":"stock.light","slot":"stock","name":"Light stock","price":420,"effect":{"ads":-12,"move":6,"recoil":10},"tags":[],"default":false,"cosmetic":false},{"id":"stock.folding","slot":"stock","name":"Folding stock","price":300,"effect":{"ads":-8,"move":4,"recoil":6},"tags":["fold"],"default":false,"cosmetic":false},{"id":"stock.riser","slot":"stock","name":"Cheek riser","price":260,"effect":{"spread":-8,"range":8,"ads":4},"tags":[],"default":false,"cosmetic":false},{"id":"ammo.standard","slot":"ammo","name":"Standard ammo","price":0,"effect":{"pen":1},"tags":[],"default":true,"cosmetic":false},{"id":"ammo.ap","slot":"ammo","name":"Armour-piercing ammo","price":250,"effect":{"damage":-8,"range":10,"pen":2},"tags":[],"default":false,"cosmetic":false},{"id":"ammo.hollow","slot":"ammo","name":"Hollow-point ammo","price":200,"effect":{"damage":14,"range":-10,"pen":0},"tags":[],"default":false,"cosmetic":false},{"id":"ammo.tracer","slot":"ammo","name":"Tracer ammo","price":100,"effect":{"spread":-5,"damage":-2,"pen":1},"tags":["trace"],"default":false,"cosmetic":false},{"id":"ammo.rubber","slot":"ammo","name":"Rubber ammo","price":150,"effect":{"damage":-45,"recoil":-10,"noise":-10,"pen":0},"tags":["stun"],"default":false,"cosmetic":false},{"id":"ammo.subsonic","slot":"ammo","name":"Subsonic ammo","price":200,"effect":{"noise":-25,"range":-15,"damage":-5,"pen":1},"tags":[],"default":false,"cosmetic":false},{"id":"charm.brass-olive","slot":"charm","name":"Brass olive","price":40,"effect":{},"tags":[],"default":false,"cosmetic":true},{"id":"charm.spent-case","slot":"charm","name":"Spent case","price":25,"effect":{},"tags":[],"default":false,"cosmetic":true},{"id":"paint.olive","slot":"paint","name":"Olive paint","price":150,"effect":{},"tags":[],"default":false,"cosmetic":true},{"id":"paint.worn","slot":"paint","name":"Worn paint","price":200,"effect":{},"tags":[],"default":false,"cosmetic":true}]}</script>
 <!-- CATALOGUE:END -->
 
 <!-- THUMBS:START -->
@@ -473,6 +633,50 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       return out.length ? out.join(" · ") : "no stat change";
     }
 
+    /// What a part would do to the current loadout, before it is fitted.
+    /// `delta` holds only the fields that change, in the same way plan()
+    /// computes them.
+    function compare(state, id) {
+      var item = byId[id];
+      if (!item || !fits(id, state.family)) {
+        return null;
+      }
+      var next = {
+        family: state.family,
+        stance: state.stance,
+        rounds: state.rounds,
+        items: Object.assign({}, state.items)
+      };
+      next.items[item.slot] = id;
+      var before = plan(state);
+      var after = plan(next);
+      var delta = {};
+      FIELDS.forEach(function (pair) {
+        var field = pair[0];
+        var change = after[field] - before[field];
+        if (change !== 0) {
+          delta[field] = change;
+        }
+      });
+      if (after.price !== before.price) {
+        delta.price = after.price - before.price;
+      }
+      if (before.rounds !== undefined && after.rounds !== undefined) {
+        var roundChange = after.rounds - before.rounds;
+        if (roundChange !== 0) {
+          delta.rounds = roundChange;
+        }
+      }
+      return {
+        id: id,
+        slot: item.slot,
+        price: item.price,
+        before: before,
+        after: after,
+        delta: delta
+      };
+    }
+
     function configText(state) {
       var lines = ["# Bolt-On loadout. Written by tools/bolt-on-gui.", 'family = "' + state.family + '"'];
       if (state.rounds) {
@@ -514,6 +718,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       byId: byId,
       fits: fits,
       plan: plan,
+      compare: compare,
       chosenItems: chosenItems,
       conflicts: conflicts,
       itemChanges: itemChanges,
@@ -539,7 +744,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 </script>
 <script>
-/* Bolt-On loadout editor: page wiring only. The maths live in logic.js. */
+/* Bolt-On attachment screen: page wiring only. The maths live in logic.js and
+ * the 3D view lives in viewer.js, which only bolt-on-3d.html loads. */
 
 (function () {
   "use strict";
@@ -562,14 +768,28 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   var LOWER_IS_BETTER = LOGIC.LOWER_IS_BETTER;
   var STORE_KEY = "bolt-on-loadout-v1";
   var FAMILIES = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+  var PAINT_TINT = {
+    "paint.olive": [0.36, 0.4, 0.24],
+    "paint.worn": [0.52, 0.5, 0.44]
+  };
 
   var state = loadState();
+  var preview = null;
+  var pickerSlot = null;
+  var view = { canvas: null, viewer: null, mounts: null };
+
   var els = {
     family: document.getElementById("family"),
     stance: document.getElementById("stance"),
     rounds: document.getElementById("rounds"),
     slots: document.getElementById("slots"),
     stats: document.getElementById("stats"),
+    compareHead: document.getElementById("compare-head"),
+    compareBar: document.getElementById("compare-bar"),
+    compareName: document.getElementById("compare-name"),
+    comparePrice: document.getElementById("compare-price"),
+    compareFit: document.getElementById("compare-fit"),
+    compareClear: document.getElementById("compare-clear"),
     changes: document.getElementById("changes"),
     net: document.getElementById("net"),
     price: document.getElementById("price"),
@@ -579,10 +799,17 @@ button:disabled { opacity: .45; cursor: not-allowed; }
     copyButton: document.getElementById("copy"),
     resetButton: document.getElementById("reset"),
     exportBox: document.getElementById("export-box"),
-    exportText: document.getElementById("export-text")
+    exportText: document.getElementById("export-text"),
+    picker: document.getElementById("picker"),
+    pickerTitle: document.getElementById("picker-title"),
+    pickerList: document.getElementById("picker-list"),
+    pickerClose: document.getElementById("picker-close"),
+    zoomIn: document.getElementById("zoom-in"),
+    zoomOut: document.getElementById("zoom-out")
   };
 
   bind();
+  initView();
   render();
 
   function readThumbs() {
@@ -611,6 +838,18 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       return data;
     } catch (error) {
       document.body.textContent = "The catalogue block is not valid JSON: " + error.message;
+      return null;
+    }
+  }
+
+  function readModels() {
+    var node = document.getElementById("model-data");
+    if (!node) {
+      return null;
+    }
+    try {
+      return JSON.parse(node.textContent || "{}");
+    } catch (error) {
       return null;
     }
   }
@@ -675,6 +914,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
           delete state.items[slot];
         }
       });
+      dropPreview();
       persistAndRender();
     });
 
@@ -693,12 +933,142 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       state.items = {};
       state.rounds = 30;
       els.rounds.value = "30";
+      dropPreview();
       persistAndRender();
-      setStatus("Reset. Every slot is stock again.");
+      setStatus("Reset. Every mount is stock again.");
     });
 
     els.exportButton.addEventListener("click", exportConfig);
     els.copyButton.addEventListener("click", copySummary);
+    els.pickerClose.addEventListener("click", closePicker);
+    els.compareClear.addEventListener("click", dropPreview);
+    els.compareFit.addEventListener("click", function () {
+      if (preview) {
+        fit(preview);
+      }
+    });
+
+    if (els.zoomIn) {
+      els.zoomIn.addEventListener("click", function () {
+        zoomBy(1);
+      });
+    }
+    if (els.zoomOut) {
+      els.zoomOut.addEventListener("click", function () {
+        zoomBy(-1);
+      });
+    }
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        if (!els.picker.hidden) {
+          closePicker();
+        } else {
+          dropPreview();
+        }
+      }
+    });
+  }
+
+  function zoomBy(steps) {
+    if (!view.viewer) {
+      return;
+    }
+    view.viewer.zoom(steps);
+    placeMounts();
+  }
+
+  function initView() {
+    view.canvas = document.getElementById("view-canvas");
+    if (!view.canvas || !window.BoltOnViewer) {
+      return;
+    }
+    var models = readModels();
+    if (!models) {
+      return;
+    }
+    try {
+      view.viewer = window.BoltOnViewer.create(view.canvas, {
+        models: models,
+        parts: state.items,
+        paint: state.items.paint || null,
+        tintFor: function (id) {
+          return PAINT_TINT[id] || null;
+        }
+      });
+    } catch (error) {
+      showViewNote("The 3D view did not start (" + error.message + "). The list still fits every part.");
+      return;
+    }
+
+    view.mounts = document.getElementById("mounts");
+    CATALOGUE.slots.forEach(function (slot) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "mount";
+      button.setAttribute("data-slot", slot);
+      button.setAttribute("aria-label", "Fit a part to the " + slot);
+      var plus = document.createElement("span");
+      plus.className = "plus";
+      plus.textContent = "+";
+      var name = document.createElement("span");
+      name.className = "mount-name";
+      name.textContent = slot;
+      button.appendChild(plus);
+      button.appendChild(name);
+      button.addEventListener("click", function () {
+        openPicker(slot);
+      });
+      view.mounts.appendChild(button);
+    });
+
+    ["pointermove", "pointerup", "pointerleave"].forEach(function (type) {
+      view.canvas.addEventListener(type, placeMounts);
+    });
+    view.canvas.addEventListener("wheel", placeMounts, { passive: true });
+    window.addEventListener("resize", function () {
+      if (!view.viewer) {
+        return;
+      }
+      view.viewer.resize();
+      placeMounts();
+    });
+    view.viewer.resize();
+  }
+
+  function showViewNote(text) {
+    var node = document.getElementById("view-fallback");
+    if (!node) {
+      return;
+    }
+    node.hidden = false;
+    node.textContent = text;
+  }
+
+  function placeMounts() {
+    if (!view.viewer || !view.mounts) {
+      return;
+    }
+    Array.prototype.forEach.call(view.mounts.children, function (button) {
+      var slot = button.getAttribute("data-slot");
+      var point = view.viewer.project(slot);
+      if (!point || !point.visible) {
+        button.hidden = true;
+        return;
+      }
+      button.hidden = false;
+      var item = mod.byId[state.items[slot]];
+      var fitted = Boolean(item && item.slot !== "paint");
+      button.classList.toggle("has", fitted);
+      button.style.left = point.x + "px";
+      button.style.top = point.y + "px";
+      button.querySelector(".plus").textContent = fitted ? "\u2713" : "+";
+      button.querySelector(".mount-name").textContent = fitted ? item.name : slot;
+      button.setAttribute(
+        "aria-label",
+        fitted ? item.name + " on the " + slot + ". Click to change it." : "Fit a part to the " + slot
+      );
+    });
   }
 
   function persistAndRender() {
@@ -707,35 +1077,76 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   }
 
   function render() {
-    renderSlots();
     var stats = mod.plan(state);
-    renderStats(stats);
+    var comparison = preview ? mod.compare(state, preview) : null;
+    renderSlots();
+    renderStats(stats, comparison);
+    renderCompareBar(comparison);
     renderLog(stats);
     renderConflict();
     els.price.textContent = String(stats.price);
+    renderView();
+  }
+
+  function renderView() {
+    if (!view.viewer) {
+      return;
+    }
+    view.viewer.setFamily(state.family);
+    view.viewer.setParts(state.items);
+    view.viewer.setPaint(state.items.paint || null);
+    placeMounts();
   }
 
   function renderSlots() {
     els.slots.textContent = "";
     CATALOGUE.slots.forEach(function (slot) {
+      var current = mod.byId[state.items[slot]];
       var wrap = document.createElement("div");
       wrap.className = "slot";
+      wrap.setAttribute("data-slot", slot);
 
-      var current = mod.byId[state.items[slot]];
-      var shown = current || defaultItem(slot);
-      var thumb = shown ? THUMBS[shown.id] : null;
-      if (thumb) {
-        var picture = document.createElement("img");
-        picture.className = "thumb";
-        picture.src = thumb;
-        picture.alt = shown.name;
-        picture.width = 200;
-        picture.height = 150;
-        wrap.appendChild(picture);
-      }
+      var head = document.createElement("div");
+      head.className = "slot-head";
 
       var label = document.createElement("span");
+      label.className = "slot-name";
       label.textContent = slot;
+
+      var add = document.createElement("button");
+      add.type = "button";
+      add.className = "add";
+      add.setAttribute("data-slot", slot);
+      add.setAttribute("aria-label", "Browse " + slot + " parts");
+      add.textContent = current ? "Change" : "+ Fit";
+      add.addEventListener("click", function () {
+        openPicker(slot);
+      });
+
+      head.appendChild(label);
+      head.appendChild(add);
+      wrap.appendChild(head);
+
+      var fitted = document.createElement("p");
+      fitted.className = "fitted";
+      if (current) {
+        var thumb = THUMBS[current.id];
+        if (thumb) {
+          var picture = document.createElement("img");
+          picture.className = "thumb small";
+          picture.src = thumb;
+          picture.alt = "";
+          picture.width = 64;
+          picture.height = 48;
+          fitted.appendChild(picture);
+        }
+        var name = document.createElement("span");
+        name.textContent = current.name;
+        fitted.appendChild(name);
+      } else {
+        fitted.textContent = "Stock";
+      }
+      wrap.appendChild(fitted);
 
       var row = document.createElement("div");
       row.className = "row";
@@ -751,29 +1162,27 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       itemsFor(slot).forEach(function (item) {
         var option = document.createElement("option");
         option.value = item.id;
-        option.textContent = item.name;
+        option.textContent = item.name + " - " + item.price;
         select.appendChild(option);
       });
 
       select.value = state.items[slot] || "";
       select.addEventListener("change", function () {
         if (select.value) {
-          state.items[slot] = select.value;
+          fit(select.value);
         } else {
-          delete state.items[slot];
+          removePart(slot);
         }
-        persistAndRender();
       });
 
       var cost = document.createElement("span");
       cost.className = "cost";
-      cost.textContent = current && current.price ? String(current.price) : "0";
+      cost.textContent = current ? "Buy " + current.price : "Stock";
 
       row.appendChild(select);
       row.appendChild(cost);
-
-      wrap.appendChild(label);
       wrap.appendChild(row);
+
       if (current) {
         var trade = document.createElement("div");
         trade.className = "trade";
@@ -781,12 +1190,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
         wrap.appendChild(trade);
       }
       els.slots.appendChild(wrap);
-    });
-  }
-
-  function defaultItem(slot) {
-    return CATALOGUE.items.find(function (item) {
-      return item.slot === slot && item.default;
     });
   }
 
@@ -803,8 +1206,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       });
   }
 
-  function renderStats(stats) {
+  function renderStats(stats, comparison) {
     els.stats.textContent = "";
+    els.compareHead.hidden = !comparison;
     FIELDS.forEach(function (pair) {
       var field = pair[0];
       var change = stats[field] - BASE[field];
@@ -815,7 +1219,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
       var value = document.createElement("td");
       value.className = "num";
-      value.textContent = ABSOLUTE[field] ? stats[field].toFixed(2) : String(stats[field]);
+      value.textContent = display(field, stats[field]);
 
       var delta = document.createElement("td");
       delta.className = "change";
@@ -824,13 +1228,16 @@ button:disabled { opacity: .45; cursor: not-allowed; }
         delta.classList.add("flat");
       } else {
         var good = LOWER_IS_BETTER[field] ? change < 0 : change > 0;
-        delta.textContent = (change >= 0 ? "+" : "") + (ABSOLUTE[field] ? change.toFixed(2) : Math.round(change));
+        delta.textContent = signed(field, change);
         delta.classList.add(good ? "up" : "down");
       }
 
       row.appendChild(name);
       row.appendChild(value);
       row.appendChild(delta);
+      if (comparison) {
+        row.appendChild(compareCell(field, comparison));
+      }
       els.stats.appendChild(row);
     });
 
@@ -847,8 +1254,58 @@ button:disabled { opacity: .45; cursor: not-allowed; }
       roundsRow.appendChild(roundsName);
       roundsRow.appendChild(roundsValue);
       roundsRow.appendChild(roundsDelta);
+      if (comparison) {
+        roundsRow.appendChild(compareCell("rounds", comparison));
+      }
       els.stats.appendChild(roundsRow);
     }
+  }
+
+  /// One cell of the "if fitted" column: the new value and its change.
+  function compareCell(field, comparison) {
+    var cell = document.createElement("td");
+    cell.className = "num compare";
+    var change = comparison.delta[field] || 0;
+    var after = comparison.after[field];
+    if (after === undefined) {
+      cell.textContent = "-";
+      cell.classList.add("flat");
+      return cell;
+    }
+    cell.textContent = display(field, after);
+    if (change === 0) {
+      cell.classList.add("flat");
+      return cell;
+    }
+    var good = LOWER_IS_BETTER[field] ? change < 0 : change > 0;
+    var suffix = document.createElement("span");
+    suffix.className = "change " + (good ? "up" : "down");
+    suffix.textContent = " " + signed(field, change);
+    cell.appendChild(suffix);
+    return cell;
+  }
+
+  function display(field, value) {
+    return ABSOLUTE[field] ? Number(value).toFixed(2) : String(value);
+  }
+
+  function signed(field, change) {
+    var sign = change >= 0 ? "+" : "";
+    return sign + (ABSOLUTE[field] ? Number(change).toFixed(2) : Math.round(change));
+  }
+
+  function renderCompareBar(comparison) {
+    var visible = Boolean(comparison);
+    els.compareBar.hidden = !visible;
+    if (!visible) {
+      els.compareName.textContent = "";
+      els.comparePrice.textContent = "";
+      return;
+    }
+    var item = mod.byId[comparison.id];
+    els.compareName.textContent = item.name + " (" + item.slot + ")";
+    els.comparePrice.textContent =
+      "Buy " + item.price + " · build " + comparison.after.price;
   }
 
   function renderLog(stats) {
@@ -883,12 +1340,185 @@ button:disabled { opacity: .45; cursor: not-allowed; }
         if (!item) {
           return;
         }
-        var select = document.getElementById("slot-" + item.slot);
-        if (select && select.parentNode.parentNode) {
-          select.parentNode.parentNode.classList.add("bad");
+        var node = els.slots.querySelector('.slot[data-slot="' + item.slot + '"]');
+        if (node) {
+          node.classList.add("bad");
         }
       });
     });
+  }
+
+  // ---- The part list for one mount.
+
+  function openPicker(slot) {
+    pickerSlot = slot;
+    els.pickerTitle.textContent = slot + " parts";
+    buildPickerList();
+    els.picker.hidden = false;
+    var first = els.pickerList.querySelector(".pick-main");
+    if (first) {
+      first.focus();
+    }
+  }
+
+  function closePicker() {
+    els.picker.hidden = true;
+    pickerSlot = null;
+    dropPreview();
+  }
+
+  function buildPickerList() {
+    els.pickerList.textContent = "";
+    var slot = pickerSlot;
+    if (!slot) {
+      return;
+    }
+
+    if (state.items[slot]) {
+      els.pickerList.appendChild(pickRow("stock", "Stock (no part)", 0, [], true));
+    }
+
+    CATALOGUE.items
+      .filter(function (item) {
+        return item.slot === slot;
+      })
+      .sort(function (a, b) {
+        if (a.price !== b.price) {
+          return a.price - b.price;
+        }
+        return a.id < b.id ? -1 : 1;
+      })
+      .forEach(function (item) {
+        var fits = mod.fits(item.id, state.family);
+        var comparison = fits ? mod.compare(state, item.id) : null;
+        var changes = comparison ? deltaList(comparison.delta) : [];
+        if (!fits) {
+          changes.push({ text: "does not fit a " + state.family, good: false, note: true });
+        }
+        els.pickerList.appendChild(
+          pickRow(item.id, item.name, item.price, changes, fits)
+        );
+      });
+  }
+
+  function pickRow(id, name, price, changes, enabled) {
+    var row = document.createElement("li");
+    row.className = "pick-row";
+
+    var main = document.createElement("button");
+    main.type = "button";
+    main.className = "pick-main";
+    main.setAttribute("data-id", id);
+    if (!enabled) {
+      main.disabled = true;
+    }
+
+    var title = document.createElement("span");
+    title.className = "pick-name";
+    title.textContent = name;
+    main.appendChild(title);
+
+    var cost = document.createElement("span");
+    cost.className = "pick-price";
+    cost.textContent = price ? "Buy " + price : "Free";
+    main.appendChild(cost);
+
+    var delta = document.createElement("span");
+    delta.className = "pick-delta";
+    changes.slice(0, 4).forEach(function (entry) {
+      var chip = document.createElement("span");
+      chip.className = "chip " + (entry.note || entry.neutral ? "flat" : entry.good ? "up" : "down");
+      chip.textContent = entry.text;
+      delta.appendChild(chip);
+    });
+    main.appendChild(delta);
+
+    if (enabled) {
+      main.addEventListener("mouseenter", function () {
+        setPreview(id);
+      });
+      main.addEventListener("focus", function () {
+        setPreview(id);
+      });
+      main.addEventListener("click", function () {
+        setPreview(id);
+      });
+    }
+
+    var fitButton = document.createElement("button");
+    fitButton.type = "button";
+    fitButton.className = "pick-fit";
+    fitButton.setAttribute("data-id", id);
+    fitButton.textContent = id === "stock" ? "Remove" : "Fit";
+    fitButton.disabled = !enabled;
+    fitButton.addEventListener("click", function () {
+      if (id === "stock") {
+        removePart(pickerSlot);
+        closePicker();
+      } else {
+        fit(id);
+        closePicker();
+      }
+    });
+
+    row.appendChild(main);
+    row.appendChild(fitButton);
+    return row;
+  }
+
+  /// The gain and the loss, biggest first, in the order the sheet uses.
+  function deltaList(delta) {
+    var out = [];
+    FIELDS.forEach(function (pair) {
+      var field = pair[0];
+      var change = delta[field];
+      if (!change) {
+        return;
+      }
+      var good = LOWER_IS_BETTER[field] ? change < 0 : change > 0;
+      out.push({ field: field, size: Math.abs(change), text: pair[1] + " " + signed(field, change), good: good });
+    });
+    out.sort(function (a, b) {
+      return b.size - a.size;
+    });
+    if (delta.rounds) {
+      out.push({ field: "rounds", size: 0, text: "rounds " + signed("rounds", delta.rounds), good: delta.rounds > 0 });
+    }
+    if (delta.price) {
+      out.push({ field: "price", size: 0, text: "build " + signed("price", delta.price), note: true });
+    }
+    return out;
+  }
+
+  function setPreview(id) {
+    preview = id;
+    render();
+  }
+
+  function dropPreview() {
+    if (!preview) {
+      return;
+    }
+    preview = null;
+    render();
+  }
+
+  function fit(id) {
+    var item = mod.byId[id];
+    if (!item) {
+      return;
+    }
+    state.items[item.slot] = id;
+    preview = null;
+    persistAndRender();
+    setStatus("Fitted " + item.name + " on the " + item.slot + (item.price ? " for " + item.price + "." : "."));
+  }
+
+  function removePart(slot) {
+    delete state.items[slot];
+    preview = null;
+    persistAndRender();
+    setStatus("Removed the " + slot + " part. It is stock again.");
   }
 
   function exportConfig() {

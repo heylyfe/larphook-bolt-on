@@ -241,90 +241,90 @@ Format: `price` in game money, then only the fields the item changes.
 ### Muzzle
 
 - `muzzle.none`: the bare muzzle. No change. Price 0.
-- `muzzle.suppressor`: price 1200. damage -8, recoil -12, range -12, ads +6,
+- `muzzle.suppressor`: price 1400. damage -8, recoil -12, range -12, ads +6,
   noise -55, move -3.
-- `muzzle.oilcan`: price 250. damage -5, recoil -6, range -18, ads +3,
+- `muzzle.oilcan`: price 140. damage -5, recoil -6, range -18, ads +3,
   noise -45, move -1. Tag `junk`. A can on a hose. It works.
-- `muzzle.compensator`: price 700. recoil -18, spread +6, noise +8, ads +2,
+- `muzzle.compensator`: price 250. recoil -18, spread +6, noise +8, ads +2,
   move -1.
-- `muzzle.brake`: price 800. recoil -24, spread +5, noise +25, move -2.
-- `muzzle.flashhider`: price 300. spread -6, recoil -4, noise +5.
+- `muzzle.brake`: price 400. recoil -24, spread +5, noise +25, move -2.
+- `muzzle.flashhider`: price 30. spread -6, recoil -4, noise +5.
 
 ### Barrel
 
 - `barrel.none`: the stock barrel. No change. Price 0.
 - `barrel.long`: price 900. range +18, damage +6, ads +10, move -4, noise +8.
-- `barrel.short`: price 600. ads -12, move +5, range -14, spread +8, noise +5.
-- `barrel.heavy`: price 850. recoil -14, spread -8, ads +12, move -6.
-- `barrel.light`: price 700. move +8, ads -6, recoil +8, spread +4.
+- `barrel.short`: price 350. ads -12, move +5, range -14, spread +8, noise +5.
+- `barrel.heavy`: price 800. recoil -14, spread -8, ads +12, move -6.
+- `barrel.light`: price 600. move +8, ads -6, recoil +8, spread +4.
 
 ### Optic
 
 - `optic.irons`: the stock sights. zoom 1.0. Price 0.
-- `optic.reddot`: price 500. zoom 1.2, ads -8, spread -4, move -2.
-- `optic.holo`: price 750. zoom 1.4, ads -6, spread -5, move -2.
-- `optic.prism2x`: price 900. zoom 2.0, ads +4, spread -8, range +10.
-- `optic.scope4x`: price 1500. zoom 4.0, ads +14, spread -14, range +25.
-- `optic.scope8x`: price 2400. zoom 8.0, ads +28, spread -18, range +40,
+- `optic.reddot`: price 150. zoom 1.2, ads -8, spread -4, move -2.
+- `optic.holo`: price 300. zoom 1.4, ads -6, spread -5, move -2.
+- `optic.prism2x`: price 500. zoom 2.0, ads +4, spread -8, range +10.
+- `optic.scope4x`: price 700. zoom 4.0, ads +14, spread -14, range +25.
+- `optic.scope8x`: price 1100. zoom 8.0, ads +28, spread -18, range +40,
   move -4.
-- `optic.thermal`: price 6000. zoom 3.0, ads +18, range +20, spread -6, move -5.
+- `optic.thermal`: price 2200. zoom 3.0, ads +18, range +20, spread -6, move -5.
   Tag `heat`: enemies show as bright shapes.
-- `optic.nightvision`: price 3000. zoom 1.6, ads +6, move -3. Tag `dark`: the
+- `optic.nightvision`: price 1300. zoom 1.6, ads +6, move -3. Tag `dark`: the
   view gets brighter at night.
-- `optic.canted`: price 350. ads -6, spread -2, move -1. No zoom. A cheap fast
+- `optic.canted`: price 90. ads -6, spread -2, move -1. No zoom. A cheap fast
   sight.
 
 ### Underbarrel
 
 - `underbarrel.none`: nothing under the barrel. No change. Price 0.
-- `underbarrel.angled`: price 400. recoil -8, spread -4, ads -5, move -2.
-- `underbarrel.vertical`: price 450. recoil -14, spread -2, ads +4, move -2.
-- `underbarrel.bipod`: price 800. recoil -30, spread -10 and both `braced`
+- `underbarrel.angled`: price 250. recoil -8, spread -4, ads -5, move -2.
+- `underbarrel.vertical`: price 220. recoil -14, spread -2, ads +4, move -2.
+- `underbarrel.bipod`: price 400. recoil -30, spread -10 and both `braced`
   only; ads +10, move -8.
-- `underbarrel.laser`: price 600. spread -18 and `hip` only; move -1. Tag
+- `underbarrel.laser`: price 200. spread -18 and `hip` only; move -1. Tag
   `beam`: other people see the dot.
-- `underbarrel.flashlight`: price 250. move -2. Tag `light`: lights the area
+- `underbarrel.flashlight`: price 120. move -2. Tag `light`: lights the area
   in front of the gun. No stat change.
-- `underbarrel.sling`: price 200. ads -6, move +2, reload +5. Tag `swap`: the
+- `underbarrel.sling`: price 60. ads -6, move +2, reload +5. Tag `swap`: the
   next gun comes up faster.
 
 ### Magazine
 
 - `magazine.standard`: the stock magazine. No change. Price 0.
-- `magazine.extended`: price 500. capacity +50, reload +12, move -2.
-- `magazine.drum`: price 1400. capacity +150, reload +45, ads +12, move -10.
-- `magazine.quickdraw`: price 650. reload -25, capacity -15.
-- `magazine.taped`: price 150. capacity +100, reload +35, move -3. Tag `junk`.
+- `magazine.extended`: price 450. capacity +50, reload +12, move -2.
+- `magazine.drum`: price 1200. capacity +150, reload +45, ads +12, move -10.
+- `magazine.quickdraw`: price 300. reload -25, capacity -15.
+- `magazine.taped`: price 40. capacity +100, reload +35, move -3. Tag `junk`.
   Two magazines and tape.
 
 ### Stock
 
 - `stock.standard`: the stock stock. No change. Price 0.
-- `stock.heavy`: price 600. recoil -20, ads +14, move -8.
-- `stock.light`: price 550. ads -12, move +6, recoil +10.
-- `stock.folding`: price 400. ads -8, move +4, recoil +6. Tag `fold`: the gun
+- `stock.heavy`: price 550. recoil -20, ads +14, move -8.
+- `stock.light`: price 420. ads -12, move +6, recoil +10.
+- `stock.folding`: price 300. ads -8, move +4, recoil +6. Tag `fold`: the gun
   fits in a bag.
-- `stock.riser`: price 350. spread -8, range +8, ads +4.
+- `stock.riser`: price 260. spread -8, range +8, ads +4.
 
 ### Ammo
 
 - `ammo.standard`: price 0. No change. pen 1.
-- `ammo.ap`: price 400. damage -8, range +10. pen 2.
-- `ammo.hollow`: price 350. damage +14, range -10. pen 0.
-- `ammo.tracer`: price 150. spread -5, damage -2. Tag `trace`: your shots show
+- `ammo.ap`: price 250. damage -8, range +10. pen 2.
+- `ammo.hollow`: price 200. damage +14, range -10. pen 0.
+- `ammo.tracer`: price 100. spread -5, damage -2. Tag `trace`: your shots show
   where they go. pen 1.
-- `ammo.rubber`: price 200. damage -45, recoil -10, noise -10. pen 0. Tag
+- `ammo.rubber`: price 150. damage -45, recoil -10, noise -10. pen 0. Tag
   `stun`: the target goes down, not out.
-- `ammo.subsonic`: price 300. noise -25, range -15, damage -5. pen 1.
+- `ammo.subsonic`: price 200. noise -25, range -15, damage -5. pen 1.
 
 ### Charm and paint
 
 No stats. These exist so a player can make a gun theirs.
 
-- `charm.brass-olive`: price 150. A brass olive on a chain.
-- `charm.spent-case`: price 60. One fired case on a cord.
-- `paint.olive`: price 300. Dull green.
-- `paint.worn`: price 450. Edges rubbed bright.
+- `charm.brass-olive`: price 40. A brass olive on a chain.
+- `charm.spent-case`: price 25. One fired case on a cord.
+- `paint.olive`: price 150. Dull green.
+- `paint.worn`: price 200. Edges rubbed bright.
 
 ## Worked example
 
@@ -621,13 +621,68 @@ real gun. Nothing here is loaded by LarpHook.
 
 ### Loadout editor
 
-`tools/bolt-on-gui/bolt-on-editor.html` is one self-contained page. Open it in a
-browser. Each slot card shows a 200 px picture of the fitted part, or of the
-stock part when the slot is empty. The pictures are data URIs inside the file:
-47 JPEGs, 128 KiB in total, so the page still needs no server. Pick a family,
-then one part per slot. It shows every stat, the change
-for each part and the net line, refuses the two conflicts, and exports the same
-`config.toml` the mod reads.
+`tools/bolt-on-gui/bolt-on-3d.html` is the attachment screen. It shows a
+stand-in gun in the middle of the page with a plus sign on each of the nine
+mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
+turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
+mouse both work. The file is one page with the CSS, the scripts, the catalogue,
+the 47 part models and 47 small pictures inside, so it opens from `file://` with
+no server. It is 1,554,318 bytes.
+
+The gun is a stand-in: the repo still has no real gun meshes. The parts on it
+are the real `.glb` models from `assets/models/`, placed by a hand-written
+`.glb` parser and a WebGL 1 renderer in `viewer.js`. The gun drops its own
+barrel, stock and magazine when those parts are fitted, and the muzzle mount
+follows the fitted barrel.
+
+`tools/bolt-on-gui/bolt-on-editor.html` is the plain one-file version, for a
+browser without WebGL or when one file must stay small. It is 171,655 bytes and
+has no 3D view; every part still fits from the slot list.
+
+Both pages keep the stat sheet, the fit rules, the two conflicts, the storage of
+the last loadout and the export to `config.toml`.
+
+**Compare.** Hover or focus a part in the list and the sheet shows a new
+column, "if fitted": the value that part would give and the gain or the loss
+beside the current value. The part list also shows up to four changes per row.
+`BoltOnLogic.compare` computes those numbers by planning the loadout with the
+part fitted and subtracting the plan without it, so they cannot drift from the
+mod. The test `node test-logic.js` checks that for every fitting part on four
+loadouts: 149 cases.
+
+**Buying.** Every part is bought on its own. There are no bundles and no locks.
+Each row shows its own price, and the sheet shows the build price, which is the
+sum of the fitted parts. The prices come from the mod's own catalogue.
+
+### Prices
+
+The prices were cut for this version: a cheap part costs 25 to 150 and the
+strong ones hurt. Examples: flash hider 30, red dot 150, laser 200,
+compensator 250, short barrel 350, bipod 400, muzzle brake 400, extended
+magazine 450, long barrel 900, drum magazine 1,200, suppressor 1,400, 8x scope
+1,100, thermal scope 2,200. The shipped rifle build costs 3,900 (it was 4,400).
+`main.lua` holds the numbers; `catalogue.json` and this document copy them, and
+a test and `node verify.js` keep the copies equal.
+
+### Shot sounds
+
+`tools/make_sounds.py` makes four gunshot sounds with the standard library
+only, and it is deterministic: the same bytes on every run. Each file is 44.1
+kHz, mono, 16-bit PCM and under 200 KB, and its tail fades to zero.
+
+| File | Bytes | Use |
+|---|---|---|
+| `shot.plain.wav` | 54,728 | no muzzle or barrel part |
+| `shot.suppressed.wav` | 79,424 | `muzzle.suppressor` or `muzzle.oilcan` |
+| `shot.compensated.wav` | 48,554 | `muzzle.compensator` or `muzzle.brake` |
+| `shot.long-barrel.wav` | 68,840 | `barrel.long` |
+
+`assets/sounds/index.json` lists each sound and where it is used. **Nothing
+plays them yet.** LarpHook has no audio API with a real backend, so the mod
+cannot play a sound, and it does not pretend to. The test
+`every_sound_listed_exists_and_is_a_valid_wav` in `tests/sounds.rs` checks that
+each listed file exists, is a valid 44.1 kHz mono 16-bit WAV, matches its
+declared size and length, and that the folder holds no unlisted `.wav`.
 
 It is not an in-game menu. LarpHook has no render hook and no input hook, and
 `ui.overlay` is off, so a mod cannot draw or click inside the game. The editor is
@@ -667,6 +722,10 @@ fit rules. A drift fails the suite.
 | `hot_reload_puts_the_guns_back` | a reload reverts every applied gun before the new plan |
 | `the_doc_lists_every_test_in_this_suite` | the test count and every test name here match the test file |
 | `the_gui_catalogue_matches_the_mod` | the GUI's catalogue copy matches the mod: names, prices, effects, tags, flags and fit rules |
+
+`tests/sounds.rs` holds one more test,
+`every_sound_listed_exists_and_is_a_valid_wav`, which checks the four shot
+sounds and `assets/sounds/index.json`.
 
 Run: `cargo test --test bolt_on`, then
 `larphook-cli mods validate bolt-on` before copying the folder to

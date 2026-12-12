@@ -621,7 +621,7 @@ return string.format("%d %d %d %d %d %d %d %d %d %s %d %d",
     stats.price, stats.capacity)
 "#,
     );
-    assert_eq!(out, "93 60 92 91 117 28 79 45 1 1.2 4400 150");
+    assert_eq!(out, "93 60 92 91 117 28 79 45 1 1.2 3900 150");
 }
 
 #[test]
@@ -701,9 +701,9 @@ return "saved"
         damage 92  recoil 88  spread 96  range 88\n\
         aim 98  reload 100  noise 45  move 95\n\
         zoom 1.20  pen 1  capacity 100%\n\
-        price 1700\n\
-        muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1200\n\
-        optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 500\n\
+        price 1550\n\
+        muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1400\n\
+        optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 150\n\
         net vs stock: damage -8, recoil -12, spread -4, range -12, aim -2, noise -55, move -5, zoom +0.20";
     assert_eq!(sheet, expected);
 
@@ -850,13 +850,13 @@ fn config_loadout_shows_each_change() {
     assert_eq!(changes.len(), 3, "{logs:?}");
     assert!(
         changes[0]
-            .contains("change muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1200"),
+            .contains("change muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1400"),
         "{}",
         changes[0]
     );
     assert!(
         changes[1]
-            .contains("change optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 500"),
+            .contains("change optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 150"),
         "{}",
         changes[1]
     );
@@ -891,13 +891,13 @@ fn the_shipped_config_prints_a_plan() {
     let log = logs.join("\n");
     assert!(log.contains("config loadout rifle:"), "{log}");
     for part in [
-        "change muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1200",
+        "change muzzle.suppressor: damage -8, recoil -12, range -12, aim +6, noise -55, move -3, price 1400",
         "change barrel.long: damage +6, range +18, aim +10, noise +8, move -4, price 900",
-        "change optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 500",
-        "change underbarrel.angled: recoil -8, spread -4, aim -5, move -2, price 400",
-        "change magazine.extended: reload +12, capacity +50, move -2, price 500",
-        "change stock.heavy: recoil -20, aim +14, move -8, price 600",
-        "change ammo.subsonic: damage -5, range -15, noise -25, price 300",
+        "change optic.reddot: spread -4, aim -8, move -2, zoom +0.20, price 150",
+        "change underbarrel.angled: recoil -8, spread -4, aim -5, move -2, price 250",
+        "change magazine.extended: reload +12, capacity +50, move -2, price 450",
+        "change stock.heavy: recoil -20, aim +14, move -8, price 550",
+        "change ammo.subsonic: damage -5, range -15, noise -25, price 200",
         "net vs stock: damage -7, recoil -40, spread -8, range -9, aim +17, reload +12, noise -72, capacity +50, move -21, zoom +0.20",
         "damage 93",
         "recoil 60",
@@ -908,7 +908,7 @@ fn the_shipped_config_prints_a_plan() {
         "move 79",
         "capacity 150",
         "rounds 45",
-        "price 4400",
+        "price 3900",
     ] {
         assert!(log.contains(part), "{part} is missing from the log:\n{log}");
     }

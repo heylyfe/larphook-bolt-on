@@ -30,19 +30,20 @@ load.
 | `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
-| `tools/bolt-on-gui` | The loadout editor (one HTML file) |
+| `assets/sounds/` | Four shot sounds and `index.json`, made by `tools/make_sounds.py`. Nothing plays them yet |
+| `tools/bolt-on-gui` | The attachment screen: one 3D page and one plain page |
 | `tools/bolt-on-models` | The Blender builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
 
 ## Install
 
-1. Download `larp.bolt-on-1.1.1.larpmod` from the
-   [v1.1.1 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.1.1).
+1. Download `larp.bolt-on-1.2.0.larpmod` from the
+   [v1.2.0 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.0).
 2. Install LarpHook in LarpCity, so `Larp\mods\LarpHook.dll` exists.
 3. Install the package with the loader's CLI:
 
    ```text
-   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.1.0.larpmod
+   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.2.0.larpmod
    ```
 
    Without the CLI, unzip the file into
@@ -52,21 +53,58 @@ load.
    `model assets: 47 models, 1011172 bytes, 0 failed`.
 5. To remove it, delete the `larp.bolt-on` folder. It changes no save file.
 
-The package holds `main.lua`, `mod.toml`, `config.toml` and `assets/models/`.
-It has no editor. It needs a loader with `Larp.Assets` (loader commit
-`c1c8fae` or later).
+The package holds `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
+`assets/sounds/`. It has no editor. It needs a loader with `Larp.Assets`
+(loader commit `c1c8fae` or later).
 
 ## Build it yourself
 
-### The editor
+### The attachment screen
 
-1. Open `tools/bolt-on-gui/bolt-on-editor.html` in a browser. It is one file.
-2. Pick a family, then one part per slot.
-3. Press **Export config.toml** and put the file at
+1. Open `tools/bolt-on-gui/bolt-on-3d.html` in a browser. It is one file of
+   1,554,318 bytes and needs no server.
+2. The gun sits in the middle. Click the plus sign on a mount, pick a part and
+   the part appears on the gun. Drag to turn, scroll to zoom.
+3. Hover or focus a part to see its gain and loss beside the current values in
+   the sheet. A part is bought on its own: no bundles, nothing locked.
+4. Press **Export config.toml** and put the file at
    `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`.
 
+`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 171,655 bytes,
+with no 3D view. It fits every part from the slot list and keeps the same sheet,
+compare button and export.
+
 After a catalogue change, run `node tools/bolt-on-gui/embed.js`, then
-`node tools/bolt-on-gui/build.js`.
+`node tools/bolt-on-gui/build.js` and `node tools/bolt-on-gui/build-3d.js`.
+
+The part models are the real `.glb` files from `assets/models/`, drawn on a
+stand-in gun: the repo still has no real gun meshes.
+
+### The prices
+
+The prices are lower in 1.2.0. A cheap part costs 25 to 150 and the strong ones
+hurt a little: flash hider 30, red dot 150, laser 200, compensator 250, short
+barrel 350, bipod 400, brake 400, extended magazine 450, long barrel 900, drum
+1,200, suppressor 1,400, thermal scope 2,200. The shipped rifle build costs
+3,900. `main.lua` holds the numbers; the editor's `catalogue.json`, the docs
+and the tests copy them.
+
+### The shot sounds
+
+`assets/sounds/` holds four sounds made by `tools/make_sounds.py` (standard
+library only, same bytes every run): a plain shot, a suppressed shot, a
+compensated shot and a long-barrel shot. Each is 44.1 kHz mono 16-bit WAV under
+200 KB. `assets/sounds/index.json` says which part uses which sound.
+
+**Nothing plays them yet.** LarpHook has no audio API with a real backend, so
+the mod cannot play a sound and does not pretend to. The test
+`every_sound_listed_exists_and_is_a_valid_wav` checks every file.
+
+To make them again:
+
+```text
+py -3 tools/make_sounds.py
+```
 
 ### The models
 
@@ -92,7 +130,7 @@ meshes, so the fit is geometric only.
 
 1. Copy `main.lua`, `mod.toml`, `config.toml` and `assets/` into a folder named
    `bolt-on`.
-2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.1.0.larpmod`.
+2. Run `larphook-cli --root <Larp folder> mods pack <folder> --output larp.bolt-on-1.2.0.larpmod`.
 
 `mods pack` zips every file in the folder. Do not pack the repository root:
 it holds `target/` and `tools/`, and the archive is then too large.
@@ -103,7 +141,10 @@ it holds `target/` and `tools/`, and the archive is then too large.
 cargo test
 node tools/bolt-on-gui/verify.js
 node tools/bolt-on-gui/test-logic.js
+node tools/bolt-on-gui/test-viewer.js
 ```
 
 The tests need no game and no loader. One test compares the editor's catalogue
-with `main.lua`, so the two cannot drift.
+with `main.lua`, so the two cannot drift. `test-logic.js` also proves that the
+compare numbers equal the numbers after fitting the part (149 cases), and
+`test-viewer.js` parses all 47 `.glb` models.
