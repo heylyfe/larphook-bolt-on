@@ -42,3 +42,5 @@ jobs:
         run: node tools/bolt-on-gui/test-guide.js
       - name: Page from disk
         run: node tools/bolt-on-gui/test-load.js
+      - name: Finger and sizes
+        run: node tools/bolt-on-gui/test-touch.js
