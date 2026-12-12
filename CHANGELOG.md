@@ -3,6 +3,27 @@
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
 version here matches `mod.toml`.
 
+## Unreleased
+
+- The attachment screen draws a real stand-in rifle instead of boxes. Three
+  rifles: a short carbine, a standard rifle and a long marksman rifle. Each has
+  a stock, a pistol grip, a magazine well, a handguard with a top rail, a
+  barrel, a muzzle thread and a receiver with an ejection port. They are our own
+  models in `assets/models/guns/`, built by `tools/bolt-on-models/build_guns.py`
+  with no Blender and no game asset: 298,227 bytes for the three files and the
+  mount table, under the 400 KB budget.
+- `assets/models/guns/index.json` gives the mount offset and rotation for all
+  nine slots on each rifle. The screen places every fitted part on its mount,
+  and the muzzle mount follows a fitted barrel.
+- A small switch over the gun picks the rifle: carbine, rifle or marksman. The
+  parts re-seat when it changes, and the gun family picks a sensible rifle.
+- The screen is a dark studio now: a soft key light, a rim light, a gradient
+  background and a soft shadow under the gun. The sheet, the compare column, the
+  fit rules and the `config.toml` export are unchanged.
+- `test-viewer.js` checks the three rifles: the part count and the triangle
+  count stay in a band, each rifle has a body, barrel, stock and magazine
+  group, and every rifle reports a mount for all nine slots.
+
 ## 1.2.2
 
 - Reworked the shot sounds. Each shot is three layers added together: a short

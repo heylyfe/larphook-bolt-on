@@ -10,6 +10,7 @@
   }
 
   var THUMBS = readThumbs();
+  var GUNS = readGuns();
   var LOGIC = window.BoltOnLogic;
   if (!LOGIC) {
     document.body.textContent = "logic.js did not load.";
@@ -22,6 +23,16 @@
   var LOWER_IS_BETTER = LOGIC.LOWER_IS_BETTER;
   var STORE_KEY = "bolt-on-loadout-v1";
   var FAMILIES = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+  // The stand-in rifle shown for each gun family. The fit rules do not change:
+  // they still come from the family table in catalogue.json.
+  var RIFLE_BY_FAMILY = {
+    pistol: "carbine",
+    smg: "carbine",
+    rifle: "rifle",
+    lmg: "rifle",
+    sniper: "marksman",
+    shotgun: "marksman"
+  };
   var PAINT_TINT = {
     "paint.olive": [0.36, 0.4, 0.24],
     "paint.worn": [0.52, 0.5, 0.44]
@@ -61,6 +72,7 @@
     zoomIn: document.getElementById("zoom-in"),
     zoomOut: document.getElementById("zoom-out")
   };
+  var rifleButtons = document.querySelectorAll(".rifle");
 
   bind();
   initView();
@@ -96,6 +108,32 @@
     }
   }
 
+  /// The three rifles and their mount tables, written in by build-3d.js.
+  function readGuns() {
+    var node = document.getElementById("gun-data");
+    if (!node) {
+      return null;
+    }
+    try {
+      var data = JSON.parse(node.textContent || "{}");
+      if (!data || !data.index || !Array.isArray(data.index.rifles)) {
+        return null;
+      }
+      return data;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function rifleIds() {
+    if (!GUNS) {
+      return [];
+    }
+    return GUNS.index.rifles.map(function (entry) {
+      return entry.id;
+    });
+  }
+
   function readModels() {
     var node = document.getElementById("model-data");
     if (!node) {
@@ -109,7 +147,7 @@
   }
 
   function defaults() {
-    return { family: "rifle", stance: "aim", rounds: 30, items: {} };
+    return { family: "rifle", rifle: "rifle", stance: "aim", rounds: 30, items: {} };
   }
 
   function loadState() {
@@ -127,6 +165,11 @@
       var out = defaults();
       if (FAMILIES.indexOf(saved.family) !== -1) {
         out.family = saved.family;
+      }
+      if (rifleIds().indexOf(saved.rifle) !== -1) {
+        out.rifle = saved.rifle;
+      } else {
+        out.rifle = RIFLE_BY_FAMILY[out.family] || out.rifle;
       }
       if (LOGIC.STANCES.indexOf(saved.stance) !== -1) {
         out.stance = saved.stance;
@@ -161,8 +204,18 @@
     els.stance.value = state.stance;
     els.rounds.value = String(state.rounds || 30);
 
+    Array.prototype.forEach.call(rifleButtons, function (button) {
+      button.addEventListener("click", function () {
+        pickRifle(button.getAttribute("data-rifle"));
+      });
+    });
+    syncRifleButtons();
+
     els.family.addEventListener("change", function () {
       state.family = els.family.value;
+      if (RIFLE_BY_FAMILY[state.family]) {
+        state.rifle = RIFLE_BY_FAMILY[state.family];
+      }
       CATALOGUE.slots.forEach(function (slot) {
         if (state.items[slot] && !mod.fits(state.items[slot], state.family)) {
           delete state.items[slot];
@@ -224,6 +277,27 @@
     });
   }
 
+  /// The small switch over the gun: carbine, rifle, marksman.
+  function pickRifle(id) {
+    if (!id || id === state.rifle) {
+      return;
+    }
+    state.rifle = id;
+    persistAndRender();
+    var entry = GUNS ? GUNS.index.rifles.filter(function (rifle) {
+      return rifle.id === id;
+    })[0] : null;
+    setStatus("Showing the " + (entry ? entry.name.toLowerCase() : id) + ". The parts re-seat on it.");
+  }
+
+  function syncRifleButtons() {
+    Array.prototype.forEach.call(rifleButtons, function (button) {
+      var on = button.getAttribute("data-rifle") === state.rifle;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
   function zoomBy(steps) {
     if (!view.viewer) {
       return;
@@ -244,6 +318,9 @@
     try {
       view.viewer = window.BoltOnViewer.create(view.canvas, {
         models: models,
+        guns: GUNS ? GUNS.models : null,
+        gunIndex: GUNS ? GUNS.index : null,
+        rifle: state.rifle,
         parts: state.items,
         paint: state.items.paint || null,
         tintFor: function (id) {
@@ -346,9 +423,10 @@
     if (!view.viewer) {
       return;
     }
-    view.viewer.setFamily(state.family);
+    view.viewer.setRifle(state.rifle);
     view.viewer.setParts(state.items);
     view.viewer.setPaint(state.items.paint || null);
+    syncRifleButtons();
     placeMounts();
   }
 

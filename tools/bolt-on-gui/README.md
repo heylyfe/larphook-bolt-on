@@ -29,12 +29,12 @@ slot. **Copy summary** copies the same lines the mod logs.
 
 | File | What it is |
 |---|---|
-| `bolt-on-3d.html` | The attachment screen: the gun, the parts and a plus sign per mount. Built by `build-3d.js`, 1,554,318 bytes. |
-| `bolt-on-editor.html` | The plain one-file version, no 3D. Built by `build.js`, 171,655 bytes. |
+| `bolt-on-3d.html` | The attachment screen: the rifle, the parts and a plus sign per mount. Built by `build-3d.js`, 1,952,115 bytes. |
+| `bolt-on-editor.html` | The plain one-file version, no 3D. Built by `build.js`, 173,965 bytes. |
 | `bolt-on-3d.html` source | `index.html` plus `viewer.js` and the models; `build-3d.js` also writes the models in. |
-| `viewer.js` | Hand-written `.glb` parser and WebGL 1 renderer, with the stand-in gun and the mount points. |
-| `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts and the 47 models. |
-| `test-viewer.js` | Parses every model in `assets/models/` and checks each one. |
+| `viewer.js` | Hand-written `.glb` parser and WebGL 1 renderer: the dark studio, the shadow, the three rifles and the mount points. |
+| `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts, the 47 part models and the three rifles. |
+| `test-viewer.js` | Parses every part model and the three rifles, and checks each one and every mount. |
 | `build.js` | Inlines `style.css`, `logic.js`, `app.js` and `thumbs.json` into `bolt-on-editor.html`. |
 | `thumbs.json` | One 200 px JPEG per item as a data URI, made by `make_thumbs.py`. |
 | `make_thumbs.py` | Compresses `../bolt-on-models/out/thumbs/*.png` into `thumbs.json`. |
@@ -57,7 +57,7 @@ node build-3d.js      # rebuild bolt-on-3d.html with the models
 cargo test --test bolt_on the_gui_catalogue_matches_the_mod
 node verify.js        # 47 items, prices, effects, tags, conflicts, no network
 node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 149 cases
-node test-viewer.js   # 47 models, 14,888 triangles
+node test-viewer.js   # 47 models, 14,888 triangles; 3 rifles, 5,844 triangles, 291 KB
 ```
 
 `verify.js` reads `main.lua` at the repo root and compares every `add(...)` call
@@ -68,8 +68,9 @@ the network.
 ## Limits
 
 - Fit is a rule check, not a model check. The editor says a part fits when the
-  mod's family table says so. The gun in the 3D view is a stand-in: the repo has
-  no real gun meshes. Only the parts are the real `.glb` files.
+  mod's family table says so. The parts are the real `.glb` files. The three
+  rifles are our own stand-in models in `assets/models/guns/`, built by
+  `tools/bolt-on-models/build_guns.py`; the repo still has no real gun meshes.
 - Every part is bought on its own. There are no bundles and no locks.
 - The editor plans aim stance by default. The stance selector shows what the
   mod's planner would do for hip and braced; the mod's `config.toml` path always
