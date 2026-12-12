@@ -43,18 +43,18 @@ const expected = {
   ads: 117,
   reload: 112,
   noise: 28,
-  capacity: 150,
+  capacity: 160,
   move: 79,
   zoom: 1.2,
   pen: 1,
-  rounds: 45,
-  price: 3900
+  rounds: 48,
+  price: 3830
 };
 assert.deepStrictEqual(stats, expected);
 
 assert.strictEqual(
   mod.netLine(stats),
-  "net vs stock: damage -7, recoil -40, spread -8, range -9, aim +17, reload +12, noise -72, capacity +50, move -21, zoom +0.20"
+  "net vs stock: damage -7, recoil -40, spread -8, range -9, aim +17, reload +12, noise -72, capacity +60, move -21, zoom +0.20"
 );
 
 assert.deepStrictEqual(
@@ -168,3 +168,61 @@ for (const base of bases) {
   }
 }
 console.log("compare matches the fitted plan: " + compared + " cases");
+
+// ---- Each new part against one neighbour in its slot. The swap must move the
+// stats by exactly the difference of the two sheets, and the price by the
+// difference of the two prices.
+const swaps = {
+  "barrel.match": "barrel.heavy",
+  "optic.micro": "optic.reddot",
+  "magazine.belt": "magazine.extended",
+  "stock.skeleton": "stock.heavy",
+  "charm.paracord": "charm.spent-case",
+  "charm.dogtag": "charm.brass-olive",
+  "charm.medal": "charm.brass-olive",
+  "charm.shell": "charm.spent-case",
+  "paint.ranger": "paint.worn",
+  "paint.desert": "paint.worn",
+  "paint.night": "paint.olive",
+  "paint.rust": "paint.olive"
+};
+
+let swapsChecked = 0;
+for (const id of Object.keys(swaps)) {
+  const other = swaps[id];
+  const item = mod.byId[id];
+  const old = mod.byId[other];
+  assert.ok(item, "the catalogue has no " + id);
+  assert.ok(old, "the catalogue has no " + other);
+  assert.strictEqual(item.slot, old.slot, id + " and " + other + " share a slot");
+
+  const base = {
+    family: "rifle",
+    stance: "aim",
+    rounds: 20,
+    items: { [item.slot]: other }
+  };
+  const result = mod.compare(base, id);
+  assert.ok(result, id + " must compare against " + other);
+  assert.strictEqual(
+    result.delta.price,
+    item.price - old.price,
+    "the price change for " + id + " against " + other
+  );
+
+  for (const field of ["damage", "rate", "recoil", "spread", "range", "ads", "reload", "noise", "capacity", "move"]) {
+    const want = (item.effect[field] || 0) - (old.effect[field] || 0);
+    assert.strictEqual(
+      result.delta[field] || 0,
+      want,
+      field + " change for " + id + " against " + other
+    );
+  }
+  if ("zoom" in item.effect || "zoom" in old.effect) {
+    const from = "zoom" in old.effect ? old.effect.zoom : 1;
+    const to = "zoom" in item.effect ? item.effect.zoom : from;
+    assert.strictEqual(result.delta.zoom || 0, to - from, "zoom change for " + id);
+  }
+  swapsChecked += 1;
+}
+console.log("new parts: " + swapsChecked + " swaps against a neighbour in the slot");

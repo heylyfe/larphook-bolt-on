@@ -108,6 +108,8 @@ add("barrel", "heavy", "Heavy barrel", 800,
     { recoil = -14, spread = -8, ads = 12, move = -6 })
 add("barrel", "light", "Light barrel", 600,
     { move = 8, ads = -6, recoil = 8, spread = 4 })
+add("barrel", "match", "Match barrel", 850,
+    { spread = -10, range = 8, ads = 4, move = -2 })
 
 -- ---- Optic
 add("optic", "irons", "Iron sights", 0, { zoom = 1.0 }, { default = true })
@@ -122,12 +124,15 @@ add("optic", "scope4x", "4x scope", 700,
 add("optic", "scope8x", "8x scope", 1100,
     { zoom = 8.0, ads = 28, spread = -18, range = 40, move = -4 })
 add("optic", "thermal", "Thermal scope", 2200,
-    { zoom = 3.0, ads = 18, range = 20, spread = -6, move = -5 },
+    { zoom = 3.0, ads = 16, range = 30, spread = -10, move = -4 },
     { tags = { "heat" } })
 add("optic", "nightvision", "Night vision", 1300,
-    { zoom = 1.6, ads = 6, move = -3 }, { tags = { "dark" } })
+    { zoom = 1.6, ads = 4, move = -2, spread = -2, range = 8 },
+    { tags = { "dark" } })
 add("optic", "canted", "Canted sight", 90,
     { ads = -6, spread = -2, move = -1 })
+add("optic", "micro", "Micro red dot", 110,
+    { zoom = 1.1, ads = -7, spread = -1, move = -1 })
 
 -- ---- Underbarrel
 add("underbarrel", "none", "Nothing", 0, nil, { default = true })
@@ -148,14 +153,16 @@ add("underbarrel", "sling", "Sling", 60,
 
 -- ---- Magazine
 add("magazine", "standard", "Standard magazine", 0, nil, { default = true })
-add("magazine", "extended", "Extended magazine", 450,
-    { capacity = 50, reload = 12, move = -2 })
+add("magazine", "extended", "Extended magazine", 380,
+    { capacity = 60, reload = 12, move = -2 })
 add("magazine", "drum", "Drum magazine", 1200,
     { capacity = 150, reload = 45, ads = 12, move = -10 })
 add("magazine", "quickdraw", "Quick-draw magazine", 300,
     { reload = -25, capacity = -15 })
 add("magazine", "taped", "Taped pair", 40,
-    { capacity = 100, reload = 35, move = -3 }, { tags = { "junk" } })
+    { capacity = 100, reload = 40, move = -4 }, { tags = { "junk" } })
+add("magazine", "belt", "Belt box", 700,
+    { capacity = 100, reload = 20, ads = 3, move = -5 })
 
 -- ---- Stock
 add("stock", "standard", "Stock stock", 0, nil, { default = true })
@@ -167,6 +174,8 @@ add("stock", "folding", "Folding stock", 300,
     { ads = -8, move = 4, recoil = 6 }, { tags = { "fold" } })
 add("stock", "riser", "Cheek riser", 260,
     { spread = -8, range = 8, ads = 4 })
+add("stock", "skeleton", "Skeleton stock", 480,
+    { move = 7, ads = -6, recoil = 4 })
 
 -- ---- Ammo
 add("ammo", "standard", "Standard ammo", 0, { pen = 1 }, { default = true })
@@ -185,8 +194,16 @@ add("ammo", "subsonic", "Subsonic ammo", 200,
 -- ---- Charm and paint
 add("charm", "brass-olive", "Brass olive", 40, nil, { cosmetic = true })
 add("charm", "spent-case", "Spent case", 25, nil, { cosmetic = true })
+add("charm", "paracord", "Paracord wrap", 30, nil, { cosmetic = true })
+add("charm", "dogtag", "Dog tag", 60, nil, { cosmetic = true })
+add("charm", "medal", "Lucky medal", 90, nil, { cosmetic = true })
+add("charm", "shell", "Spare shell", 20, nil, { cosmetic = true })
 add("paint", "olive", "Olive paint", 150, nil, { cosmetic = true })
 add("paint", "worn", "Worn paint", 200, nil, { cosmetic = true })
+add("paint", "ranger", "Ranger green", 100, nil, { cosmetic = true })
+add("paint", "desert", "Desert tan", 250, nil, { cosmetic = true })
+add("paint", "night", "Night blue", 300, nil, { cosmetic = true })
+add("paint", "rust", "Rust patch", 180, nil, { cosmetic = true })
 
 -- ---- Lookup
 

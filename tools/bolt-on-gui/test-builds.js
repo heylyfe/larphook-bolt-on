@@ -236,7 +236,7 @@ assert.ok(!mod.configText(plainState).includes("[finishes]"), "no finishes, no t
 // ---- The one-line summary.
 
 assert.strictEqual(builds.summary(quiet, ctx), "Rifle · 4 parts · 3,000");
-assert.strictEqual(builds.summary(loud, ctx), "Smg · 3 parts · 890");
+assert.strictEqual(builds.summary(loud, ctx), "Smg · 3 parts · 820");
 assert.strictEqual(
   builds.summary({ family: "pistol", items: {} }, ctx),
   "Pistol · 0 parts · 0"

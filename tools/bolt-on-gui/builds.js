@@ -185,6 +185,22 @@
     return { ok: true, builds: out };
   }
 
+  /// Check a whole list, as the page does for the starter builds.
+  function checkList(list, ctx) {
+    if (!Array.isArray(list) || !list.length) {
+      return fail("there are no builds to check");
+    }
+    var out = [];
+    for (var i = 0; i < list.length; i += 1) {
+      var checked = checkBuild(list[i], ctx);
+      if (!checked.ok) {
+        return fail("build " + (i + 1) + ": " + checked.error);
+      }
+      out.push(checked.build);
+    }
+    return { ok: true, builds: out };
+  }
+
   /// One line for the list: the gun, how many parts, and the build price.
   function summary(build, ctx) {
     var count = 0;
@@ -328,6 +344,7 @@
     plain: plain,
     serialize: serialize,
     parseList: parseList,
+    checkList: checkList,
     summary: summary,
     newId: newId,
     makeStore: makeStore,

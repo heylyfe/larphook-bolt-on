@@ -31,7 +31,11 @@ const sheet = fs.readFileSync(SHEET);
 
 // ---- One rectangle per part, inside the sheet, and no two the same.
 
-assert.strictEqual(index.icons.length, 47, "the sheet has a cell for all 47 parts");
+assert.strictEqual(
+  index.icons.length,
+  catalogue.items.length,
+  "the sheet has a cell for every part"
+);
 assert.ok(
   index.columns * index.rows >= index.icons.length,
   "the grid holds every part"
@@ -69,7 +73,11 @@ for (const item of catalogue.items) {
   assert.ok(!placed.has(key), "two parts share one rectangle: " + item.id);
   placed.add(key);
 }
-assert.strictEqual(placed.size, 47, "47 parts draw 47 different pictures");
+assert.strictEqual(
+  placed.size,
+  catalogue.items.length,
+  "every part draws its own picture"
+);
 
 // ---- The sheet is small enough, and a rebuild gives the same bytes.
 
@@ -146,7 +154,11 @@ for (const page of ["bolt-on-editor.html", "bolt-on-3d.html"]) {
     data.sheet === "data:image/png;base64," + sheet.toString("base64"),
     page + " carries a stale sheet; run node build.js"
   );
-  assert.strictEqual(Object.keys(data.icons).length, 47, page + " has 47 pictures");
+  assert.strictEqual(
+    Object.keys(data.icons).length,
+    catalogue.items.length,
+    page + " has a picture for every part"
+  );
   for (const item of catalogue.items) {
     assert.ok(data.icons[item.id], page + " cannot draw " + item.id);
   }
@@ -156,7 +168,7 @@ for (const page of ["bolt-on-editor.html", "bolt-on-3d.html"]) {
 assert.strictEqual(icons.load().bytes, sheet.length);
 
 console.log(
-  `icons: 47 parts, one ${sheet.length} byte sheet, ${index.columns}x${index.rows} cells of ${index.cell}px`
+  `icons: ${catalogue.items.length} parts, one ${sheet.length} byte sheet, ${index.columns}x${index.rows} cells of ${index.cell}px`
 );
 console.log(
   `icons: every cell holds a lit part (thinnest ${Math.round(

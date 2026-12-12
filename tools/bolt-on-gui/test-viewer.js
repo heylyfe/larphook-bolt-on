@@ -22,7 +22,14 @@ const files = fs
   .filter((name) => name.endsWith(".glb"))
   .sort();
 
-assert.ok(files.length === 47, `expected 47 models, found ${files.length}`);
+const modelIndex = JSON.parse(
+  fs.readFileSync(path.join(modelsDir, "index.json"), "utf8")
+);
+assert.ok(
+  files.length === modelIndex.models.length,
+  `expected ${modelIndex.models.length} models, found ${files.length}`
+);
+assert.ok(files.length >= 50, `the mod should ship a full set of parts, found ${files.length}`);
 
 function checkVertexData(mesh, id) {
   const vertices = mesh.positions.length / 3;

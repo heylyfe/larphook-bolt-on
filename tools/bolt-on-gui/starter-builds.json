@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "builds": [
+    {
+      "id": "starter-bargain",
+      "name": "Bargain rifle",
+      "family": "rifle",
+      "rifle": "rifle",
+      "stance": "aim",
+      "rounds": 30,
+      "items": {
+        "muzzle": "muzzle.flashhider",
+        "barrel": "barrel.short",
+        "optic": "optic.canted",
+        "underbarrel": "underbarrel.sling",
+        "magazine": "magazine.extended",
+        "stock": "stock.folding",
+        "ammo": "ammo.tracer",
+        "charm": "charm.shell",
+        "paint": "paint.ranger"
+      },
+      "finishes": {}
+    },
+    {
+      "id": "starter-quiet",
+      "name": "Quiet rifle",
+      "family": "rifle",
+      "rifle": "rifle",
+      "stance": "hip",
+      "rounds": 30,
+      "items": {
+        "muzzle": "muzzle.suppressor",
+        "barrel": "barrel.match",
+        "optic": "optic.micro",
+        "underbarrel": "underbarrel.angled",
+        "magazine": "magazine.quickdraw",
+        "stock": "stock.light",
+        "ammo": "ammo.subsonic",
+        "charm": "charm.paracord",
+        "paint": "paint.worn"
+      },
+      "finishes": {}
+    },
+    {
+      "id": "starter-long",
+      "name": "Long-range rifle",
+      "family": "sniper",
+      "rifle": "marksman",
+      "stance": "braced",
+      "rounds": 10,
+      "items": {
+        "muzzle": "muzzle.flashhider",
+        "barrel": "barrel.long",
+        "optic": "optic.scope8x",
+        "underbarrel": "underbarrel.bipod",
+        "magazine": "magazine.extended",
+        "stock": "stock.heavy",
+        "ammo": "ammo.ap",
+        "charm": "charm.dogtag",
+        "paint": "paint.desert"
+      },
+      "finishes": {}
+    }
+  ]
+}

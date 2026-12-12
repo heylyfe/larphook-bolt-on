@@ -10,6 +10,7 @@
   }
 
   var ICONS = readIcons();
+  var STARTERS = [];
   var GUNS = readGuns();
   var FINISHES = window.BoltOnFinishes || null;
   var BUILDS = window.BoltOnBuilds || null;
@@ -83,6 +84,7 @@
     partCardIcon: document.getElementById("part-card-icon"),
     partCardName: document.getElementById("part-card-name"),
     partCardLine: document.getElementById("part-card-line"),
+    partCardDesc: document.getElementById("part-card-desc"),
     finishAll: document.getElementById("finish-all"),
     finishAllPick: document.getElementById("finish-all-pick"),
     finishReset: document.getElementById("finish-reset"),
@@ -96,6 +98,10 @@
     buildRead: document.getElementById("build-read")
   };
   var rifleButtons = document.querySelectorAll(".rifle");
+
+  // The starters are checked against the catalogue, which needs every table
+  // above to be in place already.
+  STARTERS = readStarters();
 
   bind();
   initView();
@@ -117,6 +123,23 @@
       return data;
     } catch (error) {
       return null;
+    }
+  }
+
+  /// The starter builds, written into the page by build.js and build-3d.js.
+  /// Each one is checked against the catalogue before it can be shown, so a
+  /// starter that names a part that is gone does not reach the list.
+  function readStarters() {
+    var node = document.getElementById("starter-builds");
+    if (!node || !BUILDS) {
+      return [];
+    }
+    try {
+      var data = JSON.parse(node.textContent || "{}");
+      var checked = BUILDS.checkList(data.builds, buildContext());
+      return checked.ok ? checked.builds : [];
+    } catch (error) {
+      return [];
     }
   }
 
@@ -506,6 +529,9 @@
     els.partCardName.textContent = item.name;
     els.partCardLine.textContent =
       (item.price ? "Buy " + item.price : "Free") + " · " + item.slot;
+    if (els.partCardDesc) {
+      els.partCardDesc.textContent = item.desc || "";
+    }
     iconStyle(els.partCardIcon, item.id, 48);
   }
 
@@ -876,6 +902,15 @@
     cost.textContent = price ? "Buy " + price : "Free";
     main.appendChild(cost);
 
+    // One line under the name, so the row says what the part is for.
+    var detail = mod.byId[id] ? mod.byId[id].desc : "";
+    if (detail) {
+      var note = document.createElement("span");
+      note.className = "pick-desc";
+      note.textContent = detail;
+      main.appendChild(note);
+    }
+
     var delta = document.createElement("span");
     delta.className = "pick-delta";
     changes.slice(0, 4).forEach(function (entry) {
@@ -1207,6 +1242,28 @@
     if (!build) {
       return;
     }
+    applyBuild(build);
+    setBuildStatus('Loaded "' + build.name + '".');
+  }
+
+  /// A starter build goes into the editor as a copy: the starter itself stays
+  /// as it shipped, and Save build keeps whatever you change.
+  function copyStarter(id) {
+    var build = STARTERS.filter(function (entry) {
+      return entry.id === id;
+    })[0];
+    if (!build) {
+      return;
+    }
+    applyBuild(build);
+    if (els.buildName) {
+      els.buildName.value = build.name + " copy";
+      els.buildName.focus();
+    }
+    setBuildStatus('\u201c' + build.name + '\u201d is in the editor. Give it a name and press Save build to keep it.');
+  }
+
+  function applyBuild(build) {
     state.family = build.family;
     state.rifle = build.rifle || RIFLE_BY_FAMILY[build.family] || state.rifle;
     state.stance = build.stance;
@@ -1218,7 +1275,6 @@
     els.stance.value = state.stance;
     els.rounds.value = String(state.rounds || 30);
     persistAndRender();
-    setBuildStatus('Loaded "' + build.name + '".');
   }
 
   function renameBuild(id, name) {
@@ -1323,9 +1379,53 @@
     var list = store ? store.list() : [];
     els.buildList.textContent = "";
     if (els.buildCount) {
-      els.buildCount.textContent = list.length + " saved";
+      var counts = [];
+      if (STARTERS.length) {
+        counts.push(STARTERS.length + (STARTERS.length === 1 ? " starter" : " starters"));
+      }
+      counts.push(list.length + " saved");
+      els.buildCount.textContent = counts.join(" \u00b7 ");
     }
+
+    // The starters always come first. They are read-only: no name box, no
+    // Delete, and Copy puts a copy in the editor.
+    STARTERS.forEach(function (build) {
+      var row = document.createElement("li");
+      row.className = "build-row starter";
+      row.setAttribute("data-starter", build.id);
+
+      var tag = document.createElement("span");
+      tag.className = "build-tag";
+      tag.textContent = "Starter";
+
+      var name = document.createElement("span");
+      name.className = "build-name";
+      name.textContent = build.name;
+
+      var line = document.createElement("span");
+      line.className = "build-line";
+      line.textContent = BUILDS.summary(build, buildContext());
+
+      var copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "small";
+      copy.setAttribute("data-copy", build.id);
+      copy.textContent = "Copy";
+      copy.addEventListener("click", function () {
+        copyStarter(build.id);
+      });
+
+      row.appendChild(tag);
+      row.appendChild(name);
+      row.appendChild(line);
+      row.appendChild(copy);
+      els.buildList.appendChild(row);
+    });
+
     if (!list.length) {
+      if (STARTERS.length) {
+        return;
+      }
       var empty = document.createElement("li");
       empty.className = "build-empty";
       empty.textContent =

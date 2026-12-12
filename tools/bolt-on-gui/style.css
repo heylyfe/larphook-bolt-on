@@ -369,6 +369,20 @@ td.compare .change { font-size: 12px; }
 .build-row button[data-load] { grid-column: 2; }
 .build-row button[data-delete] { grid-column: 3; }
 .build-empty { color: var(--muted); font-size: 13px; padding: 6px 2px; }
+
+/* A starter build: read-only, so no name box and no Delete. */
+.build-row.starter {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px;
+  border-style: dashed;
+}
+.build-row.starter .build-name { flex: 0 1 auto; width: auto; padding: 3px 0; border: 0; }
+.build-row.starter .build-line { flex: 1 1 100%; padding: 0; }
+.build-row.starter button { margin-left: auto; }
+.build-tag {
+  font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent-2); border: 1px solid var(--line); border-radius: 999px;
+  padding: 2px 7px;
+}
 .builds .export-box { margin-top: 12px; }
 
 /* ---- Part pictures, one sheet for every part. */
@@ -390,17 +404,18 @@ td.compare .change { font-size: 12px; }
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
 }
-.pick-icon { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+.pick-icon { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
 .pick-name { grid-column: 2; grid-row: 1; }
 .pick-price { grid-column: 3; grid-row: 1; }
-.pick-delta { grid-column: 2 / 4; grid-row: 2; }
+.pick-desc { grid-column: 2 / 4; grid-row: 2; font-size: 12px; color: var(--muted); }
+.pick-delta { grid-column: 2 / 4; grid-row: 3; }
 
 .part-card {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 5px 8px 5px 6px;
-  max-width: 260px;
+  max-width: 300px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel-2);
@@ -408,6 +423,7 @@ td.compare .change { font-size: 12px; }
 .part-card-text { min-width: 0; }
 .part-card-name { margin: 0; font-weight: 650; font-size: 14px; }
 .part-card-line { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.part-card-desc { margin: 3px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
 
 /* ---- The parts panel: controls first, the slide-over comes at 1200 and under. */
 

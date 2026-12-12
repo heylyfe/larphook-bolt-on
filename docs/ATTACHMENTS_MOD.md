@@ -613,7 +613,7 @@ Blender 5.3, headless:
 "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/build_models.py
 ```
 
-- `out/glb/` holds 47 `.glb` files, one per item id.
+- `out/glb/` holds 59 `.glb` files, one per item id.
 - `out/renders/` holds 54 PNGs: one sheet per slot, one shot per family, and one
   shot per part on a proxy gun.
 - `out/bolt-on.blend` is the library scene. `out/manifest.json` lists counts and
@@ -640,8 +640,8 @@ stand-in rifle in the middle of the page with a plus sign on each of the nine
 mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
 turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
 mouse both work. The file is one page with the CSS, the scripts, the catalogue,
-the 47 part models, the three rifles and 47 small pictures inside, so it opens
-from `file://` with no server. It is 1,982,314 bytes.
+the 59 part models, the three rifles and the picture sheet inside, so it opens
+from `file://` with no server. It is 1,989,666 bytes.
 
 The rifle is a stand-in: the repo still has no real gun meshes. The three rifles
 are our own models in `assets/models/guns/`, built by
@@ -660,7 +660,7 @@ muzzle mount follows the fitted barrel. The view is a dark studio: a soft key
 light, a rim light, a gradient background and a soft shadow under the gun.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain one-file version, for a
-browser without WebGL or when one file must stay small. It is 201,080 bytes and
+browser without WebGL or when one file must stay small. It is 208,432 bytes and
 has no 3D view; every part still fits from the slot list.
 
 Both pages keep the stat sheet, the fit rules, the two conflicts, the storage of
@@ -683,6 +683,21 @@ fragment shader, so there is no image file. A finish applies to one part, and
 a look only: it changes no stat, no price and no fit rule. The export carries a
 `[finishes]` table so a build reads back the same; the mod ignores that table.
 
+**Pictures.** The part list was text only. Each of the 59 parts now has a small
+picture beside its name in the list, and the part you pick shows its picture in
+the left panel with its name, price and slot. The pictures are drawn in code at
+build time from the part models themselves.
+`tools/bolt-on-models/build_icons.js` reads every `.glb` with the same parser the
+page uses, fits it to its own outline, renders it in a plain three-quarter view
+(96 px a side, 3× oversampled and box-filtered) and writes all 59 into one sheet
+with a small PNG writer of its own: `assets/models/icons/parts.png`, 81,522
+bytes, with `assets/models/icons/index.json` giving each part its rectangle. The
+icons have straight alpha and no background, so the dark page and the dark plate
+under each picture show through. The bytes are the same on every run. The page
+carries the sheet once, as one data URI in `#icon-data`, and each picture is a
+CSS `background-position` into it, so the whole set costs one copy of 80 KB
+instead of 59 separate images.
+
 **Compare.** Hover or focus a part in the list and the sheet shows a new
 column, "if fitted": the value that part would give and the gain or the loss
 beside the current value. The part list also shows up to four changes per row.
@@ -694,6 +709,15 @@ loadouts: 149 cases.
 **Buying.** Every part is bought on its own. There are no bundles and no locks.
 Each row shows its own price, and the sheet shows the build price, which is the
 sum of the fitted parts. The prices come from the mod's own catalogue.
+
+**Tablet and small windows.** Above 1200 pixels wide the screen is the desktop
+one. At 1200 pixels and below the parts move into a slide-over sheet: a
+**Parts** button opens it, the gun dims behind it, and a tap anywhere outside
+closes it, so nothing needs a hover. The slot tabs wrap to two rows and the
+saved builds and finish controls stack, and every button is at least 40 pixels
+tall for a finger. The gun stays centred and the page does not scroll sideways
+at 1024 or 768 pixels wide. Both pages share the same CSS, so the plain version
+behaves the same way.
 
 ### Prices
 
@@ -760,7 +784,7 @@ fit rules. A drift fails the suite.
 | Test | Checks |
 |---|---|
 | `catalogue_loads` | ids unique, slots known, families valid, one log line |
-| `the_shipped_models_are_read_at_start` | one summary line: 47 models, total bytes, no failures |
+| `the_shipped_models_are_read_at_start` | one summary line: 59 models, total bytes, no failures |
 | `every_catalogue_item_has_a_model_and_the_index_matches` | every item has a `.glb` and the index lists each id once |
 | `a_broken_index_logs_one_line_and_loads_no_models` | a cut-off index logs one line and the mod still starts |
 | `an_empty_index_logs_one_line_and_loads_no_models` | an empty index logs one line and the mod still starts |
@@ -792,7 +816,7 @@ fit rules. A drift fails the suite.
 | `repeated_shots_cycle_through_the_variants` | four shots use the three variants of the case in turn, then wrap, and the volume stays |
 | `a_missing_prompt_permission_registers_nothing` | a refused permission or capability means no prompt, no error, and the mod still starts |
 | `a_missing_audio_permission_means_no_request_and_no_error` | a refused permission or capability means no request and no error |
-| `every_part_agrees_with_the_editor_and_the_models` | all 47 items against the editor catalogue and the model index, 54 fit pairs both ways, both conflicts, and all 47 parts on the shipped rifle: 1,639 comparisons |
+| `every_part_agrees_with_the_editor_and_the_models` | all 59 items against the editor catalogue and the model index, 54 fit pairs both ways, both conflicts, and all 59 parts on the shipped rifle: 2,040 comparisons |
 
 `tests/sounds.rs` holds one more test,
 `every_sound_listed_exists_and_is_a_valid_wav`, which checks the twelve shot

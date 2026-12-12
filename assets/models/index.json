@@ -46,6 +46,10 @@
       "file": "barrel.light.glb"
     },
     {
+      "id": "barrel.match",
+      "file": "barrel.match.glb"
+    },
+    {
       "id": "optic.irons",
       "file": "optic.irons.glb"
     },
@@ -80,6 +84,10 @@
     {
       "id": "optic.canted",
       "file": "optic.canted.glb"
+    },
+    {
+      "id": "optic.micro",
+      "file": "optic.micro.glb"
     },
     {
       "id": "underbarrel.none",
@@ -130,6 +138,10 @@
       "file": "magazine.taped.glb"
     },
     {
+      "id": "magazine.belt",
+      "file": "magazine.belt.glb"
+    },
+    {
       "id": "stock.standard",
       "file": "stock.standard.glb"
     },
@@ -148,6 +160,10 @@
     {
       "id": "stock.riser",
       "file": "stock.riser.glb"
+    },
+    {
+      "id": "stock.skeleton",
+      "file": "stock.skeleton.glb"
     },
     {
       "id": "ammo.standard",
@@ -182,12 +198,44 @@
       "file": "charm.spent-case.glb"
     },
     {
+      "id": "charm.paracord",
+      "file": "charm.paracord.glb"
+    },
+    {
+      "id": "charm.dogtag",
+      "file": "charm.dogtag.glb"
+    },
+    {
+      "id": "charm.medal",
+      "file": "charm.medal.glb"
+    },
+    {
+      "id": "charm.shell",
+      "file": "charm.shell.glb"
+    },
+    {
       "id": "paint.olive",
       "file": "paint.olive.glb"
     },
     {
       "id": "paint.worn",
       "file": "paint.worn.glb"
+    },
+    {
+      "id": "paint.ranger",
+      "file": "paint.ranger.glb"
+    },
+    {
+      "id": "paint.desert",
+      "file": "paint.desert.glb"
+    },
+    {
+      "id": "paint.night",
+      "file": "paint.night.glb"
+    },
+    {
+      "id": "paint.rust",
+      "file": "paint.rust.glb"
     }
   ]
 }

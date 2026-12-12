@@ -26,11 +26,25 @@ const html = fs.readFileSync(indexPath, "utf8");
 const app = fs.readFileSync(appPath, "utf8");
 
 const langs = parseLuaAdds(source);
-if (langs.length !== 47) {
-  problems.push(`main.lua has ${langs.length} add() calls, expected 47`);
+const expected = catalogue.items.length;
+if (langs.length !== expected) {
+  problems.push(`main.lua has ${langs.length} add() calls, expected ${expected}`);
 }
-if (catalogue.items.length !== 47) {
-  problems.push(`catalogue.json has ${catalogue.items.length} items, expected 47`);
+for (const item of catalogue.items) {
+  if (!item.desc || !String(item.desc).trim()) {
+    problems.push(`item has no description: ${item.id}`);
+  }
+}
+
+// Every mount keeps at least six parts to choose from.
+const perSlot = new Map(catalogue.slots.map((slot) => [slot, 0]));
+for (const item of catalogue.items) {
+  perSlot.set(item.slot, (perSlot.get(item.slot) || 0) + 1);
+}
+for (const [slot, count] of perSlot) {
+  if (count < 6) {
+    problems.push(`${slot} has only ${count} parts, expected at least 6`);
+  }
 }
 
 const byId = new Map(catalogue.items.map((item) => [item.id, item]));
@@ -101,6 +115,12 @@ if (!fs.existsSync(iconIndexPath) || !fs.existsSync(sheetPath)) {
   }
   if (!html.includes('id="icon-data"')) {
     problems.push("index.html has no icon-data block");
+  }
+  if (!html.includes('id="starter-builds"')) {
+    problems.push("index.html has no starter-builds block");
+  }
+  if (!html.includes('id="part-card-desc"')) {
+    problems.push("index.html has no description line on the part card");
   }
   if (fs.existsSync(builtPath)) {
     const built = fs.readFileSync(builtPath, "utf8");

@@ -31,6 +31,11 @@ const icons = require("./icons.js");
 html = icons.inject(html);
 const sheetBytes = icons.load().bytes;
 
+// The starter builds that ship with the page.
+const starters = require("./starters.js");
+html = starters.inject(html);
+const starterCount = starters.load().builds.length;
+
 const leftovers = html.match(/(?:src|href)="[^"#]+\.(?:js|css)"/g);
 if (leftovers) {
   throw new Error(`still links to files: ${leftovers.join(", ")}`);
@@ -39,5 +44,6 @@ if (leftovers) {
 const out = path.join(here, "bolt-on-editor.html");
 fs.writeFileSync(out, html);
 console.log(
-  `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${sheetBytes} bytes of pictures)`,
+  `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${sheetBytes} bytes of pictures, ` +
+    `${starterCount} starter builds)`,
 );
