@@ -1,8 +1,9 @@
 // The sounds in `assets/sounds/` must be real, playable WAV files that match
-// `index.json`. The mod cannot play them yet, so this test is the only proof
-// that the files are sound. It has no dependencies beyond serde_json.
+// `index.json`, and each case must have three variants that differ. The mod
+// cannot play them yet, so this test is the only proof that the files are
+// sound. It has no dependencies beyond serde_json.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -12,9 +13,43 @@ const MAX_BYTES: usize = 204800;
 const RATE: u32 = 44100;
 const CHANNELS: u16 = 1;
 const BITS: u16 = 16;
+/// Every shot stays inside this length band, in seconds.
+const SHORTEST: f64 = 0.40;
+const LONGEST: f64 = 1.20;
+const VARIANTS: usize = 3;
 
 struct Wav {
+    data_offset: usize,
     data_len: u32,
+}
+
+impl Wav {
+    fn frames(&self) -> u32 {
+        self.data_len / u32::from(CHANNELS) / (u32::from(BITS) / 8)
+    }
+
+    fn seconds(&self) -> f64 {
+        f64::from(self.frames()) / f64::from(RATE)
+    }
+
+    /// The average number of times the wave crosses zero in one frame. A higher
+    /// number is a brighter, sharper sound; a lower number is deeper or duller.
+    fn zero_crossing_rate(&self, bytes: &[u8]) -> f64 {
+        let data = &bytes[self.data_offset..self.data_offset + self.data_len as usize];
+        let mut crossings = 0_u64;
+        let mut previous = 0_i16;
+        let mut first = true;
+        let (samples, _) = data.as_chunks::<2>();
+        for pair in samples {
+            let sample = i16::from_le_bytes(*pair);
+            if !first && ((sample < 0) != (previous < 0)) {
+                crossings += 1;
+            }
+            previous = sample;
+            first = false;
+        }
+        crossings as f64 / f64::from(self.frames())
+    }
 }
 
 /// Reads the RIFF header and the `fmt ` and `data` chunks. Panics with a reason
@@ -34,7 +69,7 @@ fn read_wav(name: &str, bytes: &[u8]) -> Wav {
     );
 
     let mut fmt = None;
-    let mut data_len = None;
+    let mut data = None;
     let mut at = 12;
     while at + 8 <= bytes.len() {
         let id = &bytes[at..at + 4];
@@ -57,15 +92,26 @@ fn read_wav(name: &str, bytes: &[u8]) -> Wav {
                 assert_eq!(bits, BITS, "{name}: the sample size");
                 fmt = Some(());
             }
-            b"data" => data_len = Some(size as u32),
+            b"data" => data = Some((body, size as u32)),
             _ => {}
         }
         at = body + size + (size % 2);
     }
     assert!(fmt.is_some(), "{name}: no fmt chunk");
-    let data_len = data_len.unwrap_or_else(|| panic!("{name}: no data chunk"));
+    let (data_offset, data_len) = data.unwrap_or_else(|| panic!("{name}: no data chunk"));
     assert!(data_len > 0, "{name}: the data chunk is empty");
-    Wav { data_len }
+    Wav {
+        data_offset,
+        data_len,
+    }
+}
+
+/// `shot.suppressed.2` becomes `shot.suppressed`.
+fn case_of(id: &str) -> &str {
+    match id.rsplit_once('.') {
+        Some((case, number)) if number.chars().all(|c| c.is_ascii_digit()) => case,
+        _ => id,
+    }
 }
 
 #[test]
@@ -88,10 +134,24 @@ fn every_sound_listed_exists_and_is_a_valid_wav() {
         "the index must say that the mod cannot play the sounds yet"
     );
     let sounds = json["sounds"].as_array().expect("a sounds array");
-    assert_eq!(sounds.len(), 4, "the index lists four sounds");
+
+    let cases = [
+        "shot.plain",
+        "shot.suppressed",
+        "shot.compensated",
+        "shot.long-barrel",
+    ];
+    assert_eq!(
+        sounds.len(),
+        cases.len() * VARIANTS,
+        "the index lists three variants of each of the four cases"
+    );
 
     let mut ids = BTreeSet::new();
     let mut files = BTreeSet::new();
+    // Case id to (bytes of the file, the parsed WAV).
+    let mut by_case: BTreeMap<String, Vec<(Vec<u8>, Wav)>> = BTreeMap::new();
+
     for sound in sounds {
         let id = sound["id"].as_str().expect("id");
         let file = sound["file"].as_str().expect("file");
@@ -117,6 +177,11 @@ fn every_sound_listed_exists_and_is_a_valid_wav() {
                 .is_some_and(|use_text| !use_text.is_empty()),
             "{id}: no use text"
         );
+        assert_eq!(
+            file,
+            format!("{id}.wav"),
+            "{id}: the file must be named after the id"
+        );
 
         let path = folder.join(file);
         let bytes = fs::read(&path)
@@ -133,29 +198,105 @@ fn every_sound_listed_exists_and_is_a_valid_wav() {
         );
 
         let wav = read_wav(id, &bytes);
-        let seconds = (f64::from(wav.data_len)
-            / f64::from(RATE * u32::from(CHANNELS) * (u32::from(BITS) / 8))
-            * 1000.0)
-            .round()
-            / 1000.0;
+        let seconds = (wav.seconds() * 1000.0).round() / 1000.0;
         let listed = sound["seconds"].as_f64().expect("seconds");
+        let measured = format!("{:.3}", wav.seconds());
         assert!(
             (listed - seconds).abs() < 0.0005,
-            "{id}: index.json says {listed} s, the file is {seconds} s"
+            "{id}: index.json says {listed} s, the file is {measured} s"
         );
+        by_case
+            .entry(case_of(id).to_owned())
+            .or_default()
+            .push((bytes, wav));
     }
 
-    let expected = [
-        "shot.plain",
-        "shot.suppressed",
-        "shot.compensated",
-        "shot.long-barrel",
-    ];
-    let order: Vec<&str> = sounds
+    // Every case has three variants, and the variants are the same length.
+    for case in cases {
+        let variants = by_case
+            .get(case)
+            .unwrap_or_else(|| panic!("{case}: the index lists no file for this case"));
+        assert_eq!(
+            variants.len(),
+            VARIANTS,
+            "{case}: {} variants, not {VARIANTS}",
+            variants.len()
+        );
+        let seconds = variants[0].1.seconds();
+        let band = format!("{:.2}", seconds);
+        assert!(
+            (SHORTEST..=LONGEST).contains(&seconds),
+            "{case}: {band} s is outside the {SHORTEST} to {LONGEST} s band"
+        );
+        for (index, (_, wav)) in variants.iter().enumerate() {
+            let variant = format!("{:.3}", wav.seconds());
+            let first = format!("{:.3}", seconds);
+            assert!(
+                (wav.seconds() - seconds).abs() < 0.0005,
+                "{case}: variant {} is {variant} s, variant 1 is {first} s",
+                index + 1
+            );
+        }
+    }
+
+    // The variants of a case differ from each other in their samples.
+    for case in cases {
+        let variants = &by_case[case];
+        for left in 0..variants.len() {
+            for right in (left + 1)..variants.len() {
+                assert_ne!(
+                    variants[left].0,
+                    variants[right].0,
+                    "{case}: variant {} and variant {} are the same sound",
+                    left + 1,
+                    right + 1
+                );
+            }
+        }
+    }
+
+    // The shapes must stay in the order the docs promise. A duller sound crosses
+    // zero less often; a sharper one crosses more often; a deeper one less.
+    let brightness = |case: &str| -> f64 {
+        let variants = &by_case[case];
+        variants
+            .iter()
+            .map(|(bytes, wav)| wav.zero_crossing_rate(bytes))
+            .sum::<f64>()
+            / variants.len() as f64
+    };
+    let seconds = |case: &str| by_case[case][0].1.seconds();
+
+    assert!(
+        brightness("shot.suppressed") < brightness("shot.plain"),
+        "the suppressed shot must be duller than the plain shot"
+    );
+    assert!(
+        brightness("shot.compensated") > brightness("shot.plain"),
+        "the compensated shot must be sharper than the plain shot"
+    );
+    assert!(
+        brightness("shot.long-barrel") < brightness("shot.plain"),
+        "the long-barrel shot must be deeper than the plain shot"
+    );
+    assert!(
+        seconds("shot.suppressed") > seconds("shot.plain"),
+        "the suppressed shot must have a longer tail than the plain shot"
+    );
+    assert!(
+        seconds("shot.compensated") < seconds("shot.plain"),
+        "the compensated shot must have a shorter tail than the plain shot"
+    );
+
+    let expected: Vec<String> = cases
         .iter()
-        .map(|sound| sound["id"].as_str().unwrap())
+        .flat_map(|case| (1..=VARIANTS).map(move |n| format!("{case}.{n}")))
         .collect();
-    assert_eq!(order, expected, "the index lists the four sounds in order");
+    let order: Vec<String> = sounds
+        .iter()
+        .map(|sound| sound["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(order, expected, "the index lists the cases in order");
 
     for entry in fs::read_dir(&folder).expect("read assets/sounds") {
         let path = entry.expect("a folder entry").path();
