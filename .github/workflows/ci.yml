@@ -32,6 +32,8 @@ jobs:
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
         run: node tools/bolt-on-gui/test-logic.js
+      - name: Part list
+        run: node tools/bolt-on-gui/test-parts.js
       - name: Editor viewer
         run: node tools/bolt-on-gui/test-viewer.js
       - name: Part pictures
