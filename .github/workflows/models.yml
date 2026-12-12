@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 20
-      - name: Patch the page scripts
+      - name: Patch the page and the docs
         run: |
           if [ -f tools/patch_gui.py ]; then
             python3 tools/patch_gui.py
@@ -26,8 +26,10 @@ jobs:
         run: |
           node tools/bolt-on-gui/build.js
           node tools/bolt-on-gui/build-3d.js
-      - name: Check the viewer
-        run: node tools/bolt-on-gui/test-viewer.js
+      - name: Check the viewer and the build list
+        run: |
+          node tools/bolt-on-gui/test-viewer.js
+          node tools/bolt-on-gui/test-builds.js
       - name: Commit what changed
         run: |
           git config user.name "github-actions[bot]"
