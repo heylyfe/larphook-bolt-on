@@ -298,7 +298,7 @@ copy of every model in the page against the file on disk: the same triangles, th
 same normals and colours, and a box that moves by 0.006 mm at most.
 `test-sound-bands.js` measures the twelve shot clips: the share of energy in
 four bands, the centroid and the decay to -20 dB, against the windows measured
-from two recordings of a real sidearm that Nate supplied. The page is 983,186
-bytes and the plain editor 627,425; `docs/LOADING.md` has what it held before,
+from two recordings of a real sidearm that Nate supplied. The page is 982,862
+bytes and the plain editor 627,101; `docs/LOADING.md` has what it held before,
 biggest part first, and what each cut cost, and `docs/SOUNDS.md` has the shape
 every shot clip is held to.

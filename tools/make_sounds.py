@@ -67,7 +67,7 @@ VARIANTS = [
 CASES = [
     {
         "case": "shot.plain",
-        "seeds": [1250, 1250, 1300],
+        "seeds": [1450, 1350, 1100],
         "seconds": 0.55,
         "level": 0.20,
         "crack_amp": 2.60,
@@ -98,7 +98,7 @@ CASES = [
         # The can takes the crack and the top end, and holds the gas, so the
         # room lasts longer. Darker than plain on every layer.
         "case": "shot.suppressed",
-        "seeds": [1000, 1000, 1000],
+        "seeds": [1700, 1200, 1225],
         "seconds": 0.62,
         "level": 0.11,
         "crack_amp": 2.40,
@@ -129,8 +129,8 @@ CASES = [
         # The ports throw the gas out: the crack stays and gets a short high
         # ring, the body is quicker and the room dies fast.
         "case": "shot.compensated",
-        "seeds": [1700, 1650, 1450],
-        "seconds": 0.55,
+        "seeds": [1300, 1650, 1350],
+        "seconds": 0.52,
         "level": 0.20,
         "crack_amp": 2.40,
         "crack_low": 1250,
@@ -160,7 +160,7 @@ CASES = [
         # More body and a longer tail: the long barrel swings the gas down
         # slowly, so the low layers carry the shot.
         "case": "shot.long-barrel",
-        "seeds": [1650, 1100, 1550],
+        "seeds": [1350, 1000, 1200],
         "seconds": 0.60,
         "level": 0.20,
         "crack_amp": 2.80,
@@ -264,8 +264,16 @@ def render(case, variant):
     pitch = variant["pitch"]
     rng = random.Random(case["seeds"][variant["n"] - 1])
 
+    # Each draw has its own generator, seeded from the clip's seed and the
+    # number of the draw. One stream for the whole file would make every layer
+    # depend on the file's length: a longer clip would draw more numbers and
+    # the crack under it would come out different.
+    draws = [0]
+
     def noise():
-        return [rng.uniform(-1.0, 1.0) for _ in range(total)]
+        draws[0] += 1
+        source = random.Random(case["seeds"][variant["n"] - 1] * 1000 + draws[0])
+        return [source.uniform(-1.0, 1.0) for _ in range(total)]
 
     def steady(band, count=ROAR_THROWS):
         """Noise from several independent draws, added and scaled back.

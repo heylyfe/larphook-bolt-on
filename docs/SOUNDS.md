@@ -114,30 +114,30 @@ only.
 
 | clip | 20-200 Hz | 200-1000 Hz | 1-4 kHz | 4 kHz+ | centroid | decay to -20 dB |
 | --- | --- | --- | --- | --- | --- | --- |
-| `shot.plain.1` | 0.386 | 0.313 | 0.226 | 0.075 | 1212 Hz | 334 ms |
-| `shot.plain.2` | 0.317 | 0.351 | 0.246 | 0.087 | 1356 Hz | 334 ms |
-| `shot.plain.3` | 0.361 | 0.352 | 0.218 | 0.068 | 1192 Hz | 294 ms |
-| `shot.suppressed.1` | 0.225 | 0.467 | 0.238 | 0.070 | 1212 Hz | 284 ms |
-| `shot.suppressed.2` | 0.239 | 0.442 | 0.243 | 0.076 | 1267 Hz | 344 ms |
-| `shot.suppressed.3` | 0.271 | 0.457 | 0.214 | 0.058 | 1072 Hz | 284 ms |
-| `shot.compensated.1` | 0.204 | 0.438 | 0.295 | 0.063 | 1348 Hz | 274 ms |
-| `shot.compensated.2` | 0.183 | 0.503 | 0.242 | 0.073 | 1402 Hz | 239 ms |
-| `shot.compensated.3` | 0.249 | 0.373 | 0.301 | 0.076 | 1537 Hz | 274 ms |
-| `shot.long-barrel.1` | 0.224 | 0.518 | 0.181 | 0.076 | 1233 Hz | 229 ms |
-| `shot.long-barrel.2` | 0.322 | 0.447 | 0.158 | 0.073 | 1111 Hz | 329 ms |
-| `shot.long-barrel.3` | 0.367 | 0.403 | 0.176 | 0.054 | 1019 Hz | 299 ms |
+| `shot.plain.1` | 0.264 | 0.407 | 0.243 | 0.085 | 1346 Hz | 339 ms |
+| `shot.plain.2` | 0.284 | 0.367 | 0.262 | 0.087 | 1395 Hz | 284 ms |
+| `shot.plain.3` | 0.315 | 0.387 | 0.214 | 0.084 | 1298 Hz | 289 ms |
+| `shot.suppressed.1` | 0.249 | 0.445 | 0.257 | 0.049 | 1077 Hz | 324 ms |
+| `shot.suppressed.2` | 0.189 | 0.487 | 0.268 | 0.056 | 1175 Hz | 344 ms |
+| `shot.suppressed.3` | 0.336 | 0.393 | 0.218 | 0.054 | 1024 Hz | 334 ms |
+| `shot.compensated.1` | 0.268 | 0.391 | 0.264 | 0.077 | 1481 Hz | 284 ms |
+| `shot.compensated.2` | 0.253 | 0.461 | 0.219 | 0.067 | 1343 Hz | 239 ms |
+| `shot.compensated.3` | 0.208 | 0.482 | 0.252 | 0.057 | 1342 Hz | 254 ms |
+| `shot.long-barrel.1` | 0.291 | 0.366 | 0.249 | 0.094 | 1393 Hz | 274 ms |
+| `shot.long-barrel.2` | 0.265 | 0.394 | 0.253 | 0.089 | 1415 Hz | 299 ms |
+| `shot.long-barrel.3` | 0.319 | 0.372 | 0.230 | 0.079 | 1292 Hz | 299 ms |
 
-Every clip is inside every window. The four cases still differ: suppressed is
-the darkest (mean centroid 1183 Hz against plain's 1253), compensated the
-brightest (1429 Hz), suppressed rings on longest (304 ms against compensated's
-262 ms), and the long barrel has the most body in the low band (0.304 against
-compensated's 0.212).
+Every clip is inside every window; none of them needs the margin. The four
+cases still differ: suppressed is the darkest (mean centroid 1092 Hz against
+plain's 1346), compensated the brightest (1389 Hz), suppressed rings on longest
+(332 ms against compensated's 267 ms), and the long barrel has the most body in
+the low band (0.292 against compensated's 0.243).
 
 ## The repeated hit
 
 A shot is one hit and then a tail. The clips were checked for a second copy of
 the sound about 120 ms in: after 90 ms, the level never comes back up by more
-than 2.9 dB over 30 ms on any of the twelve. There was no copy of the sound in
+than 3.4 dB over 30 ms on any of the twelve. There was no copy of the sound in
 the old clips or in the new ones; the check is in `test-sound-bands.js` so one
 cannot come in later.
 
@@ -161,12 +161,12 @@ a tenth of it.
 
 ## What it costs the page
 
-The WAVs in `assets/sounds/` stay at 44.1 kHz stereo-free mono, 16-bit, 0.55 to
-0.62 s: that is what the mod ships. The page packs a copy of each clip at
+The WAVs in `assets/sounds/` stay at 44.1 kHz mono, 16-bit, 0.52 to 0.62 s:
+that is what the mod ships. The page packs a copy of each clip at
 **32,000 Hz, cut to 0.38 s** with a 60 ms fade, because twelve clips at 44.1 kHz
 would not fit the page's 1,000,000-byte budget: 0.38 s at 32 kHz puts the sound
-block at 358,592 bytes against 169,392 for the old 15 kHz clips, and the page at
-983,186 bytes, which is 16,814 bytes under the budget.
+block at 358,268 bytes against 169,392 for the old 15 kHz clips, and the page at
+982,862 bytes, which is 17,138 bytes under the budget.
 
 The 0.38 s cut is after the end of the shot: every clip reaches -20 dB by
 0.344 s. The rest of the room, from -20 dB down, is in the mod's WAV and not in
