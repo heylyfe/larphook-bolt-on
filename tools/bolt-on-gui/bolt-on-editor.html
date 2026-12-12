@@ -231,21 +231,36 @@ button.small { padding: 6px 10px; font-size: 13px; }
 .view-fallback { margin: 0; padding: 26px; color: var(--muted); font-size: 13px; max-width: 48ch; }
 .view-fallback code { color: var(--text); }
 
+.rifles {
+  position: absolute; top: 10px; left: 10px; z-index: 2;
+  display: flex; gap: 3px; padding: 3px;
+  background: rgba(10, 13, 16, .72); border: 1px solid var(--line);
+  border-radius: 999px; backdrop-filter: blur(3px);
+}
+.rifle {
+  background: transparent; color: var(--muted); border: 0; border-radius: 999px;
+  padding: 5px 11px; font-size: 12px; font-weight: 650; letter-spacing: .3px;
+  cursor: pointer;
+}
+.rifle:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
+.rifle.on { background: var(--accent); color: #04120a; }
+.rifle.on:hover { background: var(--accent); color: #04120a; }
+
 .mounts { position: absolute; inset: 0; pointer-events: none; }
 .mount {
   position: absolute; transform: translate(-50%, -50%); pointer-events: auto;
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  background: rgba(13, 17, 20, .84); color: var(--text);
-  border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px 5px;
-  font-size: 11px; font-weight: 650; line-height: 1.15; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  background: rgba(13, 17, 20, .72); color: var(--text);
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px 3px;
+  font-size: 10px; font-weight: 650; line-height: 1.15; cursor: pointer;
 }
-.mount .plus { font-size: 13px; color: var(--accent-2); }
+.mount .plus { font-size: 12px; color: var(--accent-2); }
 .mount .mount-name {
   display: none;
   text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
   max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.mount:hover .mount-name, .mount:focus-visible .mount-name, .mount.has .mount-name { display: block; }
+.mount:hover .mount-name, .mount:focus-visible .mount-name { display: block; }
 .mount:hover, .mount:focus-visible { border-color: var(--accent); }
 .mount.has { border-color: var(--accent); background: rgba(18, 40, 26, .92); }
 .mount.has .plus { color: var(--good); }
@@ -756,6 +771,7 @@ td.compare .change { font-size: 12px; }
   }
 
   var THUMBS = readThumbs();
+  var GUNS = readGuns();
   var LOGIC = window.BoltOnLogic;
   if (!LOGIC) {
     document.body.textContent = "logic.js did not load.";
@@ -768,6 +784,16 @@ td.compare .change { font-size: 12px; }
   var LOWER_IS_BETTER = LOGIC.LOWER_IS_BETTER;
   var STORE_KEY = "bolt-on-loadout-v1";
   var FAMILIES = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+  // The stand-in rifle shown for each gun family. The fit rules do not change:
+  // they still come from the family table in catalogue.json.
+  var RIFLE_BY_FAMILY = {
+    pistol: "carbine",
+    smg: "carbine",
+    rifle: "rifle",
+    lmg: "rifle",
+    sniper: "marksman",
+    shotgun: "marksman"
+  };
   var PAINT_TINT = {
     "paint.olive": [0.36, 0.4, 0.24],
     "paint.worn": [0.52, 0.5, 0.44]
@@ -807,6 +833,7 @@ td.compare .change { font-size: 12px; }
     zoomIn: document.getElementById("zoom-in"),
     zoomOut: document.getElementById("zoom-out")
   };
+  var rifleButtons = document.querySelectorAll(".rifle");
 
   bind();
   initView();
@@ -842,6 +869,32 @@ td.compare .change { font-size: 12px; }
     }
   }
 
+  /// The three rifles and their mount tables, written in by build-3d.js.
+  function readGuns() {
+    var node = document.getElementById("gun-data");
+    if (!node) {
+      return null;
+    }
+    try {
+      var data = JSON.parse(node.textContent || "{}");
+      if (!data || !data.index || !Array.isArray(data.index.rifles)) {
+        return null;
+      }
+      return data;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function rifleIds() {
+    if (!GUNS) {
+      return [];
+    }
+    return GUNS.index.rifles.map(function (entry) {
+      return entry.id;
+    });
+  }
+
   function readModels() {
     var node = document.getElementById("model-data");
     if (!node) {
@@ -855,7 +908,7 @@ td.compare .change { font-size: 12px; }
   }
 
   function defaults() {
-    return { family: "rifle", stance: "aim", rounds: 30, items: {} };
+    return { family: "rifle", rifle: "rifle", stance: "aim", rounds: 30, items: {} };
   }
 
   function loadState() {
@@ -873,6 +926,11 @@ td.compare .change { font-size: 12px; }
       var out = defaults();
       if (FAMILIES.indexOf(saved.family) !== -1) {
         out.family = saved.family;
+      }
+      if (rifleIds().indexOf(saved.rifle) !== -1) {
+        out.rifle = saved.rifle;
+      } else {
+        out.rifle = RIFLE_BY_FAMILY[out.family] || out.rifle;
       }
       if (LOGIC.STANCES.indexOf(saved.stance) !== -1) {
         out.stance = saved.stance;
@@ -907,8 +965,18 @@ td.compare .change { font-size: 12px; }
     els.stance.value = state.stance;
     els.rounds.value = String(state.rounds || 30);
 
+    Array.prototype.forEach.call(rifleButtons, function (button) {
+      button.addEventListener("click", function () {
+        pickRifle(button.getAttribute("data-rifle"));
+      });
+    });
+    syncRifleButtons();
+
     els.family.addEventListener("change", function () {
       state.family = els.family.value;
+      if (RIFLE_BY_FAMILY[state.family]) {
+        state.rifle = RIFLE_BY_FAMILY[state.family];
+      }
       CATALOGUE.slots.forEach(function (slot) {
         if (state.items[slot] && !mod.fits(state.items[slot], state.family)) {
           delete state.items[slot];
@@ -970,6 +1038,27 @@ td.compare .change { font-size: 12px; }
     });
   }
 
+  /// The small switch over the gun: carbine, rifle, marksman.
+  function pickRifle(id) {
+    if (!id || id === state.rifle) {
+      return;
+    }
+    state.rifle = id;
+    persistAndRender();
+    var entry = GUNS ? GUNS.index.rifles.filter(function (rifle) {
+      return rifle.id === id;
+    })[0] : null;
+    setStatus("Showing the " + (entry ? entry.name.toLowerCase() : id) + ". The parts re-seat on it.");
+  }
+
+  function syncRifleButtons() {
+    Array.prototype.forEach.call(rifleButtons, function (button) {
+      var on = button.getAttribute("data-rifle") === state.rifle;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
   function zoomBy(steps) {
     if (!view.viewer) {
       return;
@@ -990,6 +1079,9 @@ td.compare .change { font-size: 12px; }
     try {
       view.viewer = window.BoltOnViewer.create(view.canvas, {
         models: models,
+        guns: GUNS ? GUNS.models : null,
+        gunIndex: GUNS ? GUNS.index : null,
+        rifle: state.rifle,
         parts: state.items,
         paint: state.items.paint || null,
         tintFor: function (id) {
@@ -1092,9 +1184,10 @@ td.compare .change { font-size: 12px; }
     if (!view.viewer) {
       return;
     }
-    view.viewer.setFamily(state.family);
+    view.viewer.setRifle(state.rifle);
     view.viewer.setParts(state.items);
     view.viewer.setPaint(state.items.paint || null);
+    syncRifleButtons();
     placeMounts();
   }
 
