@@ -2,6 +2,9 @@
 # There is no UI yet, so this is how you use the planner in game.
 #
 # family: pistol, smg, rifle, sniper, lmg or shotgun.
+# gun: optional, a gun id from assets/guns/guns.json, e.g. gun = "duke-556".
+#      When set, the parts are checked against that gun's class, not only
+#      the family.
 # rounds: the gun's magazine size, so the log can show the round count.
 # items: one entry per slot. A slot you leave out stays at the stock part.
 #        The full list is in docs/ATTACHMENTS_MOD.md.

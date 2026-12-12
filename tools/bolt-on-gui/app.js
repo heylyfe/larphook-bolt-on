@@ -61,10 +61,11 @@
 
   // The shot sound state. It is set up here, before bind() runs, because the
   // rows and the saved settings are read on the way in.
+  var SYNTH = window.BoltOnSynth || null;
   var soundIndex = null;
   var soundRows = {};
-  var soundBytes = null;
-  var soundUnpacking = null;
+  var soundMade = 0;
+  var soundShots = 0;
   var soundContext = null;
   var soundBuffers = {};
   var soundSource = null;
@@ -74,6 +75,7 @@
   var soundStops = 0;
 
   var els = {
+    gun: document.getElementById("gun"),
     family: document.getElementById("family"),
     stance: document.getElementById("stance"),
     rounds: document.getElementById("rounds"),
@@ -136,7 +138,9 @@
     soundVolume: document.getElementById("sound-volume"),
     soundMute: document.getElementById("sound-mute"),
     soundPick: document.getElementById("sound-pick"),
-    soundNote: document.getElementById("sound-note")
+    soundNote: document.getElementById("sound-note"),
+    soundDerived: document.getElementById("sound-derived"),
+    soundFire: document.getElementById("sound-fire")
   };
   var rifleButtons = document.querySelectorAll(".rifle");
 
@@ -206,6 +210,7 @@
       return JSON.parse(
         JSON.stringify({
           family: state.family,
+          gun: state.gun,
           rifle: state.rifle,
           stance: state.stance,
           rounds: state.rounds,
@@ -221,16 +226,33 @@
     // The shot sounds, for the tests: the rows, what is playing, and the two
     // settings that must survive a reload.
     sound: function () {
+      var derived = soundNow();
       return {
         rows: soundIndex ? soundIndex.length : 0,
         playing: soundPlaying,
         plays: soundPlays,
         stops: soundStops,
-        decoded: Boolean(soundBytes),
+        // How many clips the synth has made. None before the first play.
+        made: soundMade,
+        decoded: soundMade > 0,
         volume: state.volume,
         muted: state.muted,
-        picked: state.sound
+        picked: state.sound,
+        derived: derived ? derived.case : null,
+        target: derived,
+        gun: state.gun
       };
+    },
+    // The same steps a player takes, for the tests: pick a gun, fit a part,
+    // press Fire.
+    pickGun: function (id) {
+      setGun(id);
+    },
+    fitPart: function (id) {
+      fit(id);
+    },
+    fire: function () {
+      fireSound();
     },
     setSoundVolume: function (value) {
       setVolume(value, true);
@@ -380,6 +402,15 @@
       if (!data || !Array.isArray(data.items) || !Array.isArray(data.slots)) {
         throw new Error("catalogue has no items or slots");
       }
+      // The gun registry rides beside the catalogue in a block of its own. A
+      // page without it keeps the family-only rules, as before.
+      var registry = document.getElementById("gun-registry");
+      if (registry) {
+        var guns = JSON.parse(registry.textContent || "null");
+        if (guns && Array.isArray(guns.guns) && guns.classes) {
+          data.guns = guns;
+        }
+      }
       return data;
     } catch (error) {
       document.body.textContent = "The catalogue block is not valid JSON: " + error.message;
@@ -475,6 +506,9 @@
   function defaults() {
     return {
       family: "rifle",
+      // A gun from the registry, or null: then the parts fit the family, as
+      // they always did.
+      gun: null,
       rifle: "rifle",
       stance: "aim",
       rounds: 30,
@@ -505,6 +539,13 @@
       if (FAMILIES.indexOf(saved.family) !== -1) {
         out.family = saved.family;
       }
+      var savedGun = typeof saved.gun === "string" ? mod.gun(saved.gun) : null;
+      if (savedGun) {
+        out.gun = savedGun.id;
+        if (savedGun.family) {
+          out.family = savedGun.family;
+        }
+      }
       if (rifleIds().indexOf(saved.rifle) !== -1) {
         out.rifle = saved.rifle;
       } else {
@@ -519,7 +560,7 @@
       if (saved.items && typeof saved.items === "object") {
         CATALOGUE.slots.forEach(function (slot) {
           var id = saved.items[slot];
-          if (typeof id === "string" && mod.fits(id, out.family)) {
+          if (typeof id === "string" && mod.fits(id, mod.targetOf(out))) {
             out.items[slot] = id;
           }
         });
@@ -558,6 +599,7 @@
   }
 
   function bind() {
+    buildGunPicker();
     els.family.value = state.family;
     els.stance.value = state.stance;
     els.rounds.value = String(state.rounds || 30);
@@ -577,17 +619,25 @@
 
     els.family.addEventListener("change", function () {
       state.family = els.family.value;
-      if (RIFLE_BY_FAMILY[state.family]) {
+      // A picked gun of another family no longer applies.
+      var picked = state.gun ? mod.gun(state.gun) : null;
+      if (picked && picked.family !== state.family) {
+        state.gun = null;
+      }
+      if (RIFLE_BY_FAMILY[state.family] && !state.gun) {
         state.rifle = RIFLE_BY_FAMILY[state.family];
       }
-      CATALOGUE.slots.forEach(function (slot) {
-        if (state.items[slot] && !mod.fits(state.items[slot], state.family)) {
-          delete state.items[slot];
-        }
-      });
+      dropUnfit();
+      stopSound();
       dropPreview();
       persistAndRender();
     });
+
+    if (els.gun) {
+      els.gun.addEventListener("change", function () {
+        setGun(els.gun.value || null);
+      });
+    }
 
     els.stance.addEventListener("change", function () {
       state.stance = els.stance.value;
@@ -641,6 +691,100 @@
         }
       }
     });
+  }
+
+  // ---- The gun picker. Every gun on the list, grouped by class. Picking one
+  // fits the parts to that gun; "Any" keeps the old family-only rule.
+
+  function buildGunPicker() {
+    if (!els.gun) {
+      return;
+    }
+    els.gun.textContent = "";
+    var any = document.createElement("option");
+    any.value = "";
+    any.textContent = "Any gun in the family";
+    els.gun.appendChild(any);
+    var registry = CATALOGUE.guns;
+    if (!registry) {
+      els.gun.disabled = true;
+      return;
+    }
+    Object.keys(registry.classes).forEach(function (name) {
+      var group = document.createElement("optgroup");
+      group.label = registry.classes[name].name;
+      registry.guns.forEach(function (entry) {
+        if (entry.class !== name) {
+          return;
+        }
+        var option = document.createElement("option");
+        option.value = entry.id;
+        option.textContent = entry.name;
+        group.appendChild(option);
+      });
+      els.gun.appendChild(group);
+    });
+    els.gun.value = state.gun || "";
+  }
+
+  /// Take every fitted part off that the current gun or family refuses, and
+  /// say which and why. The sheet, the price and the export then match what
+  /// the view draws.
+  function dropUnfit() {
+    var removed = [];
+    var target = mod.targetOf(state);
+    CATALOGUE.slots.forEach(function (slot) {
+      var id = state.items[slot];
+      if (id && !mod.fits(id, target)) {
+        removed.push({ id: id, why: mod.refusal(id, target) });
+        delete state.items[slot];
+        delete state.finishes[slot];
+      }
+    });
+    if (selectedPart && !mod.fits(selectedPart, target)) {
+      selectedPart = null;
+    }
+    return removed;
+  }
+
+  function setGun(id) {
+    var picked = id ? mod.gun(id) : null;
+    state.gun = picked ? picked.id : null;
+    if (picked) {
+      if (picked.family) {
+        state.family = picked.family;
+        els.family.value = state.family;
+      }
+      state.rifle = picked.placeholder;
+    } else if (RIFLE_BY_FAMILY[state.family]) {
+      state.rifle = RIFLE_BY_FAMILY[state.family];
+    }
+    if (els.gun) {
+      els.gun.value = state.gun || "";
+    }
+    var removed = dropUnfit();
+    stopSound();
+    preview = null;
+    persistAndRender();
+    var line;
+    if (picked) {
+      line = "Picked the " + picked.name + " (" + picked.className.toLowerCase() + ").";
+      line += " The 3D view shows the " + picked.placeholder + " stand-in, not a model of this gun.";
+    } else {
+      line = "No gun picked: the parts fit the " + state.family + " family.";
+    }
+    if (removed.length) {
+      line +=
+        " Removed " +
+        removed
+          .map(function (entry) {
+            var item = mod.byId[entry.id];
+            return (item ? item.name : entry.id) + " (" + entry.why.split("): ").pop() + ")";
+          })
+          .join(", ") +
+        ".";
+    }
+    setStatus(line);
   }
 
   /// The small switch over the gun: carbine, rifle, marksman.
@@ -845,6 +989,7 @@
     renderView();
     renderBuilds();
     renderPartCard();
+    paintSounds();
   }
 
   /// The picture of the part you are looking at, in the left panel.
@@ -995,7 +1140,7 @@
   function itemsFor(slot) {
     return CATALOGUE.items
       .filter(function (item) {
-        return item.slot === slot && mod.fits(item.id, state.family);
+        return item.slot === slot && mod.fits(item.id, mod.targetOf(state));
       })
       .sort(function (a, b) {
         if (a.price !== b.price) {
@@ -1190,11 +1335,16 @@
         return a.id < b.id ? -1 : 1;
       })
       .forEach(function (item) {
-        var fits = mod.fits(item.id, state.family);
+        var fits = mod.fits(item.id, mod.targetOf(state));
         var comparison = fits ? mod.compare(state, item.id) : null;
         var changes = comparison ? deltaList(comparison.delta) : [];
         if (!fits) {
-          changes.push({ text: "does not fit a " + state.family, good: false, note: true });
+          var picked = state.gun ? mod.gun(state.gun) : null;
+          changes.push({
+            text: picked ? "does not fit the " + picked.name : "does not fit a " + state.family,
+            good: false,
+            note: true
+          });
         }
         els.pickerList.appendChild(
           pickRow(item.id, item.name, item.price, changes, fits)
@@ -1413,35 +1563,29 @@
     els.status.textContent = message;
   }
 
-  // ---- Shot sounds: twelve clips in one packed block, heard only when asked.
-  // The block is unpacked on the first play, not before, so the first screen
-  // costs nothing for a player who never presses play.
+  // ---- Shot sounds, made in the page. The rows are the four cases in three
+  // takes, played on the gun you picked: synth.js builds each clip from that
+  // gun's measured numbers and the case's fixed rule, the first time it is
+  // played. Nothing is made before a play, so the first screen costs nothing.
 
   var SOUND_NOTE =
-    "The loader cannot play a sound in the game yet. A sound picked for a build is saved with the build only; nothing in the game changes.";
+    "The loader cannot play a sound in the game yet. The mod picks its sound from the parts, as the bold row shows; a sound picked by hand stays with the build as an override in this editor only. Every clip here is synthesised from measured numbers; nobody has listened to them against the game.";
 
+  /// The twelve rows: each case of the gun registry, three takes each, in the
+  /// order the mod's index lists its files (a share code stores a row by its
+  /// place in this list).
   function readSoundIndex() {
-    var node = document.getElementById("sound-index");
-    if (!node) {
+    var registry = CATALOGUE.guns;
+    if (!registry || !SYNTH || !Array.isArray(registry.sound_cases)) {
       return null;
     }
-    try {
-      var list = JSON.parse(node.textContent || "[]");
-      if (!Array.isArray(list) || !list.length) {
-        return null;
+    var list = [];
+    registry.sound_cases.forEach(function (entry) {
+      for (var take = 1; take <= entry.takes; take += 1) {
+        list.push({ id: entry.case + "." + take, case: entry.case, take: take, use: entry.use });
       }
-      return list.filter(function (entry) {
-        return (
-          entry &&
-          typeof entry.id === "string" &&
-          Number.isFinite(entry.at) &&
-          Number.isFinite(entry.bytes) &&
-          entry.bytes > 44
-        );
-      });
-    } catch (error) {
-      return null;
-    }
+    });
+    return list.length ? list : null;
   }
 
   function soundLabel(id) {
@@ -1467,22 +1611,20 @@
     return null;
   }
 
-  function ensureSoundBytes() {
-    if (soundBytes) {
-      return Promise.resolve(soundBytes);
+  /// The sound this build makes with its parts, worked out by the same rule
+  /// table main.lua uses.
+  function soundNow() {
+    return CATALOGUE.guns ? mod.soundTarget(mod.targetOf(state), state.items) : null;
+  }
+
+  /// The numbers one row plays: the row's case on the current gun.
+  function soundTargetFor(entry) {
+    var target = mod.targetOf(state);
+    var numbers = mod.soundTargetCase(target, entry.case);
+    if (!numbers) {
+      return null;
     }
-    if (!soundUnpacking) {
-      soundUnpacking = unpackBlock(document.getElementById("sound-block")).then(
-        function (bytes) {
-          if (!bytes) {
-            throw new Error("the sound block did not unpack");
-          }
-          soundBytes = bytes;
-          return bytes;
-        }
-      );
-    }
-    return soundUnpacking;
+    return Object.assign({ seed: target + "|" + entry.case }, numbers);
   }
 
   function ensureSoundContext() {
@@ -1514,21 +1656,26 @@
     return state.soundMutes[id] ? 0 : state.muted ? 0 : soundLevel();
   }
 
+  /// One clip, made on first play and kept for this gun.
   function decodeSound(entry) {
     var context = ensureSoundContext();
+    var numbers = soundTargetFor(entry);
+    if (!numbers) {
+      return Promise.resolve(null);
+    }
+    var key = numbers.seed + "#" + entry.take;
+    if (soundBuffers[key]) {
+      return Promise.resolve(soundBuffers[key]);
+    }
+    var clip = SYNTH.render(numbers, entry.take);
+    soundMade += 1;
     if (!context) {
       return Promise.resolve(null);
     }
-    if (soundBuffers[entry.id]) {
-      return Promise.resolve(soundBuffers[entry.id]);
-    }
-    return ensureSoundBytes().then(function (bytes) {
-      var slice = bytes.slice(entry.at, entry.at + entry.bytes);
-      return context.decodeAudioData(slice.buffer).then(function (buffer) {
-        soundBuffers[entry.id] = buffer;
-        return buffer;
-      });
-    });
+    var buffer = context.createBuffer(1, clip.samples.length, clip.rate);
+    buffer.getChannelData(0).set(clip.samples);
+    soundBuffers[key] = buffer;
+    return Promise.resolve(buffer);
   }
 
   function stopSound() {
@@ -1601,6 +1748,28 @@
     playSound(id);
   }
 
+  /// Fire: the build's own sound. A hand-picked sound wins; otherwise the
+  /// case comes from the parts and each shot takes the next take, as the mod
+  /// does.
+  function fireSound() {
+    if (!soundIndex) {
+      return;
+    }
+    if (state.sound && soundEntry(state.sound)) {
+      playSound(state.sound);
+      return;
+    }
+    var now = soundNow();
+    var takes = soundIndex.filter(function (entry) {
+      return now && entry.case === now.case;
+    });
+    if (!takes.length) {
+      return;
+    }
+    soundShots += 1;
+    playSound(takes[(soundShots - 1) % takes.length].id);
+  }
+
   function setVolume(value, save) {
     var level = Number(value);
     state.volume = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0.7;
@@ -1624,14 +1793,40 @@
     paintSounds();
   }
 
+  function soundBasisText(now) {
+    var picked = state.gun ? mod.gun(state.gun) : null;
+    var whose = picked ? "the " + picked.name : "the " + state.family + " family";
+    if (now.basis === "measured") {
+      return whose + "'s measured shot";
+    }
+    if (now.basis === "class-average") {
+      return "an average of the measured " + (picked ? picked.className.toLowerCase() : state.family) + " guns (" + whose + " has no recording)";
+    }
+    return "an average of every measured gun (" + whose + " has no recording)";
+  }
+
   function paintSounds() {
     if (!soundIndex) {
       return;
+    }
+    var now = soundNow();
+    if (els.soundDerived && now) {
+      var text = "This build fires the " + soundLabel(now.case).toLowerCase() + " shot, built from " + soundBasisText(now) + ".";
+      if (state.sound) {
+        text += " Fire plays " + soundLabel(state.sound) + ", picked by hand.";
+      }
+      els.soundDerived.textContent = text;
     }
     soundIndex.forEach(function (entry) {
       var row = soundRows[entry.id];
       if (!row) {
         return;
+      }
+      row.classList.toggle("derived", Boolean(now && entry.case === now.case));
+      var length = row.querySelector(".sound-len");
+      var numbers = soundTargetFor(entry);
+      if (length && numbers) {
+        length.textContent = SYNTH.seconds(numbers).toFixed(2) + " s";
       }
       var on = soundPlaying === entry.id;
       row.classList.toggle("playing", on);
@@ -1656,12 +1851,15 @@
       els.soundVolume.value = String(Math.round(soundLevel() * 100));
     }
     if (els.soundPick) {
+      if (els.soundPick.options.length && now) {
+        els.soundPick.options[0].textContent = "From the parts: " + soundLabel(now.case).toLowerCase();
+      }
       els.soundPick.value = state.sound || "";
     }
   }
 
   /// The rows, the volume, the mute and the pick. Nothing runs when the page
-  /// has no sound block, so the plain editor without clips shows no section.
+  /// has no gun registry or no synth, so such a page shows no section.
   function buildSounds() {
     soundIndex = readSoundIndex();
     if (!soundIndex || !els.soundList || !els.sounds) {
@@ -1697,7 +1895,7 @@
 
       var length = document.createElement("span");
       length.className = "sound-len";
-      length.textContent = Number(entry.seconds).toFixed(2) + " s";
+      length.textContent = "0.00 s";
 
       var use = document.createElement("span");
       use.className = "sound-use";
@@ -1741,12 +1939,12 @@
       els.soundPick.textContent = "";
       var none = document.createElement("option");
       none.value = "";
-      none.textContent = "No sound picked";
+      none.textContent = "From the parts";
       els.soundPick.appendChild(none);
       soundIndex.forEach(function (entry) {
         var option = document.createElement("option");
         option.value = entry.id;
-        option.textContent = soundLabel(entry.id);
+        option.textContent = "Always " + soundLabel(entry.id);
         els.soundPick.appendChild(option);
       });
     }
@@ -1778,6 +1976,9 @@
         saveState();
         paintSounds();
       });
+    }
+    if (els.soundFire) {
+      els.soundFire.addEventListener("click", fireSound);
     }
   }
 
@@ -2119,6 +2320,7 @@
       items: mod.byId,
       finishIds: FINISHES ? FINISHES.ids : [],
       rifles: rifleIds(),
+      guns: mod.guns,
       soundIds: soundIndex
         ? soundIndex.map(function (entry) {
             return entry.id;
@@ -2132,12 +2334,14 @@
       id: id || BUILDS.newId(),
       name: name,
       family: state.family,
+      gun: state.gun || null,
       rifle: state.rifle,
       stance: state.stance,
       rounds: state.rounds,
       items: Object.assign({}, state.items),
       finishes: Object.assign({}, state.finishes),
-      // The sound choice travels with the build. It changes nothing in the game.
+      // A sound picked by hand travels with the build as an override. With
+      // none, the build's sound is worked out from its parts.
       sound: state.sound || null
     };
   }
@@ -2196,7 +2400,9 @@
 
   function applyBuild(build) {
     state.family = build.family;
-    state.rifle = build.rifle || RIFLE_BY_FAMILY[build.family] || state.rifle;
+    var picked = build.gun ? mod.gun(build.gun) : null;
+    state.gun = picked && (!picked.family || picked.family === build.family) ? picked.id : null;
+    state.rifle = build.rifle || (picked ? picked.placeholder : null) || RIFLE_BY_FAMILY[build.family] || state.rifle;
     state.stance = build.stance;
     state.rounds = build.rounds;
     state.items = Object.assign({}, build.items);
@@ -2205,8 +2411,12 @@
     paintSounds();
     preview = null;
     els.family.value = state.family;
+    if (els.gun) {
+      els.gun.value = state.gun || "";
+    }
     els.stance.value = state.stance;
     els.rounds.value = String(state.rounds || 30);
+    dropUnfit();
     persistAndRender();
   }
 

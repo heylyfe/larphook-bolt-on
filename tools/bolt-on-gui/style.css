@@ -449,6 +449,12 @@ td.compare .change { font-size: 12px; }
 .sounds .field { margin-top: 4px; }
 .sounds .field select { width: 100%; }
 .sound-note { margin: 8px 0 0; color: var(--accent-2); }
+.sound-derived { margin: 0 0 8px; font-size: 13px; }
+.sound-fire-row { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.sound-fire-row .hint { margin: 0; }
+.sound-row.derived { border-color: var(--accent-2); }
+.sound-row.derived .sound-name { font-weight: 800; }
+.sound-row.derived .sound-name::after { content: " \00b7  this build"; font-weight: 500; color: var(--accent-2); }
 
 .slot .finish { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .slot .finish > span {

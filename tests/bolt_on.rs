@@ -1026,6 +1026,285 @@ return tostring(stats) .. "|" .. tostring(why)
     );
 }
 
+/// A gun from the registry narrows the fit to its class: a launcher takes no
+/// muzzle part, a revolver no magazine, and the refusal reads like a conflict
+/// does. A family call is untouched (see `fit_rules`), and a rifle build plans
+/// the same on an assault rifle as on the rifle family.
+#[test]
+fn a_gun_refuses_what_its_class_cannot_take() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let out = harness.eval(
+        r#"
+local function show(id, target)
+    local ok, why = BoltOn.fits(id, target)
+    return tostring(ok) .. ":" .. tostring(why)
+end
+return table.concat({
+    show("muzzle.suppressor", "hillinger-boomer"),
+    show("magazine.standard", "scorpio-akulus"),
+    show("muzzle.suppressor", "girardi-verro"),
+    show("muzzle.suppressor", "shotgun"),
+    show("optic.reddot", "hillinger-boomer"),
+    show("barrel.long", "duke-556"),
+}, "|")
+"#,
+    );
+    assert_eq!(
+        out,
+        "false:muzzle.suppressor does not fit the Hillinger Boomer (launcher): no muzzle slot\
+         |false:magazine.standard does not fit the Scorpio Akulus (revolver): no magazine slot\
+         |false:muzzle.suppressor does not fit the Girardi Verro (shotgun): refused on this gun\
+         |true:nil|true:nil|true:nil"
+    );
+
+    let refused = harness.eval(
+        r#"
+local stats, why = BoltOn.plan("hauners-h-at", { muzzle = "muzzle.oilcan" })
+return tostring(stats) .. "|" .. tostring(why)
+"#,
+    );
+    assert_eq!(
+        refused,
+        "nil|INVALID_ARGUMENT: muzzle.oilcan does not fit the Hauners H-AT (launcher): no muzzle slot"
+    );
+
+    let same = harness.eval(
+        r#"
+local loadout = {
+    muzzle = "muzzle.suppressor", barrel = "barrel.long", optic = "optic.reddot",
+    underbarrel = "underbarrel.angled", magazine = "magazine.extended",
+    stock = "stock.heavy", ammo = "ammo.subsonic",
+}
+local family = BoltOn.describe(assert(BoltOn.plan("rifle", loadout, 30)))
+local gun = BoltOn.describe(assert(BoltOn.plan("duke-556", loadout, 30)))
+return tostring(family == gun) .. "|" .. gun
+"#,
+    );
+    assert!(same.starts_with("true|damage 93"), "{same}");
+
+    let unknown = harness.eval(
+        r#"local stats, why = BoltOn.plan("no-such-gun", {})
+return tostring(why)"#,
+    );
+    assert_eq!(unknown, "INVALID_ARGUMENT: unknown family no-such-gun");
+}
+
+/// `tools/bolt-on-gui/fit-fixture.json` is written from the editor's
+/// `logic.js` by `node test-fit.js --write`, and `test-fit.js` fails if the
+/// editor drifts from it. This test runs `main.lua` over the same fixture: every
+/// gun and family against every part, and the shot sound of every case. When
+/// both pass, the mod and the editor agree.
+#[test]
+fn the_mod_and_the_editor_agree_on_every_gun() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let text = std::fs::read_to_string(package_dir().join("tools/bolt-on-gui/fit-fixture.json"))
+        .expect("read fit-fixture.json; run node tools/bolt-on-gui/test-fit.js --write");
+    let fixture: Value = serde_json::from_str(&text).expect("parse fit-fixture.json");
+    let items: Vec<&str> = fixture["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap())
+        .collect();
+    let item_list = items
+        .iter()
+        .map(|id| format!("{id:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let fits = fixture["fits"].as_object().unwrap();
+    let guns: Vec<String> = harness
+        .eval("return table.concat(BoltOn.guns(), ',')")
+        .split(',')
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(guns.len(), 63, "the mod lists {} guns", guns.len());
+    for gun in &guns {
+        assert!(fits.contains_key(gun), "the fixture has no row for {gun}");
+    }
+    for (target, expected) in fits {
+        let got = harness.eval(&format!(
+            r#"local out = {{}}
+for _, id in ipairs({{ {item_list} }}) do
+    out[#out + 1] = BoltOn.fits(id, {target:?}) and "1" or "0"
+end
+return table.concat(out)"#
+        ));
+        assert_eq!(
+            &got,
+            expected.as_str().unwrap(),
+            "{target}: the mod and the editor fit different parts"
+        );
+    }
+
+    let loadouts = fixture["loadouts"].as_array().unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    for (loadout, case) in loadouts.iter().zip(cases) {
+        let fields = loadout
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(slot, id)| format!("{slot} = {:?}", id.as_str().unwrap()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let got = harness.eval(&format!("return (BoltOn.shot_sound({{ {fields} }}))"));
+        assert_eq!(got, case.as_str().unwrap(), "{loadout}: the wrong case");
+    }
+
+    let case_loadout = |case: &str| match case {
+        "shot.suppressed" => "{ muzzle = \"muzzle.suppressor\" }",
+        "shot.compensated" => "{ muzzle = \"muzzle.compensator\" }",
+        "shot.long-barrel" => "{ barrel = \"barrel.long\" }",
+        _ => "{}",
+    };
+    let sounds = fixture["sounds"].as_object().unwrap();
+    for (target, list) in sounds {
+        for expected in list.as_array().unwrap() {
+            let case = expected["case"].as_str().unwrap();
+            let got = harness.eval(&format!(
+                r#"local s = assert(BoltOn.shot_target({target:?}, {}))
+local function n(value) return string.format("%.17g", value) end
+return table.concat({{ s.case, n(s.bands[1]), n(s.bands[2]), n(s.bands[3]), n(s.bands[4]),
+    n(s.centroid_hz), n(s.decay_ms), tostring(s.decay_censored), n(s.level), s.basis }}, "|")"#,
+                case_loadout(case)
+            ));
+            let parts: Vec<&str> = got.split('|').collect();
+            assert_eq!(parts[0], case, "{target}: the wrong case");
+            let number = |at: usize| parts[at].parse::<f64>().unwrap();
+            let want = |value: &Value| value.as_f64().unwrap();
+            let same = |left: f64, right: f64| (left - right).abs() <= 1e-9 * right.abs().max(1.0);
+            for band in 0..4 {
+                assert!(
+                    same(number(1 + band), want(&expected["bands"][band])),
+                    "{target} {case}: band {band} is {} in the mod, {} in the editor",
+                    parts[1 + band],
+                    expected["bands"][band]
+                );
+            }
+            assert!(
+                same(number(5), want(&expected["centroid_hz"])),
+                "{target} {case}: centroid {got}"
+            );
+            assert!(
+                same(number(6), want(&expected["decay_ms"])),
+                "{target} {case}: decay {got}"
+            );
+            assert_eq!(
+                parts[7],
+                expected["decay_censored"].as_bool().unwrap().to_string(),
+                "{target} {case}"
+            );
+            assert!(
+                same(number(8), want(&expected["level"])),
+                "{target} {case}: level {got}"
+            );
+            assert_eq!(
+                parts[9],
+                expected["basis"].as_str().unwrap(),
+                "{target} {case}"
+            );
+        }
+    }
+}
+
+/// The registry the mod carries is `assets/guns/guns.json`: the same guns, in
+/// the same order, with the same class and the same sound numbers.
+#[test]
+fn the_gun_registry_matches_the_mod() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.load();
+    let text = std::fs::read_to_string(package_dir().join("assets/guns/guns.json"))
+        .expect("read assets/guns/guns.json");
+    let registry: Value = serde_json::from_str(&text).expect("parse guns.json");
+    let guns = registry["guns"].as_array().unwrap();
+    let ids: Vec<&str> = guns.iter().map(|gun| gun["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        harness.eval("return table.concat(BoltOn.guns(), ',')"),
+        ids.join(",")
+    );
+    for gun in guns {
+        let id = gun["id"].as_str().unwrap();
+        let got = harness.eval(&format!(
+            r#"local g = assert(BoltOn.gun({id:?}))
+return table.concat({{ g.name, g.class, tostring(g.family), g.placeholder, table.concat(g.slots, " "),
+    g.basis, string.format("%.17g", g.sound.bands[1]), tostring(g.sound.centroid_hz) }}, "|")"#
+        ));
+        let class = &registry["classes"][gun["class"].as_str().unwrap()];
+        let sound = if gun["sound"].is_null() {
+            &class["sound_fallback"]
+        } else {
+            &gun["sound"]
+        };
+        let basis = if gun["sound"].is_null() {
+            class["sound_fallback"]["basis"].as_str().unwrap()
+        } else {
+            "measured"
+        };
+        let slots: Vec<&str> = class["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|slot| slot.as_str().unwrap())
+            .collect();
+        let family = class["family"].as_str().unwrap_or("nil");
+        let parts: Vec<&str> = got.split('|').collect();
+        assert_eq!(parts[0], gun["name"].as_str().unwrap(), "{id}");
+        assert_eq!(parts[1], gun["class"].as_str().unwrap(), "{id}");
+        assert_eq!(parts[2], family, "{id}");
+        assert_eq!(parts[3], class["placeholder"].as_str().unwrap(), "{id}");
+        assert_eq!(parts[4], slots.join(" "), "{id}");
+        assert_eq!(parts[5], basis, "{id}");
+        let band: f64 = parts[6].parse().unwrap();
+        assert!(
+            (band - sound["bands"][0].as_f64().unwrap()).abs() < 1e-12,
+            "{id}: {got}"
+        );
+        assert_eq!(
+            parts[7].parse::<f64>().unwrap(),
+            sound["centroid_hz"].as_f64().unwrap(),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        harness.eval("local g, why = BoltOn.gun('nope') return tostring(g) .. '|' .. why"),
+        "nil|NOT_FOUND: no gun nope"
+    );
+}
+
+/// `gun = "..."` in config.toml plans against that gun; a part the gun does not
+/// take is logged as an error, like a conflict.
+#[test]
+fn a_config_gun_is_planned_against_that_gun() {
+    let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    harness.set_config(
+        "{ family = \"rifle\", gun = \"duke-556\", rounds = 30, items = { muzzle = \"muzzle.suppressor\", optic = \"optic.reddot\" } }",
+    );
+    harness.load();
+    {
+        let logs = harness.logs.borrow();
+        let line = logs
+            .iter()
+            .find(|line| line.contains("config loadout duke-556:"))
+            .expect("no planned loadout line for the gun");
+        assert!(line.contains("damage 92"), "{line}");
+    }
+
+    let refused = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+    refused.set_config(
+        "{ family = \"shotgun\", gun = \"girardi-verro\", items = { muzzle = \"muzzle.suppressor\" } }",
+    );
+    refused.load();
+    let logs = refused.logs.borrow();
+    assert!(
+        logs.iter().any(|line| line.contains(
+            "config loadout: INVALID_ARGUMENT: muzzle.suppressor does not fit the Girardi Verro (shotgun): refused on this gun"
+        )),
+        "{logs:?}"
+    );
+}
+
 #[test]
 fn conflict_rules() {
     let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));

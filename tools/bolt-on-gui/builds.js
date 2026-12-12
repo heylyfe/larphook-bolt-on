@@ -1,8 +1,9 @@
 /* Saved builds for the Bolt-On attachment screen: the store, the text form and
  * the checks. No DOM, so Node can test it.
  *
- * A build holds the gun family, the stand-in rifle, the stance, the magazine
- * size, the fitted parts and the finish on each of them. The store keeps the
+ * A build holds the gun family, the gun picked from the registry (or none), the
+ * stand-in rifle, the stance, the magazine size, the fitted parts and the
+ * finish on each of them. The store keeps the
  * list in the browser's own storage, so it survives a reload. The text form is
  * plain JSON, so a build can move to another browser by copy and paste.
  *
@@ -121,12 +122,21 @@
     if (typeof raw.rifle === "string" && ctx.rifles.indexOf(raw.rifle) !== -1) {
       rifle = raw.rifle;
     }
+
+    // The gun from the registry. Like the sound, an id this page does not know
+    // is dropped, not refused, so a build from another version still loads;
+    // a build without one fits its parts to the family, as before.
+    var gun = null;
+    if (typeof raw.gun === "string" && ctx.guns && ctx.guns.indexOf(raw.gun) !== -1) {
+      gun = raw.gun;
+    }
     return {
       ok: true,
       build: {
         id: typeof raw.id === "string" && raw.id ? raw.id : null,
         name: name,
         family: raw.family,
+        gun: gun,
         rifle: rifle,
         stance: stance,
         rounds: rounds,
@@ -143,6 +153,7 @@
       id: build.id,
       name: build.name,
       family: build.family,
+      gun: build.gun || null,
       rifle: build.rifle || null,
       stance: build.stance,
       rounds: build.rounds === undefined ? null : build.rounds,

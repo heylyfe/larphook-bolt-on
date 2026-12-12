@@ -1,6 +1,14 @@
-/* The shape of the twelve shot clips, measured from the files.
+/* The shape of the shot sounds, measured: the twelve clips the mod ships, and
+ * every shot the editor synthesises.
  *
  *   node tools/bolt-on-gui/test-sound-bands.js
+ *
+ * Part two below runs synth.js, the editor's shot synth, for every gun in
+ * assets/guns/guns.json and every family, in all four cases and all three
+ * takes, and measures each clip the same way. Each clip must sit inside its
+ * own target: the gun's measured numbers with the case's fixed rule on top
+ * (logic.js soundTargetCase). Nothing is listened to: these are measurements of
+ * samples, made in Node with no audio device.
  *
  * A gunshot that is only a low thump sounds fake, and nothing in the other
  * tests can see that. This test reads each of the twelve WAV files in
@@ -34,6 +42,20 @@ const fs = require("fs");
 const path = require("path");
 
 const dir = path.resolve(__dirname, "..", "..", "assets", "sounds");
+
+const synth = require("./synth.js");
+const guns = require("./guns.js");
+const { make } = require("./logic.js");
+
+// The windows a synthesised clip is held to, around its own target. The gun
+// numbers come from gameplay video with ambience and music under the shots,
+// so a clip is held to a window, not a point:
+//
+//   share: +- 0.08     centroid: +- 25%     decay: +- 40%
+//
+// A decay measured on a cut-off burst (decay_censored) is only a lower bound,
+// so there the clip must reach at least 60% of it and may ring on longer.
+const SYNTH_MARGIN = { share: 0.08, centroid: 0.25, decay: 0.4 };
 
 // The window the target numbers were measured in.
 const WINDOW = 1024;
@@ -311,6 +333,8 @@ function main() {
     `${meanLow(longBarrel).toFixed(3)} vs ${meanLow(compensated).toFixed(3)}`
   );
 
+  synthChecks(check);
+
   // The table, so a run shows the numbers and not only pass or fail.
   console.log("bands: id                    20-200 200-1k  1-4k   4k+  centroid  decay");
   for (const row of rows) {
@@ -337,7 +361,138 @@ function main() {
     console.error("bands: " + bad + " check(s) failed");
     process.exit(1);
   }
-  console.log("bands: " + results.length + " checks over the twelve clips");
+  console.log("bands: " + results.length + " checks over the twelve clips and every synthesised shot");
+}
+
+/// Part two: the editor's synth, every gun and family, every case and take.
+function synthChecks(check) {
+  const registry = guns.load();
+  const catalogue = JSON.parse(fs.readFileSync(path.join(__dirname, "catalogue.json"), "utf8"));
+  catalogue.guns = registry;
+  const logic = make(catalogue);
+  const targets = registry.guns.map((gun) => gun.id).concat(guns.FAMILIES);
+  let clips = 0;
+  const misses = [];
+  const order = { dark: [], short: [], quietCrack: [], bright: [], longNotShorter: [], lowNotLess: [] };
+  const mean = (list, pick) => list.reduce((sum, entry) => sum + pick(entry), 0) / list.length;
+  console.log("bands: synth target                    case          20-200 200-1k  1-4k   4k+  centroid  decay  (mean of 3 takes)");
+  for (const target of targets) {
+    const byCase = {};
+    for (const entry of registry.sound_cases) {
+      const numbers = logic.soundTargetCase(target, entry.case);
+      const takes = [];
+      for (let take = 1; take <= entry.takes; take += 1) {
+        const clip = synth.render(Object.assign({ seed: `${target}|${entry.case}` }, numbers), take);
+        const row = synth.measure(clip.samples, clip.rate);
+        clips += 1;
+        takes.push(row);
+        const share = Math.max(...row.shares.map((value, at) => Math.abs(value - numbers.bands[at])));
+        const centroid = row.centroid / numbers.centroid_hz - 1;
+        const decay = (row.decay * 1000) / numbers.decay_ms;
+        const decayOk = numbers.decay_censored
+          ? decay >= 1 - SYNTH_MARGIN.decay
+          : Math.abs(decay - 1) <= SYNTH_MARGIN.decay;
+        if (share > SYNTH_MARGIN.share || Math.abs(centroid) > SYNTH_MARGIN.centroid || !decayOk || row.second) {
+          misses.push(
+            `${target} ${entry.case}.${take}: share off by ${share.toFixed(3)}, centroid ${Math.round(row.centroid)} ` +
+              `for ${Math.round(numbers.centroid_hz)} Hz, decay ${Math.round(row.decay * 1000)} for ${Math.round(numbers.decay_ms)} ms` +
+              (row.second ? ", a second hit" : "")
+          );
+        }
+      }
+      byCase[entry.case] = {
+        numbers,
+        centroid: mean(takes, (row) => row.centroid),
+        decay: mean(takes, (row) => row.decay),
+        low: mean(takes, (row) => row.shares[0]),
+        crack: mean(takes, (row) => row.shares[2] + row.shares[3]),
+        shares: [0, 1, 2, 3].map((at) => mean(takes, (row) => row.shares[at])),
+      };
+      const shown = byCase[entry.case];
+      console.log(
+        "bands: synth " +
+          target.padEnd(28) +
+          entry.case.replace("shot.", "").padEnd(13) +
+          shown.shares.map((value) => value.toFixed(3).padStart(6)).join(" ") +
+          "  " +
+          String(Math.round(shown.centroid)).padStart(5) +
+          " Hz " +
+          String(Math.round(shown.decay * 1000)).padStart(4) +
+          " ms"
+      );
+    }
+    const plain = byCase["shot.plain"];
+    const quiet = byCase["shot.suppressed"];
+    const loud = byCase["shot.compensated"];
+    const long = byCase["shot.long-barrel"];
+    if (!(quiet.centroid < plain.centroid)) order.dark.push(target);
+    if (!(quiet.decay < plain.decay)) order.short.push(target);
+    if (!(quiet.crack < plain.crack)) order.quietCrack.push(target);
+    // The compensator's rule brightens the top two bands; on a gun that is
+    // already almost all top band (a revolver, the stun gun) that moves the
+    // centroid by under 5%, inside the take-to-take spread. The order is held
+    // where the rule moves the target by 5% or more.
+    if (loud.numbers.centroid_hz >= plain.numbers.centroid_hz * 1.05 && !(loud.centroid > plain.centroid)) {
+      order.bright.push(target);
+    }
+    // The long barrel's rule is +15% decay and a little more low band. Both
+    // are inside the take-to-take spread of a noisy tail, so the measured
+    // order is not asserted; the clip only must not come out clearly shorter
+    // or thinner than the plain one.
+    if (!(long.decay >= plain.decay * 0.9)) order.longNotShorter.push(target);
+    if (!(long.low >= plain.low - 0.01)) order.lowNotLess.push(target);
+  }
+  check(
+    `the synth: ${clips} clips (${targets.length} guns and families, 4 cases, 3 takes) each inside its window`,
+    misses.length === 0,
+    misses.slice(0, 6).join("; ")
+  );
+  check("the synth: a suppressed shot is darker than plain, on every gun", order.dark.length === 0, order.dark.join(" "));
+  check("the synth: a suppressed shot is shorter than plain, on every gun", order.short.length === 0, order.short.join(" "));
+  check(
+    "the synth: a suppressed shot has less crack (1 kHz and up) than plain, on every gun",
+    order.quietCrack.length === 0,
+    order.quietCrack.join(" ")
+  );
+  check(
+    "the synth: a compensated shot is brighter than plain, where the rule moves it 5% or more",
+    order.bright.length === 0,
+    order.bright.join(" ")
+  );
+  check(
+    "the synth: a long-barrel shot is not clearly shorter than plain (at least 90%), on every gun",
+    order.longNotShorter.length === 0,
+    order.longNotShorter.join(" ")
+  );
+  check(
+    "the synth: a long-barrel shot has no less low band than plain (within 0.01), on every gun",
+    order.lowNotLess.length === 0,
+    order.lowNotLess.join(" ")
+  );
+
+  // The rule targets themselves keep the order the parts promise, on every
+  // gun: this is the rule, not a measurement.
+  const ruleBad = targets.filter((target) => {
+    const plain = logic.soundTargetCase(target, "shot.plain");
+    const quiet = logic.soundTargetCase(target, "shot.suppressed");
+    const long = logic.soundTargetCase(target, "shot.long-barrel");
+    return !(
+      quiet.centroid_hz < plain.centroid_hz &&
+      quiet.decay_ms < plain.decay_ms &&
+      quiet.level < plain.level &&
+      long.decay_ms > plain.decay_ms &&
+      long.bands[0] >= plain.bands[0]
+    );
+  });
+  check("the rule: suppressed is darker, shorter and quieter, the long barrel longer, on every target", ruleBad.length === 0, ruleBad.join(" "));
+
+  // Same seed, same samples: the page and a second run make the same clip.
+  const numbers = Object.assign({ seed: "duke-556|shot.plain" }, logic.soundTargetCase("duke-556", "shot.plain"));
+  const a = synth.render(numbers, 2).samples;
+  const b = synth.render(numbers, 2).samples;
+  check("the synth: one seed gives the same samples twice", a.length === b.length && a.every((value, at) => value === b[at]));
+  const c = synth.render(numbers, 3).samples;
+  check("the synth: another take gives other samples", a.length !== c.length || a.some((value, at) => value !== c[at]));
 }
 
 main();

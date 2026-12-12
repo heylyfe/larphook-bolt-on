@@ -1,5 +1,6 @@
-// Build one self-contained HTML file from index.html, style.css, logic.js and
-// app.js. The result opens from file:// with no server and no missing files.
+// Build one self-contained HTML file from index.html, style.css, logic.js,
+// synth.js and app.js. The result opens from file:// with no server and no
+// missing files.
 //
 // Usage: node build.js
 
@@ -19,7 +20,7 @@ html = html.replace(
   () => `<style>\n${pack.css(read("style.css"))}\n</style>`,
 );
 
-for (const name of ["logic.js", "finishes.js", "builds.js", "share.js", "app.js"]) {
+for (const name of ["logic.js", "synth.js", "finishes.js", "builds.js", "share.js", "app.js"]) {
   const tag = `<script src="${name}"></script>`;
   if (!html.includes(tag)) {
     throw new Error(`index.html has no ${tag}`);
@@ -32,11 +33,8 @@ const icons = require("./icons.js");
 html = icons.inject(html);
 const sheetBytes = icons.load().bytes;
 
-// The twelve shot sounds, in one packed block that the page unpacks on the
-// first play.
-const sounds = require("./sounds.js");
-html = sounds.inject(html);
-const soundBytes = sounds.block().length;
+// No sound block: synth.js makes each shot in the page from the gun
+// registry's numbers, so the page carries no audio.
 
 // The starter builds that ship with the page.
 const starters = require("./starters.js");
@@ -57,5 +55,5 @@ const out = path.join(here, "bolt-on-editor.html");
 fs.writeFileSync(out, html);
 console.log(
   `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${sheetBytes} bytes of pictures, ` +
-    `${soundBytes} sound bytes, ${starterCount} starter builds, ${stamp})`,
+    `no sound block, ${starterCount} starter builds, ${stamp})`,
 );

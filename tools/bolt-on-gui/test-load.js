@@ -59,16 +59,15 @@ const SCRIPT = `
     window.getComputedStyle(document.getElementById("parts-panel")).position === "static"
   );
 
-  // The shot sounds: one packed block, and nothing unpacked until a play.
-  var soundBlock = document.getElementById("sound-block");
+  // The shot sounds: no packed audio in the page; synth.js makes a clip on
+  // its first play, and nothing before.
   check(
-    "the sound block is there and still packed",
-    Boolean(soundBlock) && soundBlock.getAttribute("data-pack") === "gzip",
-    soundBlock ? soundBlock.textContent.length + " bytes" : "no block"
+    "the page carries no sound block",
+    !document.getElementById("sound-block") && Boolean(window.BoltOnSynth)
   );
   check(
-    "no sound is unpacked before a play",
-    api.sound && api.sound().decoded === false
+    "no sound is made before a play",
+    api.sound && api.sound().made === 0
   );
   check(
     "the sound rows are there before a play",
@@ -167,20 +166,20 @@ async function main() {
     const text = await opened.evaluate(SCRIPT, true);
     results = JSON.parse(text);
 
-    // The weight budget: the page, and the sound block inside it.
-    const pageBytes = fs.statSync(page).size;
+    // The weight budget. The page is measured as git stores it (LF), so a
+    // Windows checkout made before .gitattributes pinned LF cannot pass here
+    // and fail in CI, or the other way round.
+    const source = fs.readFileSync(page, "utf8");
+    const pageBytes = Buffer.byteLength(source.replace(/\r\n/g, "\n"), "utf8");
     results.push({
       name: "the page stays inside the size budget",
       ok: pageBytes <= 1_000_000,
       detail: pageBytes + " of 1,000,000 bytes"
     });
-    const source = fs.readFileSync(page, "utf8");
-    const blockText =
-      (source.match(/id="sound-block"[^>]*>([^<]*)</) || [])[1] || "";
     results.push({
-      name: "the sound block stays small",
-      ok: blockText.length > 0 && blockText.length <= 360_000,
-      detail: blockText.length + " of 320,000 bytes"
+      name: "the page carries no packed audio",
+      ok: !/id="sound-block"/.test(source),
+      detail: "the shots are synthesised in the page"
     });
     opened.close();
   } finally {

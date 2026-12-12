@@ -1,7 +1,7 @@
 /* Build the optional 3D editor: bolt-on-3d.html.
  *
  * It is index.html with the gun canvas, the rifle switch, the viewer, the
- * three rifles and all 47 part models in one file, so it opens from file://
+ * three rifles and all 59 part models in one file, so it opens from file://
  * with no server. The models and the mount table are inlined because a
  * browser refuses to fetch a local folder from file://.
  *
@@ -119,11 +119,8 @@ const icons = require("./icons.js");
 html = icons.inject(html);
 const sheetBytes = icons.load().bytes;
 
-// The twelve shot sounds, in one packed block that the page unpacks on the
-// first play. They are not decoded with the page.
-const sounds = require("./sounds.js");
-html = sounds.inject(html);
-const soundBytes = sounds.block().length;
+// No sound block: synth.js makes each shot in the page from the gun
+// registry's numbers, so the page carries no audio.
 
 // The starter builds that ship with the page.
 const starters = require("./starters.js");
@@ -184,11 +181,17 @@ for (const id of Object.keys(models)) {
 html = html.replace("</main>", () => `</main>\n${blocks.join("\n")}`);
 
 // The viewer must load before app.js, which asks for window.BoltOnViewer at once.
+const scripts =
+  '<script src="logic.js"></script>\n<script src="synth.js"></script>\n<script src="finishes.js"></script>\n' +
+  '<script src="builds.js"></script>\n<script src="share.js"></script>';
+if (!html.includes(scripts)) {
+  throw new Error("index.html does not list its scripts in the order this build expects");
+}
 html = html.replace(
-  '<script src="logic.js"></script>\n<script src="finishes.js"></script>\n<script src="builds.js"></script>\n' +
-    '<script src="share.js"></script>',
+  scripts,
   () =>
-    `<script>\n${shrink.js(read("logic.js"))}\n</script>\n<script>\n${shrink.js(read("finishes.js"))}\n</script>\n` +
+    `<script>\n${shrink.js(read("logic.js"))}\n</script>\n<script>\n${shrink.js(read("synth.js"))}\n</script>\n` +
+    `<script>\n${shrink.js(read("finishes.js"))}\n</script>\n` +
     `<script>\n${shrink.js(read("builds.js"))}\n</script>\n<script>\n${shrink.js(read("share.js"))}\n</script>\n` +
     `<script>\n${shrink.js(read("viewer.js"))}\n</script>`,
 );
@@ -207,5 +210,5 @@ fs.writeFileSync(out, html);
 console.log(
   `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${index.models.length} parts, ` +
     `${gunIndex.rifles.length} rifles, ${bytes} part bytes, ${gunBytes} rifle bytes, ` +
-    `${sheetBytes} icon bytes, ${soundBytes} sound bytes, ${starterCount} starter builds, ${stamp})`,
+    `${sheetBytes} icon bytes, no sound block, ${starterCount} starter builds, ${stamp})`,
 );

@@ -24,7 +24,7 @@ const finishes = require("./finishes.js");
 const builds = require("./builds.js");
 const starters = require("./starter-builds.json");
 const share = require("./share.js");
-const sounds = require("./sounds.js");
+const registry = require("./guns.js").load();
 
 const here = __dirname;
 const root = path.join(here, "..", "..");
@@ -40,7 +40,11 @@ const ctx = {
   itemIds: catalogue.items.map((item) => item.id),
   items: mod.byId,
   finishIds: finishes.ids,
-  soundIds: sounds.list().map((clip) => clip.id),
+  // The twelve sound rows, in the order the page lists them: each case of the
+  // gun registry, three takes each.
+  soundIds: registry.sound_cases.flatMap((entry) =>
+    Array.from({ length: entry.takes }, (_, at) => `${entry.case}.${at + 1}`)
+  ),
   families: builds.FAMILIES,
   rifles: guns.rifles.map((rifle) => rifle.id),
   stances: require("./logic.js").STANCES
