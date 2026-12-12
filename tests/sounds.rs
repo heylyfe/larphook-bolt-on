@@ -50,6 +50,37 @@ impl Wav {
         }
         crossings as f64 / f64::from(self.frames())
     }
+
+    /// The decay to -20 dB, in seconds: the time until the loudest sample in a
+    /// 5 ms block first falls to a tenth of the loudest block. This is the tail
+    /// the docs promise (`docs/SOUNDS.md`), so it is measured here and not
+    /// taken from the file length. Plain and compensated now store the same
+    /// number of samples and differ in how fast they fall.
+    fn decay_to_minus_20db(&self, bytes: &[u8]) -> f64 {
+        let data = &bytes[self.data_offset..self.data_offset + self.data_len as usize];
+        let block = ((f64::from(RATE) * 0.005).round() as usize).max(1);
+        let (samples, _) = data.as_chunks::<2>();
+        let mut envelope: Vec<f64> = Vec::new();
+        for chunk in samples.chunks(block) {
+            if chunk.len() < block {
+                break;
+            }
+            let mut peak = 0.0_f64;
+            for pair in chunk {
+                let sample = f64::from(i16::from_le_bytes(*pair));
+                peak = peak.max(sample.abs());
+            }
+            envelope.push(peak);
+        }
+        let top = envelope.iter().copied().fold(0.0_f64, f64::max);
+        let gate = top * 0.1;
+        for (index, peak) in envelope.iter().enumerate() {
+            if *peak <= gate {
+                return index as f64 * 0.005;
+            }
+        }
+        envelope.len() as f64 * 0.005
+    }
 }
 
 /// Reads the RIFF header and the `fmt ` and `data` chunks. Panics with a reason
@@ -266,6 +297,14 @@ fn every_sound_listed_exists_and_is_a_valid_wav() {
             / variants.len() as f64
     };
     let seconds = |case: &str| by_case[case][0].1.seconds();
+    let decay = |case: &str| -> f64 {
+        let variants = &by_case[case];
+        variants
+            .iter()
+            .map(|(bytes, wav)| wav.decay_to_minus_20db(bytes))
+            .sum::<f64>()
+            / variants.len() as f64
+    };
 
     assert!(
         brightness("shot.suppressed") < brightness("shot.plain"),
@@ -284,8 +323,8 @@ fn every_sound_listed_exists_and_is_a_valid_wav() {
         "the suppressed shot must have a longer tail than the plain shot"
     );
     assert!(
-        seconds("shot.compensated") < seconds("shot.plain"),
-        "the compensated shot must have a shorter tail than the plain shot"
+        decay("shot.compensated") < decay("shot.plain"),
+        "the compensated shot must fall to -20 dB sooner than the plain shot"
     );
 
     let expected: Vec<String> = cases
