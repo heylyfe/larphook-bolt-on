@@ -11,6 +11,8 @@
 
   var THUMBS = readThumbs();
   var GUNS = readGuns();
+  var FINISHES = window.BoltOnFinishes || null;
+  var BUILDS = window.BoltOnBuilds || null;
   var LOGIC = window.BoltOnLogic;
   if (!LOGIC) {
     document.body.textContent = "logic.js did not load.";
@@ -22,7 +24,7 @@
   var ABSOLUTE = LOGIC.ABSOLUTE;
   var LOWER_IS_BETTER = LOGIC.LOWER_IS_BETTER;
   var STORE_KEY = "bolt-on-loadout-v1";
-  var FAMILIES = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+  var FAMILIES = (BUILDS && BUILDS.FAMILIES) || ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
   // The stand-in rifle shown for each gun family. The fit rules do not change:
   // they still come from the family table in catalogue.json.
   var RIFLE_BY_FAMILY = {
@@ -39,6 +41,7 @@
   };
 
   var state = loadState();
+  var store = makeBuildStore();
   var preview = null;
   var pickerSlot = null;
   var view = { canvas: null, viewer: null, mounts: null };
@@ -70,7 +73,18 @@
     pickerList: document.getElementById("picker-list"),
     pickerClose: document.getElementById("picker-close"),
     zoomIn: document.getElementById("zoom-in"),
-    zoomOut: document.getElementById("zoom-out")
+    zoomOut: document.getElementById("zoom-out"),
+    finishAll: document.getElementById("finish-all"),
+    finishAllPick: document.getElementById("finish-all-pick"),
+    finishReset: document.getElementById("finish-reset"),
+    buildName: document.getElementById("build-name"),
+    buildSave: document.getElementById("build-save"),
+    buildList: document.getElementById("build-list"),
+    buildCount: document.getElementById("builds-count"),
+    buildStatus: document.getElementById("build-status"),
+    buildText: document.getElementById("build-text"),
+    buildCopy: document.getElementById("build-copy"),
+    buildRead: document.getElementById("build-read")
   };
   var rifleButtons = document.querySelectorAll(".rifle");
 
@@ -147,7 +161,7 @@
   }
 
   function defaults() {
-    return { family: "rifle", rifle: "rifle", stance: "aim", rounds: 30, items: {} };
+    return { family: "rifle", rifle: "rifle", stance: "aim", rounds: 30, items: {}, finishes: {} };
   }
 
   function loadState() {
@@ -185,6 +199,9 @@
           }
         });
       }
+      if (saved.finishes && typeof saved.finishes === "object" && FINISHES) {
+        out.finishes = FINISHES.normalize(saved.finishes, out.items);
+      }
       return out;
     } catch (error) {
       return defaults();
@@ -210,6 +227,8 @@
       });
     });
     syncRifleButtons();
+    bindFinishes();
+    bindBuilds();
 
     els.family.addEventListener("change", function () {
       state.family = els.family.value;
@@ -238,6 +257,7 @@
 
     els.resetButton.addEventListener("click", function () {
       state.items = {};
+      state.finishes = {};
       state.rounds = 30;
       els.rounds.value = "30";
       dropPreview();
@@ -322,6 +342,7 @@
         gunIndex: GUNS ? GUNS.index : null,
         rifle: state.rifle,
         parts: state.items,
+        finishes: FINISHES ? FINISHES.list() : [],
         paint: state.items.paint || null,
         tintFor: function (id) {
           return PAINT_TINT[id] || null;
@@ -417,6 +438,7 @@
     renderConflict();
     els.price.textContent = String(stats.price);
     renderView();
+    renderBuilds();
   }
 
   function renderView() {
@@ -425,6 +447,7 @@
     }
     view.viewer.setRifle(state.rifle);
     view.viewer.setParts(state.items);
+    view.viewer.setFinishes(state.finishes);
     view.viewer.setPaint(state.items.paint || null);
     syncRifleButtons();
     placeMounts();
@@ -514,6 +537,29 @@
       row.appendChild(select);
       row.appendChild(cost);
       wrap.appendChild(row);
+
+      if (current && FINISHES) {
+        var finishRow = document.createElement("label");
+        finishRow.className = "finish";
+        var finishName = document.createElement("span");
+        finishName.textContent = "Finish";
+        var finishSelect = document.createElement("select");
+        finishSelect.setAttribute("data-finish", slot);
+        finishSelect.setAttribute("aria-label", "Finish on the " + slot);
+        FINISHES.list().forEach(function (finish) {
+          var option = document.createElement("option");
+          option.value = finish.id;
+          option.textContent = finish.name;
+          finishSelect.appendChild(option);
+        });
+        finishSelect.value = state.finishes[slot] || "stock";
+        finishSelect.addEventListener("change", function () {
+          setFinish(slot, finishSelect.value);
+        });
+        finishRow.appendChild(finishName);
+        finishRow.appendChild(finishSelect);
+        wrap.appendChild(finishRow);
+      }
 
       if (current) {
         var trade = document.createElement("div");
@@ -848,6 +894,7 @@
 
   function removePart(slot) {
     delete state.items[slot];
+    delete state.finishes[slot];
     preview = null;
     persistAndRender();
     setStatus("Removed the " + slot + " part. It is stock again.");
@@ -904,5 +951,333 @@
 
   function setStatus(message) {
     els.status.textContent = message;
+  }
+
+  // ---- Finishes: a look on one part, and nothing else.
+
+  function setFinish(slot, id) {
+    if (!FINISHES || !state.items[slot]) {
+      return;
+    }
+    if (!id || id === "stock") {
+      delete state.finishes[slot];
+    } else if (FINISHES.isFinish(id)) {
+      state.finishes[slot] = id;
+    }
+    persistAndRender();
+    var finish = FINISHES.get(id);
+    setStatus(
+      finish && finish.pattern > 0
+        ? "The " + slot + " part is " + finish.name.toLowerCase() + ". A finish changes no stat."
+        : "The " + slot + " part is back to stock."
+    );
+  }
+
+  function finishAll() {
+    if (!FINISHES || !els.finishAllPick) {
+      return;
+    }
+    var id = els.finishAllPick.value;
+    state.finishes = FINISHES.all(state.items, id);
+    persistAndRender();
+    var finish = FINISHES.get(id);
+    setStatus(
+      Object.keys(state.finishes).length
+        ? "Every fitted part is " + finish.name.toLowerCase() + ". A finish changes no stat."
+        : "No part is fitted, so there is nothing to paint."
+    );
+  }
+
+  function finishReset() {
+    state.finishes = {};
+    persistAndRender();
+    setStatus("Every finish is back to stock. The parts are unchanged.");
+  }
+
+  function bindFinishes() {
+    if (!FINISHES) {
+      return;
+    }
+    if (els.finishAllPick) {
+      FINISHES.paints().forEach(function (finish) {
+        var option = document.createElement("option");
+        option.value = finish.id;
+        option.textContent = finish.name;
+        els.finishAllPick.appendChild(option);
+      });
+    }
+    if (els.finishAll) {
+      els.finishAll.addEventListener("click", finishAll);
+    }
+    if (els.finishReset) {
+      els.finishReset.addEventListener("click", finishReset);
+    }
+  }
+
+  // ---- Saved builds: the list, the text form and the checks.
+
+  function makeBuildStore() {
+    if (!BUILDS) {
+      return null;
+    }
+    try {
+      return BUILDS.makeStore(window.localStorage);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function buildContext() {
+    return {
+      slots: CATALOGUE.slots,
+      items: mod.byId,
+      finishIds: FINISHES ? FINISHES.ids : [],
+      rifles: rifleIds()
+    };
+  }
+
+  function currentBuild(name, id) {
+    return {
+      id: id || BUILDS.newId(),
+      name: name,
+      family: state.family,
+      rifle: state.rifle,
+      stance: state.stance,
+      rounds: state.rounds,
+      items: Object.assign({}, state.items),
+      finishes: Object.assign({}, state.finishes)
+    };
+  }
+
+  function saveBuild() {
+    if (!store) {
+      setBuildStatus("This browser will not keep a build list.");
+      return;
+    }
+    var name = els.buildName ? els.buildName.value.trim() : "";
+    if (!name) {
+      setBuildStatus("Give the build a name first.");
+      if (els.buildName) {
+        els.buildName.focus();
+      }
+      return;
+    }
+    var checked = BUILDS.checkBuild(currentBuild(name), buildContext());
+    if (!checked.ok) {
+      setBuildStatus(checked.error + ".");
+      return;
+    }
+    store.save(checked.build);
+    if (els.buildName) {
+      els.buildName.value = "";
+    }
+    renderBuilds();
+    setBuildStatus('Saved "' + checked.build.name + '".');
+  }
+
+  function loadBuild(id) {
+    var build = findBuild(id);
+    if (!build) {
+      return;
+    }
+    state.family = build.family;
+    state.rifle = build.rifle || RIFLE_BY_FAMILY[build.family] || state.rifle;
+    state.stance = build.stance;
+    state.rounds = build.rounds;
+    state.items = Object.assign({}, build.items);
+    state.finishes = Object.assign({}, build.finishes);
+    preview = null;
+    els.family.value = state.family;
+    els.stance.value = state.stance;
+    els.rounds.value = String(state.rounds || 30);
+    persistAndRender();
+    setBuildStatus('Loaded "' + build.name + '".');
+  }
+
+  function renameBuild(id, name) {
+    if (!store) {
+      return;
+    }
+    var clean = String(name || "").trim();
+    if (!clean) {
+      renderBuilds();
+      setBuildStatus("A build needs a name.");
+      return;
+    }
+    store.rename(id, clean);
+    renderBuilds();
+    setBuildStatus('Renamed to "' + clean + '".');
+  }
+
+  function deleteBuild(id) {
+    if (!store) {
+      return;
+    }
+    var build = findBuild(id);
+    store.remove(id);
+    renderBuilds();
+    setBuildStatus(build ? 'Deleted "' + build.name + '".' : "Build deleted.");
+  }
+
+  function findBuild(id) {
+    if (!store) {
+      return null;
+    }
+    return (
+      store.list().filter(function (build) {
+        return build.id === id;
+      })[0] || null
+    );
+  }
+
+  function copyBuilds() {
+    if (!store) {
+      return;
+    }
+    var list = store.list();
+    if (!list.length) {
+      setBuildStatus("There is no saved build to copy yet.");
+      return;
+    }
+    var text = BUILDS.serialize(list);
+    if (els.buildText) {
+      els.buildText.value = text;
+      els.buildText.select();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () {
+          setBuildStatus("Copied " + list.length + " builds. Paste the text in the other browser.");
+        },
+        function () {
+          setBuildStatus("The text is in the box. Copy it from there.");
+        }
+      );
+      return;
+    }
+    setBuildStatus("The text is in the box. Copy it from there.");
+  }
+
+  function readBuilds() {
+    if (!store || !els.buildText) {
+      return;
+    }
+    var result = BUILDS.parseList(els.buildText.value, buildContext());
+    if (!result.ok) {
+      setBuildStatus("Refused: " + result.error + ". Nothing changed.");
+      return;
+    }
+    var saved = store.list().slice();
+    result.builds.forEach(function (build) {
+      var at = -1;
+      for (var i = 0; i < saved.length; i += 1) {
+        if (saved[i].name.toLowerCase() === build.name.toLowerCase()) {
+          at = i;
+        }
+      }
+      var entry = Object.assign({}, build, {
+        id: at === -1 ? BUILDS.newId() : saved[at].id
+      });
+      if (at === -1) {
+        saved.push(entry);
+      } else {
+        saved[at] = entry;
+      }
+    });
+    store.replaceAll(saved);
+    renderBuilds();
+    setBuildStatus("Read in " + result.builds.length + " builds. " + saved.length + " saved in all.");
+  }
+
+  function renderBuilds() {
+    if (!els.buildList) {
+      return;
+    }
+    var list = store ? store.list() : [];
+    els.buildList.textContent = "";
+    if (els.buildCount) {
+      els.buildCount.textContent = list.length + " saved";
+    }
+    if (!list.length) {
+      var empty = document.createElement("li");
+      empty.className = "build-empty";
+      empty.textContent =
+        "No saved build yet. Fit some parts, give the build a name and press Save build.";
+      els.buildList.appendChild(empty);
+      return;
+    }
+    list.forEach(function (build) {
+      var row = document.createElement("li");
+      row.className = "build-row";
+      row.setAttribute("data-build", build.id);
+
+      var name = document.createElement("input");
+      name.type = "text";
+      name.className = "build-name";
+      name.value = build.name;
+      name.maxLength = BUILDS.NAME_MAX;
+      name.setAttribute("aria-label", "Name of the saved build");
+      name.addEventListener("change", function () {
+        renameBuild(build.id, name.value);
+      });
+
+      var line = document.createElement("span");
+      line.className = "build-line";
+      line.textContent = BUILDS.summary(build, buildContext());
+
+      var load = document.createElement("button");
+      load.type = "button";
+      load.className = "small";
+      load.setAttribute("data-load", build.id);
+      load.textContent = "Load";
+      load.addEventListener("click", function () {
+        loadBuild(build.id);
+      });
+
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "ghost small";
+      remove.setAttribute("data-delete", build.id);
+      remove.textContent = "Delete";
+      remove.addEventListener("click", function () {
+        deleteBuild(build.id);
+      });
+
+      row.appendChild(name);
+      row.appendChild(line);
+      row.appendChild(load);
+      row.appendChild(remove);
+      els.buildList.appendChild(row);
+    });
+  }
+
+  function setBuildStatus(message) {
+    if (els.buildStatus) {
+      els.buildStatus.textContent = message;
+    }
+  }
+
+  function bindBuilds() {
+    if (!BUILDS || !els.buildList) {
+      return;
+    }
+    if (els.buildSave) {
+      els.buildSave.addEventListener("click", saveBuild);
+    }
+    if (els.buildCopy) {
+      els.buildCopy.addEventListener("click", copyBuilds);
+    }
+    if (els.buildRead) {
+      els.buildRead.addEventListener("click", readBuilds);
+    }
+    if (els.buildName) {
+      els.buildName.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          saveBuild();
+        }
+      });
+    }
+    renderBuilds();
   }
 })();
