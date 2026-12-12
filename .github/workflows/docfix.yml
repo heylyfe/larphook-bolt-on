@@ -1,0 +1,68 @@
+name: Doc numbers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Correct the page sizes and part counts
+        run: |
+          python3 - <<'PY'
+          def fix(path, pairs):
+              s = open(path, encoding='utf-8').read()
+              for a, b in pairs:
+                  if a not in s:
+                      raise SystemExit('missing in %s: %r' % (path, a[:60]))
+                  s = s.replace(a, b)
+              open(path, 'w', encoding='utf-8').write(s)
+
+          fix('README.md', [
+              ('It adds 47 parts in 9 slots', 'It adds 59 parts in 9 slots'),
+              ('47 files in `assets/models/`', '59 files in `assets/models/`'),
+              ('`catalogue 47 items in 9 slots`', '`catalogue 59 items in 9 slots`'),
+              ('`model assets: 47 models, 1011172 bytes, 0 failed`',
+               '`model assets: 59 models, 1102716 bytes, 0 failed`'),
+              ('1,989,666 bytes', '2,163,066 bytes'),
+              ('208,432 bytes', '259,541 bytes'),
+              ('draws each of the 47 parts', 'draws each of the 59 parts'),
+              ('81,522 bytes\nfor all 47,', '111,972 bytes\nfor all 59,'),
+              ('compares all 47 items', 'compares all 59 items'),
+              ('one at a time: 1,639\ncomparisons', 'one at a time: 2,040\ncomparisons'),
+              ('fitting the part (149 cases)', 'fitting the part (192 cases)'),
+              ('parses all 47 `.glb` models', 'parses all 59 `.glb` models'),
+              ('all 47 parts have a rectangle', 'all 59 parts have a rectangle'),
+          ])
+
+          fix('tools/bolt-on-gui/README.md', [
+              ('the 47 models inside', 'the 59 models inside'),
+              ('1,989,666 bytes', '2,163,066 bytes'),
+              ('208,432 bytes', '259,541 bytes'),
+              ('the 47 part models', 'the 59 part models'),
+              ('a rectangle for all 47 parts', 'a rectangle for all 59 parts'),
+              ('# 47 items', '# 59 items'),
+              ('compare 149 cases', 'compare 192 cases'),
+              ('# 47 models, 14,888 triangles', '# 59 models, 16,016 triangles'),
+              ('# 47 rectangles', '# 59 rectangles'),
+          ])
+
+          fix('docs/ATTACHMENTS_MOD.md', [
+              ('It is 1,989,666 bytes.', 'It is 2,163,066 bytes.'),
+              ('It is 208,432 bytes and', 'It is 259,541 bytes and'),
+              ('`assets/models/icons/parts.png`, 81,522',
+               '`assets/models/icons/parts.png`, 111,972'),
+              ('loadouts: 149 cases.', 'loadouts: 192 cases.'),
+          ])
+          PY
+      - name: Commit
+        run: |
+          git config user.name Lyfe
+          git config user.email 355038656+heylyfe@users.noreply.github.com
+          git add README.md docs/ATTACHMENTS_MOD.md tools/bolt-on-gui/README.md
+          git commit -m 'Correct the page sizes and part counts in the docs'
+          git push
