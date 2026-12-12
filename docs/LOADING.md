@@ -180,12 +180,12 @@ mounts and the text are the same.
 
 | Page | Before | After the model and code cuts | Now |
 | --- | --- | --- | --- |
-| `bolt-on-3d.html` | 984,810 bytes | 793,970 bytes | 983,186 bytes |
-| `bolt-on-editor.html` | 554,190 bytes | 438,209 bytes | 627,425 bytes |
+| `bolt-on-3d.html` | 984,810 bytes | 793,970 bytes | 982,862 bytes |
+| `bolt-on-editor.html` | 554,190 bytes | 438,209 bytes | 627,101 bytes |
 
 The last column is after the sounds went back to 32,000 Hz (`docs/SOUNDS.md`),
-which costs 189,200 bytes of block. The model and code cuts are still in place:
-without them the page would be 1,174,026 bytes, over the 1,000,000-byte budget.
+which costs 188,876 bytes of block. The model and code cuts are still in place:
+without them the page would be 1,094,167 bytes, over the 1,000,000-byte budget.
 
 The bare text of the page is not compressed: it opens from `file://`, where no
 server can gzip it. Everything that can be packed already is, in blocks the
@@ -198,7 +198,7 @@ empty build and 71 for a build with all nine mounts filled, including the name.
 The code adds about 17 KB to each page: `bolt-on-3d.html` came out of that work
 at 984,810 bytes and `bolt-on-editor.html` at 554,190. That was within 15 KB of
 the 1,000,000-byte budget, which is why the page was cut down afterwards; it is
-now 983,186 and 627,425, as the table above says. There is no lookup table in the page: a part is
+now 982,862 and 627,101, as the table above says. There is no lookup table in the page: a part is
 one number, its place in the catalogue, and a version number in the code makes
 a page with a different catalogue refuse a code from another version.
 

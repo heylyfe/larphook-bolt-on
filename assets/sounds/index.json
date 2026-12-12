@@ -68,8 +68,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.55,
-      "bytes": 48554,
+      "seconds": 0.52,
+      "bytes": 45908,
       "use": "muzzle.compensator or muzzle.brake."
     },
     {
@@ -78,8 +78,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.55,
-      "bytes": 48554,
+      "seconds": 0.52,
+      "bytes": 45908,
       "use": "muzzle.compensator or muzzle.brake."
     },
     {
@@ -88,8 +88,8 @@
       "channels": 1,
       "sample_rate": 44100,
       "bits": 16,
-      "seconds": 0.55,
-      "bytes": 48554,
+      "seconds": 0.52,
+      "bytes": 45908,
       "use": "muzzle.compensator or muzzle.brake."
     },
     {

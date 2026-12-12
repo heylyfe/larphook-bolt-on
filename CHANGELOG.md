@@ -7,19 +7,19 @@ version here matches `mod.toml`.
 
 - The twelve shot sounds are rebuilt so a shot sounds like a shot. Nate
   measured two recordings of a real sidearm as the target, and every clip is
-  now inside those windows: the share of energy in 200-1000 Hz went from 0.008
-  to 0.06 up to 0.31 to 0.52, the 4 kHz and up share from 0.03 to 0.54 down to
-  0.05 to 0.09, the centroid from 525-7280 Hz down to 1019-1537 Hz, and the
-  decay to -20 dB from 95-279 ms out to 229-344 ms. Each clip is three layers
+  now inside those windows: the share of energy in 200-1000 Hz went from 0.002
+  to 0.065 up to 0.37 to 0.49, the 4 kHz and up share from 0.03 to 0.54 down to
+  0.049 to 0.094, the centroid from 525-7280 Hz down to 1024-1481 Hz, and the
+  decay to -20 dB from 95-279 ms out to 239-344 ms. Each clip is three layers
   with their own envelopes and pitch: a crack 0-15 ms wide over 1-5 kHz, a body
   150-900 Hz that peaks just after it, and a room 300-460 ms. The four cases
   change the balance, not the sound: suppressed lowers the crack and the tail
   and darkens the top, compensated keeps the crack and adds an 11 ms ring above
   4.6 kHz, the long barrel adds body and a longer tail. A shot is one hit: no
   clip has a second copy of itself, and the level never comes back up by more
-  than 2.9 dB. The page carries the clips at 32,000 Hz again, not 15,000, which
-  is where the crack lives, so the sound block grows from 169,392 to 358,592
-  bytes and `bolt-on-3d.html` from 793,970 to 983,186.
+  than 3.4 dB. The page carries the clips at 32,000 Hz again, not 15,000, which
+  is where the crack lives, so the sound block grows from 169,392 to 358,268
+  bytes and `bolt-on-3d.html` from 793,970 to 982,862.
 - `test-sound-bands.js` holds the twelve clips to the shape of Nate's
   recordings: the four band shares, the centroid and the decay to -20 dB, with
   0.03, 100 Hz and 40 ms of margin, plus one hit per clip. It fails if a clip
