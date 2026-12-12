@@ -1,8 +1,9 @@
 /* Build the optional 3D editor: bolt-on-3d.html.
  *
- * It is index.html with the gun canvas, the viewer and all 47 .glb models in
- * one file, so it opens from file:// with no server. The models are inlined
- * because a browser refuses to fetch a local folder from file://.
+ * It is index.html with the gun canvas, the rifle switch, the viewer, the
+ * three rifles and all 47 part models in one file, so it opens from file://
+ * with no server. The models and the mount table are inlined because a
+ * browser refuses to fetch a local folder from file://.
  *
  * Usage: node build-3d.js
  */
@@ -25,6 +26,11 @@ html = html.replace(
   () => `<!-- VIEW:START -->
     <div id="view" class="view">
       <canvas id="view-canvas" aria-label="The gun with the fitted parts"></canvas>
+      <div class="rifles" role="group" aria-label="Rifle">
+        <button class="rifle" type="button" data-rifle="carbine">Carbine</button>
+        <button class="rifle" type="button" data-rifle="rifle">Rifle</button>
+        <button class="rifle" type="button" data-rifle="marksman">Marksman</button>
+      </div>
       <div id="mounts" class="mounts"></div>
       <p class="view-fallback" id="view-fallback" hidden></p>
     </div>
@@ -48,8 +54,7 @@ if (fs.existsSync(thumbsPath)) {
   );
 }
 
-// The models: one base64 GLB per id, in the order of the model index. They go
-// above the scripts, because app.js reads them as soon as it runs.
+// The part models: one base64 GLB per id, in the order of the model index.
 const index = JSON.parse(
   fs.readFileSync(path.join(root, "assets", "models", "index.json"), "utf8"),
 );
@@ -61,10 +66,28 @@ for (const entry of index.models) {
   bytes += data.length;
   models[entry.id] = data.toString("base64");
 }
+
+// The rifles and their mount tables.
+const gunIndex = JSON.parse(
+  fs.readFileSync(path.join(root, "assets", "models", "guns", "index.json"), "utf8"),
+);
+const rifles = {};
+let gunBytes = 0;
+for (const entry of gunIndex.rifles) {
+  const data = fs.readFileSync(path.join(root, "assets", "models", "guns", entry.file));
+  gunBytes += data.length;
+  rifles[entry.id] = data.toString("base64");
+}
+
 html = html.replace(
   "</main>",
   () =>
-    `</main>\n<script type="application/json" id="model-data">${JSON.stringify(models)}</script>`,
+    `</main>\n<script type="application/json" id="model-data">${JSON.stringify(
+      models,
+    )}</script>\n<script type="application/json" id="gun-data">${JSON.stringify({
+      index: gunIndex,
+      models: rifles,
+    })}</script>`,
 );
 
 // The viewer must load before app.js, which asks for window.BoltOnViewer at once.
@@ -86,5 +109,6 @@ if (leftovers) {
 const out = path.join(here, "bolt-on-3d.html");
 fs.writeFileSync(out, html);
 console.log(
-  `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${index.models.length} models, ${bytes} model bytes)`,
+  `wrote ${path.relative(process.cwd(), out)} (${html.length} bytes, ${index.models.length} parts, ` +
+    `${gunIndex.rifles.length} rifles, ${bytes} part bytes, ${gunBytes} rifle bytes)`,
 );
