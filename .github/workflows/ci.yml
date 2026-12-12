@@ -38,3 +38,5 @@ jobs:
         run: node tools/bolt-on-gui/test-viewer.js
       - name: Part pictures
         run: node tools/bolt-on-gui/test-icons.js
+      - name: Player guide
+        run: node tools/bolt-on-gui/test-guide.js
