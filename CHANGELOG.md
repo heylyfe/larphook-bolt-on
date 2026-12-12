@@ -5,6 +5,25 @@ version here matches `mod.toml`.
 
 ## Unreleased
 
+- A build can be shared with another player with no server. **Share build**
+  turns the current build into one short text code: every part, its mount, its
+  finish, the magazine, the stance and the sound picked for the build. **Copy
+  code** puts it on the clipboard, and the same code sits in a read-only box that
+  can be selected and copied by hand when the clipboard is not allowed.
+- **Load build from code** reads a pasted code and shows the name, the parts, the
+  price and the stats before anything changes; the build loads on a second press.
+  A code from an older or newer version of the page, a damaged or cut-short code,
+  junk text, an empty paste and a code with a part or sound this page does not
+  have are each refused with one plain sentence, and the current build stays as
+  it was. The code starts with its version (`B1`) and carries a checksum.
+- The code is short: 51 characters for an empty build, 71 for a build with all
+  nine mounts filled and a name. It holds no player name and no time, and a code
+  re-exports to the same `config.toml` it came from. `share.js` holds the form;
+  `bolt-on-3d.html` is now 984,791 bytes and `bolt-on-editor.html` 554,171.
+- `test-share.js` covers the round trip for every starter build and a full
+  9-slot build, every refusal, and the two-press load, and writes a picture of
+  the share panel at 1024×768 and 390×844. CI runs it. The guide has a **Share a
+  build** section.
 - The twelve shot sounds can be heard in the attachment screen. A **Shot
   sounds** section beside the finish picker has one row per sound: a press
   plays it, a second press stops it, and only one sound plays at a time. Each

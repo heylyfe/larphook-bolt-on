@@ -126,6 +126,16 @@ page passes 1,000,000 bytes or the block passes 320,000 bytes. If a later clip
 needs more room, cut the length or the rate first; the row, the length and the
 sound itself stay.
 
+## The share code, and the page it costs
+
+A build goes out as one short text code (`share.js`): about 51 characters for an
+empty build and 71 for a build with all nine mounts filled, including the name.
+The code adds about 17 KB to each page: `bolt-on-3d.html` is now 984,791 bytes
+and `bolt-on-editor.html` is 554,171 bytes, so the 1,000,000-byte budget still
+holds with about 15 KB to spare. There is no lookup table in the page: a part is
+one number, its place in the catalogue, and a version number in the code makes
+a page with a different catalogue refuse a code from another version.
+
 ## What did not help
 
 Unpacking the rifle's bytes during the first paint, so the gun would start from
