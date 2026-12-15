@@ -33,7 +33,7 @@ try {
     Write-Output "catalogue check ok"
 
     # 2. Rust tests for the plugin crate (entry, settings, patterns, keybinds,
-    #    sounds, attachments, fake host).
+    #    sounds, game-model attachments and fake host).
     $cargo = Get-Command cargo -ErrorAction SilentlyContinue
     if (-not $cargo) { throw "cargo was not found. Install Rust first." }
     & cargo test --manifest-path (Join-Path $root "native\bolt-on-mod\Cargo.toml")
@@ -48,6 +48,8 @@ try {
     if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "build-mod.ps1 did not write $dll" }
     $keys = Join-Path $out "bolt-on-keys.ini"
     if (-not (Test-Path -LiteralPath $keys -PathType Leaf)) { throw "build-mod.ps1 did not write $keys" }
+    $models = Join-Path $out "config-attachment-models.toml"
+    if (-not (Test-Path -LiteralPath $models -PathType Leaf)) { throw "build-mod.ps1 did not write $models" }
     Write-Output "PowerShell build ok: $dll"
 
     # 4. Check the real DLL export bbc_mod_init with a small C# loader.
@@ -60,11 +62,12 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $larp "bin") -Force | Out-Null
     New-Item -ItemType File -Path (Join-Path $larp "bin\xinput1_4.dll") -Force | Out-Null
     New-Item -ItemType File -Path (Join-Path $larp "bin\bbc_mods.dll") -Force | Out-Null
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-mod.ps1") -Root $larp -Dll $dll -Keys $keys -Config (Join-Path $root "config.toml")
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-mod.ps1") -Root $larp -Dll $dll -Keys $keys -Config (Join-Path $root "config.toml") -AttachmentModels $models
     if ($LASTEXITCODE -ne 0) { throw "install-mod.ps1 failed with exit code $LASTEXITCODE" }
     $checks = @(
         "bin\mods\BoltOn.dll",
         "mods\BoltOn\config.toml",
+        "mods\BoltOn\config-attachment-models.toml",
         "mods\BoltOn\bolt-on-keys.ini",
         "mods\BoltOn\assets\sounds\base\shot.wav",
         "mods\BoltOn\assets\sounds\base\reload.wav"

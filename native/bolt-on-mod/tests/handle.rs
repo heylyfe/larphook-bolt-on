@@ -111,6 +111,7 @@ fn test_gun_pose(position: [f32; 3]) -> GunPose {
         forward: [0.0, 1.0, 0.0],
         up: [0.0, 0.0, 1.0],
         position,
+        scale: [1.0, 1.0, 1.0],
     }
 }
 

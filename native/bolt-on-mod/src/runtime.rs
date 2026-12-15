@@ -17,6 +17,7 @@ use crate::host::{
     AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
     EVENT_WEAPON_CHANGED, NO_WEAPON, UNSUPPORTED,
 };
+use crate::model_key::{self, NamedModel};
 use crate::sets;
 use crate::settings;
 use crate::shape;
@@ -29,6 +30,7 @@ use crate::weapon::{
 struct SpawnedPart {
     item: String,
     object: usize,
+    placement: shape::PartPlacement,
 }
 
 pub struct Runtime {
@@ -37,6 +39,8 @@ pub struct Runtime {
     pub keys: KeyBinds,
     pub loadout: Option<LoadedLoadout>,
     pub sounds: Option<SoundBank>,
+    attachment_models: Vec<NamedModel>,
+    attachment_table: BTreeMap<String, String>,
     pub active: bool,
     pub needs_apply: bool,
     pub baselines: BTreeMap<u32, WeaponState>,
@@ -61,6 +65,9 @@ pub struct Runtime {
     matrix_logged: bool,
     handle_pool_logged: bool,
     handle_off_logged: bool,
+    part_no_model_logged: BTreeSet<String>,
+    attachment_fallback_logged: BTreeSet<String>,
+    model_size_warned: BTreeSet<String>,
     spawn_parts_on: bool,
     attach_disabled: bool,
     key_prev: [bool; 3],
@@ -167,6 +174,26 @@ impl Runtime {
             );
         }
 
+        let (attachment_table, table_warnings) = model_key::load_attachment_model_table(root.as_deref());
+        for warning in &table_warnings {
+            host.log(LogLevel::Warn, warning);
+        }
+        let all_named = host.named_models();
+        let attachment_models = model_key::attachment_models(&all_named);
+        host.log(
+            LogLevel::Info,
+            &format!(
+                "attachment models: {} of {} named game models",
+                attachment_models.len(),
+                all_named.len()
+            ),
+        );
+        for model in &attachment_models {
+            host.log(
+                LogLevel::Info,
+                &format!("model key: {} 0x{:016X}", model.name, model.key),
+            );
+        }
         host.log_startup_model_keys();
 
         let active = settings::attachments();
@@ -178,6 +205,9 @@ impl Runtime {
             matrix_logged: false,
             handle_pool_logged: false,
             handle_off_logged: false,
+            part_no_model_logged: BTreeSet::new(),
+            attachment_fallback_logged: BTreeSet::new(),
+            model_size_warned: BTreeSet::new(),
             spawn_parts_on: settings::spawn_parts(),
             attach_disabled: false,
             root,
@@ -185,6 +215,8 @@ impl Runtime {
             keys,
             loadout,
             sounds,
+            attachment_models,
+            attachment_table,
             active,
             needs_apply: active,
             baselines: BTreeMap::new(),
@@ -358,6 +390,22 @@ impl Runtime {
             ),
         );
         if let Some(root) = self.root.clone() {
+            let (table, warnings) = model_key::load_attachment_model_table(Some(&root));
+            for warning in &warnings {
+                host.log(LogLevel::Warn, warning);
+            }
+            self.attachment_table = table;
+            self.part_no_model_logged.clear();
+            self.attachment_fallback_logged.clear();
+            self.model_size_warned.clear();
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "reload: attachment models {} line(s) from {}",
+                    self.attachment_table.len(),
+                    root.join(model_key::ATTACHMENT_MODELS_FILE).display()
+                ),
+            );
             let bank = SoundBank::load(&root, None);
             for warning in &bank.warnings {
                 host.log(LogLevel::Warn, &format!("sound: {warning}"));
@@ -612,8 +660,62 @@ impl Runtime {
             return;
         };
 
-        let (placements, fallbacks) = shape::place_parts(&model.bounds, &model.nodes, items);
-        for entry in fallbacks {
+        let (mut placements, missing_nodes) =
+            shape::place_parts(&model.bounds, &model.nodes, items);
+        for placement in &mut placements {
+            let resolved = model_key::resolve_attachment_model(
+                &placement.slot,
+                &placement.item,
+                &self.attachment_models,
+                &self.attachment_table,
+            );
+            match resolved {
+                Some(found) => match host.part_model_bounds(found.key) {
+                    Some(part_bounds) if part_bounds.is_sane() => {
+                        shape::fit_part_model(
+                            placement,
+                            &model.bounds,
+                            &part_bounds,
+                            found.name.clone(),
+                            found.key,
+                        );
+                    }
+                    _ => {
+                        placement.model_name = Some(found.name.clone());
+                        placement.model_key = Some(found.key);
+                        placement.fell_back = false;
+                        let key = format!("{}:{}", placement.slot, found.name);
+                        if self.model_size_warned.insert(key) {
+                            host.log(
+                                LogLevel::Warn,
+                                &format!(
+                                    "part {}: no model size for {}; using scale 1.0",
+                                    placement.item, found.name
+                                ),
+                            );
+                        }
+                    }
+                },
+                None => {
+                    let item = placement.item.clone();
+                    if self.part_no_model_logged.insert(item.clone()) {
+                        host.log(LogLevel::Warn, &format!("part {item}: no game model"));
+                    }
+                    let fallback_key = format!("{}:{}", placement.slot, item);
+                    if self.attachment_fallback_logged.insert(fallback_key) {
+                        host.log(
+                            LogLevel::Info,
+                            &format!(
+                                "attach: fallback {} uses code shape {} for {item}",
+                                placement.slot,
+                                placement.kind.name()
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        for entry in missing_nodes {
             let key = format!("{family}:{entry}");
             if self.missing_nodes.insert(key) {
                 host.log(
@@ -624,6 +726,11 @@ impl Runtime {
                 );
             }
         }
+        let modeled = placements
+            .iter()
+            .filter(|placement| placement.model_key.is_some())
+            .count();
+        let shapes = placements.len() - modeled;
         let plan = ModelSwap {
             override_glb,
             bounds: model.bounds,
@@ -642,8 +749,9 @@ impl Runtime {
                 host.log(
                     LogLevel::Info,
                     &format!(
-                        "model swap: weapon {weapon_id} fitted {} code shape(s) to a {:.3} x {:.3} x {:.3} gun box{}",
-                        plan.placements.len(),
+                        "model swap: weapon {weapon_id} fitted {} game model(s) and {} code shape fallback(s) to a {:.3} x {:.3} x {:.3} gun box{}",
+                        modeled,
+                        shapes,
                         plan.bounds.length(),
                         plan.bounds.height(),
                         plan.bounds.width(),
@@ -755,36 +863,38 @@ impl Runtime {
         if !settings::spawn_parts() || self.attach_disabled {
             return;
         }
-        let desired: BTreeMap<String, String> = placements
+        let desired: BTreeMap<String, (String, Option<u64>)> = placements
             .iter()
-            .map(|part| (part.slot.clone(), part.item.clone()))
+            .map(|part| {
+                (
+                    part.slot.clone(),
+                    (part.item.clone(), part.model_key),
+                )
+            })
             .collect();
         let unwanted: Vec<String> = self
             .parts
             .iter()
-            .filter(|(slot, part)| {
-                desired
-                    .get(*slot)
-                    .map(|item| *item != part.item)
-                    .unwrap_or(true)
+            .filter(|(slot, part)| match desired.get(*slot) {
+                Some((item, model_key)) => {
+                    *item != part.item || *model_key != part.placement.model_key
+                }
+                None => true,
             })
             .map(|(slot, _)| slot.clone())
             .collect();
         for slot in unwanted {
             self.free_part(host, &slot);
         }
-        let Some(model_key) = self
-            .keys
-            .stand_in_model
-            .or_else(|| host.gun_model_key(weapon_id))
-        else {
-            if self.attach_warned.insert("model-key".to_string()) {
-                host.log(
-                    LogLevel::Warn,
-                    "attach: no stand-in model key available; part objects skipped",
-                );
-            }
-            return;
+        let fallback_key = if placements
+            .iter()
+            .any(|placement| placement.model_key.is_none())
+        {
+            self.keys
+                .stand_in_model
+                .or_else(|| host.gun_model_key(weapon_id))
+        } else {
+            None
         };
         for placement in placements {
             if self.attach_disabled {
@@ -793,6 +903,21 @@ impl Runtime {
             if self.parts.contains_key(&placement.slot) {
                 continue;
             }
+            let model_key = match placement.model_key {
+                Some(key) => key,
+                None => match fallback_key {
+                    Some(key) => key,
+                    None => {
+                        if self.attach_warned.insert("model-key".to_string()) {
+                            host.log(
+                                LogLevel::Warn,
+                                "attach: no stand-in model key available; part objects skipped",
+                            );
+                        }
+                        continue;
+                    }
+                },
+            };
             let pose = match host.gun_pose(&placement.slot) {
                 Ok(pose) => pose,
                 Err(error) => {
@@ -805,24 +930,30 @@ impl Runtime {
             if !self.note_matrix(host, &pose) {
                 continue;
             }
-            match host.attach_spawn(&placement.slot, model_key, &pose) {
+            let part_pose = attach::place_on_bone(&pose, placement);
+            match host.attach_spawn(&placement.slot, model_key, &part_pose) {
                 Ok(object) => {
                     self.parts.insert(
                         placement.slot.clone(),
                         SpawnedPart {
                             item: placement.item.clone(),
                             object,
+                            placement: placement.clone(),
                         },
                     );
                     let log_key = format!("{}:{model_key}", placement.slot);
                     if self.attach_logged.insert(log_key) {
-                        host.log(
-                            LogLevel::Info,
-                            &format!(
+                        let line = match &placement.model_name {
+                            Some(name) => format!(
+                                "attach: spawned {} model 0x{model_key:016X} ({name})",
+                                placement.slot
+                            ),
+                            None => format!(
                                 "attach: spawned {} model 0x{model_key:016X}",
                                 placement.slot
                             ),
-                        );
+                        };
+                        host.log(LogLevel::Info, &line);
                     }
                 }
                 Err(error) => self.note_attach_error(host, &placement.slot, error),
@@ -848,7 +979,8 @@ impl Runtime {
                     if !self.note_matrix(host, &pose) {
                         continue;
                     }
-                    if let Err(error) = host.attach_update(part.object, &pose) {
+                    let part_pose = attach::place_on_bone(&pose, &part.placement);
+                    if let Err(error) = host.attach_update(part.object, &part_pose) {
                         self.note_attach_error(host, &slot, error);
                     }
                 }

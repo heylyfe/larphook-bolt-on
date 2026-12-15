@@ -7,11 +7,14 @@
 # Layout installed (BBC-mods must already be in <Larp>\bin):
 #   <Larp>\bin\mods\BoltOn.dll          plugin DLL (bbc_mod_init export)
 #   <Larp>\mods\BoltOn\config.toml      active loadout (set 0 "Config file")
+#   <Larp>\mods\BoltOn\config-attachment-models.toml  part -> game model table
 #   <Larp>\mods\BoltOn\bolt-on-keys.ini plain keybinds (F1/F2/F3)
 #   <Larp>\mods\BoltOn\assets\sounds\base\  one base shot + one base reload WAV
 #
-# The plugin builds attachment shapes and filtered sound variants at runtime.
-# It does not install a gun-model bank or the old twelve-shot bank. A user may
+# The plugin uses the game's own attachment models (one model per part from
+# config-attachment-models.toml, with code shapes only as a fallback) and builds
+# filtered sound variants at runtime. It does not install a gun-model bank or
+# the old twelve-shot bank. A user may
 # still drop an old GLB into assets\models\guns as an optional override.
 #
 # It does not change any game file. The launcher root is the folder that holds
@@ -22,6 +25,7 @@ param(
     [string]$Dll,
     [string]$Keys,
     [string]$Config,
+    [string]$AttachmentModels,
     [switch]$Force
 )
 
@@ -83,6 +87,17 @@ try {
         throw "config.toml not found: $Config"
     }
 
+    if (-not $AttachmentModels) {
+        $AttachmentModels = Join-Path $repo "config-attachment-models.toml"
+    }
+    if (-not [System.IO.Path]::IsPathRooted($AttachmentModels)) {
+        $AttachmentModels = Join-Path (Get-Location).ProviderPath $AttachmentModels
+    }
+    $AttachmentModels = [System.IO.Path]::GetFullPath($AttachmentModels)
+    if (-not (Test-Path -LiteralPath $AttachmentModels -PathType Leaf)) {
+        throw "config-attachment-models.toml not found: $AttachmentModels"
+    }
+
     if (-not [System.IO.Path]::IsPathRooted($Root)) {
         $Root = Join-Path (Get-Location).ProviderPath $Root
     }
@@ -130,6 +145,14 @@ try {
         Write-Output "installed $targetConfig"
     } else {
         Write-Output "kept existing $targetConfig (add -Force to replace it)"
+    }
+
+    $targetModels = Join-Path $data "config-attachment-models.toml"
+    if (-not (Test-Path -LiteralPath $targetModels) -or $Force) {
+        Copy-Item -LiteralPath $AttachmentModels -Destination $targetModels -Force
+        Write-Output "installed $targetModels"
+    } else {
+        Write-Output "kept existing $targetModels (add -Force to replace it)"
     }
 
     Copy-Tree (Join-Path $repo "assets\sounds\base") (Join-Path $data "assets\sounds\base") $Force.IsPresent

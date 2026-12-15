@@ -4,8 +4,9 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1 -OutDir C:\temp\out
 #
-# It runs cargo on native\bolt-on-mod and copies BoltOn.dll and the default
-# bolt-on-keys.ini into the output folder (default: dist). BBC-mods loads
+# It runs cargo on native\bolt-on-mod and copies BoltOn.dll, the default
+# bolt-on-keys.ini and config-attachment-models.toml into the output folder
+# (default: dist). BBC-mods loads
 # BoltOn.dll from <Larp>\bin\mods (or <Larp>\mods). Needs the Rust toolchain
 # (cargo); no bash, Node or Python is needed.
 
@@ -80,8 +81,18 @@ try {
         Copy-Item -LiteralPath $keysSource -Destination $keysOut -Force
     }
 
+    $modelsSource = Join-Path $root "config-attachment-models.toml"
+    $modelsOut = Join-Path $OutDir "config-attachment-models.toml"
+    if ((Test-Path -LiteralPath $modelsSource -PathType Leaf) -and ($modelsOut -ne $modelsSource)) {
+        Copy-Item -LiteralPath $modelsSource -Destination $modelsOut -Force
+    }
+    if (-not (Test-Path -LiteralPath $modelsOut -PathType Leaf)) {
+        throw "attachment model table not found: $modelsSource"
+    }
+
     Write-Output "built $dllOut"
     Write-Output "built $keysOut"
+    Write-Output "built $modelsOut"
 } catch {
     $message = "build-mod.ps1: " + $_.Exception.Message
     [Console]::Error.WriteLine($message)

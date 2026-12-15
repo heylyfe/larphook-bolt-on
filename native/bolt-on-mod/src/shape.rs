@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Small code shapes for attachment parts and placement from a gun's own
-//! bounding box and `attach:<slot>` nodes.
+//! Placement from a gun's own bounding box and `attach:<slot>` nodes, plus the
+//! code-shape fallback for a part with no game model.
 //!
-//! A part is one of five simple shapes: a tube, a box, a ring, a stick or a
-//! block. The shape is sized from the gun's bounding box and placed so its
-//! mounting face touches the node (or a box edge when the node is missing).
-//! One shape therefore fits every gun size without a gap or a float.
+//! A modeled part is scaled from its game model's own box and the gun box so
+//! its mounting face touches the slot bone and it meets the gun with no gap or
+//! float; rotation stays in the bone frame. A fallback part uses one of five
+//! simple shapes (tube, box, ring, stick, block) sized from the gun box and
+//! placed at the node or box edge.
 
 use std::collections::BTreeMap;
 
@@ -50,6 +51,18 @@ pub enum ShapeKind {
     Ring,
     Stick,
     Block,
+}
+
+impl ShapeKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            ShapeKind::Tube => "tube",
+            ShapeKind::Box => "box",
+            ShapeKind::Ring => "ring",
+            ShapeKind::Stick => "stick",
+            ShapeKind::Block => "block",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,8 +125,11 @@ pub fn shape_for_item(item: &str, slot: &str) -> ShapeSpec {
     }
 }
 
-/// A placed part shape. `translation` is the shape centre. The mounting face
-/// is the face at `anchor`, so a gap or float is zero when the part is drawn.
+/// A placed part shape or game model. `translation` is the geometric centre
+/// in gun-local space and `anchor` is the node or box edge. For a game model,
+/// `local_origin` is where the model origin goes relative to its slot bone
+/// (the mounting face touches the bone), `scale` is the model scale from its
+/// own bounds and the gun box, and `rotation` is applied in the bone frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartPlacement {
     pub slot: String,
@@ -124,6 +140,10 @@ pub struct PartPlacement {
     pub size: [f32; 3],
     pub anchor: [f32; 3],
     pub fell_back: bool,
+    pub model_name: Option<String>,
+    pub model_key: Option<u64>,
+    pub scale: [f32; 3],
+    pub local_origin: [f32; 3],
 }
 
 impl PartPlacement {
@@ -225,9 +245,97 @@ pub fn place_parts(
             size,
             anchor,
             fell_back,
+            model_name: None,
+            model_key: None,
+            scale: [1.0, 1.0, 1.0],
+            local_origin: [center[0] - anchor[0], center[1] - anchor[1], center[2] - anchor[2]],
         });
     }
     (placements, fallbacks)
+}
+
+/// Fit one game model to the gun box. The model face toward the gun touches
+/// the slot bone at local zero; the cross axes stay centred. The uniform scale
+/// uses the part model's own bounds and the gun box (no code-shape size is
+/// used on the game-model path). Rotation is left as identity in the bone
+/// frame: the runtime applies the slot bone basis, not the world basis.
+pub fn fit_part_model(
+    placement: &mut PartPlacement,
+    gun: &GunBounds,
+    part: &GunBounds,
+    model_name: String,
+    model_key: u64,
+) {
+    let gun_size = [
+        gun.length().abs().max(0.001),
+        gun.height().abs().max(0.001),
+        gun.width().abs().max(0.001),
+    ];
+    let part_size = [
+        part.length().abs().max(0.001),
+        part.height().abs().max(0.001),
+        part.width().abs().max(0.001),
+    ];
+    let gun_volume = gun_size[0] * gun_size[1] * gun_size[2];
+    let part_volume = part_size[0] * part_size[1] * part_size[2];
+    let fit = (gun_volume / part_volume).cbrt() * 0.45;
+    let max_fit = (0..3)
+        .map(|axis| gun_size[axis] / part_size[axis])
+        .fold(f32::INFINITY, f32::min)
+        * 0.90;
+    let uniform = fit.min(max_fit).clamp(0.001, 1000.0);
+    let scale = [uniform, uniform, uniform];
+    let part_center = part.center();
+    let mut origin = [
+        -part_center[0] * scale[0],
+        -part_center[1] * scale[1],
+        -part_center[2] * scale[2],
+    ];
+    match placement.slot.as_str() {
+        "muzzle" | "barrel" => origin[0] = -part.min[0] * scale[0],
+        "stock" => origin[0] = -part.max[0] * scale[0],
+        "optic" | "paint" => origin[1] = -part.min[1] * scale[1],
+        "underbarrel" | "magazine" | "ammo" | "charm" => {
+            origin[1] = -part.max[1] * scale[1]
+        }
+        _ => {}
+    }
+    placement.size = [
+        part_size[0] * scale[0],
+        part_size[1] * scale[1],
+        part_size[2] * scale[2],
+    ];
+    placement.scale = scale;
+    placement.local_origin = origin;
+    placement.rotation = [0.0, 0.0, 0.0, 1.0];
+    placement.model_name = Some(model_name);
+    placement.model_key = Some(model_key);
+    placement.fell_back = false;
+}
+
+/// The mounting-face point of a game model relative to its slot bone.
+/// It must be zero on the placement axis so the model touches the gun.
+pub fn model_contact_local(placement: &PartPlacement, part: &GunBounds) -> [f32; 3] {
+    let center = part.center();
+    let mut point = [
+        placement.local_origin[0] + center[0] * placement.scale[0],
+        placement.local_origin[1] + center[1] * placement.scale[1],
+        placement.local_origin[2] + center[2] * placement.scale[2],
+    ];
+    match placement.slot.as_str() {
+        "muzzle" | "barrel" => {
+            point[0] = placement.local_origin[0] + part.min[0] * placement.scale[0]
+        }
+        "stock" => point[0] = placement.local_origin[0] + part.max[0] * placement.scale[0],
+        "optic" | "paint" => {
+            point[1] = placement.local_origin[1] + part.min[1] * placement.scale[1]
+        }
+        "underbarrel" | "magazine" | "ammo" | "charm" => {
+            point[1] = placement.local_origin[1] + part.max[1] * placement.scale[1]
+        }
+        _ => {}
+    }
+    point
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -349,6 +457,79 @@ mod tests {
             assert!(!mesh.vertices.is_empty());
             assert!(!mesh.indices.is_empty());
         }
+    }
+
+    #[test]
+    fn game_model_fits_two_gun_boxes_with_zero_gap_and_bone_rotation() {
+        for bounds in [
+            GunBounds {
+                min: [-0.25, -0.08, -0.03],
+                max: [0.35, 0.08, 0.03],
+            },
+            GunBounds {
+                min: [-0.60, -0.15, -0.05],
+                max: [0.80, 0.15, 0.05],
+            },
+        ] {
+            let mut items = BTreeMap::new();
+            items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
+            let (mut placed, _) = place_parts(&bounds, &BTreeMap::new(), &items);
+            let part = GunBounds {
+                min: [-0.12, -0.03, -0.03],
+                max: [0.13, 0.03, 0.03],
+            };
+            fit_part_model(
+                &mut placed[0],
+                &bounds,
+                &part,
+                "w_at_pi_suppressor_01".to_string(),
+                model_key_sample(),
+            );
+            let contact = model_contact_local(&placed[0], &part);
+            assert!(contact[0].abs() < 1e-5, "muzzle gap {contact:?}");
+            assert!(contact[1].abs() < 1e-5, "muzzle height gap {contact:?}");
+            assert!(contact[2].abs() < 1e-5, "muzzle depth gap {contact:?}");
+            assert_eq!(placed[0].model_name.as_deref(), Some("w_at_pi_suppressor_01"));
+            assert!(placed[0].scale[0] > 0.0);
+            // Rotation stays local to the bone; no world rotation is stored.
+            assert_eq!(placed[0].rotation, [0.0, 0.0, 0.0, 1.0]);
+            let small = bounds.length();
+            let world_size = (part.length()) * placed[0].scale[0];
+            assert!(world_size > 0.0 && world_size <= small);
+            // Moving the gun box changes the scale, not the contact face.
+        }
+        let small = GunBounds {
+            min: [-0.25, -0.08, -0.03],
+            max: [0.35, 0.08, 0.03],
+        };
+        let large = GunBounds {
+            min: [-0.60, -0.15, -0.05],
+            max: [0.80, 0.15, 0.05],
+        };
+        let part = GunBounds {
+            min: [-0.12, -0.03, -0.03],
+            max: [0.13, 0.03, 0.03],
+        };
+        let fit = |gun: &GunBounds| {
+            let mut items = BTreeMap::new();
+            items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
+            let (mut placed, _) = place_parts(gun, &BTreeMap::new(), &items);
+            fit_part_model(
+                &mut placed[0],
+                gun,
+                &part,
+                "w_at_pi_suppressor_01".to_string(),
+                model_key_sample(),
+            );
+            placed[0].scale
+        };
+        let small_scale = fit(&small);
+        let large_scale = fit(&large);
+        assert!(large_scale[0] > small_scale[0]);
+    }
+
+    fn model_key_sample() -> u64 {
+        crate::model_key::model_key64("w_at_pi_suppressor_01")
     }
 
     #[test]

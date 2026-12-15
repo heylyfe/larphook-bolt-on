@@ -12,6 +12,7 @@
 //! instead of comparing its bit pattern to `1.0`.
 
 use crate::host::GunPose;
+use crate::shape::PartPlacement;
 
 /// RAGE 9 sector size for packed world positions, from BBC-mods `math.rs`.
 pub const SECTOR: f32 = 32.0;
@@ -65,19 +66,62 @@ pub fn unpack_world_pos(position: [u32; 4]) -> [f32; 3] {
     [lx + sx * SECTOR, ly + sy * SECTOR, z]
 }
 
-/// One small plain function: convert a bone position and rotation basis into
-/// the packed matrix `SetEntityMatrixFast` takes.
+/// Put a fitted part on its slot bone. The offset is rotated by the bone
+/// basis, the part uses the bone rotation (not world identity) and the scale
+/// stays on the part's own axes.
+pub fn place_on_bone(bone: &GunPose, placement: &PartPlacement) -> GunPose {
+    let local = placement.local_origin;
+    let position = [
+        bone.position[0]
+            + bone.right[0] * local[0]
+            + bone.forward[0] * local[1]
+            + bone.up[0] * local[2],
+        bone.position[1]
+            + bone.right[1] * local[0]
+            + bone.forward[1] * local[1]
+            + bone.up[1] * local[2],
+        bone.position[2]
+            + bone.right[2] * local[0]
+            + bone.forward[2] * local[1]
+            + bone.up[2] * local[2],
+    ];
+    GunPose {
+        right: bone.right,
+        forward: bone.forward,
+        up: bone.up,
+        position,
+        scale: placement.scale,
+    }
+}
+
+/// One small plain function: convert a bone position, rotation basis and
+/// part scale into the packed matrix `SetEntityMatrixFast` takes.
 pub fn matrix_from_bone(pose: &GunPose) -> EntityMatrix {
     EntityMatrix {
-        right: [pose.right[0], pose.right[1], pose.right[2], 0.0],
-        forward: [pose.forward[0], pose.forward[1], pose.forward[2], 0.0],
-        up: [pose.up[0], pose.up[1], pose.up[2], 0.0],
+        right: [
+            pose.right[0] * pose.scale[0],
+            pose.right[1] * pose.scale[0],
+            pose.right[2] * pose.scale[0],
+            0.0,
+        ],
+        forward: [
+            pose.forward[0] * pose.scale[1],
+            pose.forward[1] * pose.scale[1],
+            pose.forward[2] * pose.scale[1],
+            0.0,
+        ],
+        up: [
+            pose.up[0] * pose.scale[2],
+            pose.up[1] * pose.scale[2],
+            pose.up[2] * pose.scale[2],
+            0.0,
+        ],
         position: pack_world_pos(pose.position),
     }
 }
 
 /// Check a pose is finite, has unit-length basis columns and is orthogonal
-/// enough to be a real entity rotation.
+/// enough to be a real entity rotation. Scale must be finite and positive.
 pub fn pose_is_sane(pose: &GunPose) -> bool {
     if !pose
         .right
@@ -85,7 +129,9 @@ pub fn pose_is_sane(pose: &GunPose) -> bool {
         .chain(pose.forward.iter())
         .chain(pose.up.iter())
         .chain(pose.position.iter())
+        .chain(pose.scale.iter())
         .all(|v| v.is_finite())
+        || pose.scale.iter().any(|v| *v <= 0.0)
     {
         return false;
     }
@@ -116,6 +162,7 @@ pub fn pose_from_columns(columns: [[f32; 4]; 4]) -> Option<GunPose> {
         forward: [columns[1][0], columns[1][1], columns[1][2]],
         up: [columns[2][0], columns[2][1], columns[2][2]],
         position: unpack_world_pos(packed),
+        scale: [1.0, 1.0, 1.0],
     };
     pose_is_sane(&pose).then_some(pose)
 }
@@ -130,6 +177,7 @@ mod tests {
             forward: [0.0, 0.0, 1.0],
             up: [0.0, -1.0, 0.0],
             position: [12.25, -4.5, 1.75],
+            scale: [1.0, 1.0, 1.0],
         }
     }
 

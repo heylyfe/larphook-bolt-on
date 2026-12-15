@@ -244,12 +244,12 @@ pub fn last_model_lookup() -> Option<(u64, usize)> {
     (key != 0 && info >= 0x1_0000).then_some((key, info))
 }
 
-/// The real model box from the last `LookupModelByKey` result. BBC-mods'
-/// `CBaseModelInfo` layout is verified at `+0x30` (`m_bbMin`) and `+0x40`
-/// (`m_bbMax`), each three `f32` values. A box that is not finite, not
-/// positive on every axis, or not gun-sized is refused.
-pub fn model_bounds_from_last_lookup() -> Option<([f32; 3], [f32; 3])> {
-    let (_, info) = last_model_lookup()?;
+/// Read `m_bbMin` / `m_bbMax` from one checked `CBaseModelInfo` pointer.
+/// BBC-mods verifies `+0x30` and `+0x40` as three `f32` values each.
+pub fn model_bounds_at(info: usize) -> Option<([f32; 3], [f32; 3])> {
+    if info < 0x1_0000 {
+        return None;
+    }
     let mut min_bytes = [0u8; 12];
     let mut max_bytes = [0u8; 12];
     let min_at = info.checked_add(0x30)?;
@@ -269,6 +269,23 @@ pub fn model_bounds_from_last_lookup() -> Option<([f32; 3], [f32; 3])> {
         f32::from_le_bytes(max_bytes[4..8].try_into().ok()?),
         f32::from_le_bytes(max_bytes[8..12].try_into().ok()?),
     ];
+    if !min.iter().chain(max.iter()).all(|value| value.is_finite()) {
+        return None;
+    }
+    let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    if !size.iter().all(|value| *value > 0.0 && *value <= 5.0) {
+        return None;
+    }
+    Some((min, max))
+}
+
+/// The real model box from the last `LookupModelByKey` result. BBC-mods'
+/// `CBaseModelInfo` layout is verified at `+0x30` (`m_bbMin`) and `+0x40`
+/// (`m_bbMax`), each three `f32` values. A box that is not finite, not
+/// positive on every axis, or not gun-sized is refused.
+pub fn model_bounds_from_last_lookup() -> Option<([f32; 3], [f32; 3])> {
+    let (_, info) = last_model_lookup()?;
+    let (min, max) = model_bounds_at(info)?;
     sane_gun_box(min, max).then_some((min, max))
 }
 

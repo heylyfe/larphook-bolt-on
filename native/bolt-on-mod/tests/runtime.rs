@@ -26,6 +26,7 @@ use bolt_on_mod::host::{
     AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
     EVENT_WEAPON_CHANGED, UNSUPPORTED,
 };
+use bolt_on_mod::model_key::{self, NamedModel};
 use bolt_on_mod::pattern::{Pattern, SliceImage};
 use bolt_on_mod::sdk::PluginApi;
 use bolt_on_mod::sets::{load_set, SET_NAMES};
@@ -200,6 +201,8 @@ struct FakeHost {
     sound_error: Option<i32>,
     model_error: Option<i32>,
     gun_key: Option<u64>,
+    named_models: Option<Vec<NamedModel>>,
+    part_bounds: BTreeMap<u64, GunBounds>,
     attach_pose: Option<GunPose>,
     attach_missing: Option<&'static str>,
     spawned_parts: Vec<(String, u64, usize, GunPose)>,
@@ -214,6 +217,7 @@ fn test_gun_pose(position: [f32; 3]) -> GunPose {
         forward: [0.0, 1.0, 0.0],
         up: [0.0, 0.0, 1.0],
         position,
+        scale: [1.0, 1.0, 1.0],
     }
 }
 
@@ -335,6 +339,16 @@ impl Host for FakeHost {
 
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
         self.gun_key
+    }
+
+    fn named_models(&mut self) -> Vec<NamedModel> {
+        self.named_models
+            .clone()
+            .unwrap_or_else(model_key::game_model_catalog)
+    }
+
+    fn part_model_bounds(&mut self, model_key: u64) -> Option<GunBounds> {
+        self.part_bounds.get(&model_key).copied()
     }
 
     fn attach_spawn(
@@ -1077,7 +1091,9 @@ fn runtime_model_swap_fits_code_shapes_and_degrades() {
     assert_eq!(host.models.len(), 1);
     assert!(host.models[0].1.override_glb.is_none());
     assert_eq!(host.models[0].1.placements.len(), 7);
-    assert!(host.log_text().contains("fitted 7 code shape(s)"));
+    let log = host.log_text();
+    assert!(log.contains("fitted 4 game model(s) and 3 code shape fallback(s)"), "{log}");
+    assert!(log.contains("part stock.heavy: no game model"), "{log}");
 
     let mut host2 = FakeHost::normal(WeaponState::stock(7, 30));
     host2.model_error = Some(UNSUPPORTED);
@@ -1318,6 +1334,7 @@ fn runtime_missing_attachment_node_falls_back_and_logs() {
     let temp = TempRoot::new("missing-node");
     make_package(temp.path());
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.named_models = Some(Vec::new());
     let mut model = test_gun_model();
     model.nodes.remove("magazine");
     host.gun_model = Some(model);
@@ -1362,6 +1379,7 @@ fn attachment_matrix_conversion_from_known_bone() {
         forward: [0.0, 0.0, 1.0],
         up: [0.0, -1.0, 0.0],
         position: [12.25, -4.5, 1.75],
+        scale: [1.0, 1.0, 1.0],
     };
     let matrix = bolt_on_mod::attach::matrix_from_bone(&pose);
     assert_eq!(matrix.right, [1.0, 0.0, 0.0, 0.0]);
@@ -1389,14 +1407,33 @@ fn runtime_attachment_parts_follow_a_moving_gun() {
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
     assert_eq!(host.spawned_parts.len(), 7);
-    assert!(host.spawned_parts.iter().all(|part| part.1 == gun_key));
+    let muzzle_key = model_key::model_key64("w_at_pi_suppressor_01");
+    let spawn_key = |slot: &str| {
+        host.spawned_parts
+            .iter()
+            .find(|part| part.0 == slot)
+            .map(|part| part.1)
+            .unwrap()
+    };
+    assert_eq!(spawn_key("muzzle"), muzzle_key);
+    assert_eq!(spawn_key("optic"), model_key::model_key64("w_at_optic_dot_01"));
+    assert_eq!(spawn_key("stock"), gun_key);
     let log = host.log_text();
     assert!(
-        log.contains("attach: spawned muzzle model 0x123456789ABCDEF0"),
+        log.contains(&format!(
+            "attach: spawned muzzle model 0x{muzzle_key:016X} (w_at_pi_suppressor_01)"
+        )),
         "{log}"
     );
     assert!(log.contains("attach: matrix ok"), "{log}");
 
+    let placement = host.models[0]
+        .1
+        .placements
+        .iter()
+        .find(|part| part.slot == "muzzle")
+        .unwrap()
+        .clone();
     let handle = host
         .spawned_parts
         .iter()
@@ -1407,14 +1444,15 @@ fn runtime_attachment_parts_follow_a_moving_gun() {
     let moved = test_gun_pose([5.0, -2.0, 1.0]);
     host.attach_pose = Some(moved);
     runtime.tick(&mut host);
+    let expected = bolt_on_mod::attach::place_on_bone(&moved, &placement);
     let followed = host
         .updated_parts
         .iter()
         .any(|(object, pose)| {
             *object == handle
-                && (pose.position[0] - moved.position[0]).abs() < 1e-5
-                && (pose.position[1] - moved.position[1]).abs() < 1e-5
-                && (pose.position[2] - moved.position[2]).abs() < 1e-5
+                && (pose.position[0] - expected.position[0]).abs() < 1e-5
+                && (pose.position[1] - expected.position[1]).abs() < 1e-5
+                && (pose.position[2] - expected.position[2]).abs() < 1e-5
         });
     assert!(followed, "muzzle did not follow the moved bone");
 }
@@ -1478,11 +1516,29 @@ fn runtime_attachment_uses_stand_in_model_and_missing_call_keeps_running() {
     let mut runtime = make_runtime(Some(temp.path().to_path_buf()), Some(keys_path), &mut host);
     runtime.tick(&mut host);
     let stand_in = 0xCBDE_FCAE_0147_919Bu64;
-    assert!(host.spawned_parts.iter().all(|part| part.1 == stand_in));
+    let muzzle_key = model_key::model_key64("w_at_pi_suppressor_01");
+    let muzzle = host
+        .spawned_parts
+        .iter()
+        .find(|part| part.0 == "muzzle")
+        .unwrap();
+    let stock = host
+        .spawned_parts
+        .iter()
+        .find(|part| part.0 == "stock")
+        .unwrap();
+    assert_eq!(muzzle.1, muzzle_key, "game model wins over stand_in_model");
+    assert_eq!(stock.1, stand_in, "only unmatched parts use stand_in_model");
     let log = host.log_text();
     assert!(log.contains("stand_in_model 0xCBDEFCAE0147919B"), "{log}");
     assert!(
-        log.contains("attach: spawned muzzle model 0xCBDEFCAE0147919B"),
+        log.contains(&format!(
+            "attach: spawned muzzle model 0x{muzzle_key:016X} (w_at_pi_suppressor_01)"
+        )),
+        "{log}"
+    );
+    assert!(
+        log.contains("attach: fallback stock uses code shape stick for stock.heavy"),
         "{log}"
     );
 

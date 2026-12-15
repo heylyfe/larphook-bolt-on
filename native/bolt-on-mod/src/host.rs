@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::glb::GunModel;
+use crate::model_key::NamedModel;
 use crate::shape::{GunBounds, PartPlacement};
 use crate::weapon::WeaponState;
 
@@ -42,14 +43,16 @@ pub struct ModelSwap {
     pub placements: Vec<PartPlacement>,
 }
 
-/// A gun bone pose in world space. `right`, `forward` and `up` are the gun
-/// entity's matrix basis columns; `position` is the `attach:<slot>` bone.
+/// A gun or part pose in world space. `right`, `forward` and `up` are the
+/// slot bone's world rotation basis; `position` is the bone or part origin.
+/// `scale` scales the part model along its own axes and is `1` for a gun bone.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GunPose {
     pub right: [f32; 3],
     pub forward: [f32; 3],
     pub up: [f32; 3],
     pub position: [f32; 3],
+    pub scale: [f32; 3],
 }
 
 /// Why one attachment-object call could not run. `Missing(call)` logs one
@@ -91,8 +94,19 @@ pub trait Host {
     fn gun_pose(&mut self, _slot: &str) -> Result<GunPose, AttachError> {
         Err(AttachError::Missing("GetCurWpnEnt"))
     }
-    /// The gun's own model key, used as the first stand-in part model.
+    /// The gun's own model key, used only for a code-shape fallback when a
+    /// part has no game model.
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
+        None
+    }
+    /// Every model key the game exposes with a name. The runtime keeps the
+    /// ones whose names look like attachments and logs the count and names.
+    fn named_models(&mut self) -> Vec<NamedModel> {
+        crate::model_key::game_model_catalog()
+    }
+    /// The game model's own bounding box, used to scale a game-model part to
+    /// the gun box. `None` keeps the model at unit scale.
+    fn part_model_bounds(&mut self, _model_key: u64) -> Option<GunBounds> {
         None
     }
     /// One-time handle layout line queued by the host after it disassembles
@@ -100,8 +114,8 @@ pub trait Host {
     fn take_handle_message(&mut self) -> Option<String> {
         None
     }
-    /// Log the equipped gun model key and real attachment model keys at
-    /// startup. Read only; default hosts have nothing to log.
+    /// Log the equipped gun model key at startup. Read only; the runtime logs
+    /// the named attachment models it gets from `named_models`.
     fn log_startup_model_keys(&mut self) {}
     /// Create one CObject for a fitted part and return its engine pointer.
     fn attach_spawn(

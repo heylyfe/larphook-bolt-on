@@ -29,7 +29,7 @@ use crate::host::{
     platform_key_down, AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD,
     EVENT_SHOT, UNSUPPORTED,
 };
-use crate::model_key::{model_key64, ATTACHMENT_MODEL_NAMES};
+use crate::model_key::{self, NamedModel};
 use crate::ref16::{self, Ref16Error, Ref16Layout};
 use crate::sdk;
 use crate::shape::GunBounds;
@@ -526,9 +526,14 @@ impl Host for GameHost {
                 .as_ref()
                 .map(|path| path.display().to_string())
                 .unwrap_or_else(|| "game gun box".to_string());
+            let modeled = model
+                .placements
+                .iter()
+                .filter(|placement| placement.model_key.is_some())
+                .count();
+            let shapes = model.placements.len() - modeled;
             let line = format!(
-                "fitted {} code shape(s) for weapon {weapon_id} from {source}; spawn path creates one CObject per part (model lookups seen: {})",
-                model.placements.len(),
+                "fitted {modeled} game model(s) and {shapes} code shape fallback(s) for weapon {weapon_id} from {source}; spawn path creates one CObject per part (model lookups seen: {})",
                 hooks::model_lookup_count()
             );
             self.log(LogLevel::Info, &line);
@@ -640,6 +645,19 @@ impl Host for GameHost {
         Some(key)
     }
 
+    fn named_models(&mut self) -> Vec<NamedModel> {
+        model_key::game_model_catalog()
+    }
+
+    fn part_model_bounds(&mut self, model_key: u64) -> Option<GunBounds> {
+        if !self.model_functions_verified {
+            return None;
+        }
+        let (_, info) = self.lookup_model_key(model_key, true).ok().flatten()?;
+        let (min, max) = hooks::model_bounds_at(info)?;
+        Some(GunBounds { min, max })
+    }
+
     fn take_handle_message(&mut self) -> Option<String> {
         self.pending_handle_message.take()
     }
@@ -656,10 +674,6 @@ impl Host for GameHost {
                 LogLevel::Info,
                 "model key: equipped gun pending LookupModelByKey",
             );
-        }
-        for name in ATTACHMENT_MODEL_NAMES {
-            let key = model_key64(name);
-            self.log(LogLevel::Info, &format!("model key: {name} 0x{key:016X}"));
         }
     }
 
@@ -719,15 +733,30 @@ impl Host for GameHost {
             init_fn(dp, model_idx, 4);
             std::ptr::write_unaligned(
                 dp.add(0x00) as *mut [f32; 4],
-                [pose.right[0], pose.right[1], pose.right[2], 0.0],
+                [
+                    pose.right[0] * pose.scale[0],
+                    pose.right[1] * pose.scale[0],
+                    pose.right[2] * pose.scale[0],
+                    0.0,
+                ],
             );
             std::ptr::write_unaligned(
                 dp.add(0x10) as *mut [f32; 4],
-                [pose.forward[0], pose.forward[1], pose.forward[2], 0.0],
+                [
+                    pose.forward[0] * pose.scale[1],
+                    pose.forward[1] * pose.scale[1],
+                    pose.forward[2] * pose.scale[1],
+                    0.0,
+                ],
             );
             std::ptr::write_unaligned(
                 dp.add(0x20) as *mut [f32; 4],
-                [pose.up[0], pose.up[1], pose.up[2], 0.0],
+                [
+                    pose.up[0] * pose.scale[2],
+                    pose.up[1] * pose.scale[2],
+                    pose.up[2] * pose.scale[2],
+                    0.0,
+                ],
             );
             std::ptr::write_unaligned(
                 dp.add(0x30) as *mut [f32; 4],

@@ -1,0 +1,68 @@
+# Bolt-On attachment models. Plain TOML, one line per part.
+# Left side: the part id from config.toml. Right side: a real game model name
+# (or 0x key) from the startup log. Edit one line and press F3 in game (or
+# restart) to reload this file without rebuilding Bolt-On.
+#
+# "auto" uses the closest name match for that slot and part.
+# "" means no game model: that part uses the old code-shape fallback.
+[models]
+"muzzle.suppressor" = "w_at_pi_suppressor_01"
+"muzzle.oilcan" = "w_at_pi_suppressor_02"
+"muzzle.compensator" = "w_at_pi_muzzle_01"
+"muzzle.brake" = "w_at_ar_muzzle_01"
+"muzzle.flashhider" = "w_at_ar_muzzle_02"
+
+"barrel.long" = ""
+"barrel.short" = ""
+"barrel.heavy" = ""
+"barrel.light" = ""
+"barrel.match" = ""
+
+"optic.reddot" = "w_at_optic_dot_01"
+"optic.holo" = "w_at_optic_holo_01"
+"optic.prism2x" = "w_at_optic_scope_01"
+"optic.scope4x" = "w_at_optic_scope_01"
+"optic.scope8x" = "w_at_optic_scope_02"
+"optic.thermal" = "w_at_optic_scope_03"
+"optic.nightvision" = "w_at_optic_scope_04"
+"optic.canted" = "w_at_optic_dot_02"
+"optic.micro" = "w_at_optic_dot_03"
+
+"underbarrel.angled" = "w_at_angledgrip_01"
+"underbarrel.vertical" = "w_at_vertgrip_01"
+"underbarrel.bipod" = ""
+"underbarrel.laser" = ""
+"underbarrel.flashlight" = "w_at_flashlight_torch_01"
+"underbarrel.sling" = ""
+
+"magazine.extended" = "w_at_ar_mag_01a"
+"magazine.drum" = "w_at_ar_mag_02a"
+"magazine.quickdraw" = "w_at_ar_mag_03a"
+"magazine.taped" = "w_at_ar_mag_01b"
+"magazine.belt" = "w_at_ar_mag_02b"
+
+"stock.heavy" = ""
+"stock.light" = ""
+"stock.folding" = ""
+"stock.riser" = ""
+"stock.skeleton" = ""
+
+"ammo.ap" = ""
+"ammo.hollow" = ""
+"ammo.tracer" = ""
+"ammo.rubber" = ""
+"ammo.subsonic" = ""
+
+"charm.brass-olive" = ""
+"charm.spent-case" = ""
+"charm.paracord" = ""
+"charm.dogtag" = ""
+"charm.medal" = ""
+"charm.shell" = ""
+
+"paint.olive" = ""
+"paint.worn" = ""
+"paint.ranger" = ""
+"paint.desert" = ""
+"paint.night" = ""
+"paint.rust" = ""
