@@ -53,6 +53,10 @@ function walk(directory, prefix, files) {
       if (relative === "assets/models/guns") {
         continue;
       }
+      // Generated WAVs are made at load time from the two base files.
+      if (relative === "assets/sounds/generated") {
+        continue;
+      }
       walk(full, relative, files);
     } else if (entry.isFile() && !entry.name.toLowerCase().endsWith(".larpmod")) {
       files.push(relative);
