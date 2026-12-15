@@ -1,48 +1,94 @@
 # Attachment sounds
 
-The plugin ships two WAVs:
+The plugin ships two WAVs and builds every attachment sound from them:
 
-- `assets/sounds/base/shot.wav` — the one base shot.
-- `assets/sounds/base/reload.wav` — the one base reload.
+- `assets/sounds/base/shot.wav` — the one base shot, 0.25 s, 22.05 kHz mono 16-bit.
+- `assets/sounds/base/reload.wav` — the one base reload, 0.10 s, 22.05 kHz mono 16-bit.
 
-At load time Rust reads the base shot, applies one row of the filter table in
-`native/bolt-on-mod/src/sound.rs`, and writes a plain 16-bit PCM WAV for each
-attachment case into `assets/sounds/generated/`. The existing playback code
-reads those generated files. The base files are 22.05 kHz mono 16-bit WAV and
-are never changed. No AI, no new recording and no extra crate are used.
+At load time Rust reads the base files, builds one plain 16-bit PCM WAV per
+attachment case into `assets/sounds/generated/`, and the playback code reads
+those files. The base files are never changed. No AI, no new recording and no
+extra crate are used.
 
-## What each filter does
+Every shot recipe is **three layers added together**:
 
-| Part | Filter | Plain words |
-| --- | --- | --- |
-| `muzzle.suppressor` | low-pass 1200 Hz, gain 0.85, 0.30 s tail | Cuts the sharp top and adds a quiet decay: a dull thump with a soft room tail. |
-| `muzzle.oilcan` | low-pass 800 Hz, gain 0.70, 0.35 s tail | Darker and quieter than the suppressor, with a longer tail. |
-| `muzzle.brake` | high-pass 1400 Hz, gain 1.35, 0.04 s tail | Keeps the crack, throws away the low body and makes it louder. |
-| `muzzle.compensator` | high-pass 900 Hz, gain 1.18, 0.06 s tail | A little brighter and louder, with a short tail. |
-| `muzzle.flashhider` | high-pass 500 Hz, low-pass 3800 Hz, gain 1.05, 0.02 s tail | Trims the very low and very high edges: a tight, slightly forward shot. |
-| `barrel.long` | low-pass 2500 Hz, gain 1.05, 0.22 s tail | Deeper, with a longer decay. |
-| `barrel.short` | high-pass 700 Hz, gain 1.16, 0.03 s tail | Brighter and louder, with almost no tail. |
-| `barrel.heavy` | low-pass 3000 Hz, gain 1.00, 0.10 s tail | A small low-pass and a short tail. |
-| `barrel.light` | high-pass 1100 Hz, gain 1.08, no tail | Brighter, with no added decay. |
-| `barrel.match` | high-pass 400 Hz, low-pass 5000 Hz, gain 1.00, 0.04 s tail | A light edge trim and a very short tail. |
+1. **Body** — the base shot, filtered and (for the long barrel) pitched.
+2. **Action** — the base shot's short mechanical click (its first 35 ms in the
+   click band), with its own level. It stays audible when the body is filtered
+   down, so suppressed parts still sound like a real gun.
+3. **Signature** — one unique element for that part: gas hiss, a narrow peak,
+   an echo, a slap, a snap, a tick, a thump, or the magazine clunk, tick and
+   drum rattle.
 
-The first fitted part in the table wins when a loadout has more than one. A
-loadout with no listed part uses the base shot unchanged. `SideArmSounds` and
-`PistolReloads` folders still override the generated shot or the base reload
-when a user adds them.
+Magazine recipes start from `reload.wav` instead of the shot: the reload is the
+body, then a heavy low clunk, a small part tick and, for the drum, a metallic
+rattle. The reload sound is kept, not replaced.
 
-## Add a part
+Every generated sound is normalised to a loudness target within **2 LU of the
+base shot** (K-weighted, mono), held at or below **-1 dBFS peak** with a soft
+limiter, given a **10 ms cosine fade** at the end, and written without clipping.
+The table below is `SOUND_TABLE` in `native/bolt-on-mod/src/sound.rs`.
 
-1. Add the part id and its numbers to `FILTER_TABLE` in
-   `native/bolt-on-mod/src/sound.rs`. Use an existing `case_id` to share a
-   sound, or a new one to get its own generated WAV.
-2. Add the part to `config.toml` (or a set file) like any other part. No new
-   WAV file is needed.
-3. Run `cargo test --manifest-path native/bolt-on-mod/Cargo.toml`. The filter
-   test checks that each row writes a valid WAV, that low-pass rows are darker,
-   high-pass rows are brighter, louder rows have more level, and long tails are
-   longer than the base.
+## Recipes and filter chain
 
-The filter is a one-pole low-pass or high-pass, a gain, and a quiet decaying
-copy of the filtered shot for the tail. It runs once at load and writes plain
-WAV, so the playback path does not change.
+The filter chain runs on the body first, then the action click is mixed in,
+then the signature is added. "2 poles" means two passes of the one-pole filter.
+High-pass removes lows; low-pass removes highs; high lift adds a filtered copy
+of the highs at the listed dB.
+
+| Part | Case | Length | Filter chain on the body | Action click | Signature layer | Plain words |
+| --- | --- | --- | --- | --- | --- | --- |
+| `muzzle.suppressor` | `suppressed` | 0.40 s | low-pass 700 Hz, 2 poles, body -5 dB | -14 dB | gas hiss 2.5–6 kHz, -30 dBFS, 0.11 s decay | Dull low thump with a kept action click and a very low gas hiss. Short 0.4 s tail. |
+| `muzzle.oilcan` | `oilcan` | 0.40 s | low-pass 700 Hz, 2 poles, body -5 dB | -14 dB | hiss 2.5–6 kHz at -27 dBFS; narrow 1.2 kHz peak at -2 dBFS, 25 ms decay; echoes at 35 ms (0.20 gain) and 70 ms (0.12 gain) | The suppressor recipe plus an obvious 1.2 kHz ring and two weak echoes. 1.47 LU louder than the suppressor. |
+| `muzzle.brake` | `brake` | 0.21 s | high-pass 120 Hz, 2 poles, body +5 dB, light 2:1 compression | -14 dB | 20 ms slap echo, 0.30 gain | Loud, sharp crack with the low body trimmed, a short slap and a shorter tail than base. |
+| `muzzle.compensator` | `compensated` | 0.17 s | high-pass 200 Hz, 3 poles, body +2 dB | -5 dB | forward crack from the base shot's first 30 ms above 1.5 kHz, -1 dBFS, 4 ms decay | Tighter and brighter than the brake. Almost no low end, the crack is pushed forward, minimal tail. |
+| `muzzle.flashhider` | `hider` | 0.25 s | high lift +6 dB above 2.2 kHz, body 0 dB | -10 dB | high air noise 5–8 kHz, -28 dBFS, 0.06 s decay | The base shot with a brighter top end, same level and length, mild. |
+| `barrel.long` | `long-barrel` | 0.36 s | pitch down 4% (ratio 0.96), low-pass 3 kHz, 2 poles, body +2 dB | -18 dB | soft echo at 90 ms, 0.22 gain | Deeper and slower, with a soft 90 ms echo for a longer boom. |
+| `barrel.short` | `short-barrel` | 0.20 s | high-pass 150 Hz, 1 pole, body +3 dB | -12 dB | short noise snap 0.7–3.5 kHz, -6 dBFS, 20 ms decay | Cuts a little below 150 Hz, louder, snappier, with a shorter tail than base. |
+| `barrel.match` | `match-barrel` | 0.175 s | high lift +1.5 dB above 4.5 kHz, body 0 dB | -20 dB | short clean ring at 1.6 kHz, -6 dBFS, 20 ms decay | Trims the tail about 30%, adds a slight high lift, same level, with a clean match ring. |
+| `barrel.heavy` | `heavy-barrel` | 0.25 s | low-pass 1.9 kHz, 2 poles, body 0 dB | -11 dB | low thump at 80 Hz, -8 dBFS, 35 ms decay | Duller and heavier than the base, with a soft low thump. |
+| `barrel.light` | `light-barrel` | 0.22 s | high-pass 400 Hz, 2 poles, high lift +6 dB above 3.5 kHz, body 0 dB | -9 dB | high air noise 4.5–8 kHz, -26 dBFS, 0.035 s decay | Thin and bright, with a short high sizzle. |
+| `magazine.extended` | `reload-extended` | 0.30 s | base reload unchanged | — | low clunk 118 Hz at 30 ms, -9 dBFS, 50 ms decay; tick 3.6 kHz at -11 dBFS, 15 ms | Reload plus a deep clunk and a short high tick. |
+| `magazine.drum` | `reload-drum` | 0.38 s | base reload unchanged | — | low clunk 90 Hz at 25 ms, -8 dBFS, 60 ms decay; tick 3.8 kHz at -16 dBFS; metallic rattle 2.1/3.17/4.43/5.62 kHz, -3 dBFS, 55 Hz flutter | Reload plus a deep clunk and an obvious metallic drum rattle. |
+| `magazine.quickdraw` | `reload-quickdraw` | 0.22 s | base reload unchanged | — | low clunk 135 Hz at 12 ms, -11 dBFS, 32 ms decay; tick 3.6 kHz at -12 dBFS, 7 ms | Quick, light clunk and a very short tick. |
+| `magazine.taped` | `reload-taped` | 0.27 s | base reload unchanged | — | low clunk 98 Hz at 28 ms, -10 dBFS, 60 ms decay; dull tick 850 Hz at -28 dBFS, 12 ms | Reload plus a full low clunk and a muted tick. |
+| `magazine.belt` | `reload-belt` | 0.33 s | base reload unchanged | — | low clunk 112 Hz at 38 ms, -9 dBFS, 55 ms decay; tick 3.5 kHz at -9 dBFS, 30 ms | Reload plus a clunk and a longer light metal tick. |
+
+The `muzzle` and `barrel` parts set the shot sound; the fitted part is chosen
+from the shot table in table order (first match wins). The `magazine` parts set
+the reload sound; without a matching magazine the shipped reload plays. A
+loaded shot with no listed part uses the base shot unchanged.
+
+## How to change one
+
+All numbers are in `SOUND_TABLE` in `native/bolt-on-mod/src/sound.rs`. Edit the
+one `SoundSpec` row for that part and rebuild the plugin with
+`powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1`.
+No new file or crate is needed.
+
+- Change the **body** with `low_pass_hz`, `low_pass_poles`, `high_pass_hz`,
+  `high_pass_poles`, `high_lift_hz`, `high_lift_db`, `body_gain_db`, `pitch`
+  and `compress`.
+- Change the **action click** with `action_db` (dBFS peak; `-14.0` is the
+  suppressor level).
+- Change the **signature** with the fields in `signature`: for example change
+  `Signature::Oilcan { peak_hz: 1200.0, peak_db: -2.0, .. }` to move or soften
+  the oil can ring, or `rattle_db: Some(-3.0)` in `magazine.drum` to make the
+  rattle louder or quieter (`None` removes it).
+- Change the **length** with `seconds`. The base shot is 0.25 s and the base
+  reload is 0.10 s; use a longer value only when the recipe adds a tail.
+- `loudness_offset_lu` is the target relative to the base shot and is clamped
+  to ±2 LU. `finalize` keeps the peak under -1 dBFS and applies the 10 ms fade.
+
+After editing, run
+`cargo test --manifest-path native/bolt-on-mod/Cargo.toml --test sound_recipes`
+to regenerate and check every part. The test measures the averaged magnitude
+spectrum of each generated WAV, its spectral centroid, its peak, its loudness,
+its final fade, and that the suppressor keeps energy in the 1–2.5 kHz click
+band. Every pair of the 15 parts must differ by at least 60 Hz in centroid and
+0.08 in spectral distance; every shot must differ from the base shot and every
+magazine from the base reload.
+
+A user can also override a sound without touching the code: put your own WAVs
+in a `SideArmSounds` folder (shots) or a `PistolReloads` folder (reloads). Those
+files win over the generated cases when present.

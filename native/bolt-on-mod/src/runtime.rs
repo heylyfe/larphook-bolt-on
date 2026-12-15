@@ -21,7 +21,7 @@ use crate::model_key::{self, NamedModel};
 use crate::sets;
 use crate::settings;
 use crate::shape;
-use crate::sound::{shot_case, SoundBank};
+use crate::sound::{reload_case, shot_case, SoundBank};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
 };
@@ -132,8 +132,9 @@ impl Runtime {
                 host.log(
                     LogLevel::Info,
                     &format!(
-                        "sounds: 1 base shot + {} generated variants, 1 base reload, {} SideArmSounds files, {} reload overrides",
+                        "sounds: 1 base shot + {} generated variants, {} magazine reload variants, 1 base reload, {} SideArmSounds files, {} reload overrides",
                         bank.shot_file_count(),
+                        bank.reload_file_count(),
                         bank.sidearm.len(),
                         bank.reloads.len()
                     ),
@@ -413,8 +414,9 @@ impl Runtime {
             host.log(
                 LogLevel::Info,
                 &format!(
-                    "reload: sounds 1 base + {} generated, {} SideArmSounds, {} reload overrides",
+                    "reload: sounds 1 base + {} generated, {} magazine reloads, {} SideArmSounds, {} reload overrides",
                     bank.shot_file_count(),
+                    bank.reload_file_count(),
                     bank.sidearm.len(),
                     bank.reloads.len()
                 ),
@@ -1058,7 +1060,11 @@ impl Runtime {
             return;
         };
         let variant = self.reload_variant + 1;
-        let Some(path) = sounds.reload_path(variant) else {
+        let case_id = self
+            .loadout
+            .as_ref()
+            .and_then(|loaded| reload_case(&loaded.config.items));
+        let Some(path) = sounds.reload_path_for(case_id, variant) else {
             return;
         };
         self.reload_variant = variant;
@@ -1066,7 +1072,11 @@ impl Runtime {
         match host.sound_play(&absolute, SoundChannel::Reload, 1.0) {
             Ok(()) => host.log(
                 LogLevel::Debug,
-                &format!("reload sound: {}", absolute.display()),
+                &format!(
+                    "reload sound {}: {}",
+                    case_id.unwrap_or("base"),
+                    absolute.display()
+                ),
             ),
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;

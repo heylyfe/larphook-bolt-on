@@ -32,7 +32,9 @@ use bolt_on_mod::sdk::PluginApi;
 use bolt_on_mod::sets::{load_set, SET_NAMES};
 use bolt_on_mod::settings;
 use bolt_on_mod::shape::GunBounds;
-use bolt_on_mod::sound::{apply_filter, shot_case, validate_wav, FilterSpec, SoundBank, FILTER_TABLE};
+use bolt_on_mod::sound::{
+    loudness_lu, reload_case, shot_case, validate_wav, SoundBank, SourceKind, SOUND_TABLE,
+};
 use bolt_on_mod::weapon::{WeaponState, WEAPON_EQUIPPED};
 use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
 
@@ -683,8 +685,18 @@ fn wav_validation_and_base_sounds_load() {
     let shot_before = fs::read(&base_shot).unwrap();
     let reload_before = fs::read(&base_reload).unwrap();
     let bank = SoundBank::load(&root, None);
-    assert_eq!(bank.shot_file_count(), FILTER_TABLE.len(), "warnings: {:?}", bank.warnings);
-    assert_eq!(bank.cases.len(), FILTER_TABLE.len());
+    let shot_specs = SOUND_TABLE
+        .iter()
+        .filter(|spec| spec.source == SourceKind::Shot)
+        .count();
+    let reload_specs = SOUND_TABLE
+        .iter()
+        .filter(|spec| spec.source == SourceKind::Reload)
+        .count();
+    assert_eq!(bank.shot_file_count(), shot_specs, "warnings: {:?}", bank.warnings);
+    assert_eq!(bank.cases.len(), shot_specs);
+    assert_eq!(bank.reload_file_count(), reload_specs);
+    assert_eq!(bank.reload_cases.len(), reload_specs);
     assert_eq!(bank.sidearm.len(), 0);
     assert_eq!(bank.reloads.len(), 0);
     assert!(bank.reload_base.as_ref().unwrap().ends_with("base/reload.wav"));
@@ -712,50 +724,57 @@ fn wav_validation_and_base_sounds_load() {
 }
 
 #[test]
-fn each_filter_produces_a_wav_with_the_expected_shape() {
+fn each_recipe_writes_a_wav_with_balanced_level_and_safe_peak() {
     let root = repo_root();
     let base_path = root.join("assets/sounds/base/shot.wav");
     let base = test_wav_samples(&base_path);
-    let bank = SoundBank::load(&root, None);
     let base_zcr = zero_crossings(&base);
     let base_rms = rms(&base);
-    for spec in FILTER_TABLE {
-        let path = bank.shot_path(spec.case_id, 1).unwrap();
+    let base_lu = loudness_lu(&base, 22050);
+    let ceiling = 10f32.powf(-1.0 / 20.0);
+    let bank = SoundBank::load(&root, None);
+    for spec in SOUND_TABLE {
+        let path = match spec.source {
+            SourceKind::Shot => bank.shot_path(spec.case_id, 1).unwrap(),
+            SourceKind::Reload => bank.reload_path_for(Some(spec.case_id), 1).unwrap(),
+        };
+        assert!(
+            path.ends_with(format!("generated/{}.wav", spec.case_id)),
+            "{}",
+            spec.case_id
+        );
         let samples = test_wav_samples(&path);
         assert!(validate_wav(&path).is_ok(), "{}", spec.case_id);
         assert!(rms(&samples) > 0.0001, "{} is silent", spec.case_id);
-        if spec.low_pass_hz.is_some() && spec.high_pass_hz.is_none() {
-            assert!(
-                zero_crossings(&samples) < base_zcr,
-                "{} should be darker",
-                spec.case_id
-            );
-        }
-        if spec.high_pass_hz.is_some() && spec.low_pass_hz.is_none() {
-            assert!(
-                zero_crossings(&samples) > base_zcr,
-                "{} should be brighter",
-                spec.case_id
-            );
-        }
-        if spec.tail > 0.1 {
-            assert!(
-                samples.len() > base.len(),
-                "{} should have a longer tail",
-                spec.case_id
-            );
-        }
-        if spec.gain > 1.0 {
-            let unity = FilterSpec { gain: 1.0, ..*spec };
-            let louder = apply_filter(&base, spec, 22050);
-            let plain = apply_filter(&base, &unity, 22050);
-            assert!(
-                rms(&louder) > rms(&plain),
-                "{} should be louder",
-                spec.case_id
-            );
-        }
+        let peak = samples.iter().map(|s| s.abs()).fold(0.0f32, f32::max);
+        assert!(
+            peak <= ceiling + 1e-4,
+            "{} peak {peak} over -1 dB",
+            spec.case_id
+        );
+        let loudness = loudness_lu(&samples, 22050);
+        assert!(
+            (loudness - base_lu).abs() <= 2.0,
+            "{} loudness {loudness:.2} LU vs base {base_lu:.2} LU",
+            spec.case_id
+        );
+        assert_eq!(
+            samples.len(),
+            (spec.seconds * 22050.0).round() as usize,
+            "{} length",
+            spec.case_id
+        );
+        assert!(
+            samples.last().unwrap().abs() < 0.002,
+            "{} did not fade at the end",
+            spec.case_id
+        );
     }
+    let suppressed = test_wav_samples(&bank.shot_path("suppressed", 1).unwrap());
+    assert!(zero_crossings(&suppressed) < base_zcr);
+    let brake = test_wav_samples(&bank.shot_path("brake", 1).unwrap());
+    let compensated = test_wav_samples(&bank.shot_path("compensated", 1).unwrap());
+    assert!(zero_crossings(&compensated) > zero_crossings(&brake));
     assert!(base_rms > 0.0);
 }
 
@@ -797,6 +816,19 @@ fn sidearm_and_reload_assets_are_preferred_when_present() {
     assert_eq!(shot_case(&items), "short-barrel");
     items.clear();
     assert_eq!(shot_case(&items), "plain");
+    assert_eq!(reload_case(&items), None);
+    for (part, case_id) in [
+        ("magazine.extended", "reload-extended"),
+        ("magazine.drum", "reload-drum"),
+        ("magazine.quickdraw", "reload-quickdraw"),
+        ("magazine.taped", "reload-taped"),
+        ("magazine.belt", "reload-belt"),
+    ] {
+        let mut items = BTreeMap::new();
+        items.insert("magazine".to_string(), part.to_string());
+        assert_eq!(reload_case(&items), Some(case_id), "{part}");
+        assert_eq!(shot_case(&items), "plain", "{part} does not change the shot");
+    }
 }
 
 #[test]
