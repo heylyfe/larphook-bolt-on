@@ -1,10 +1,12 @@
-# Build and test the native Bolt-On mod with PowerShell only.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build and test the Bolt-On BBC-mods plugin with PowerShell only.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-mod.ps1
 #
-# Runs the catalogue sync check, the Rust tests for the native crate, the
-# PowerShell build, the real DLL ABI calls against a fake host, and the
-# PowerShell install check. No game is started and no game file is touched.
+# Runs the catalogue sync check, the Rust tests for the plugin crate, the
+# PowerShell build, the real DLL export check, and the PowerShell install check
+# against a temporary fake LarpCity folder. No game is started and no game file
+# is touched.
 
 $ErrorActionPreference = "Stop"
 
@@ -30,14 +32,15 @@ try {
     }
     Write-Output "catalogue check ok"
 
-    # 2. Rust tests for the native crate (ABI layout, keybinds, sounds, fake host).
+    # 2. Rust tests for the plugin crate (entry, settings, patterns, keybinds,
+    #    sounds, attachments, fake host).
     $cargo = Get-Command cargo -ErrorAction SilentlyContinue
     if (-not $cargo) { throw "cargo was not found. Install Rust first." }
     & cargo test --manifest-path (Join-Path $root "native\bolt-on-mod\Cargo.toml")
     if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
     Write-Output "native cargo tests ok"
 
-    # 3. Build the DLL with the PowerShell build script.
+    # 3. Build the plugin DLL with the PowerShell build script.
     $out = New-TempDir "build"
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build-mod.ps1") -OutDir $out
     if ($LASTEXITCODE -ne 0) { throw "build-mod.ps1 failed with exit code $LASTEXITCODE" }
@@ -47,28 +50,33 @@ try {
     if (-not (Test-Path -LiteralPath $keys -PathType Leaf)) { throw "build-mod.ps1 did not write $keys" }
     Write-Output "PowerShell build ok: $dll"
 
-    # 4. Call the real DLL export with the fake host in separate processes.
-    foreach ($mode in @("valid", "mismatch", "badhost")) {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "test-abi.ps1") -Dll $dll -Mode $mode -Root $root
-        if ($LASTEXITCODE -ne 0) { throw "test-abi.ps1 -Mode $mode failed with exit code $LASTEXITCODE" }
-    }
-    Write-Output "ABI call tests ok"
+    # 4. Check the real DLL export bbc_mod_init with a small C# loader.
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "test-plugin.ps1") -Dll $dll
+    if ($LASTEXITCODE -ne 0) { throw "test-plugin.ps1 failed with exit code $LASTEXITCODE" }
+    Write-Output "plugin export check ok"
 
-    # 5. Install into a temporary fake game folder with PowerShell only.
+    # 5. Install into a temporary fake LarpCity folder with PowerShell only.
     $larp = New-TempDir "larp"
-    $package = Join-Path $larp "mods\LarpHook\packages\larp.bolt-on"
-    New-Item -ItemType Directory -Path $package -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root "config.toml") -Destination (Join-Path $package "config.toml")
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-mod.ps1") -Root $larp -Dll $dll -Keys $keys
+    New-Item -ItemType Directory -Path (Join-Path $larp "bin") -Force | Out-Null
+    New-Item -ItemType File -Path (Join-Path $larp "bin\xinput1_4.dll") -Force | Out-Null
+    New-Item -ItemType File -Path (Join-Path $larp "bin\bbc_mods.dll") -Force | Out-Null
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-mod.ps1") -Root $larp -Dll $dll -Keys $keys -Config (Join-Path $root "config.toml")
     if ($LASTEXITCODE -ne 0) { throw "install-mod.ps1 failed with exit code $LASTEXITCODE" }
-    foreach ($name in @("BoltOn.dll", "bolt-on-keys.ini")) {
-        if (-not (Test-Path -LiteralPath (Join-Path $larp "mods\$name") -PathType Leaf)) {
-            throw "install-mod.ps1 did not install mods\$name"
+    $checks = @(
+        "bin\mods\BoltOn.dll",
+        "mods\BoltOn\config.toml",
+        "mods\BoltOn\bolt-on-keys.ini",
+        "mods\BoltOn\assets\sounds\shot.plain.1.wav",
+        "mods\BoltOn\assets\models\guns\rifle.glb"
+    )
+    foreach ($name in $checks) {
+        if (-not (Test-Path -LiteralPath (Join-Path $larp $name) -PathType Leaf)) {
+            throw "install-mod.ps1 did not install $name"
         }
     }
     Write-Output "PowerShell install check ok"
 
-    Write-Output "native mod checks passed"
+    Write-Output "BBC-mods plugin checks passed"
 } catch {
     [Console]::Error.WriteLine("test-mod.ps1: " + $_.Exception.Message)
     exit 1

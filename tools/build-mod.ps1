@@ -1,12 +1,13 @@
-# Build the native Bolt-On mod DLL with PowerShell.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the Bolt-On BBC-mods plugin DLL with PowerShell.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1 -OutDir C:\temp\out
 #
 # It runs cargo on native\bolt-on-mod and copies BoltOn.dll and the default
-# bolt-on-keys.ini into the output folder (default: dist). The launcher loads
-# BoltOn.dll from <Larp>\mods. Needs the Rust toolchain (cargo); no bash, Node
-# or Python is needed.
+# bolt-on-keys.ini into the output folder (default: dist). BBC-mods loads
+# BoltOn.dll from <Larp>\bin\mods (or <Larp>\mods). Needs the Rust toolchain
+# (cargo); no bash, Node or Python is needed.
 
 param(
     [Parameter(Position = 0)]
