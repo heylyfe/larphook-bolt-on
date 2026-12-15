@@ -2,7 +2,7 @@
 //! The mod runtime: applies the loadout through the game hooks, plays shot
 //! and reload sounds, swaps the model and handles keybind actions. Every
 //! missing hook or failed call is logged and skipped; the game keeps running.
-//! The Mod Settings switches and choice control this runtime live.
+//! The Mod Settings switches control this runtime live.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -38,6 +38,7 @@ pub struct Runtime {
     pub reload_variant: usize,
     pub set_index: usize,
     family_warned: BTreeSet<String>,
+    missing_nodes: BTreeSet<String>,
     model_unsupported: bool,
     model_warned: bool,
     sound_unsupported: bool,
@@ -156,6 +157,7 @@ impl Runtime {
             reload_variant: 0,
             set_index,
             family_warned: BTreeSet::new(),
+            missing_nodes: BTreeSet::new(),
             model_unsupported: false,
             model_warned: false,
             sound_unsupported: false,
@@ -365,7 +367,7 @@ impl Runtime {
             Err(UNSUPPORTED) => {
                 host.log(
                     LogLevel::Warn,
-                    "weapon slot/stat hook not verified; attachments stay planned only, game keeps running",
+                    "weapon hook not placed; attachments stay planned only, game keeps running",
                 );
                 self.needs_apply = false;
                 return;
@@ -430,11 +432,7 @@ impl Runtime {
                 return;
             }
         };
-        let base = self
-            .baselines
-            .entry(weapon_id)
-            .or_insert_with(|| state)
-            .clone();
+        let base = *self.baselines.entry(weapon_id).or_insert_with(|| state);
         let write = build_write_state(&base, &plan, &items);
         match host.weapon_write(&write) {
             Ok(()) => {
@@ -449,7 +447,7 @@ impl Runtime {
                         write.rounds
                     ),
                 );
-                self.swap_model(host, weapon_id, &family);
+                self.swap_model(host, weapon_id, &family, &items);
             }
             Err(code) => {
                 if !self.write_warned {
@@ -492,7 +490,13 @@ impl Runtime {
         }
     }
 
-    fn swap_model(&mut self, host: &mut dyn Host, weapon_id: u32, family: &str) {
+    fn swap_model(
+        &mut self,
+        host: &mut dyn Host,
+        weapon_id: u32,
+        family: &str,
+        items: &BTreeMap<String, String>,
+    ) {
         if !host.has_model_hook() || self.model_unsupported {
             return;
         }
@@ -522,6 +526,35 @@ impl Runtime {
             }
             return;
         }
+        let nodes = match glb::attachment_nodes(&path) {
+            Ok(nodes) => nodes,
+            Err(why) => {
+                if !self.model_warned {
+                    self.model_warned = true;
+                    host.log(
+                        LogLevel::Warn,
+                        &format!("{}: {why}; model swap skipped", path.display()),
+                    );
+                }
+                return;
+            }
+        };
+        let (placements, missing) = glb::placements_for_items(&nodes, items);
+        let model_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for entry in missing {
+            let key = format!("{model_name}:{entry}");
+            if self.missing_nodes.insert(key) {
+                host.log(
+                    LogLevel::Warn,
+                    &format!(
+                        "model: {model_name} has no attachment node for {entry}; part skipped"
+                    ),
+                );
+            }
+        }
         let absolute = std::path::absolute(&path).unwrap_or(path);
         if self
             .swapped
@@ -531,11 +564,15 @@ impl Runtime {
         {
             return;
         }
-        match host.model_swap(weapon_id, &absolute) {
+        match host.model_swap(weapon_id, &absolute, &placements) {
             Ok(()) => {
                 host.log(
                     LogLevel::Info,
-                    &format!("model swap: weapon {weapon_id} -> {}", absolute.display()),
+                    &format!(
+                        "model swap: weapon {weapon_id} -> {} ({} part(s) placed at model nodes)",
+                        absolute.display(),
+                        placements.len()
+                    ),
                 );
                 self.swapped = Some((weapon_id, absolute));
             }

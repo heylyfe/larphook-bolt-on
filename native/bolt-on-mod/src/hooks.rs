@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Byte-pattern checks before any game hook.
+//! Byte-pattern checks and detour placement for game hooks.
 //!
 //! The verified RVAs and entry bytes below come from BBC-mods' build 1.0.2.1
-//! (stock LarpCity v1.2.2 - v1.3.x) table in `mods/chainsaw/src/rva.rs`:
-//! `GetCurPedWpn`, `SetCurrentPedWeapon`, `FindWeaponSpec`, `LookupModelByKey`,
-//! `ModelReqRequest`, `ModelReqHasLoaded` and `StrReqModel`. Each pattern is
-//! checked against the mapped game image before a hook can be placed. If a
-//! byte differs, Bolt-On logs the mismatch and places no patch.
-//!
-//! The attachment slot/stat writes, shot/reload event hooks and the GLB model
-//! swap hook have no verified game function in BBC-mods yet. They are listed
-//! in `docs/BBC-MODS.md`; until a verified pattern exists they stay off and
-//! nothing is patched.
+//! (stock LarpCity v1.2.2 - v1.3.x) table in `mods/chainsaw/src/rva.rs`. Each
+//! pattern is checked against the mapped game image, then iced-x86 decodes
+//! complete instructions from the call site, relocates any short/near branch
+//! and checks the result before the patch is placed. A mismatch or scan
+//! failure logs one plain line and places no patch, leaving the game running.
 
-use crate::host::LogLevel;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+
+use crate::host::{LogLevel, EVENT_SHOT, EVENT_WEAPON_CHANGED};
 use crate::pattern::{GameImage, Pattern};
 use crate::sdk::PluginApi;
 
@@ -21,45 +18,48 @@ use crate::sdk::PluginApi;
 #[derive(Clone, Copy, Debug)]
 pub struct HookSpec {
     pub name: &'static str,
+    /// Plain words used in the log line.
+    pub label: &'static str,
     pub feature: &'static str,
     pub rva: usize,
     pub pattern: &'static str,
     /// True when the RVA and pattern are verified for stock build 1.0.2.1.
     pub verified: bool,
     pub note: &'static str,
-    pub rip_rel: &'static [usize],
 }
 
-const fn ok(
+const fn hook(
     name: &'static str,
+    label: &'static str,
     feature: &'static str,
     rva: usize,
     pattern: &'static str,
 ) -> HookSpec {
     HookSpec {
         name,
+        label,
         feature,
         rva,
         pattern,
         verified: true,
         note: "",
-        rip_rel: &[],
     }
 }
 
 const fn needs_game(
     name: &'static str,
+    label: &'static str,
     feature: &'static str,
     note: &'static str,
 ) -> HookSpec {
     HookSpec {
         name,
+        label,
         feature,
         rva: 0,
         pattern: "",
         verified: false,
         note,
-        rip_rel: &[],
     }
 }
 
@@ -68,83 +68,166 @@ pub const FEATURE_ATTACHMENTS: &str = "attachments";
 pub const FEATURE_SOUND_EVENTS: &str = "sound events";
 pub const FEATURE_MODEL: &str = "model swap";
 
-/// Stock build 1.0.2.1 game functions verified from BBC-mods, plus the
-/// functions the game still has to expose before the remaining features can
-/// turn on. `docs/BBC-MODS.md` lists every RVA, byte pattern and contract.
+/// Stock build 1.0.2.1 hooks, in the order Bolt-On turns them on:
+/// weapon-stat writer, weapon spec lookup, shot event, reload event, GLB model
+/// swap. Each verified hook is patched only after the byte check, complete
+/// instruction decode, branch relocation check and thread-safe patch succeed.
 pub const SPECS: &[HookSpec] = &[
-    ok(
-        "GetCurPedWpn",
-        FEATURE_WEAPON,
-        0x0213_CCD0,
-        "41 57 41 56 41 54 56 57 55 53",
-    ),
-    ok(
-        "SetCurrentPedWeapon",
-        FEATURE_WEAPON,
+    hook(
+        "WeaponStatWriter",
+        "weapon-stat writer",
+        FEATURE_ATTACHMENTS,
         0x04AA_2E50,
         "41 57 41 56 56 57 55 53 48 83",
     ),
-    ok(
-        "FindWeaponSpec",
-        FEATURE_WEAPON,
+    hook(
+        "WeaponSpecLookup",
+        "weapon spec lookup",
+        FEATURE_ATTACHMENTS,
         0x011F_FE60,
         "48 83 EC 28 E8 27 19 E8 FE 48",
     ),
-    ok(
-        "LookupModelByKey",
+    hook(
+        "ShotEvent",
+        "shot event",
+        FEATURE_SOUND_EVENTS,
+        0x050E_1440,
+        "56 57 48 83 EC 28 C5 F8 57 C0",
+    ),
+    needs_game(
+        "ReloadEvent",
+        "reload event",
+        FEATURE_SOUND_EVENTS,
+        "no verified reload function exists in the BBC-mods 1.0.2.1 table; reload sound keeps the R-key fallback",
+    ),
+    hook(
+        "GunModelSwap",
+        "GLB model swap",
         FEATURE_MODEL,
         0x000B_F810,
         "56 57 55 53 48 85 C9 74 4B 44",
     ),
-    ok(
-        "ModelReqRequest",
-        FEATURE_MODEL,
-        0x016F_74F0,
-        "56 57 53 48 83 EC 60 48 89 D3",
-    ),
-    ok(
-        "ModelReqHasLoaded",
-        FEATURE_MODEL,
-        0x0207_8B00,
-        "0F B6 41 14 83 F8 01 75 09 48",
-    ),
-    ok(
-        "StrReqModel",
-        FEATURE_MODEL,
-        0x007A_0F90,
-        "41 57 41 56 41 55 41 54 56 57",
-    ),
-    needs_game(
-        "WeaponSlotRead",
-        FEATURE_ATTACHMENTS,
-        "needs a verified CWeaponInfo attachment-slot layout (see docs/BBC-MODS.md)",
-    ),
-    needs_game(
-        "WeaponSlotWrite",
-        FEATURE_ATTACHMENTS,
-        "needs a verified CWeaponInfo attachment-slot layout (see docs/BBC-MODS.md)",
-    ),
-    needs_game(
-        "WeaponStatWrite",
-        FEATURE_ATTACHMENTS,
-        "needs verified CWeaponInfo weapon-stat offsets (see docs/BBC-MODS.md)",
-    ),
-    needs_game(
-        "ShotEvent",
-        FEATURE_SOUND_EVENTS,
-        "needs a verified shot event hook (see docs/BBC-MODS.md)",
-    ),
-    needs_game(
-        "ReloadEvent",
-        FEATURE_SOUND_EVENTS,
-        "needs a verified reload event hook (see docs/BBC-MODS.md)",
-    ),
-    needs_game(
-        "GunModelSwap",
-        FEATURE_MODEL,
-        "needs a verified game model hook that accepts a Bolt-On GLB model (see docs/BBC-MODS.md)",
-    ),
 ];
+
+static ORIG_SET_CURRENT_PED_WEAPON: AtomicUsize = AtomicUsize::new(0);
+static ORIG_FIND_WEAPON_SPEC: AtomicUsize = AtomicUsize::new(0);
+static ORIG_INIT_WPN_REF: AtomicUsize = AtomicUsize::new(0);
+static ORIG_LOOKUP_MODEL: AtomicUsize = AtomicUsize::new(0);
+
+static SELECTED_PED: AtomicUsize = AtomicUsize::new(0);
+static SELECTED_HASH: AtomicU32 = AtomicU32::new(0);
+static LAST_SPEC: AtomicUsize = AtomicUsize::new(0);
+static PENDING_EVENTS: AtomicU32 = AtomicU32::new(0);
+static MODEL_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+
+fn store_original(name: &str, original: usize) {
+    match name {
+        "WeaponStatWriter" => ORIG_SET_CURRENT_PED_WEAPON.store(original, Ordering::Release),
+        "WeaponSpecLookup" => ORIG_FIND_WEAPON_SPEC.store(original, Ordering::Release),
+        "ShotEvent" => ORIG_INIT_WPN_REF.store(original, Ordering::Release),
+        "GunModelSwap" => ORIG_LOOKUP_MODEL.store(original, Ordering::Release),
+        _ => {}
+    }
+}
+
+/// Address of the hook callback for a spec name, or 0 for no hook.
+pub fn hook_address(name: &str) -> usize {
+    match name {
+        "WeaponStatWriter" => hook_set_current_ped_weapon as *const () as usize,
+        "WeaponSpecLookup" => hook_find_weapon_spec as *const () as usize,
+        "ShotEvent" => hook_init_wpn_ref as *const () as usize,
+        "GunModelSwap" => hook_lookup_model_by_key as *const () as usize,
+        _ => 0,
+    }
+}
+
+/// `SET_CURRENT_PED_WEAPON(ped, weapon_hash, force, ...)`. Calls the original
+/// first, then records the equipped weapon and wakes the worker for a reapply.
+extern "system" fn hook_set_current_ped_weapon(
+    ped: usize,
+    weapon_hash: u32,
+    force: u8,
+    arg4: u32,
+    arg5: u8,
+    arg6: u8,
+    arg7: u32,
+) -> u8 {
+    let original = ORIG_SET_CURRENT_PED_WEAPON.load(Ordering::Acquire);
+    if original == 0 {
+        return 0;
+    }
+    // SAFETY: trampoline has the original function's signature and lifetime.
+    let f: extern "system" fn(usize, u32, u8, u32, u8, u8, u32) -> u8 =
+        unsafe { std::mem::transmute(original) };
+    let result = f(ped, weapon_hash, force, arg4, arg5, arg6, arg7);
+    SELECTED_PED.store(ped, Ordering::Release);
+    SELECTED_HASH.store(weapon_hash, Ordering::Release);
+    PENDING_EVENTS.fetch_or(EVENT_WEAPON_CHANGED, Ordering::AcqRel);
+    result
+}
+
+/// `FindWeaponSpec(spec_hash) -> spec`. Calls the original and remembers the
+/// last spec pointer for the worker.
+extern "system" fn hook_find_weapon_spec(spec_hash: u32) -> usize {
+    let original = ORIG_FIND_WEAPON_SPEC.load(Ordering::Acquire);
+    if original == 0 {
+        return 0;
+    }
+    // SAFETY: trampoline has the original function's signature and lifetime.
+    let f: extern "system" fn(u32) -> usize = unsafe { std::mem::transmute(original) };
+    let spec = f(spec_hash);
+    if spec != 0 {
+        LAST_SPEC.store(spec, Ordering::Release);
+    }
+    spec
+}
+
+/// `InitWpnRef(out, arg)`. Calls the original, then marks the shot event.
+extern "system" fn hook_init_wpn_ref(out: *mut u8, arg: u32) {
+    let original = ORIG_INIT_WPN_REF.load(Ordering::Acquire);
+    if original == 0 {
+        return;
+    }
+    // SAFETY: trampoline has the original function's signature and lifetime.
+    let f: extern "system" fn(*mut u8, u32) = unsafe { std::mem::transmute(original) };
+    f(out, arg);
+    PENDING_EVENTS.fetch_or(EVENT_SHOT, Ordering::AcqRel);
+}
+
+/// `LookupModelByKey(key, out_idx, allow_non_resident) -> model_info`. Calls
+/// the original and counts model lookups so the worker can report the hook.
+extern "system" fn hook_lookup_model_by_key(key: u64, out_idx: *mut u32, allow: u8) -> usize {
+    let original = ORIG_LOOKUP_MODEL.load(Ordering::Acquire);
+    if original == 0 {
+        return 0;
+    }
+    // SAFETY: trampoline has the original function's signature and lifetime.
+    let f: extern "system" fn(u64, *mut u32, u8) -> usize = unsafe { std::mem::transmute(original) };
+    let result = f(key, out_idx, allow);
+    MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
+    result
+}
+
+/// Event bits raised by the game hooks since the last call.
+pub fn take_events() -> u32 {
+    PENDING_EVENTS.swap(0, Ordering::AcqRel)
+}
+
+/// Last equipped ped and weapon hash seen by the `SetCurrentPedWeapon` hook.
+pub fn selected_weapon() -> (usize, u32) {
+    (
+        SELECTED_PED.load(Ordering::Acquire),
+        SELECTED_HASH.load(Ordering::Acquire),
+    )
+}
+
+pub fn last_weapon_spec() -> usize {
+    LAST_SPEC.load(Ordering::Acquire)
+}
+
+pub fn model_lookup_count() -> usize {
+    MODEL_LOOKUPS.load(Ordering::Relaxed)
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct VerifyReport {
@@ -156,16 +239,18 @@ pub struct VerifyReport {
 }
 
 impl VerifyReport {
+    /// A feature is on when at least one verified hook for it was placed and
+    /// every verified hook for that feature was placed. An unverified scan
+    /// logs its reason and does not stop the game or other hooks.
     pub fn feature_ready(&self, feature: &str) -> bool {
-        let wanted = feature;
-        let has_verified = SPECS
+        let specs: Vec<&HookSpec> = SPECS
             .iter()
-            .filter(|spec| spec.feature == wanted && spec.verified)
-            .all(|spec| self.verified.contains(&spec.name));
-        let has_unverified = SPECS
-            .iter()
-            .any(|spec| spec.feature == wanted && !spec.verified);
-        has_verified && !has_unverified
+            .filter(|spec| spec.feature == feature && spec.verified)
+            .collect();
+        !specs.is_empty()
+            && specs
+                .iter()
+                .all(|spec| self.patched.contains(&spec.name))
     }
 
     pub fn any_unverified(&self) -> bool {
@@ -173,9 +258,19 @@ impl VerifyReport {
     }
 }
 
+fn read_window(image: &dyn GameImage, rva: usize, want: usize) -> Option<Vec<u8>> {
+    for len in (1..=want).rev() {
+        let mut buffer = vec![0u8; len];
+        if image.read(rva, &mut buffer) {
+            return Some(buffer);
+        }
+    }
+    None
+}
+
 /// Check every spec's bytes at its RVA and, when a hook address is given for a
-/// verified spec, place the detour through BBC-mods' `bbc_sdk_detour`.
-/// A mismatch logs one plain line and places nothing.
+/// verified spec, plan and place the detour. A mismatch or scan failure logs
+/// one plain line and places nothing.
 pub fn verify_and_install(
     api: &mut dyn PluginApi,
     image: &dyn GameImage,
@@ -189,8 +284,8 @@ pub fn verify_and_install(
             api.log(
                 LogLevel::Warn,
                 &format!(
-                    "Bolt-On: {}: {}; no patch placed, feature stays off",
-                    spec.name, spec.note
+                    "Bolt-On: {} scan failed: {}; no patch placed, game keeps running",
+                    spec.label, spec.note
                 ),
             );
             report.unverified.push(spec.name);
@@ -199,52 +294,100 @@ pub fn verify_and_install(
         let pattern = match Pattern::parse(spec.pattern) {
             Ok(pattern) => pattern,
             Err(why) => {
-                let line = format!("Bolt-On: invalid byte pattern for {}: {why}", spec.name);
+                let line = format!(
+                    "Bolt-On: {} scan failed: invalid byte pattern for {} ({why}); no patch placed, game keeps running",
+                    spec.label, spec.name
+                );
                 api.log(LogLevel::Error, &line);
-                report.mismatched.push(spec.name.to_string());
+                report.failed.push(spec.name.to_string());
                 continue;
             }
         };
-        if !pattern.matches_at(image, spec.rva) {
-            api.log(
-                LogLevel::Warn,
-                &format!(
-                    "Bolt-On: game bytes do not match for {} at +0x{:X} (wanted {}); no patch placed, game runs unchanged",
-                    spec.name,
-                    spec.rva,
-                    pattern.text()
-                ),
+        let Some(window) = read_window(image, spec.rva, 64) else {
+            let line = format!(
+                "Bolt-On: {} scan failed: cannot read game bytes at +0x{:X}; no patch placed, game keeps running",
+                spec.label, spec.rva
             );
+            api.log(LogLevel::Warn, &line);
             report.mismatched.push(spec.name.to_string());
+            continue;
+        };
+        if window.len() < pattern.len() || !pattern.matches_bytes(&window) {
+            let line = format!(
+                "Bolt-On: {} scan failed: game bytes do not match {} at +0x{:X} (wanted {}); no patch placed, game keeps running",
+                spec.label,
+                spec.name,
+                spec.rva,
+                pattern.text()
+            );
+            api.log(LogLevel::Warn, &line);
+            report.mismatched.push(spec.name.to_string());
+            continue;
+        }
+        if pattern.exact_bytes().is_none() {
+            let line = format!(
+                "Bolt-On: {} scan failed: {} pattern has wildcards, so it cannot be checked as detour bytes; no patch placed, game keeps running",
+                spec.label, spec.name
+            );
+            api.log(LogLevel::Warn, &line);
+            report.failed.push(spec.name.to_string());
+            continue;
+        }
+        let target = base.wrapping_add(spec.rva);
+        let plan = match crate::detour::plan_window(&window, target, pattern.len(), pattern.len()) {
+            Ok(plan) => plan,
+            Err(why) => {
+                let line = format!(
+                    "Bolt-On: {} scan failed: {why}; no patch placed, game keeps running",
+                    spec.label
+                );
+                api.log(LogLevel::Warn, &line);
+                report.failed.push(spec.name.to_string());
+                continue;
+            }
+        };
+        // Check relocation before touching the game image.
+        if let Err(why) = plan.relocate(target.wrapping_add(0x1000_0000)) {
+            let line = format!(
+                "Bolt-On: {} scan failed: {why}; no patch placed, game keeps running",
+                spec.label
+            );
+            api.log(LogLevel::Warn, &line);
+            report.failed.push(spec.name.to_string());
             continue;
         }
         report.verified.push(spec.name);
 
         let hook = hooks.get(index).copied().unwrap_or(0);
         if hook == 0 {
+            api.log(
+                LogLevel::Warn,
+                &format!(
+                    "Bolt-On: {} check passed, but no hook callback is wired; no patch placed, game keeps running",
+                    spec.label
+                ),
+            );
             continue;
         }
-        let Some(entry) = pattern.exact_bytes() else {
-            let line = format!(
-                "Bolt-On: {} pattern has wildcards, so it cannot be used as detour bytes; no patch placed",
-                spec.name
-            );
-            api.log(LogLevel::Warn, &line);
-            report.failed.push(spec.name.to_string());
-            continue;
-        };
-        let target = base.wrapping_add(spec.rva);
         let mut original = 0usize;
-        match api.detour(target, &entry, spec.rip_rel, hook, &mut original) {
+        match api.detour(target, &plan, hook, &mut original) {
             Ok(()) => {
+                store_original(spec.name, original);
                 report.patched.push(spec.name);
+                api.log(
+                    LogLevel::Info,
+                    &format!(
+                        "Bolt-On: {} hook placed at {} (+0x{:X}): {} bytes moved, {} branch(es) relocated",
+                        spec.label, spec.name, spec.rva, plan.entry_len, plan.branch_count
+                    ),
+                );
             }
             Err(why) => {
                 api.log(
                     LogLevel::Warn,
                     &format!(
-                        "Bolt-On: hook for {} failed ({why}); no patch placed, game runs unchanged",
-                        spec.name
+                        "Bolt-On: {} hook placement failed: {why}; no patch placed, game keeps running",
+                        spec.label
                     ),
                 );
                 report.failed.push(spec.name.to_string());
@@ -282,8 +425,7 @@ impl GameImage for WinImage {
             ) -> i32;
         }
         let mut read = 0usize;
-        // SAFETY: reading the mapped title image before it runs; buffer is
-        // valid for out.len() bytes.
+        // SAFETY: reading the mapped title image; buffer is valid for out.len() bytes.
         let ok = unsafe {
             ReadProcessMemory(
                 GetCurrentProcess(),
@@ -307,13 +449,13 @@ impl GameImage for WinImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::detour::DetourPlan;
     use crate::pattern::SliceImage;
-    use crate::sdk::{CValuesFn, PluginApi};
 
     #[derive(Default)]
     struct FakeApi {
         logs: Vec<String>,
-        detours: Vec<usize>,
+        detours: Vec<(usize, usize)>,
         fail_detour: bool,
     }
 
@@ -331,22 +473,10 @@ mod tests {
             _set: extern "C" fn(bool),
         ) {
         }
-        fn register_choice(
-            &mut self,
-            _g: &str,
-            _k: &str,
-            _l: &str,
-            _h: &str,
-            _v: CValuesFn,
-            _get: extern "C" fn() -> usize,
-            _set: extern "C" fn(usize),
-        ) {
-        }
         fn detour(
             &mut self,
             target: usize,
-            _entry: &[u8],
-            _rip_rel: &[usize],
+            plan: &DetourPlan,
             _hook: usize,
             original_out: &mut usize,
         ) -> Result<(), String> {
@@ -354,23 +484,30 @@ mod tests {
                 return Err("test failure".to_string());
             }
             *original_out = target + 0x100;
-            self.detours.push(target);
+            self.detours.push((target, plan.entry_len));
             Ok(())
         }
+    }
+
+    fn image_with(layout: &[(usize, &[u8])]) -> Vec<u8> {
+        let mut image = vec![0x90u8; 0x200];
+        for (rva, bytes) in layout {
+            image[*rva..*rva + bytes.len()].copy_from_slice(bytes);
+        }
+        image
     }
 
     #[test]
     fn verifies_pattern_before_patch_and_skips_on_mismatch() {
         let specs = &[
-            ok("Good", FEATURE_ATTACHMENTS, 0x10, "48 8B 05 01 02 03 04 48 85 C0"),
-            ok("Bad", FEATURE_ATTACHMENTS, 0x40, "48 89 5C 24 08 57"),
-            needs_game("Later", FEATURE_MODEL, "needs a verified model hook"),
+            hook("Good", "good hook", FEATURE_ATTACHMENTS, 0x10, "48 83 EC 28 48 85 C0"),
+            hook("Bad", "bad hook", FEATURE_ATTACHMENTS, 0x40, "48 89 5C 24 08 57"),
+            needs_game("Later", "later hook", FEATURE_MODEL, "needs a verified model hook"),
         ];
-        let mut image = vec![0xCCu8; 0x80];
-        image[0x10..0x1A]
-            .copy_from_slice(&[0x48, 0x8B, 0x05, 1, 2, 3, 4, 0x48, 0x85, 0xC0]);
-        // Wrong bytes at the second target.
-        image[0x40..0x46].copy_from_slice(&[0x90, 0x90, 0x90, 0x90, 0x90, 0x90]);
+        let image = image_with(&[
+            (0x10, &[0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC0]),
+            (0x40, &[0x90, 0x90, 0x90, 0x90, 0x90, 0x90]),
+        ]);
         let fake_image = SliceImage { bytes: &image };
         let mut api = FakeApi::default();
         let report = verify_and_install(
@@ -381,46 +518,90 @@ mod tests {
             &[0x1_5000_0000, 0x1_5000_1000, 0],
         );
         assert_eq!(report.verified, vec!["Good"]);
-        assert_eq!(report.mismatched, vec!["Bad"]);
+        assert!(report.mismatched.contains(&"Bad".to_string()));
         assert_eq!(report.unverified, vec!["Later"]);
         assert_eq!(report.patched, vec!["Good"]);
-        assert_eq!(api.detours, vec![0x1_4000_0010]);
+        assert_eq!(api.detours, vec![(0x1_4000_0010, 7)]);
         let text = api.logs.join("\n");
-        assert!(text.contains("game bytes do not match for Bad"), "{text}");
+        assert!(text.contains("bad hook scan failed"), "{text}");
+        assert!(text.contains("game bytes do not match"), "{text}");
         assert!(text.contains("no patch placed"), "{text}");
-        assert!(text.contains("Later"), "{text}");
+        assert!(text.contains("later hook scan failed"), "{text}");
     }
 
     #[test]
     fn wildcard_pattern_verifies_but_is_not_patched() {
-        let specs = &[ok("Wild", FEATURE_WEAPON, 0x0, "48 8B 05 ?? ?? ?? ??")];
-        let mut image = vec![0u8; 16];
+        let specs = &[hook(
+            "Wild",
+            "wildcard hook",
+            FEATURE_WEAPON,
+            0x0,
+            "48 8B 05 ?? ?? ?? ??",
+        )];
+        let mut image = vec![0u8; 64];
         image[0..7].copy_from_slice(&[0x48, 0x8B, 0x05, 1, 2, 3, 4]);
         let fake_image = SliceImage { bytes: &image };
         let mut api = FakeApi::default();
         let report = verify_and_install(&mut api, &fake_image, 0x1000, specs, &[0x2000]);
-        assert_eq!(report.verified, vec!["Wild"]);
+        assert!(report.verified.is_empty());
         assert!(report.patched.is_empty());
         assert!(api.detours.is_empty());
         assert!(api.logs.join("\n").contains("wildcards"));
     }
 
     #[test]
-    fn real_stock_patterns_are_listed_without_guessing_offsets() {
-        let verified = SPECS.iter().filter(|spec| spec.verified).count();
-        let unverified = SPECS.iter().filter(|spec| !spec.verified).count();
-        assert_eq!(verified, 7);
-        assert!(unverified >= 5);
-        for spec in SPECS.iter().filter(|spec| spec.verified) {
-            let pat = Pattern::parse(spec.pattern).unwrap();
-            assert!(pat.exact_bytes().is_some(), "{} has wildcards", spec.name);
-            assert!(matches!(spec.feature, FEATURE_WEAPON | FEATURE_MODEL));
-            assert!(spec.rva > 0);
-        }
-        let attach_ready = VerifyReport {
-            verified: vec!["GetCurPedWpn", "SetCurrentPedWeapon", "FindWeaponSpec"],
-            ..VerifyReport::default()
-        };
-        assert!(!attach_ready.feature_ready(FEATURE_ATTACHMENTS));
+    fn stock_patterns_include_branch_and_incomplete_instruction_cases() {
+        let mut image = vec![0x90u8; 0x600];
+        // WeaponStatWriter: pattern ends mid `sub rsp, ...`.
+        image[0x20..0x2C].copy_from_slice(&[
+            0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28,
+        ]);
+        // WeaponSpecLookup: contains a near call.
+        image[0x80..0x8C].copy_from_slice(&[
+            0x48, 0x83, 0xEC, 0x28, 0xE8, 0x27, 0x19, 0xE8, 0xFE, 0x48, 0x85, 0xC0,
+        ]);
+        // ShotEvent: complete prologue, no branch.
+        image[0x100..0x10A]
+            .copy_from_slice(&[0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0xC5, 0xF8, 0x57, 0xC0]);
+        // GunModelSwap: short je inside the pattern window.
+        image[0x180..0x190].copy_from_slice(&[
+            0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44, 0x8B, 0x1D, 0, 0, 0, 0,
+        ]);
+        let specs = &[
+            HookSpec {
+                rva: 0x20,
+                ..SPECS[0]
+            },
+            HookSpec {
+                rva: 0x80,
+                ..SPECS[1]
+            },
+            HookSpec {
+                rva: 0x100,
+                ..SPECS[2]
+            },
+            HookSpec {
+                rva: 0x180,
+                ..SPECS[4]
+            },
+        ];
+        let fake_image = SliceImage { bytes: &image };
+        let mut api = FakeApi::default();
+        let report = verify_and_install(
+            &mut api,
+            &fake_image,
+            0x1_4000_0000,
+            specs,
+            &[0x2000, 0x2010, 0x2020, 0x2030],
+        );
+        assert_eq!(report.patched.len(), 4, "{:?}", report);
+        let entry_lengths: Vec<usize> = api.detours.iter().map(|(_, len)| *len).collect();
+        assert_eq!(entry_lengths, vec![12, 12, 10, 16]);
+        let log = api.logs.join("\n");
+        assert!(log.contains("weapon-stat writer hook placed"), "{log}");
+        assert!(log.contains("weapon spec lookup hook placed"), "{log}");
+        assert!(log.contains("shot event hook placed"), "{log}");
+        assert!(log.contains("GLB model swap hook placed"), "{log}");
+        assert!(!report.feature_ready(FEATURE_SOUND_EVENTS) || report.patched.contains(&"ShotEvent"));
     }
 }

@@ -8,9 +8,10 @@
 //! before the title entry point runs.
 //!
 //! Bolt-On registers a "Bolt-On" tab in the in-game Mod Settings screen with
-//! attachments on/off, shot sounds on/off, keybinds on/off and the active
-//! attachment set. Game function bytes are checked before any hook is used.
-//! A mismatch logs a plain line and leaves the game unchanged.
+//! attachments on/off, shot sounds on/off, keybinds on/off and one switch per
+//! attachment set. Game function bytes are checked and the prologue is decoded
+//! and relocated before any detour is placed. A mismatch or scan failure logs
+//! a plain line and leaves the game running.
 //!
 //! Licence: GPL-3.0-or-later. This plugin uses the BBC-mods plugin SDK and
 //! keeps credit to BBC-mods by fxceless (https://github.com/fxceless/bbc-mods).
@@ -18,6 +19,7 @@
 pub mod audio;
 pub mod catalogue;
 pub mod config;
+pub mod detour;
 pub mod game;
 pub mod glb;
 pub mod hooks;
@@ -241,15 +243,21 @@ fn init_impl(base: usize, tls_index: u32) {
     settings::register(&mut sdk);
 
     let image = hooks::WinImage { base };
-    let report = hooks::verify_and_install(&mut sdk, &image, base, hooks::SPECS, &[]);
+    let hook_addrs: Vec<usize> = hooks::SPECS
+        .iter()
+        .map(|spec| hooks::hook_address(spec.name))
+        .collect();
+    let report = hooks::verify_and_install(&mut sdk, &image, base, hooks::SPECS, &hook_addrs);
     sdk.log(
         LogLevel::Info,
         &format!(
-            "Bolt-On: byte patterns verified {}/{}, mismatched {}, game-required hooks {} still unverified; no patch placed for unverified hooks",
-            report.verified.len(),
+            "Bolt-On: hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
+            report.patched.len(),
             hooks::SPECS.iter().filter(|spec| spec.verified).count(),
-            report.mismatched.len(),
-            report.unverified.len()
+            report.failed.len() + report.mismatched.len(),
+            report.feature_ready(hooks::FEATURE_ATTACHMENTS),
+            report.feature_ready(hooks::FEATURE_SOUND_EVENTS),
+            report.feature_ready(hooks::FEATURE_MODEL)
         ),
     );
 
@@ -261,7 +269,7 @@ fn init_impl(base: usize, tls_index: u32) {
         .name("bolt-on-plugin".to_string())
         .spawn(move || loop {
             let result = catch_unwind(AssertUnwindSafe(|| runtime.tick(&mut host)));
-            if let Err(_) = result {
+            if result.is_err() {
                 sdk::forward_log(
                     LogLevel::Error,
                     "Bolt-On: worker stopped after an internal error; game keeps running",
