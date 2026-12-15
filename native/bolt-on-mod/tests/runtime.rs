@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use bolt_on_mod::config::{
     build_write_state, family_allows, filter_for_family, item_by_id, load_keybinds, parse_and_plan,
-    parse_config, parse_keybinds, parse_vk, plan_for_items, DEFAULT_KEYS,
+    parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items, DEFAULT_KEYS,
 };
 use bolt_on_mod::detour::DetourPlan;
 use bolt_on_mod::glb::{
@@ -23,8 +23,8 @@ use bolt_on_mod::hooks::{
     FEATURE_SOUND_EVENTS,
 };
 use bolt_on_mod::host::{
-    Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED,
-    UNSUPPORTED,
+    AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
+    EVENT_WEAPON_CHANGED, UNSUPPORTED,
 };
 use bolt_on_mod::pattern::{Pattern, SliceImage};
 use bolt_on_mod::sdk::PluginApi;
@@ -199,6 +199,22 @@ struct FakeHost {
     restore_error: Option<i32>,
     sound_error: Option<i32>,
     model_error: Option<i32>,
+    gun_key: Option<u64>,
+    attach_pose: Option<GunPose>,
+    attach_missing: Option<&'static str>,
+    spawned_parts: Vec<(String, u64, usize, GunPose)>,
+    updated_parts: Vec<(usize, GunPose)>,
+    freed_parts: Vec<usize>,
+    next_part: usize,
+}
+
+fn test_gun_pose(position: [f32; 3]) -> GunPose {
+    GunPose {
+        right: [1.0, 0.0, 0.0],
+        forward: [0.0, 1.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        position,
+    }
 }
 
 impl FakeHost {
@@ -210,8 +226,18 @@ impl FakeHost {
             has_model: true,
             has_events: true,
             gun_model: Some(test_gun_model()),
+            gun_key: Some(0x1234_5678_9ABC_DEF0),
+            attach_pose: Some(test_gun_pose([0.5, 0.0, 0.0])),
+            next_part: 0x5000,
             ..Self::default()
         }
+    }
+
+    fn pose_for_slot(&mut self, _slot: &str) -> Result<GunPose, AttachError> {
+        if let Some(call) = self.attach_missing {
+            return Err(AttachError::Missing(call));
+        }
+        Ok(self.attach_pose.unwrap_or_else(|| test_gun_pose([0.0, 0.0, 0.0])))
     }
 
     fn log_text(&self) -> String {
@@ -302,6 +328,43 @@ impl Host for FakeHost {
     fn weapon_family(&mut self) -> Option<String> {
         self.family.clone()
     }
+
+    fn gun_pose(&mut self, slot: &str) -> Result<GunPose, AttachError> {
+        self.pose_for_slot(slot)
+    }
+
+    fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
+        self.gun_key
+    }
+
+    fn attach_spawn(
+        &mut self,
+        slot: &str,
+        model_key: u64,
+        pose: &GunPose,
+    ) -> Result<usize, AttachError> {
+        if let Some(call) = self.attach_missing {
+            return Err(AttachError::Missing(call));
+        }
+        let object = self.next_part;
+        self.next_part += 1;
+        self.spawned_parts
+            .push((slot.to_string(), model_key, object, *pose));
+        Ok(object)
+    }
+
+    fn attach_update(&mut self, object: usize, pose: &GunPose) -> Result<(), AttachError> {
+        if let Some(call) = self.attach_missing {
+            return Err(AttachError::Missing(call));
+        }
+        self.updated_parts.push((object, *pose));
+        Ok(())
+    }
+
+    fn attach_free(&mut self, object: usize) -> Result<(), AttachError> {
+        self.freed_parts.push(object);
+        Ok(())
+    }
 }
 
 fn runtime_for(root: &Path, host: &mut FakeHost) -> bolt_on_mod::runtime::Runtime {
@@ -379,12 +442,13 @@ fn mod_settings_registers_bolt_on_tab() {
     let _guard = lock_settings();
     let mut api = FakeApi::default();
     settings::register(&mut api);
-    assert_eq!(api.switches.len(), 7);
+    assert_eq!(api.switches.len(), 8);
     let keys: Vec<&str> = api.switches.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(
         keys,
         vec![
             settings::KEY_ATTACHMENTS,
+            settings::KEY_SPAWN_PARTS,
             settings::KEY_SOUNDS,
             settings::KEY_KEYBINDS,
             settings::KEY_SET_CONFIG,
@@ -404,26 +468,29 @@ fn mod_settings_registers_bolt_on_tab() {
     assert!(!settings::attachments());
     assert!(!(api.switches[0].get)());
     (api.switches[1].set)(false);
-    assert!(!settings::sounds());
+    assert!(!settings::spawn_parts());
+    assert!(!(api.switches[1].get)());
     (api.switches[2].set)(false);
+    assert!(!settings::sounds());
+    (api.switches[3].set)(false);
     assert!(!settings::keybinds());
 
     // One switch per attachment set, mutually exclusive, saved by BBC-mods.
-    assert!((api.switches[3].get)());
-    (api.switches[5].set)(true);
-    assert_eq!(settings::set_index(), 2);
-    assert!(!(api.switches[3].get)());
-    assert!(!(api.switches[4].get)());
-    assert!((api.switches[5].get)());
-    assert!(!(api.switches[6].get)());
+    assert!((api.switches[4].get)());
     (api.switches[6].set)(true);
-    assert_eq!(settings::set_index(), 3);
-    assert!((api.switches[6].get)());
+    assert_eq!(settings::set_index(), 2);
+    assert!(!(api.switches[4].get)());
     assert!(!(api.switches[5].get)());
-    // Turning the active set switch off keeps one set active.
-    (api.switches[6].set)(false);
-    assert_eq!(settings::set_index(), 3);
     assert!((api.switches[6].get)());
+    assert!(!(api.switches[7].get)());
+    (api.switches[7].set)(true);
+    assert_eq!(settings::set_index(), 3);
+    assert!((api.switches[7].get)());
+    assert!(!(api.switches[6].get)());
+    // Turning the active set switch off keeps one set active.
+    (api.switches[7].set)(false);
+    assert_eq!(settings::set_index(), 3);
+    assert!((api.switches[7].get)());
     assert_eq!(SET_NAMES.len(), 4);
 }
 
@@ -568,11 +635,22 @@ fn keybind_defaults_and_parsing() {
     }
 
     let custom = parse_keybinds(
-        "# comment\n; another\nopen_editor = F1\ntoggle=G\nreload = 0x7B\nunknown = F2\nopen_editor = NOPE\n",
+        "# comment\n; another\nopen_editor = F1\ntoggle=G\nreload = 0x7B\nstand_in_model = 0xCBDE_FCAE_0147_919B\nunknown = F2\nopen_editor = NOPE\n",
     );
     assert_eq!(custom.keys[0], 0x70);
     assert_eq!(custom.keys[1], b'G' as u32);
     assert_eq!(custom.keys[2], 0x7B);
+    assert_eq!(custom.stand_in_model, Some(0xCBDE_FCAE_0147_919B));
+    assert_eq!(parse_model_key("auto"), None);
+    assert_eq!(parse_model_key("12345"), Some(12345));
+    assert_eq!(
+        parse_keybinds("stand_in_model = nope\n").stand_in_model,
+        None
+    );
+    assert!(parse_keybinds("stand_in_model = nope\n")
+        .warnings
+        .iter()
+        .any(|w| w.contains("bad model key")));
     assert!(custom.warnings.iter().any(|w| w.contains("unknown action")));
     assert!(custom.warnings.iter().any(|w| w.contains("unknown key")));
 
@@ -1275,6 +1353,172 @@ fn asset_root_finds_the_larp_drop_layout() {
     assert_eq!(found, data);
     let keys = resolve_keys_path(Some(&found));
     assert_eq!(keys, data.join("bolt-on-keys.ini"));
+}
+
+#[test]
+fn attachment_matrix_conversion_from_known_bone() {
+    let pose = GunPose {
+        right: [1.0, 0.0, 0.0],
+        forward: [0.0, 0.0, 1.0],
+        up: [0.0, -1.0, 0.0],
+        position: [12.25, -4.5, 1.75],
+    };
+    let matrix = bolt_on_mod::attach::matrix_from_bone(&pose);
+    assert_eq!(matrix.right, [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(matrix.forward, [0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(matrix.up, [0.0, -1.0, 0.0, 0.0]);
+    assert_eq!(
+        matrix.position,
+        bolt_on_mod::attach::pack_world_pos(pose.position)
+    );
+    let back = bolt_on_mod::attach::unpack_world_pos(matrix.position);
+    for axis in 0..3 {
+        assert!((back[axis] - pose.position[axis]).abs() < 1e-4);
+    }
+    assert!(bolt_on_mod::attach::pose_is_sane(&pose));
+}
+
+#[test]
+fn runtime_attachment_parts_follow_a_moving_gun() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("attach-follow");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let gun_key = 0x1234_5678_9ABC_DEF0u64;
+    host.gun_key = Some(gun_key);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.spawned_parts.len(), 7);
+    assert!(host.spawned_parts.iter().all(|part| part.1 == gun_key));
+    let log = host.log_text();
+    assert!(
+        log.contains("attach: spawned muzzle model 0x123456789ABCDEF0"),
+        "{log}"
+    );
+    assert!(log.contains("attach: matrix ok"), "{log}");
+
+    let handle = host
+        .spawned_parts
+        .iter()
+        .find(|part| part.0 == "muzzle")
+        .unwrap()
+        .2;
+    host.updated_parts.clear();
+    let moved = test_gun_pose([5.0, -2.0, 1.0]);
+    host.attach_pose = Some(moved);
+    runtime.tick(&mut host);
+    let followed = host
+        .updated_parts
+        .iter()
+        .any(|(object, pose)| {
+            *object == handle
+                && (pose.position[0] - moved.position[0]).abs() < 1e-5
+                && (pose.position[1] - moved.position[1]).abs() < 1e-5
+                && (pose.position[2] - moved.position[2]).abs() < 1e-5
+        });
+    assert!(followed, "muzzle did not follow the moved bone");
+}
+
+#[test]
+fn runtime_attachment_parts_are_freed_on_part_change_and_unequip() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("attach-free");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let initial: Vec<(String, usize)> = host
+        .spawned_parts
+        .iter()
+        .map(|part| (part.0.clone(), part.2))
+        .collect();
+    let muzzle_handle = initial.iter().find(|(slot, _)| slot == "muzzle").unwrap().1;
+    let other_handles: Vec<usize> = initial
+        .iter()
+        .filter(|(slot, _)| slot != "muzzle")
+        .map(|(_, handle)| *handle)
+        .collect();
+
+    // Change the loadout to only a muzzle: every other part object is freed.
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    host.freed_parts.clear();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    for handle in &other_handles {
+        assert!(host.freed_parts.contains(handle), "part {handle} not freed");
+    }
+    assert!(!host.freed_parts.contains(&muzzle_handle));
+
+    // Unequip: the gun is gone, so the remaining muzzle object is freed.
+    host.freed_parts.clear();
+    host.equipped = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(host.freed_parts.contains(&muzzle_handle));
+}
+
+#[test]
+fn runtime_attachment_uses_stand_in_model_and_missing_call_keeps_running() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("attach-model");
+    make_package(temp.path());
+    let keys_path = temp.path().join("bolt-on-keys.ini");
+    fs::write(
+        &keys_path,
+        "open_editor = F1\ntoggle = F2\nreload = F3\nstand_in_model = 0xCBDE_FCAE_0147_919B\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = make_runtime(Some(temp.path().to_path_buf()), Some(keys_path), &mut host);
+    runtime.tick(&mut host);
+    let stand_in = 0xCBDE_FCAE_0147_919Bu64;
+    assert!(host.spawned_parts.iter().all(|part| part.1 == stand_in));
+    let log = host.log_text();
+    assert!(log.contains("stand_in_model 0xCBDEFCAE0147919B"), "{log}");
+    assert!(
+        log.contains("attach: spawned muzzle model 0xCBDEFCAE0147919B"),
+        "{log}"
+    );
+
+    let temp2 = TempRoot::new("attach-missing");
+    make_package(temp2.path());
+    let mut host2 = FakeHost::normal(WeaponState::stock(7, 30));
+    host2.attach_missing = Some("EntityRef16ToEntity");
+    let mut runtime2 = runtime_for(temp2.path(), &mut host2);
+    runtime2.tick(&mut host2);
+    runtime2.tick(&mut host2);
+    let log2 = host2.log_text();
+    assert_eq!(log2.matches("attach: missing EntityRef16ToEntity").count(), 1, "{log2}");
+    assert!(host2.spawned_parts.is_empty());
+    assert_eq!(host2.writes.len(), 1, "weapon path kept running");
+    assert_eq!(host2.models.len(), 1, "model path kept running");
+}
+
+#[test]
+fn runtime_attachment_switch_frees_and_restarts_the_path() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("attach-switch");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let spawned = host.spawned_parts.len();
+    assert!(spawned > 0);
+    settings::set_spawn_parts(false);
+    runtime.tick(&mut host);
+    assert_eq!(host.freed_parts.len(), spawned);
+    let spawned_after_off = host.spawned_parts.len();
+    runtime.tick(&mut host);
+    assert_eq!(host.spawned_parts.len(), spawned_after_off);
+    settings::set_spawn_parts(true);
+    runtime.tick(&mut host);
+    assert!(host.spawned_parts.len() > spawned_after_off);
 }
 
 #[test]
