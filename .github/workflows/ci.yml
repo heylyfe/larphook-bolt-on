@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   checks:
-    name: Mod tests and editor checks
+    name: Mod tests and editor checks (Linux)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -22,12 +22,17 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
       - name: Mod tests
         run: cargo test
+      - name: Balance check
+        run: python3 tools/balance_check.py
       - name: Editor catalogue
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
@@ -36,6 +41,8 @@ jobs:
         run: node tools/bolt-on-gui/test-fit.js
       - name: Part list
         run: node tools/bolt-on-gui/test-parts.js
+      - name: Saved builds
+        run: node tools/bolt-on-gui/test-builds.js
       - name: Editor viewer
         run: node tools/bolt-on-gui/test-viewer.js
       - name: Model files in the page
@@ -54,3 +61,78 @@ jobs:
         run: node tools/bolt-on-gui/test-sound-bands.js
       - name: Share code
         run: node tools/bolt-on-gui/test-share.js
+      - name: Build the package
+        run: node tools/pack.js dist
+      - name: Check the package
+        run: node tools/verify-pack.js dist
+
+  windows:
+    name: Full suite on Windows PowerShell
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Mod tests
+        run: cargo test
+      - name: Balance check
+        run: python tools/balance_check.py
+      - name: Editor catalogue
+        run: node tools/bolt-on-gui/verify.js
+      - name: Editor logic
+        run: node tools/bolt-on-gui/test-logic.js
+      - name: Gun registry and fit rules
+        run: node tools/bolt-on-gui/test-fit.js
+      - name: Part list
+        run: node tools/bolt-on-gui/test-parts.js
+      - name: Saved builds
+        run: node tools/bolt-on-gui/test-builds.js
+      - name: Editor viewer
+        run: node tools/bolt-on-gui/test-viewer.js
+      - name: Model files in the page
+        run: node tools/bolt-on-gui/test-models.js
+      - name: Part pictures
+        run: node tools/bolt-on-gui/test-icons.js
+      - name: Player guide
+        run: node tools/bolt-on-gui/test-guide.js
+      - name: Page from disk
+        run: node tools/bolt-on-gui/test-load.js
+      - name: Finger and sizes
+        run: node tools/bolt-on-gui/test-touch.js
+      - name: Shot sounds
+        run: node tools/bolt-on-gui/test-sounds.js
+      - name: Shot sound shape
+        run: node tools/bolt-on-gui/test-sound-bands.js
+      - name: Share code
+        run: node tools/bolt-on-gui/test-share.js
+      - name: Build the package with PowerShell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\pack.ps1 -OutDir dist-ps
+      - name: Check the PowerShell package
+        run: node tools/verify-pack.js dist-ps
+      - name: Build the package with Node
+        run: node tools/pack.js dist-node
+      - name: Check the Node package
+        run: node tools/verify-pack.js dist-node
+      - name: Install the package with PowerShell
+        run: |
+          $larp = Join-Path $env:RUNNER_TEMP "larp-install-test"
+          New-Item -ItemType Directory -Path (Join-Path $larp "mods\LarpHook") -Force | Out-Null
+          New-Item -ItemType File -Path (Join-Path $larp "mods\LarpHook.dll") -Force | Out-Null
+          $package = (Get-ChildItem -Path "dist-ps" -Filter "*.larpmod" | Select-Object -First 1).FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install.ps1 -Package $package -Root $larp
+          $installed = Join-Path $larp "mods\LarpHook\packages\larp.bolt-on"
+          foreach ($file in @("main.lua", "mod.toml", "config.toml", "assets\models\index.json", "assets\sounds\index.json")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $installed $file))) {
+              throw "installed package is missing $file"
+            }
+          }
+          Write-Output "installed package files are present in $installed"

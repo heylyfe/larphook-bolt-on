@@ -16,21 +16,7 @@ jobs:
         with:
           node-version: 20
       - name: Apply the uploaded changes
-        run: |
-          if ls tools/upload.tar.gz.b64.* >/dev/null 2>&1; then
-            cat tools/upload.tar.gz.b64.* | tr -d '\n' | base64 -d > /tmp/upload.tar.gz
-            tar xzf /tmp/upload.tar.gz -C .
-            rm -f tools/upload.tar.gz.b64.*
-          fi
-          if [ -f tools/upload.patch ]; then
-            git apply -v --unidiff-zero tools/upload.patch
-            rm -f tools/upload.patch
-          fi
-      - name: Patch the page and the docs
-        run: |
-          if [ -f tools/patch_gui.py ]; then
-            python3 tools/patch_gui.py
-          fi
+        run: node tools/apply-upload.js
       - name: Build the part pictures
         run: node tools/bolt-on-models/build_icons.js
       - name: Build the rifles
@@ -48,11 +34,4 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          rm -f tools/patch_gui.py tools/upload.patch
-          git add -A
-          if git diff --cached --quiet; then
-            echo "nothing to commit"
-          else
-            git commit -m "Rebuild the part pictures and the attachment screen"
-            git push
-          fi
+          node tools/commit-if-changed.js --message "Rebuild the part pictures and the attachment screen"
