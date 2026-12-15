@@ -1,0 +1,417 @@
+//! Keybind parsing, `config.toml` (small TOML subset) parsing, the planner and
+//! the weapon write state builder. The numbers and rules match `main.lua` and
+//! the editor catalogue.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use crate::abi::{
+    WeaponState, SLOT_NAME_MAX, STAT_COUNT, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID,
+    WEAPON_STATS_VALID,
+};
+use crate::catalogue::{CONFLICTS, FAMILIES, ITEMS, Item, SLOTS};
+
+pub const ACTION_OPEN_EDITOR: usize = 0;
+pub const ACTION_TOGGLE: usize = 1;
+pub const ACTION_RELOAD: usize = 2;
+pub const ACTION_COUNT: usize = 3;
+pub const ACTION_NAMES: [&str; ACTION_COUNT] = ["open_editor", "toggle", "reload"];
+
+/// F6, F7 and F8. The game's default controls use F9 and F10 for its overlay
+/// and settings menu, and letters, digits, arrows and F for play actions.
+pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x75, 0x76, 0x77];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyBinds {
+    pub keys: [u32; ACTION_COUNT],
+    pub warnings: Vec<String>,
+    pub from_file: bool,
+}
+
+impl Default for KeyBinds {
+    fn default() -> Self {
+        Self {
+            keys: DEFAULT_KEYS,
+            warnings: Vec::new(),
+            from_file: false,
+        }
+    }
+}
+
+/// Parse a Win32 virtual-key name. Returns `None` for an unknown name.
+pub fn parse_vk(name: &str) -> Option<u32> {
+    let upper = name.trim().to_ascii_uppercase();
+    if upper.is_empty() {
+        return None;
+    }
+    if upper.len() == 1 {
+        let b = upper.as_bytes()[0];
+        if b.is_ascii_alphanumeric() {
+            return Some(b as u32);
+        }
+    }
+    let fixed = match upper.as_str() {
+        "SPACE" => Some(0x20),
+        "ENTER" | "RETURN" => Some(0x0D),
+        "TAB" => Some(0x09),
+        "ESC" | "ESCAPE" => Some(0x1B),
+        "BACKSPACE" => Some(0x08),
+        "SHIFT" => Some(0x10),
+        "CTRL" | "CONTROL" => Some(0x11),
+        "ALT" => Some(0x12),
+        "UP" => Some(0x26),
+        "DOWN" => Some(0x28),
+        "LEFT" => Some(0x25),
+        "RIGHT" => Some(0x27),
+        "PAGEUP" => Some(0x21),
+        "PAGEDOWN" => Some(0x22),
+        "HOME" => Some(0x24),
+        "END" => Some(0x23),
+        "INSERT" => Some(0x2D),
+        "DELETE" => Some(0x2E),
+        _ => None,
+    };
+    if fixed.is_some() {
+        return fixed;
+    }
+    if let Some(rest) = upper.strip_prefix('F') {
+        if let Ok(n) = rest.parse::<u32>() {
+            if (1..=24).contains(&n) {
+                return Some(0x6F + n);
+            }
+        }
+    }
+    if let Some(rest) = upper.strip_prefix("0X") {
+        if rest.len() >= 1 && rest.len() <= 2 {
+            if let Ok(v) = u32::from_str_radix(rest, 16) {
+                if (1..=0xFE).contains(&v) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn strip_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_quote = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' {
+            in_quote = !in_quote;
+        } else if !in_quote && (b == b'#' || b == b';') {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+/// Parse the plain keybind file. Unknown actions and bad keys are warnings;
+/// the default for that action stays in place.
+pub fn parse_keybinds(text: &str) -> KeyBinds {
+    let mut out = KeyBinds::default();
+    for (line_no, raw) in text.lines().enumerate() {
+        let line = strip_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((left, right)) = line.split_once('=') else {
+            out.warnings
+                .push(format!("keybinds line {}: expected action = key", line_no + 1));
+            continue;
+        };
+        let action = left.trim().to_ascii_lowercase();
+        let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) else {
+            out.warnings
+                .push(format!("keybinds: unknown action `{}`", left.trim()));
+            continue;
+        };
+        let key_name = right.trim();
+        match parse_vk(key_name) {
+            Some(vk) => out.keys[index] = vk,
+            None => out.warnings.push(format!(
+                "keybinds: unknown key `{key_name}` for `{action}`; keeping default"
+            )),
+        }
+    }
+    out.from_file = true;
+    for i in 0..ACTION_COUNT {
+        for j in (i + 1)..ACTION_COUNT {
+            if out.keys[i] == out.keys[j] {
+                out.warnings.push(format!(
+                    "keybinds: `{}` and `{}` both use key 0x{:02X}",
+                    ACTION_NAMES[i], ACTION_NAMES[j], out.keys[i]
+                ));
+            }
+        }
+    }
+    out
+}
+
+pub fn load_keybinds(path: Option<&Path>) -> KeyBinds {
+    let Some(path) = path else {
+        return KeyBinds::default();
+    };
+    if !path.is_file() {
+        return KeyBinds::default();
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse_keybinds(&text),
+        Err(error) => {
+            let mut out = KeyBinds::default();
+            out.warnings
+                .push(format!("keybinds: cannot read {}: {error}", path.display()));
+            out
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadoutConfig {
+    pub family: String,
+    pub gun: Option<String>,
+    pub rounds: Option<f64>,
+    /// Slot name -> item id, in the order read from the file.
+    pub items: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub stats: [f32; STAT_COUNT],
+    pub price: i64,
+    pub rounds: Option<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LoadedLoadout {
+    pub config: LoadoutConfig,
+    pub plan: Plan,
+}
+
+pub fn slot_index(slot: &str) -> Option<usize> {
+    SLOTS.iter().position(|name| *name == slot)
+}
+
+pub fn item_by_id(id: &str) -> Option<&'static Item> {
+    ITEMS.iter().find(|item| item.id == id)
+}
+
+pub fn field_index(name: &str) -> Option<usize> {
+    match name {
+        "damage" => Some(0),
+        "rate" => Some(1),
+        "recoil" => Some(2),
+        "spread" => Some(3),
+        "range" => Some(4),
+        "ads" => Some(5),
+        "reload" => Some(6),
+        "noise" => Some(7),
+        "capacity" => Some(8),
+        "move" => Some(9),
+        "zoom" => Some(10),
+        "pen" => Some(11),
+        _ => None,
+    }
+}
+
+pub fn family_allows(slot: &str, family: &str) -> bool {
+    FAMILIES
+        .iter()
+        .find(|(name, _)| *name == slot)
+        .map(|(_, families)| families.contains(&family))
+        .unwrap_or(false)
+}
+
+pub fn known_family(family: &str) -> bool {
+    FAMILIES
+        .iter()
+        .any(|(_, families)| families.iter().any(|name| *name == family))
+}
+
+fn parse_quoted(value: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.len() < 2 || !trimmed.starts_with('"') || !trimmed.ends_with('"') {
+        return Err(format!("expected a quoted string, got `{trimmed}`"));
+    }
+    Ok(trimmed[1..trimmed.len() - 1].to_string())
+}
+
+/// Parse the small part of TOML that `config.toml` uses. Other tables such as
+/// `[finishes]` are ignored, like the Lua mod ignores them.
+pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
+    #[derive(PartialEq)]
+    enum Section {
+        Top,
+        Items,
+        Other,
+    }
+    let mut section = Section::Top;
+    let mut family: Option<String> = None;
+    let mut gun: Option<String> = None;
+    let mut rounds: Option<f64> = None;
+    let mut items = BTreeMap::new();
+
+    for (line_no, raw) in text.lines().enumerate() {
+        let line = strip_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            let name = line[1..line.len() - 1].trim();
+            section = if name == "items" {
+                Section::Items
+            } else {
+                Section::Other
+            };
+            continue;
+        }
+        let Some((left, right)) = line.split_once('=') else {
+            return Err(format!("config line {}: expected key = value", line_no + 1));
+        };
+        let key = left.trim();
+        let value = right.trim();
+        match section {
+            Section::Top => match key {
+                "family" => family = Some(parse_quoted(value)?),
+                "gun" => gun = Some(parse_quoted(value)?),
+                "rounds" => {
+                    let parsed = value
+                        .parse::<f64>()
+                        .map_err(|_| format!("config line {}: rounds is not a number", line_no + 1))?;
+                    if parsed < 1.0 {
+                        return Err("config: rounds must be positive".to_string());
+                    }
+                    rounds = Some(parsed);
+                }
+                _ => {}
+            },
+            Section::Items => {
+                if slot_index(key).is_none() {
+                    return Err(format!("config: unknown slot `{key}`"));
+                }
+                items.insert(key.to_string(), parse_quoted(value)?);
+            }
+            Section::Other => {}
+        }
+    }
+
+    let family = family.ok_or_else(|| "config: missing family".to_string())?;
+    if !known_family(&family) {
+        return Err(format!("config: unknown family `{family}`"));
+    }
+    for (slot, id) in &items {
+        let Some(item) = item_by_id(id) else {
+            return Err(format!("config: no item `{id}`"));
+        };
+        if item.slot != *slot {
+            return Err(format!("config: `{id}` is not a {slot}"));
+        }
+        if !family_allows(slot, &family) {
+            return Err(format!("config: `{id}` does not fit a {family}"));
+        }
+    }
+    for (a, b) in CONFLICTS {
+        if items.values().any(|id| id == a) && items.values().any(|id| id == b) {
+            return Err(format!("config: {a} cannot go with {b}"));
+        }
+    }
+    Ok(LoadoutConfig {
+        family,
+        gun,
+        rounds,
+        items,
+    })
+}
+
+impl LoadoutConfig {
+    /// One line for the log.
+    pub fn items_text(&self) -> String {
+        if self.items.is_empty() {
+            return "none".to_string();
+        }
+        self.items
+            .iter()
+            .map(|(slot, id)| format!("{slot}={id}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Plan the stats in the same order and with the same rules as `main.lua`.
+/// The native runtime uses the default aim stance: the two conditional
+/// effects (`braced` and `hip`) do not apply.
+pub fn plan(config: &LoadoutConfig) -> Result<Plan, String> {
+    let mut stats = [100.0f32; STAT_COUNT];
+    stats[10] = 1.0;
+    stats[11] = 1.0;
+    let mut price = 0i64;
+    for slot in SLOTS {
+        let Some(id) = config.items.get(slot) else {
+            continue;
+        };
+        let item = item_by_id(id).ok_or_else(|| format!("no item `{id}`"))?;
+        price += item.price;
+        for (field, value) in item.effect {
+            let Some(index) = field_index(field) else {
+                continue;
+            };
+            if index >= 10 {
+                stats[index] = *value;
+            } else {
+                stats[index] += *value;
+            }
+        }
+    }
+    let rounds = config.rounds.map(|base| {
+        let count = (base * stats[8] as f64 / 100.0).floor() as i64;
+        count.max(1) as u32
+    });
+    Ok(Plan {
+        stats,
+        price,
+        rounds,
+    })
+}
+
+pub fn parse_and_plan(text: &str) -> Result<LoadedLoadout, String> {
+    let config = parse_config(text)?;
+    let plan = plan(&config)?;
+    Ok(LoadedLoadout { config, plan })
+}
+
+/// Build the weapon state the mod writes: the host's baseline with the fitted
+/// slots, scaled stats and magazine capacity. Stock scale is 100 for percent
+/// fields, 1.0 for zoom and 1.0 for pen.
+pub fn build_write_state(
+    base: &WeaponState,
+    plan: &Plan,
+    items: &BTreeMap<String, String>,
+) -> WeaponState {
+    let mut out = *base;
+    out.struct_size = crate::abi::WEAPON_STATE_SIZE;
+    out.flags = base.flags | WEAPON_EQUIPPED | WEAPON_SLOTS_VALID | WEAPON_STATS_VALID;
+    out.slots = [[0u8; SLOT_NAME_MAX]; 9];
+    for (slot, id) in items {
+        if let Some(index) = slot_index(slot) {
+            let bytes = id.as_bytes();
+            let len = bytes.len().min(SLOT_NAME_MAX - 1);
+            out.slots[index][..len].copy_from_slice(&bytes[..len]);
+            out.slots[index][len] = 0;
+        }
+    }
+    for index in 0..10 {
+        out.stats[index] = base.stats[index] * plan.stats[index] / 100.0;
+    }
+    out.stats[10] = base.stats[10] * plan.stats[10];
+    out.stats[11] = base.stats[11] + (plan.stats[11] - 1.0);
+    if base.rounds > 0 {
+        let scaled = (base.rounds as f32 * plan.stats[8] / 100.0).floor();
+        out.rounds = (scaled as u32).max(1);
+    } else {
+        out.rounds = 0;
+    }
+    out
+}
