@@ -11,13 +11,14 @@ use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, plan_for_items, KeyBinds,
     LoadedLoadout, ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_TOGGLE,
 };
-use crate::glb;
+use crate::glb::{self, GunModel};
 use crate::host::{
-    Host, LogLevel, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED, NO_WEAPON,
-    UNSUPPORTED,
+    Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED,
+    NO_WEAPON, UNSUPPORTED,
 };
 use crate::settings;
 use crate::sets;
+use crate::shape;
 use crate::sound::{shot_case, SoundBank};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
@@ -33,7 +34,7 @@ pub struct Runtime {
     pub needs_apply: bool,
     pub baselines: BTreeMap<u32, WeaponState>,
     pub applied: BTreeSet<u32>,
-    pub swapped: Option<(u32, PathBuf)>,
+    pub swapped: Option<(u32, ModelSwap)>,
     pub shot_variant: usize,
     pub reload_variant: usize,
     pub set_index: usize,
@@ -102,7 +103,7 @@ impl Runtime {
                 host.log(
                     LogLevel::Info,
                     &format!(
-                        "sounds: {} layered shot files, {} SideArmSounds files, {} reload files",
+                        "sounds: 1 base shot + {} generated variants, 1 base reload, {} SideArmSounds files, {} reload overrides",
                         bank.shot_file_count(),
                         bank.sidearm.len(),
                         bank.reloads.len()
@@ -306,7 +307,7 @@ impl Runtime {
             host.log(
                 LogLevel::Info,
                 &format!(
-                    "reload: sounds {} layered, {} SideArmSounds, {} reload",
+                    "reload: sounds 1 base + {} generated, {} SideArmSounds, {} reload overrides",
                     bank.shot_file_count(),
                     bank.sidearm.len(),
                     bank.reloads.len()
@@ -503,78 +504,86 @@ impl Runtime {
         let Some(root) = self.root.as_ref() else {
             return;
         };
-        let Some(path) = glb::model_path(root, family) else {
-            return;
-        };
-        if !path.is_file() {
-            if !self.model_warned {
-                self.model_warned = true;
-                host.log(
-                    LogLevel::Warn,
-                    &format!("model file not found: {}; model swap skipped", path.display()),
-                );
-            }
-            return;
-        }
-        if let Err(why) = glb::validate_glb(&path) {
-            if !self.model_warned {
-                self.model_warned = true;
-                host.log(
-                    LogLevel::Warn,
-                    &format!("{}: {why}; model swap skipped", path.display()),
-                );
-            }
-            return;
-        }
-        let nodes = match glb::attachment_nodes(&path) {
-            Ok(nodes) => nodes,
-            Err(why) => {
-                if !self.model_warned {
-                    self.model_warned = true;
-                    host.log(
-                        LogLevel::Warn,
-                        &format!("{}: {why}; model swap skipped", path.display()),
-                    );
+
+        // A user may drop the old GLBs in as an override. They are not shipped.
+        let mut model: Option<GunModel> = None;
+        let mut override_glb: Option<PathBuf> = None;
+        if let Some(path) = glb::override_model_path(root, family) {
+            match glb::model_info(&path) {
+                Ok(info) => {
+                    model = Some(info);
+                    override_glb = Some(std::path::absolute(&path).unwrap_or(path));
                 }
-                return;
+                Err(why) => {
+                    if !self.model_warned {
+                        self.model_warned = true;
+                        host.log(
+                            LogLevel::Warn,
+                            &format!(
+                                "{}: {why}; using the game gun box instead",
+                                path.display()
+                            ),
+                        );
+                    }
+                }
             }
+        }
+        if model.is_none() {
+            model = host.gun_model(weapon_id);
+        }
+        let Some(model) = model else {
+            if !self.model_warned {
+                self.model_warned = true;
+                host.log(
+                    LogLevel::Warn,
+                    "model: gun bounding box not available from the game; part shapes skipped",
+                );
+            }
+            return;
         };
-        let (placements, missing) = glb::placements_for_items(&nodes, items);
-        let model_name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        for entry in missing {
-            let key = format!("{model_name}:{entry}");
+
+        let (placements, fallbacks) = shape::place_parts(&model.bounds, &model.nodes, items);
+        for entry in fallbacks {
+            let key = format!("{family}:{entry}");
             if self.missing_nodes.insert(key) {
                 host.log(
                     LogLevel::Warn,
                     &format!(
-                        "model: {model_name} has no attachment node for {entry}; part skipped"
+                        "model: no attach node for {entry}; placed from the {family} bounding box edge"
                     ),
                 );
             }
         }
-        let absolute = std::path::absolute(&path).unwrap_or(path);
+        let plan = ModelSwap {
+            override_glb,
+            bounds: model.bounds,
+            placements,
+        };
         if self
             .swapped
             .as_ref()
-            .map(|(id, old)| *id == weapon_id && *old == absolute)
+            .map(|(id, old)| *id == weapon_id && *old == plan)
             .unwrap_or(false)
         {
             return;
         }
-        match host.model_swap(weapon_id, &absolute, &placements) {
+        match host.model_swap(weapon_id, &plan) {
             Ok(()) => {
                 host.log(
                     LogLevel::Info,
                     &format!(
-                        "model swap: weapon {weapon_id} -> {} ({} part(s) placed at model nodes)",
-                        absolute.display(),
-                        placements.len()
+                        "model swap: weapon {weapon_id} fitted {} code shape(s) to a {:.3} x {:.3} x {:.3} gun box{}",
+                        plan.placements.len(),
+                        plan.bounds.length(),
+                        plan.bounds.height(),
+                        plan.bounds.width(),
+                        plan.override_glb
+                            .as_ref()
+                            .map(|path| format!(" (override {})", path.display()))
+                            .unwrap_or_default()
                     ),
                 );
-                self.swapped = Some((weapon_id, absolute));
+                self.swapped = Some((weapon_id, plan));
             }
             Err(UNSUPPORTED) => {
                 self.model_unsupported = true;
