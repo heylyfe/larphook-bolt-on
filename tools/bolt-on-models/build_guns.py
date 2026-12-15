@@ -703,23 +703,24 @@ def mounts(spec):
     # it stays on the gun whatever stock is fitted. Its ring sits at the
     # receiver floor, so the trinket touches the gun and does not float.
     charm = [spec["r0"] + 0.018, -0.120, 0.024]
+    scale = [1.0, 1.0, 1.0]
     return {
-        "muzzle": {"offset": [spec["tip"] - 0.020, BORE, 0.0], "rotation": [0, 0, 0]},
-        "barrel": {"offset": [spec["hg1"] - 0.070, BORE, 0.0], "rotation": [0, 0, 0]},
-        "optic": {"offset": [spec["optic_x"], RAIL_TOP, 0.0], "rotation": [0, 0, 0]},
-        "underbarrel": {"offset": [spec["under_x"], RAIL_BOTTOM, 0.0], "rotation": [0, 0, 0]},
-        "magazine": {"offset": [spec["mag_x"], MAG_MOUTH, 0.0], "rotation": [0, 0, 0]},
-        "stock": {"offset": [spec["r0"], 0.004, 0.0], "rotation": [0, 0, 0]},
-        "ammo": {"offset": [spec["mag_x"] + 0.052, -0.070, 0.0], "rotation": [0, 0, 0]},
-        "charm": {"offset": charm, "rotation": [0, 0, 0]},
-        "paint": {"offset": [0.0, 0.020, 0.0], "rotation": [0, 0, 0]},
+        "muzzle": {"offset": [spec["tip"] - 0.020, BORE, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "barrel": {"offset": [spec["hg1"] - 0.070, BORE, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "optic": {"offset": [spec["optic_x"], RAIL_TOP, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "underbarrel": {"offset": [spec["under_x"], RAIL_BOTTOM, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "magazine": {"offset": [spec["mag_x"], MAG_MOUTH, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "stock": {"offset": [spec["r0"], 0.004, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "ammo": {"offset": [spec["mag_x"] + 0.052, -0.070, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "charm": {"offset": charm, "rotation": [0, 0, 0], "scale": scale},
+        "paint": {"offset": [0.0, 0.020, 0.0], "rotation": [0, 0, 0], "scale": scale},
     }
 
 
 # ---------------------------------------------------------------- glb writing
 
 
-def write_glb(path, parts):
+def write_glb(path, parts, mount_nodes):
     blob = bytearray()
     views = []
     accessors = []
@@ -784,6 +785,18 @@ def write_glb(path, parts):
         )
         nodes.append({"mesh": len(meshes) - 1, "name": part.name})
 
+    # The gun model owns one node per attachment slot. Position and scale come
+    # from this node, so a fitted part touches the gun and does not float.
+    for slot in SLOTS:
+        mount = mount_nodes[slot]
+        nodes.append(
+            {
+                "name": "attach:" + slot,
+                "translation": [round(float(v), 6) for v in mount["offset"]],
+                "scale": [round(float(v), 6) for v in mount["scale"]],
+            }
+        )
+
     materials = []
     for name, color, metallic, roughness in MATERIALS:
         materials.append(
@@ -833,7 +846,8 @@ def main():
     for spec in SPECS:
         gun = build(spec)
         path = os.path.join(OUT, spec["id"] + ".glb")
-        size = write_glb(path, gun.parts)
+        gun_mounts = mounts(spec)
+        size = write_glb(path, gun.parts, gun_mounts)
         triangles = sum(part.triangles() for part in gun.parts)
         vertices = sum(len(part.pos) for part in gun.parts)
         total += size
@@ -844,7 +858,7 @@ def main():
                 "file": spec["id"] + ".glb",
                 "parts": len(gun.parts),
                 "triangles": triangles,
-                "mounts": mounts(spec),
+                "mounts": gun_mounts,
                 "hides": {"barrel": "barrel", "magazine": "magazine", "stock": "stock"},
             }
         )
