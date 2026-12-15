@@ -8,7 +8,7 @@
 #   <Larp>\bin\mods\BoltOn.dll          plugin DLL (bbc_mod_init export)
 #   <Larp>\mods\BoltOn\config.toml      active loadout (set 0 "Config file")
 #   <Larp>\mods\BoltOn\config-attachment-models.toml  part -> game model table
-#   <Larp>\mods\BoltOn\bolt-on-keys.ini plain keybinds (F1/F2/F3)
+#   <Larp>\mods\BoltOn\bolt-on-keys.ini plain keybinds (F1/F2/F3/F5)
 #   <Larp>\mods\BoltOn\assets\sounds\base\  one base shot + one base reload WAV
 #   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
 #   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips

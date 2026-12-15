@@ -11,6 +11,8 @@
 //! * `bolt_on.set_quiet`      - active set: Quiet rifle
 //! * `bolt_on.set_long_range` - active set: Long-range rifle
 //! * `bolt_on.open_editor`    - open the attachment editor (momentary)
+//! * `bolt_on.run_selfcheck`  - start the part self-check (momentary)
+//! * `bolt_on.stop_selfcheck` - stop a running self-check (momentary)
 //!
 //! The four set switches are mutually exclusive: the last one switched on is
 //! the active set, so it survives a restart through `mods.ini`.
@@ -29,6 +31,8 @@ pub const KEY_SET_STOCK: &str = "bolt_on.set_stock";
 pub const KEY_SET_QUIET: &str = "bolt_on.set_quiet";
 pub const KEY_SET_LONG_RANGE: &str = "bolt_on.set_long_range";
 pub const KEY_OPEN_EDITOR: &str = "bolt_on.open_editor";
+pub const KEY_RUN_SELFCHECK: &str = "bolt_on.run_selfcheck";
+pub const KEY_STOP_SELFCHECK: &str = "bolt_on.stop_selfcheck";
 pub const SET_SWITCH_KEYS: [&str; 4] = [
     KEY_SET_CONFIG,
     KEY_SET_STOCK,
@@ -48,6 +52,8 @@ static SOUNDS: AtomicBool = AtomicBool::new(true);
 static KEYBINDS: AtomicBool = AtomicBool::new(true);
 static SET_INDEX: AtomicUsize = AtomicUsize::new(0);
 static EDITOR_REQUESTED: AtomicBool = AtomicBool::new(false);
+static SELFCHECK_REQUESTED: AtomicBool = AtomicBool::new(false);
+static SELFCHECK_STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub fn attachments() -> bool {
     ATTACHMENTS.load(Ordering::Acquire)
@@ -95,6 +101,26 @@ pub fn take_editor_request() -> bool {
     EDITOR_REQUESTED.swap(false, Ordering::AcqRel)
 }
 
+/// Queue one self-check start. Momentary switch and keybind both use this.
+pub fn request_selfcheck() {
+    SELFCHECK_REQUESTED.store(true, Ordering::Release);
+}
+
+/// Take a pending self-check start request.
+pub fn take_selfcheck_request() -> bool {
+    SELFCHECK_REQUESTED.swap(false, Ordering::AcqRel)
+}
+
+/// Ask a running self-check to stop safely.
+pub fn request_selfcheck_stop() {
+    SELFCHECK_STOP_REQUESTED.store(true, Ordering::Release);
+}
+
+/// Take a pending self-check stop request.
+pub fn take_selfcheck_stop() -> bool {
+    SELFCHECK_STOP_REQUESTED.swap(false, Ordering::AcqRel)
+}
+
 pub fn reset() {
     ATTACHMENTS.store(true, Ordering::Release);
     SPAWN_PARTS.store(true, Ordering::Release);
@@ -102,6 +128,8 @@ pub fn reset() {
     KEYBINDS.store(true, Ordering::Release);
     SET_INDEX.store(0, Ordering::Release);
     EDITOR_REQUESTED.store(false, Ordering::Release);
+    SELFCHECK_REQUESTED.store(false, Ordering::Release);
+    SELFCHECK_STOP_REQUESTED.store(false, Ordering::Release);
 }
 
 extern "C" fn get_attachments() -> bool {
@@ -143,6 +171,26 @@ extern "C" fn get_open_editor() -> bool {
 extern "C" fn set_open_editor_cb(on: bool) {
     if on {
         EDITOR_REQUESTED.store(true, Ordering::Release);
+    }
+}
+
+extern "C" fn get_run_selfcheck() -> bool {
+    false
+}
+
+extern "C" fn set_run_selfcheck_cb(on: bool) {
+    if on {
+        request_selfcheck();
+    }
+}
+
+extern "C" fn get_stop_selfcheck() -> bool {
+    false
+}
+
+extern "C" fn set_stop_selfcheck_cb(on: bool) {
+    if on {
+        request_selfcheck_stop();
     }
 }
 
@@ -240,5 +288,21 @@ pub fn register(api: &mut dyn PluginApi) {
         "Open the Bolt-On attachment editor over the game. Pick a slot and a part; Esc closes it.",
         get_open_editor,
         set_open_editor_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_RUN_SELFCHECK,
+        "Run self-check",
+        "Walk all 53 non-stock parts on the held gun, write logs\\bolt-on-selfcheck.log, then restore your loadout. Press F5 to start or stop.",
+        get_run_selfcheck,
+        set_run_selfcheck_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_STOP_SELFCHECK,
+        "Stop self-check",
+        "Stop a running self-check safely, free its test objects and restore your loadout.",
+        get_stop_selfcheck,
+        set_stop_selfcheck_cb,
     );
 }

@@ -4,8 +4,8 @@ Checked on 15 December 2026. No game was started and no game file was changed.
 
 **Short status:** BBC-mods loads `BoltOn.dll` as a drop-in plugin on stock
 LarpCity v1.2.2 through v1.3.x. The plugin registers a "Bolt-On" tab in the
-pause-menu Mod Settings screen with nine switches: Open attachment editor
-(momentary) plus eight state switches saved in `mods.ini` (including one per
+pause-menu Mod Settings screen with eleven switches: Open attachment editor,
+Run self-check, Stop self-check (momentary) plus eight state switches saved in `mods.ini` (including one per
 attachment set and the spawned-object fault switch). The in-game editor opens
 from that tab, shows the held gun in the centre in side view from the real gun
 box, fits parts with the runtime's own model binding and writes `config.toml`
@@ -37,7 +37,8 @@ works on its own without the game.
   `bbc_mod_init(base, tls_index)`. Bolt-On installs to
   `<Larp>\bin\mods\BoltOn.dll`.
 - **Mod Settings.** Through `bbc_sdk_register_switch`, Bolt-On registers one
-  `Bolt-On` tab with Open attachment editor (momentary), Attachments, Spawn
+  `Bolt-On` tab with Open attachment editor, Run self-check and Stop self-check
+  (momentary), Attachments, Spawn
   attachment objects, Shot and reload sounds, Keybinds, and four mutually
   exclusive attachment-set switches (Config file, Stock, Quiet rifle,
   Long-range rifle). BBC-mods saves the eight state switches in `mods.ini` and
@@ -56,7 +57,8 @@ works on its own without the game.
   and the browser editor. Every compatible gun family accepts the same parts
   per slot in the tests.
 - **Keybinds.** `mods\BoltOn\bolt-on-keys.ini` defaults to F1 (open editor
-  and log plan), F2 (toggle) and F3 (reread), and has optional `stand_in_model`.
+  and log plan), F2 (toggle), F3 (reread) and F5 (self-check start/stop), and has
+  optional `stand_in_model`.
   Win32 `GetAsyncKeyState` reads the keys.
 - **Checked detours, in order.** `WeaponStatWriter` on `SetCurrentPedWeapon`,
   `WeaponSpecLookup` on `FindWeaponSpec`, `ShotEvent` on `InitWpnRef` and

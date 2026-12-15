@@ -536,7 +536,7 @@ fn mod_settings_registers_bolt_on_tab() {
     let _guard = lock_settings();
     let mut api = FakeApi::default();
     settings::register(&mut api);
-    assert_eq!(api.switches.len(), 9);
+    assert_eq!(api.switches.len(), 11);
     let keys: Vec<&str> = api.switches.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(
         keys,
@@ -549,7 +549,9 @@ fn mod_settings_registers_bolt_on_tab() {
             settings::KEY_SET_STOCK,
             settings::KEY_SET_QUIET,
             settings::KEY_SET_LONG_RANGE,
-            settings::KEY_OPEN_EDITOR
+            settings::KEY_OPEN_EDITOR,
+            settings::KEY_RUN_SELFCHECK,
+            settings::KEY_STOP_SELFCHECK
         ]
     );
     for entry in &api.switches {
@@ -602,6 +604,28 @@ fn mod_settings_registers_bolt_on_tab() {
     assert!(!settings::take_editor_request());
     (open.set)(false);
     assert!(!settings::take_editor_request());
+
+    // Run and stop self-check are momentary switches too.
+    let run = api
+        .switches
+        .iter()
+        .find(|s| s.key == settings::KEY_RUN_SELFCHECK)
+        .unwrap();
+    let stop = api
+        .switches
+        .iter()
+        .find(|s| s.key == settings::KEY_STOP_SELFCHECK)
+        .unwrap();
+    assert!(!(run.get)());
+    assert!(!(stop.get)());
+    (run.set)(true);
+    assert!(!(run.get)());
+    assert!(settings::take_selfcheck_request());
+    assert!(!settings::take_selfcheck_request());
+    (stop.set)(true);
+    assert!(!(stop.get)());
+    assert!(settings::take_selfcheck_stop());
+    assert!(!settings::take_selfcheck_stop());
 }
 
 #[test]
@@ -723,7 +747,7 @@ fn fake_image_branch_and_incomplete_instruction_are_handled() {
 
 #[test]
 fn keybind_defaults_and_parsing() {
-    assert_eq!(DEFAULT_KEYS, [0x70, 0x71, 0x72]); // F1, F2, F3
+    assert_eq!(DEFAULT_KEYS, [0x70, 0x71, 0x72, 0x74]); // F1, F2, F3, F5
     let defaults = parse_keybinds("");
     assert_eq!(defaults.keys, DEFAULT_KEYS);
     assert!(defaults.warnings.is_empty());
@@ -1983,7 +2007,7 @@ fn keybind_file_is_read_from_plain_text() {
     .unwrap();
     let keys = load_keybinds(Some(&path));
     assert!(keys.from_file);
-    assert_eq!(keys.keys, [0x70, b'G' as u32, 0x72]);
+    assert_eq!(keys.keys, [0x70, b'G' as u32, 0x72, 0x74]);
     let missing = load_keybinds(Some(&temp.path().join("none.ini")));
     assert_eq!(missing.keys, DEFAULT_KEYS);
     assert!(!missing.from_file);

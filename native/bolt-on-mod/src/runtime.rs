@@ -5,12 +5,14 @@
 //! The Mod Settings switches control this runtime live.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
 use crate::attach;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
-    plan_for_items, KeyBinds, LoadedLoadout, ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_TOGGLE,
+    plan_for_items, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_OPEN_EDITOR, ACTION_RELOAD,
+    ACTION_SELFCHECK, ACTION_TOGGLE,
 };
 use crate::editor::{EditorGun, EditorSession, PreviewSource};
 use crate::editor_win;
@@ -20,6 +22,7 @@ use crate::host::{
     EVENT_WEAPON_CHANGED, NO_WEAPON, UNSUPPORTED,
 };
 use crate::model_key::{self, NamedModel};
+use crate::selfcheck::{self, PartSpec, SelfCheckLog};
 use crate::sets;
 use crate::settings;
 use crate::shape;
@@ -36,6 +39,79 @@ struct SpawnedPart {
     item: String,
     object: usize,
     placement: shape::PartPlacement,
+}
+
+#[derive(Clone)]
+struct SelfCheckSaved {
+    loadout: Option<LoadedLoadout>,
+    active: bool,
+    spawn_parts_on: bool,
+    set_index: usize,
+    resolved_gun_id: Option<String>,
+    gun_identity_seen: Option<(u32, Option<String>, Option<u64>)>,
+    applied_weapons: Vec<u32>,
+    attach_disabled: bool,
+}
+
+#[derive(Clone)]
+struct SelfCheckHeld {
+    weapon_id: u32,
+    name: String,
+    family: String,
+    model: GunModel,
+}
+
+struct SelfCheckPrepared {
+    placement: shape::PartPlacement,
+    model_key: u64,
+    gun_pose: GunPose,
+    part_pose: GunPose,
+    details: Vec<String>,
+}
+
+struct SelfCheckFailure {
+    reason: String,
+    lines: Vec<String>,
+}
+
+#[derive(Clone)]
+struct SelfCheckProbe {
+    object: usize,
+    part: PartSpec,
+    placement: shape::PartPlacement,
+    computed_pose: GunPose,
+    initial_pose: GunPose,
+    gun_pose: GunPose,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SelfCheckStage {
+    NoAttachments,
+    ProbeSpawn,
+    ProbeMove,
+    ProbeShotSound,
+    Part(usize),
+    Restore,
+}
+
+struct SelfCheckRun {
+    log: SelfCheckLog,
+    saved: SelfCheckSaved,
+    held: SelfCheckHeld,
+    parts: Vec<PartSpec>,
+    stage: SelfCheckStage,
+    started_ms: u64,
+    next_step_ms: u64,
+    step: usize,
+    total_parts: usize,
+    parts_spawned: usize,
+    errors: usize,
+    failures: Vec<String>,
+    tracked_objects: Vec<usize>,
+    probe: Option<SelfCheckProbe>,
+    stop_requested: bool,
+    stop_reason: Option<String>,
+    gun_key_at_start: Option<u64>,
 }
 
 pub struct Runtime {
@@ -77,7 +153,8 @@ pub struct Runtime {
     model_size_warned: BTreeSet<String>,
     spawn_parts_on: bool,
     attach_disabled: bool,
-    key_prev: [bool; 3],
+    key_prev: [bool; ACTION_COUNT],
+    selfcheck: Option<SelfCheckRun>,
 }
 
 fn is_stock_item(item: &str) -> bool {
@@ -176,7 +253,7 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, stand_in_model {})",
+                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, selfcheck 0x{:02X}, stand_in_model {})",
                 if keys.from_file {
                     "keybind file"
                 } else {
@@ -185,6 +262,7 @@ impl Runtime {
                 keys.keys[ACTION_OPEN_EDITOR],
                 keys.keys[ACTION_TOGGLE],
                 keys.keys[ACTION_RELOAD],
+                keys.keys[ACTION_SELFCHECK],
                 keys.stand_in_model
                     .map(|key| format!("0x{key:016X}"))
                     .unwrap_or_else(|| "gun".to_string())
@@ -292,7 +370,8 @@ impl Runtime {
             );
         }
 
-        let (attachment_table, table_warnings) = model_key::load_attachment_model_table(root.as_deref());
+        let (attachment_table, table_warnings) =
+            model_key::load_attachment_model_table(root.as_deref());
         for warning in &table_warnings {
             host.log(LogLevel::Warn, warning);
         }
@@ -356,12 +435,35 @@ impl Runtime {
             write_warned: false,
             read_warned: false,
             stats_warned: false,
-            key_prev: [false; 3],
+            key_prev: [false; ACTION_COUNT],
+            selfcheck: None,
         }
     }
 
     /// One runtime step. Call repeatedly from the worker thread.
     pub fn tick(&mut self, host: &mut dyn Host) {
+        if settings::take_selfcheck_stop() {
+            self.stop_selfcheck(host, "stop switch");
+        }
+        if settings::take_selfcheck_request() {
+            if self.selfcheck.is_some() {
+                if let Some(run) = self.selfcheck.as_mut() {
+                    run.log
+                        .line("start request ignored: self-check already running");
+                }
+            } else {
+                self.start_selfcheck(host);
+            }
+        }
+        if settings::keybinds() {
+            self.handle_keys(host);
+        } else {
+            self.key_prev = [false; ACTION_COUNT];
+        }
+        if self.selfcheck.is_some() {
+            self.tick_selfcheck(host);
+            return;
+        }
         if settings::take_editor_request() {
             self.open_editor(host);
         }
@@ -401,12 +503,6 @@ impl Runtime {
         if set_index != self.set_index {
             self.set_index = set_index;
             self.reload_loadout(host, true);
-        }
-
-        if settings::keybinds() {
-            self.handle_keys(host);
-        } else {
-            self.key_prev = [false; 3];
         }
 
         let pump = editor_win::pump();
@@ -457,8 +553,8 @@ impl Runtime {
     }
 
     fn handle_keys(&mut self, host: &mut dyn Host) {
-        let mut pressed = [false; 3];
-        for index in 0..3 {
+        let mut pressed = [false; ACTION_COUNT];
+        for index in 0..ACTION_COUNT {
             let vk = self.keys.keys[index];
             if vk == 0 {
                 continue;
@@ -466,6 +562,18 @@ impl Runtime {
             let down = host.key_down(vk);
             pressed[index] = down && !self.key_prev[index];
             self.key_prev[index] = down;
+        }
+        let running = self.selfcheck.is_some();
+        if pressed[ACTION_SELFCHECK] {
+            if running {
+                self.stop_selfcheck(host, "self-check key");
+            } else {
+                self.start_selfcheck(host);
+            }
+            return;
+        }
+        if running {
+            return;
         }
         if pressed[ACTION_OPEN_EDITOR] {
             self.open_editor(host);
@@ -475,6 +583,16 @@ impl Runtime {
         }
         if pressed[ACTION_RELOAD] {
             self.reload(host);
+        }
+    }
+
+    fn stop_selfcheck(&mut self, host: &mut dyn Host, why: &str) {
+        if let Some(run) = self.selfcheck.as_mut() {
+            if !run.stop_requested {
+                run.stop_requested = true;
+                run.stop_reason = Some(why.to_string());
+            }
+            run.next_step_ms = host.now_ms();
         }
     }
 
@@ -525,10 +643,9 @@ impl Runtime {
                         LogLevel::Info,
                         "editor: panel opened (side-view panel; pick a slot or part, Esc closes)",
                     ),
-                    Err(why) => host.log(
-                        LogLevel::Info,
-                        &format!("editor: panel not opened: {why}"),
-                    ),
+                    Err(why) => {
+                        host.log(LogLevel::Info, &format!("editor: panel not opened: {why}"))
+                    }
                 }
             }
             Err(why) => host.log(LogLevel::Warn, &format!("editor: {why}")),
@@ -555,15 +672,11 @@ impl Runtime {
             .gun_name(weapon_id)
             .filter(|name| !name.trim().is_empty())
             .or_else(|| {
-                loaded
-                    .config
-                    .gun
-                    .as_deref()
-                    .map(|id| {
-                        gun_name_for_id(id)
-                            .map(str::to_string)
-                            .unwrap_or_else(|| id.to_string())
-                    })
+                loaded.config.gun.as_deref().map(|id| {
+                    gun_name_for_id(id)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| id.to_string())
+                })
             })
             .unwrap_or_else(|| "Held gun".to_string());
         let model_key = host.gun_model_key(weapon_id);
@@ -592,14 +705,7 @@ impl Runtime {
                 source = PreviewSource::GameBounds;
             }
         }
-        let gun = EditorGun::new(
-            family,
-            gun_name,
-            model_key,
-            model,
-            source,
-            override_path,
-        );
+        let gun = EditorGun::new(family, gun_name, model_key, model, source, override_path);
         let mut part_bounds = BTreeMap::new();
         for item in crate::catalogue::ITEMS {
             if crate::config::is_stock_item(item.id) {
@@ -1170,12 +1276,7 @@ impl Runtime {
         }
         let desired: BTreeMap<String, (String, Option<u64>)> = placements
             .iter()
-            .map(|part| {
-                (
-                    part.slot.clone(),
-                    (part.item.clone(), part.model_key),
-                )
-            })
+            .map(|part| (part.slot.clone(), (part.item.clone(), part.model_key)))
             .collect();
         let unwanted: Vec<String> = self
             .parts
@@ -1379,9 +1480,7 @@ impl Runtime {
                     .unwrap_or_else(|| format!("weapon {weapon_id}"));
                 host.log(
                     LogLevel::Info,
-                    &format!(
-                        "sound clip: no gun match for \"{display}\", using recipes"
-                    ),
+                    &format!("sound clip: no gun match for \"{display}\", using recipes"),
                 );
                 self.resolved_gun_id = None;
             }
@@ -1507,6 +1606,1122 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    fn selfcheck_sound_path(
+        &self,
+        items: &BTreeMap<String, String>,
+    ) -> Option<(PathBuf, &'static str, String)> {
+        let spec = shot_spec_for_items(items)?;
+        let sounds = self.sounds.as_ref()?;
+        let clip = self.resolved_gun_id.as_deref().and_then(|id| {
+            spec.clip_variant
+                .and_then(|name| sounds.clip_variant(id, name))
+        });
+        let (path, source) = match clip {
+            Some(path) => (path, "clip"),
+            None => (sounds.shot_path(spec.case_id, 1)?, "recipe"),
+        };
+        Some((path, source, spec.case_id.to_string()))
+    }
+
+    fn start_selfcheck(&mut self, host: &mut dyn Host) {
+        if self.selfcheck.is_some() {
+            return;
+        }
+        let path = selfcheck::log_path(self.root.as_deref());
+        let mut log = match SelfCheckLog::create(path) {
+            Ok(log) => log,
+            Err(why) => {
+                host.log(
+                    LogLevel::Warn,
+                    &format!("self-check: cannot open log file: {why}"),
+                );
+                return;
+            }
+        };
+        let now = host.now_ms();
+        let game_build = host.game_build();
+        let mod_version = env!("CARGO_PKG_VERSION").to_string();
+        let all_parts = selfcheck::parts();
+        let planned_total = all_parts.len().min(selfcheck::MAX_PARTS);
+
+        let state = match host.weapon_read() {
+            Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
+            _ => {
+                log.line("Bolt-On self-check");
+                log.line(&format!("game build: {game_build}"));
+                log.line(&format!("mod version: {mod_version}"));
+                log.line("held gun: none (no equipped weapon or weapon read failed)");
+                log.block(
+                    1,
+                    "summary",
+                    &[
+                        "self-check did not start: no held gun".to_string(),
+                        format!("summary: 0 of {planned_total} parts spawned, 1 errors"),
+                        "failures:".to_string(),
+                        "- held gun unavailable".to_string(),
+                    ],
+                );
+                return;
+            }
+        };
+        let weapon_id = state.weapon_id;
+        let gun_name = host
+            .gun_name(weapon_id)
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| format!("weapon {weapon_id}"));
+        let gun_key = host.gun_model_key(weapon_id);
+        let model_opt = host.gun_model(weapon_id);
+        let held_model_name = gun_key.and_then(|key| {
+            self.game_models
+                .iter()
+                .find(|model| model.key == key)
+                .map(|model| model.name.clone())
+        });
+        let Some(gun_model) = model_opt else {
+            log.line("Bolt-On self-check");
+            log.line(&format!("game build: {game_build}"));
+            log.line(&format!("mod version: {mod_version}"));
+            log.line(&format!(
+                "held gun: {gun_name} (weapon id {weapon_id}) model key {}",
+                key_text(gun_key)
+            ));
+            log.block(
+                1,
+                "summary",
+                &[
+                    "self-check did not start: held gun model box is unavailable".to_string(),
+                    format!("summary: 0 of {planned_total} parts spawned, 1 errors"),
+                    "failures:".to_string(),
+                    "- LookupModelByKey gave no usable held gun box".to_string(),
+                ],
+            );
+            return;
+        };
+        let family = host.weapon_family().unwrap_or_else(|| {
+            self.loadout
+                .as_ref()
+                .map(|loaded| loaded.config.family.clone())
+                .unwrap_or_else(|| "rifle".to_string())
+        });
+        let held = SelfCheckHeld {
+            weapon_id,
+            name: gun_name.clone(),
+            family: family.clone(),
+            model: gun_model.clone(),
+        };
+        let saved = SelfCheckSaved {
+            loadout: self.loadout.clone(),
+            active: self.active,
+            spawn_parts_on: self.spawn_parts_on,
+            set_index: self.set_index,
+            resolved_gun_id: self.resolved_gun_id.clone(),
+            gun_identity_seen: self.gun_identity_seen.clone(),
+            applied_weapons: self.applied.iter().copied().collect(),
+            attach_disabled: self.attach_disabled,
+        };
+        let saved_items = saved
+            .loadout
+            .as_ref()
+            .map(|loaded| items_text(&loaded.config.items))
+            .unwrap_or_else(|| "none".to_string());
+        let freed_normal = self.parts.len();
+        self.free_all_parts(host);
+        for weapon in saved.applied_weapons.clone() {
+            self.restore_weapon(host, weapon);
+        }
+        self.applied.clear();
+        self.baselines.clear();
+        self.swapped = None;
+        self.needs_apply = false;
+        self.attach_disabled = false;
+        self.gun_identity_seen = None;
+
+        let mut parts = all_parts;
+        let capped = parts.len().saturating_sub(selfcheck::MAX_PARTS);
+        parts.truncate(selfcheck::MAX_PARTS);
+        let total_parts = parts.len();
+        let mut errors = 0usize;
+        let mut failures = Vec::new();
+        if capped > 0 {
+            errors += 1;
+            failures.push(format!(
+                "part cap {} reached; {capped} part(s) not checked",
+                selfcheck::MAX_PARTS
+            ));
+        }
+
+        log.line("Bolt-On self-check");
+        log.line(&format!("game build: {game_build}"));
+        log.line(&format!("mod version: {mod_version}"));
+        log.line(&format!(
+            "held gun: {gun_name} (weapon id {weapon_id}) family {family} model key {} model name {} box {}",
+            key_text(gun_key),
+            held_model_name.as_deref().unwrap_or("unknown"),
+            selfcheck::fmt_box(&gun_model.bounds)
+        ));
+        log.line(&format!(
+            "limits: at most {} parts, at most {} ms, {} ms between steps",
+            selfcheck::MAX_PARTS,
+            selfcheck::MAX_TIME_MS,
+            selfcheck::STEP_DELAY_MS
+        ));
+        let setup_lines = vec![
+            format!(
+                "saved loadout: active={} spawn_parts={} items={saved_items}",
+                yes_no(saved.active),
+                yes_no(saved.spawn_parts_on)
+            ),
+            format!("freed normal attachment objects: {freed_normal}"),
+            format!(
+                "restored weapon(s) to baseline: {} [{}]",
+                saved.applied_weapons.len(),
+                saved
+                    .applied_weapons
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            format!(
+                "gun model key before: {} (read only; held gun model is not swapped by self-check)",
+                key_text(gun_key)
+            ),
+            format!("gun box before: {}", selfcheck::fmt_box(&gun_model.bounds)),
+            format!("part walk: {total_parts} non-stock parts, one at a time"),
+        ];
+        log.block(1, "setup", &setup_lines);
+
+        let stage = if parts.is_empty() {
+            SelfCheckStage::Restore
+        } else {
+            SelfCheckStage::NoAttachments
+        };
+        self.selfcheck = Some(SelfCheckRun {
+            log,
+            saved,
+            held,
+            parts,
+            stage,
+            started_ms: now,
+            next_step_ms: now.saturating_add(selfcheck::STEP_DELAY_MS),
+            step: 1,
+            total_parts,
+            parts_spawned: 0,
+            errors,
+            failures,
+            tracked_objects: Vec::new(),
+            probe: None,
+            stop_requested: false,
+            stop_reason: None,
+            gun_key_at_start: gun_key,
+        });
+    }
+
+    fn tick_selfcheck(&mut self, host: &mut dyn Host) {
+        let now = host.now_ms();
+        let (due, stop, elapsed, stop_reason) = match self.selfcheck.as_ref() {
+            Some(run) => (
+                now >= run.next_step_ms,
+                run.stop_requested,
+                now.saturating_sub(run.started_ms),
+                run.stop_reason.clone(),
+            ),
+            None => return,
+        };
+        if !due && !stop {
+            return;
+        }
+        let mut run = match self.selfcheck.take() {
+            Some(run) => run,
+            None => return,
+        };
+        if stop || elapsed > selfcheck::MAX_TIME_MS {
+            let reason = if elapsed > selfcheck::MAX_TIME_MS && !stop {
+                let reason = format!("time cap {} ms reached", selfcheck::MAX_TIME_MS);
+                SelfCheckRun::record_failure(&mut run, reason.clone());
+                reason
+            } else {
+                stop_reason.unwrap_or_else(|| "stop requested".to_string())
+            };
+            self.finish_selfcheck(host, &mut run, Some(reason));
+            return;
+        }
+        let stage = run.stage;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.execute_selfcheck_stage(host, &mut run, stage)
+        }));
+        match result {
+            Ok(done) => {
+                if !done {
+                    run.next_step_ms = now.saturating_add(selfcheck::STEP_DELAY_MS);
+                    self.selfcheck = Some(run);
+                }
+            }
+            Err(_) => {
+                SelfCheckRun::record_failure(
+                    &mut run,
+                    "internal error: self-check step panicked".to_string(),
+                );
+                let _ = catch_unwind(AssertUnwindSafe(|| {
+                    self.finish_selfcheck(host, &mut run, Some("internal error".to_string()));
+                }));
+            }
+        }
+    }
+
+    fn execute_selfcheck_stage(
+        &mut self,
+        host: &mut dyn Host,
+        run: &mut SelfCheckRun,
+        stage: SelfCheckStage,
+    ) -> bool {
+        match stage {
+            SelfCheckStage::NoAttachments => {
+                run.step += 1;
+                let before = key_text(run.gun_key_at_start);
+                let current_key =
+                    catch_unwind(AssertUnwindSafe(|| host.gun_model_key(run.held.weapon_id)))
+                        .unwrap_or(None);
+                let gun_ok = current_key == run.gun_key_at_start;
+                let no_parts = self.parts.is_empty();
+                let mut reasons = Vec::new();
+                if !gun_ok {
+                    reasons.push(format!(
+                        "held gun model key changed from {before} to {}",
+                        key_text(current_key)
+                    ));
+                }
+                if !no_parts {
+                    reasons.push(format!(
+                        "{} attachment object(s) still present with no loadout",
+                        self.parts.len()
+                    ));
+                }
+                let mut lines = vec![
+                    format!(
+                        "held gun: {} (weapon id {}) family {}",
+                        run.held.name, run.held.weapon_id, run.held.family
+                    ),
+                    format!(
+                        "held gun model key: before {before} now {} (untouched: {})",
+                        key_text(current_key),
+                        yes_no(gun_ok)
+                    ),
+                    format!(
+                        "gun with no attachments: {} extra attachment object(s) present, 0 spawn calls made in this step",
+                        self.parts.len()
+                    ),
+                    "stock sound path: no mod sound call with no attachment".to_string(),
+                ];
+                if reasons.is_empty() {
+                    lines.push("result: PASS".to_string());
+                } else {
+                    let reason = reasons.join("; ");
+                    SelfCheckRun::record_failure(
+                        run,
+                        format!("basics no-attachment gun: {reason}"),
+                    );
+                    lines.push(format!("result: FAIL: {reason}"));
+                }
+                run.log.block(
+                    run.step,
+                    "basics: gun with no attachments and held gun model untouched",
+                    &lines,
+                );
+                run.stage = SelfCheckStage::ProbeSpawn;
+                false
+            }
+            SelfCheckStage::ProbeSpawn => {
+                run.step += 1;
+                let probe_part = run
+                    .parts
+                    .iter()
+                    .copied()
+                    .find(|part| crate::sound::part_changes_sound(part.id))
+                    .unwrap_or(run.parts[0]);
+                let mut lines = Vec::new();
+                let mut reason: Option<String> = None;
+                let mut probe = None;
+                match self.prepare_selfcheck_part(host, &run.held, probe_part) {
+                    Ok(prepared) => {
+                        lines.extend(prepared.details.iter().cloned());
+                        match self.spawn_selfcheck_object(
+                            host,
+                            probe_part.slot,
+                            prepared.model_key,
+                            &prepared.part_pose,
+                        ) {
+                            Ok(object) => {
+                                run.tracked_objects.push(object);
+                                let exists = object >= 0x1_0000;
+                                let readback = self.read_selfcheck_pose(host, object);
+                                let in_world = readback.is_some();
+                                let final_position = readback
+                                    .map(|pose| pose.position)
+                                    .unwrap_or(prepared.part_pose.position);
+                                lines.push(format!(
+                                    "spawn: object 0x{object:X} exists={} in_world={} (spawn returned after CObjCreateSync and GameWorldAdd)",
+                                    yes_no(exists),
+                                    yes_no(in_world)
+                                ));
+                                lines.push(format!(
+                                    "world position: {} (readback {})",
+                                    selfcheck::fmt3(final_position),
+                                    yes_no(in_world)
+                                ));
+                                if !exists || !in_world {
+                                    let why = if !exists {
+                                        "object handle is not a valid pointer".to_string()
+                                    } else {
+                                        "spawned object world matrix is not readable".to_string()
+                                    };
+                                    if let Err(error) =
+                                        self.free_selfcheck_object(host, run, object)
+                                    {
+                                        lines.push(format!("free: failed: {error}"));
+                                        reason = Some(format!("{why}; free failed: {error}"));
+                                    } else {
+                                        lines.push("free: ok".to_string());
+                                        reason = Some(why);
+                                    }
+                                } else {
+                                    probe = Some(SelfCheckProbe {
+                                        object,
+                                        part: probe_part,
+                                        placement: prepared.placement.clone(),
+                                        computed_pose: prepared.part_pose,
+                                        initial_pose: readback.unwrap(),
+                                        gun_pose: prepared.gun_pose,
+                                    });
+                                }
+                            }
+                            Err(error) => {
+                                lines.push(format!(
+                                    "spawn: failed: {error} (exists=no in_world=no)"
+                                ));
+                                lines.push("world position: none".to_string());
+                                reason = Some(error);
+                            }
+                        }
+                    }
+                    Err(failure) => {
+                        lines.extend(failure.lines);
+                        lines.push("spawn: not attempted (exists=no in_world=no)".to_string());
+                        lines.push("world position: none".to_string());
+                        reason = Some(failure.reason);
+                    }
+                }
+                if let Some(reason) = reason {
+                    run.probe = None;
+                    SelfCheckRun::record_failure(
+                        run,
+                        format!("basics fitted part probe: {reason}"),
+                    );
+                    lines.push(format!("result: FAIL: {reason}"));
+                } else {
+                    run.probe = probe;
+                    lines.push("result: PASS".to_string());
+                }
+                run.log
+                    .block(run.step, "basics: fitted part probe spawn", &lines);
+                run.stage = SelfCheckStage::ProbeMove;
+                false
+            }
+            SelfCheckStage::ProbeMove => {
+                run.step += 1;
+                let mut lines = Vec::new();
+                if let Some(probe) = run.probe.clone() {
+                    let start_pose = self
+                        .read_selfcheck_pose(host, probe.object)
+                        .unwrap_or(probe.initial_pose);
+                    let mut moved_gun = probe.gun_pose;
+                    let move_by = [0.25, -0.15, 0.10];
+                    for axis in 0..3 {
+                        moved_gun.position[axis] += move_by[axis];
+                    }
+                    let expected = attach::place_on_bone(&moved_gun, &probe.placement);
+                    let initial_relative = subtract3(start_pose.position, probe.gun_pose.position);
+                    let expected_relative = subtract3(expected.position, moved_gun.position);
+                    let relative_error =
+                        selfcheck::vec3_distance(initial_relative, expected_relative);
+                    let mut reasons = Vec::new();
+                    lines.push(format!("gun move: delta {}", selfcheck::fmt3(move_by)));
+                    lines.push(format!(
+                        "relative offset: before {} after {} (error {:.4} m)",
+                        selfcheck::fmt3(initial_relative),
+                        selfcheck::fmt3(expected_relative),
+                        relative_error
+                    ));
+                    if relative_error > 0.001 {
+                        reasons.push(format!(
+                            "part relative coordinates moved by {:.4} m",
+                            relative_error
+                        ));
+                    }
+                    match self.update_selfcheck_object(host, probe.object, &expected) {
+                        Ok(()) => match self.read_selfcheck_pose(host, probe.object) {
+                            Some(readback) => {
+                                let error =
+                                    selfcheck::vec3_distance(readback.position, expected.position);
+                                lines.push(format!(
+                                    "moved part world: expected {} readback {} (error {:.4} m)",
+                                    selfcheck::fmt3(expected.position),
+                                    selfcheck::fmt3(readback.position),
+                                    error
+                                ));
+                                if error > 0.001 {
+                                    reasons.push(format!(
+                                        "moved readback is {:.4} m from expected",
+                                        error
+                                    ));
+                                }
+                            }
+                            None => reasons.push("moved object pose not readable".to_string()),
+                        },
+                        Err(error) => reasons.push(format!("move failed: {error}")),
+                    }
+                    match self.update_selfcheck_object(host, probe.object, &probe.computed_pose) {
+                        Ok(()) => match self.read_selfcheck_pose(host, probe.object) {
+                            Some(readback) => {
+                                let error = selfcheck::vec3_distance(
+                                    readback.position,
+                                    probe.computed_pose.position,
+                                );
+                                lines.push(format!(
+                                    "restored part world: {} (error {:.4} m)",
+                                    selfcheck::fmt3(readback.position),
+                                    error
+                                ));
+                                if error > 0.001 {
+                                    reasons.push(format!(
+                                        "restored readback is {:.4} m from fitted position",
+                                        error
+                                    ));
+                                }
+                            }
+                            None => reasons.push("restored object pose not readable".to_string()),
+                        },
+                        Err(error) => reasons.push(format!("restore pose failed: {error}")),
+                    }
+                    if reasons.is_empty() {
+                        lines.push("result: PASS".to_string());
+                    } else {
+                        let reason = reasons.join("; ");
+                        SelfCheckRun::record_failure(
+                            run,
+                            format!("basics coordinates after gun move: {reason}"),
+                        );
+                        lines.push(format!("result: FAIL: {reason}"));
+                    }
+                } else {
+                    lines.push("result: SKIP: probe part was not spawned".to_string());
+                }
+                run.log
+                    .block(run.step, "basics: fitted part follows gun move", &lines);
+                run.stage = SelfCheckStage::ProbeShotSound;
+                false
+            }
+            SelfCheckStage::ProbeShotSound => {
+                run.step += 1;
+                let mut lines = Vec::new();
+                if let Some(probe) = run.probe.clone() {
+                    let before = self
+                        .read_selfcheck_pose(host, probe.object)
+                        .map(|pose| pose.position);
+                    let mut reasons = Vec::new();
+                    let mut items = BTreeMap::new();
+                    items.insert(probe.part.slot.to_string(), probe.part.id.to_string());
+                    if !host.has_sound_hook() {
+                        let reason = "sound hook unavailable".to_string();
+                        lines.push(format!("sound: not called: {reason}"));
+                        reasons.push(reason);
+                    } else {
+                        match self.selfcheck_sound_path(&items) {
+                            Some((path, source, case_id)) => {
+                                let absolute = std::path::absolute(&path).unwrap_or(path);
+                                let call = catch_unwind(AssertUnwindSafe(|| {
+                                    host.sound_play(&absolute, SoundChannel::Shot, 1.0)
+                                }));
+                                match call {
+                                    Ok(Ok(())) => lines.push(format!(
+                                        "sound: attached-gun shot call made case={case_id} source={source} file={}; stock sound path unchanged (separate PlaySoundW, InitWpnRef original untouched)",
+                                        absolute.display()
+                                    )),
+                                    Ok(Err(code)) => {
+                                        let reason = format!("sound call failed (code {code})");
+                                        lines.push(format!("sound: {reason}"));
+                                        reasons.push(reason);
+                                    }
+                                    Err(_) => {
+                                        let reason = "sound call panicked".to_string();
+                                        lines.push(format!("sound: {reason}"));
+                                        reasons.push(reason);
+                                    }
+                                }
+                            }
+                            None => {
+                                let reason = "no attached-gun sound file selected (sound bank missing or no shot recipe)".to_string();
+                                lines.push(format!("sound: {reason}"));
+                                reasons.push(reason);
+                            }
+                        }
+                    }
+                    let after = self
+                        .read_selfcheck_pose(host, probe.object)
+                        .map(|pose| pose.position);
+                    match (before, after) {
+                        (Some(before), Some(after)) => {
+                            let drift = selfcheck::vec3_distance(before, after);
+                            lines.push(format!(
+                                "shot coordinate check: before {} after {} drift {:.4} m",
+                                selfcheck::fmt3(before),
+                                selfcheck::fmt3(after),
+                                drift
+                            ));
+                            if drift > 0.001 {
+                                reasons.push(format!(
+                                    "part world position moved {:.4} m after one shot sound call",
+                                    drift
+                                ));
+                            }
+                        }
+                        _ => {
+                            reasons.push("part world position not readable around shot".to_string())
+                        }
+                    }
+                    match self.free_selfcheck_object(host, run, probe.object) {
+                        Ok(()) => lines.push("free: ok".to_string()),
+                        Err(error) => {
+                            let reason = format!("probe free failed: {error}");
+                            lines.push(format!("free: {reason}"));
+                            reasons.push(reason);
+                        }
+                    }
+                    run.probe = None;
+                    if reasons.is_empty() {
+                        lines.push("result: PASS".to_string());
+                    } else {
+                        let reason = reasons.join("; ");
+                        SelfCheckRun::record_failure(
+                            run,
+                            format!("basics shot sound and coordinates: {reason}"),
+                        );
+                        lines.push(format!("result: FAIL: {reason}"));
+                    }
+                } else {
+                    lines.push("result: SKIP: probe part was not spawned".to_string());
+                    if let Some(probe) = run.probe.take() {
+                        let _ = self.free_selfcheck_object(host, run, probe.object);
+                    }
+                }
+                run.log.block(
+                    run.step,
+                    "basics: attached-gun sound call and one shot",
+                    &lines,
+                );
+                run.stage = SelfCheckStage::Part(0);
+                false
+            }
+            SelfCheckStage::Part(index) => {
+                run.step += 1;
+                let total = run.total_parts;
+                let part = run.parts[index];
+                let lines = self.run_selfcheck_part(host, run, index);
+                run.log.block(
+                    run.step,
+                    &format!("part {}/{}: {} {}", index + 1, total, part.slot, part.id),
+                    &lines,
+                );
+                run.stage = if index + 1 < total {
+                    SelfCheckStage::Part(index + 1)
+                } else {
+                    SelfCheckStage::Restore
+                };
+                false
+            }
+            SelfCheckStage::Restore => {
+                self.finish_selfcheck(host, run, None);
+                true
+            }
+        }
+    }
+
+    fn prepare_selfcheck_part(
+        &self,
+        host: &mut dyn Host,
+        held: &SelfCheckHeld,
+        part: PartSpec,
+    ) -> Result<SelfCheckPrepared, SelfCheckFailure> {
+        let mut details = vec![
+            format!("slot: {}", part.slot),
+            format!("part id: {}", part.id),
+        ];
+        let fail = |reason: String, lines: Vec<String>| SelfCheckFailure { reason, lines };
+        let Some(choice) = model_key::resolve_attachment_model_choice(
+            part.slot,
+            part.id,
+            &self.game_models,
+            &self.attachment_table,
+        ) else {
+            details.push("model: none (no game model resolved)".to_string());
+            details.push("box from LookupModelByKey: none (no model resolved)".to_string());
+            return Err(fail("no game model resolved for part".to_string(), details));
+        };
+        let model_name = choice.model.name.clone();
+        let model_key = choice.model.key;
+        let source = selfcheck::source_tag(choice.source);
+        details.push(format!(
+            "model: {model_name} key=0x{model_key:016X} ({source})"
+        ));
+        let bounds_result = catch_unwind(AssertUnwindSafe(|| host.part_model_bounds(model_key)));
+        let bounds = match bounds_result {
+            Ok(Some(bounds)) if bounds.is_sane() => {
+                details.push(format!(
+                    "box from LookupModelByKey: {}",
+                    selfcheck::fmt_box(&bounds)
+                ));
+                bounds
+            }
+            Ok(Some(_)) => {
+                details.push(
+                    "box from LookupModelByKey: not usable (non-finite or zero size)".to_string(),
+                );
+                return Err(fail(
+                    format!("LookupModelByKey 0x{model_key:016X} gave an unusable box"),
+                    details,
+                ));
+            }
+            Ok(None) => {
+                details.push(format!(
+                    "box from LookupModelByKey: none for 0x{model_key:016X}"
+                ));
+                return Err(fail(
+                    format!(
+                        "LookupModelByKey 0x{model_key:016X} returned no box or model not loaded"
+                    ),
+                    details,
+                ));
+            }
+            Err(_) => {
+                details.push("box from LookupModelByKey: call panicked".to_string());
+                return Err(fail(
+                    "LookupModelByKey part bounds call panicked".to_string(),
+                    details,
+                ));
+            }
+        };
+        let mut items = BTreeMap::new();
+        items.insert(part.slot.to_string(), part.id.to_string());
+        let (mut placements, _) = shape::place_parts(&held.model.bounds, &held.model.nodes, &items);
+        let Some(mut placement) = placements.pop() else {
+            details.push("fit: none (shape placement produced no part)".to_string());
+            return Err(fail(
+                "shape placement produced no part".to_string(),
+                details,
+            ));
+        };
+        if let Err(why) = shape::fit_part_model_checked(
+            &mut placement,
+            &held.model.bounds,
+            &bounds,
+            model_name.clone(),
+            model_key,
+        ) {
+            details.push("fit: failed".to_string());
+            return Err(fail(why, details));
+        }
+        let fit_base = format!(
+            "fit: scale {} rotation {} local_origin {} gun_local_center {}",
+            selfcheck::fmt3(placement.scale),
+            selfcheck::fmt4(placement.rotation),
+            selfcheck::fmt3(placement.local_origin),
+            selfcheck::fmt3(placement.translation)
+        );
+        let gun_pose = match catch_unwind(AssertUnwindSafe(|| host.gun_pose(part.slot))) {
+            Ok(Ok(pose)) => pose,
+            Ok(Err(error)) => {
+                details.push(format!("{fit_base} world unavailable"));
+                return Err(fail(
+                    format!(
+                        "slot bone pose failed: {}",
+                        selfcheck::attach_error_text(error)
+                    ),
+                    details,
+                ));
+            }
+            Err(_) => {
+                details.push(format!("{fit_base} world unavailable"));
+                return Err(fail("slot bone pose call panicked".to_string(), details));
+            }
+        };
+        let part_pose = attach::place_on_bone(&gun_pose, &placement);
+        details.push(format!(
+            "{fit_base} position {}",
+            selfcheck::fmt3(part_pose.position)
+        ));
+        if !attach::pose_is_sane(&part_pose) {
+            return Err(fail("fitted world pose is not sane".to_string(), details));
+        }
+        Ok(SelfCheckPrepared {
+            placement,
+            model_key,
+            gun_pose,
+            part_pose,
+            details,
+        })
+    }
+
+    fn spawn_selfcheck_object(
+        &self,
+        host: &mut dyn Host,
+        slot: &str,
+        model_key: u64,
+        pose: &GunPose,
+    ) -> Result<usize, String> {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            host.attach_spawn(slot, model_key, pose)
+        }));
+        match result {
+            Ok(Ok(object)) => Ok(object),
+            Ok(Err(error)) => Err(format!(
+                "spawn failed: {}",
+                selfcheck::attach_error_text(error)
+            )),
+            Err(_) => Err("spawn panicked".to_string()),
+        }
+    }
+
+    fn read_selfcheck_pose(&self, host: &mut dyn Host, object: usize) -> Option<GunPose> {
+        catch_unwind(AssertUnwindSafe(|| host.attach_pose(object)))
+            .ok()
+            .flatten()
+    }
+
+    fn update_selfcheck_object(
+        &self,
+        host: &mut dyn Host,
+        object: usize,
+        pose: &GunPose,
+    ) -> Result<(), String> {
+        let result = catch_unwind(AssertUnwindSafe(|| host.attach_update(object, pose)));
+        match result {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(selfcheck::attach_error_text(error)),
+            Err(_) => Err("move call panicked".to_string()),
+        }
+    }
+
+    fn free_selfcheck_object(
+        &self,
+        host: &mut dyn Host,
+        run: &mut SelfCheckRun,
+        object: usize,
+    ) -> Result<(), String> {
+        let result = catch_unwind(AssertUnwindSafe(|| host.attach_free(object)));
+        match result {
+            Ok(Ok(())) => {
+                run.tracked_objects.retain(|tracked| *tracked != object);
+                Ok(())
+            }
+            Ok(Err(error)) => Err(selfcheck::attach_error_text(error)),
+            Err(_) => Err("free call panicked".to_string()),
+        }
+    }
+
+    fn run_selfcheck_part(
+        &mut self,
+        host: &mut dyn Host,
+        run: &mut SelfCheckRun,
+        index: usize,
+    ) -> Vec<String> {
+        let part = run.parts[index];
+        let total = run.total_parts;
+        let mut lines = Vec::new();
+        let mut reasons = Vec::new();
+        let mut spawned_ok = false;
+        match self.prepare_selfcheck_part(host, &run.held, part) {
+            Ok(prepared) => {
+                lines.extend(prepared.details.iter().cloned());
+                match self.spawn_selfcheck_object(
+                    host,
+                    part.slot,
+                    prepared.model_key,
+                    &prepared.part_pose,
+                ) {
+                    Ok(object) => {
+                        run.tracked_objects.push(object);
+                        let exists = object >= 0x1_0000;
+                        let readback = self.read_selfcheck_pose(host, object);
+                        let in_world = readback.is_some();
+                        let final_position = readback
+                            .map(|pose| pose.position)
+                            .unwrap_or(prepared.part_pose.position);
+                        lines.push(format!(
+                            "spawn: object 0x{object:X} exists={} in_world={} (spawn returned after CObjCreateSync and GameWorldAdd)",
+                            yes_no(exists),
+                            yes_no(in_world)
+                        ));
+                        lines.push(format!(
+                            "final world position: {} (readback {})",
+                            selfcheck::fmt3(final_position),
+                            yes_no(in_world)
+                        ));
+                        if !exists {
+                            reasons.push("object handle is not a valid pointer".to_string());
+                        }
+                        if !in_world {
+                            reasons.push("spawned object world matrix is not readable".to_string());
+                        } else {
+                            spawned_ok = true;
+                        }
+                        match self.free_selfcheck_object(host, run, object) {
+                            Ok(()) => lines.push("free: ok".to_string()),
+                            Err(error) => {
+                                let reason = format!("free failed: {error}");
+                                lines.push(format!("free: {reason}"));
+                                reasons.push(reason);
+                            }
+                        }
+                    }
+                    Err(reason) => {
+                        lines.push(format!("spawn: failed: {reason} (exists=no in_world=no)"));
+                        lines.push("final world position: none".to_string());
+                        reasons.push(reason);
+                    }
+                }
+            }
+            Err(failure) => {
+                lines.extend(failure.lines);
+                lines.push("spawn: not attempted (exists=no in_world=no)".to_string());
+                lines.push("final world position: none".to_string());
+                reasons.push(failure.reason);
+            }
+        }
+        let current_key = catch_unwind(AssertUnwindSafe(|| host.gun_model_key(run.held.weapon_id)))
+            .unwrap_or(None);
+        let gun_ok = current_key == run.gun_key_at_start;
+        lines.push(format!(
+            "held gun model key: {} (untouched: {})",
+            key_text(current_key),
+            yes_no(gun_ok)
+        ));
+        if !gun_ok {
+            reasons.push(format!(
+                "held gun model key changed from {} to {}",
+                key_text(run.gun_key_at_start),
+                key_text(current_key)
+            ));
+        }
+        if spawned_ok {
+            run.parts_spawned += 1;
+        }
+        if reasons.is_empty() {
+            lines.push(format!(
+                "part {}/{} {} {}: PASS",
+                index + 1,
+                total,
+                part.slot,
+                part.id
+            ));
+        } else {
+            let reason = reasons.join("; ");
+            SelfCheckRun::record_failure(run, format!("{} {}: {reason}", part.slot, part.id));
+            lines.push(format!(
+                "part {}/{} {} {}: FAIL: {reason}",
+                index + 1,
+                total,
+                part.slot,
+                part.id
+            ));
+        }
+        lines
+    }
+
+    fn finish_selfcheck(
+        &mut self,
+        host: &mut dyn Host,
+        run: &mut SelfCheckRun,
+        stop_reason: Option<String>,
+    ) {
+        let tracked = run.tracked_objects.clone();
+        let mut cleanup_errors = Vec::new();
+        for object in tracked {
+            if let Err(error) = self.free_selfcheck_object(host, run, object) {
+                cleanup_errors.push(format!("object 0x{object:X}: {error}"));
+            }
+        }
+        run.probe = None;
+        let current_key = catch_unwind(AssertUnwindSafe(|| host.gun_model_key(run.held.weapon_id)))
+            .unwrap_or(None);
+        let gun_ok = current_key == run.gun_key_at_start;
+        run.step += 1;
+        let mut restore_lines = Vec::new();
+        if let Some(reason) = &stop_reason {
+            restore_lines.push(format!("self-check ended early: {reason}"));
+        }
+        if cleanup_errors.is_empty() {
+            restore_lines.push(format!(
+                "test objects freed: {} left behind",
+                run.tracked_objects.len()
+            ));
+        } else {
+            let reason = format!("test object cleanup failed: {}", cleanup_errors.join("; "));
+            restore_lines.push(format!("cleanup: FAIL: {reason}"));
+            SelfCheckRun::record_failure(run, reason);
+        }
+        restore_lines.push(format!(
+            "held gun model key: {} (untouched: {})",
+            key_text(current_key),
+            yes_no(gun_ok)
+        ));
+        if !gun_ok {
+            let reason = format!(
+                "held gun model key changed from {} to {}",
+                key_text(run.gun_key_at_start),
+                key_text(current_key)
+            );
+            restore_lines.push(format!("held gun model: FAIL: {reason}"));
+            SelfCheckRun::record_failure(run, format!("held gun model: {reason}"));
+        } else {
+            restore_lines.push("held gun model: untouched".to_string());
+        }
+        let restored = self.restore_saved_after_selfcheck(host, &run.saved);
+        match &restored {
+            Ok(text) => restore_lines.push(format!("loadout restore: {text}")),
+            Err(reason) => {
+                restore_lines.push(format!("loadout restore: FAIL: {reason}"));
+                SelfCheckRun::record_failure(run, format!("loadout restore: {reason}"));
+            }
+        }
+        run.log.block(
+            run.step,
+            if stop_reason.is_some() {
+                "stop and restore loadout"
+            } else {
+                "restore loadout"
+            },
+            &restore_lines,
+        );
+        run.step += 1;
+        let mut summary = Vec::new();
+        if let Some(reason) = &stop_reason {
+            summary.push(format!(
+                "summary: stopped ({reason}): {} of {} parts spawned, {} errors",
+                run.parts_spawned, run.total_parts, run.errors
+            ));
+        } else {
+            summary.push(format!(
+                "summary: {} of {} parts spawned, {} errors",
+                run.parts_spawned, run.total_parts, run.errors
+            ));
+        }
+        if run.failures.is_empty() {
+            summary.push("failures: none".to_string());
+        } else {
+            summary.push("failures:".to_string());
+            for failure in &run.failures {
+                summary.push(format!("- {failure}"));
+            }
+        }
+        summary.push(format!(
+            "test objects left: {}; loadout restored: {}",
+            run.tracked_objects.len(),
+            yes_no(restored.is_ok() && gun_ok && run.tracked_objects.is_empty())
+        ));
+        run.log.block(run.step, "summary", &summary);
+    }
+
+    fn restore_saved_after_selfcheck(
+        &mut self,
+        host: &mut dyn Host,
+        saved: &SelfCheckSaved,
+    ) -> Result<String, String> {
+        self.free_all_parts(host);
+        self.loadout = saved.loadout.clone();
+        self.active = saved.active;
+        self.spawn_parts_on = saved.spawn_parts_on;
+        self.set_index = saved.set_index;
+        self.resolved_gun_id = saved.resolved_gun_id.clone();
+        self.gun_identity_seen = saved.gun_identity_seen.clone();
+        self.attach_disabled = saved.attach_disabled;
+        self.swapped = None;
+        self.baselines.clear();
+        self.applied.clear();
+        self.needs_apply = false;
+        if !saved.active {
+            return Ok("attachments were off; left off".to_string());
+        }
+        let Some(loaded) = self.loadout.clone() else {
+            return Ok("no loadout was active; left unchanged".to_string());
+        };
+        if !host.has_weapon_hook() {
+            return Ok(format!(
+                "weapon hook unavailable; saved loadout data kept ({})",
+                items_text(&loaded.config.items)
+            ));
+        }
+        self.needs_apply = true;
+        self.apply_weapon(host);
+        let applied = host
+            .weapon_read()
+            .ok()
+            .flatten()
+            .map(|state| self.applied.contains(&state.weapon_id))
+            .unwrap_or(false);
+        let family = host
+            .weapon_family()
+            .unwrap_or_else(|| loaded.config.family.clone());
+        let (fit_items, _) = filter_for_family(&loaded.config.items, &family);
+        let loaded_items = items_text(&fit_items);
+        let expect_parts = host.has_model_hook()
+            && saved.spawn_parts_on
+            && !saved.attach_disabled
+            && settings::spawn_parts()
+            && !fit_items.is_empty();
+        loadout_restore_line(&loaded_items, self.parts.len(), applied, expect_parts)
+    }
+}
+
+fn key_text(key: Option<u64>) -> String {
+    key.map(|key| format!("0x{key:016X}"))
+        .unwrap_or_else(|| "none".to_string())
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value {
+        "yes"
+    } else {
+        "no"
+    }
+}
+
+fn subtract3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn loadout_restore_line(
+    items: &str,
+    part_objects: usize,
+    applied: bool,
+    expect_parts: bool,
+) -> Result<String, String> {
+    if expect_parts && part_objects == 0 {
+        return Err(format!(
+            "attachments on but no normal part object was restored for {items}"
+        ));
+    }
+    Ok(format!(
+        "attachments on; items={items}; {part_objects} normal part object(s); weapon loadout {}",
+        if applied { "restored" } else { "not written" }
+    ))
+}
+
+impl SelfCheckRun {
+    fn record_failure(&mut self, reason: String) {
+        self.errors += 1;
+        self.failures.push(reason);
     }
 }
 

@@ -15,14 +15,15 @@ use crate::weapon::{
 pub const ACTION_OPEN_EDITOR: usize = 0;
 pub const ACTION_TOGGLE: usize = 1;
 pub const ACTION_RELOAD: usize = 2;
-pub const ACTION_COUNT: usize = 3;
-pub const ACTION_NAMES: [&str; ACTION_COUNT] = ["open_editor", "toggle", "reload"];
+pub const ACTION_SELFCHECK: usize = 3;
+pub const ACTION_COUNT: usize = 4;
+pub const ACTION_NAMES: [&str; ACTION_COUNT] = ["open_editor", "toggle", "reload", "selfcheck"];
 
-/// F1, F2 and F3. The game uses F9/F10 for its overlay and settings menu.
+/// F1, F2, F3 and F5. The game uses F9/F10 for its overlay and settings menu.
 /// BBC-mods mods use F4 (First Person) and F6 (Custom Radio play/pause).
 /// Letters, digits, arrows and F are game controls. These defaults do not
 /// clash with those.
-pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72];
+pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72, 0x74];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyBinds {

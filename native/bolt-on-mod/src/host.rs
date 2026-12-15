@@ -3,6 +3,8 @@
 //! checked hooks and Win32; tests use a fake host.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use crate::glb::GunModel;
 use crate::model_key::NamedModel;
@@ -147,6 +149,27 @@ pub trait Host {
     fn attach_free(&mut self, _object: usize) -> Result<(), AttachError> {
         Err(AttachError::Missing("QueueDestroyObject"))
     }
+    /// Read a spawned part object's current world pose, used by the
+    /// self-check to prove the object exists in the world and its final
+    /// position. `None` means the game has no readable matrix for it.
+    fn attach_pose(&mut self, _object: usize) -> Option<GunPose> {
+        None
+    }
+    /// Monotonic milliseconds for the self-check step delay and time cap.
+    /// Tests replace this with a virtual clock.
+    fn now_ms(&mut self) -> u64 {
+        monotonic_ms()
+    }
+    /// Build text for the self-check log header. The real host reads the
+    /// running game executable's file version; a fake host returns its label.
+    fn game_build(&mut self) -> String {
+        "unknown".to_string()
+    }
+}
+
+pub fn monotonic_ms() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
 #[cfg(windows)]

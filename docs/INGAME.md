@@ -17,13 +17,14 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   loaded by BBC-mods right before the title starts. If `bbc_mods.dll` is
   missing, it writes one line to `logs\bolt-on.log` and stays idle.
 - **Mod Settings tab.** Pause menu > Mod Settings has a `Bolt-On` tab with
-  nine switches: Open attachment editor, Attachments, Spawn attachment objects,
-  Shot and reload sounds, Keybinds, and one switch per attachment set (Config
-  file, Stock, Quiet rifle, Long-range rifle). The set switches are mutually
-  exclusive; the eight state switches are saved in `mods.ini`, so the active
-  set survives a restart. Changes apply at once. **Spawn attachment objects**
-  is the one switch that turns the object path off and frees its objects if it
-  faults.
+  eleven switches: Open attachment editor, Run self-check, Stop self-check,
+  Attachments, Spawn attachment objects, Shot and reload sounds, Keybinds, and
+  one switch per attachment set (Config file, Stock, Quiet rifle, Long-range
+  rifle). The set switches are mutually exclusive; the eight state switches
+  are saved in `mods.ini`, so the active set survives a restart. Changes apply
+  at once. **Spawn attachment objects** is the one switch that turns the
+  object path off and frees its objects if it faults. Open attachment editor,
+  Run self-check and Stop self-check are momentary switches.
 - **Attachment editor in game.** Pause menu > Mod Settings > **Bolt-On**, then
   turn on **Open attachment editor** (or press **F1** with keybinds on). A dark
   panel opens over the game with the held gun large in the centre in side
@@ -49,8 +50,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   the same parts in each slot that the editor allows.
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
   F1 (open the attachment editor and log the current plan and keys), F2
-  (toggle attachments on/off) and F3 (reread the config, keybind file,
-  attachment model table and sounds).
+  (toggle attachments on/off), F3 (reread the config, keybind file,
+  attachment model table and sounds) and F5 (start or stop the self-check).
   `stand_in_model` is one optional 64-bit fallback model key for parts with no
   game model; leave it empty to use the gun's own model key. The part-to-game
   model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
@@ -99,6 +100,25 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
     and is fitted/spawned like the rest. Edit any line in
     `config-attachment-models.toml` to override it. A part with an empty row
     still logs `part <name>: no game model (code shape <kind>)`.
+- **Self-check.** Hold the gun you want to test, open pause menu > Mod Settings
+  > **Bolt-On**, and turn on **Run self-check** (or press **F5** with keybinds
+  on). The check walks all 53 non-stock parts one at a time on the held gun
+  with a 200 ms delay between steps (about 12 seconds), writes one clear block
+  per step to `<Larp>\logs\bolt-on-selfcheck.log`, and ends with
+  `summary: 53 of 53 parts spawned, 0 errors` or the failures. The header lists
+  the game build, mod version and held gun. Each part block records the slot,
+  part id, resolved model name and key, the box from `LookupModelByKey`, fit
+  scale, rotation and position, whether the spawned object exists and is in
+  the world, its final world position, and any error, then one
+  `part <n>/53 <slot> <part>: PASS` or `FAIL: <reason>` line. It also checks a
+  gun with no attachments spawns no extra objects, the held gun model is
+  untouched, part coordinates follow a gun move and stay put after one shot,
+  and the attached-gun sound call works without changing the stock sound path.
+  It has a 53-part cap, a 120-second cap and a second-run guard. Turn on **Stop
+  self-check** or press **F5** again to stop it safely. The loadout is restored
+  exactly at the end. **To report a problem, send back the whole
+  `logs\bolt-on-selfcheck.log` file** (header, per-part lines and final
+  summary).
 - **Spawned part objects.** One `CObject` is created per fitted part with the
   checked BBC-mods `CObj*` calls using the part's game model key. Only a part
   whose catalog/key is missing uses the gun's own `LookupModelByKey` key or
@@ -206,6 +226,10 @@ contract.
   and thread freezing in the real process, the Win32 `GetAsyncKeyState`
   keybinds, the `PlaySoundW` audio output and whether the input-edge fallback
   lines up with real shots and reloads.
+- The self-check's live game calls (`attach_pose` matrix readback, the game
+  executable version read and the 53-part spawn/free walk) are proved only
+  against the fake host here. Run **Run self-check** once in game and read
+  `logs\bolt-on-selfcheck.log` for the live result.
 - The build 1.0.2.1 function patterns are copied from BBC-mods' source table
   and tested against a fake image. They were not checked against a real game
   image here.

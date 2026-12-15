@@ -116,6 +116,7 @@ pub struct GameHost {
     pending_handle_message: Option<String>,
     model_keys_logged: bool,
     equipped_model_key_logged: bool,
+    game_build: String,
 }
 
 impl GameHost {
@@ -138,6 +139,7 @@ impl GameHost {
             pending_handle_message: None,
             model_keys_logged: false,
             equipped_model_key_logged: false,
+            game_build: detect_game_build(),
         }
     }
 
@@ -436,6 +438,148 @@ fn read_u64(address: usize) -> Option<u64> {
     }
 }
 
+/// Read the verified `CEntity` matrix at `+0x40` into a world pose. This is
+/// the same layout `gun_pose` uses for the held gun and `attach_pose` uses to
+/// read back a spawned part object.
+fn read_entity_pose(entity: usize) -> Option<GunPose> {
+    let mut raw = [0u8; 64];
+    let matrix_at = entity.checked_add(0x40)?;
+    if !read_game_bytes(matrix_at, &mut raw) {
+        return None;
+    }
+    let mut columns = [[0.0f32; 4]; 4];
+    for (column, values) in columns.iter_mut().enumerate() {
+        for (row, value) in values.iter_mut().enumerate() {
+            let at = (column * 4 + row) * 4;
+            *value = f32::from_le_bytes(raw[at..at + 4].try_into().unwrap());
+        }
+    }
+    attach::pose_from_columns(columns)
+}
+
+#[cfg(windows)]
+fn detect_game_build() -> String {
+    use std::ffi::{c_char, c_void};
+    use std::os::windows::ffi::OsStrExt;
+
+    const FALLBACK: &str = "unknown (hooks verified for 1.0.2.1)";
+    let Ok(exe) = std::env::current_exe() else {
+        return FALLBACK.to_string();
+    };
+    let path: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let name = exe
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "game".to_string());
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(name: *const u16) -> usize;
+        fn GetProcAddress(module: usize, name: *const c_char) -> usize;
+        fn FreeLibrary(module: usize) -> i32;
+    }
+
+    let version_dll: Vec<u16> = "version.dll"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: LoadLibraryW loads a system DLL by a NUL-terminated wide string.
+    let module = unsafe { LoadLibraryW(version_dll.as_ptr()) };
+    if module == 0 {
+        return FALLBACK.to_string();
+    }
+    let proc = |symbol: &[u8]| -> usize {
+        // SAFETY: GetProcAddress reads a NUL-terminated symbol name.
+        unsafe { GetProcAddress(module, symbol.as_ptr().cast::<c_char>()) }
+    };
+    let size_ptr = proc(b"GetFileVersionInfoSizeW\0");
+    let info_ptr = proc(b"GetFileVersionInfoW\0");
+    let query_ptr = proc(b"VerQueryValueW\0");
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct VsFixedFileInfo {
+        signature: u32,
+        struct_version: u32,
+        file_version_ms: u32,
+        file_version_ls: u32,
+        product_version_ms: u32,
+        product_version_ls: u32,
+        flags_mask: u32,
+        flags: u32,
+        os: u32,
+        file_type: u32,
+        subtype: u32,
+        date_ms: u32,
+        date_ls: u32,
+    }
+
+    let mut version = None;
+    if size_ptr != 0 && info_ptr != 0 && query_ptr != 0 {
+        type SizeFn = unsafe extern "system" fn(*const u16, *mut u32) -> u32;
+        type InfoFn = unsafe extern "system" fn(*const u16, u32, u32, *mut u8) -> i32;
+        type QueryFn =
+            unsafe extern "system" fn(*mut u8, u32, *const u16, *mut *mut c_void, *mut u32) -> i32;
+        // SAFETY: the symbols are the version.dll functions named above.
+        let size_fn: SizeFn = unsafe { std::mem::transmute(size_ptr) };
+        // SAFETY: the symbols are the version.dll functions named above.
+        let info_fn: InfoFn = unsafe { std::mem::transmute(info_ptr) };
+        // SAFETY: the symbols are the version.dll functions named above.
+        let query_fn: QueryFn = unsafe { std::mem::transmute(query_ptr) };
+        let mut handle = 0u32;
+        // SAFETY: path is a valid NUL-terminated wide string and handle is valid.
+        let size = unsafe { size_fn(path.as_ptr(), &mut handle) };
+        if size > 0 {
+            let mut data = vec![0u8; size as usize];
+            // SAFETY: data has the size returned for this file.
+            let ok = unsafe { info_fn(path.as_ptr(), handle, size, data.as_mut_ptr()) };
+            if ok != 0 {
+                let root = [b'\\' as u16, 0];
+                let mut value: *mut c_void = std::ptr::null_mut();
+                let mut value_len = 0u32;
+                // SAFETY: root is a valid wide sub-block name; query writes value/value_len.
+                let ok = unsafe {
+                    query_fn(
+                        data.as_mut_ptr(),
+                        handle,
+                        root.as_ptr(),
+                        &mut value,
+                        &mut value_len,
+                    )
+                };
+                if ok != 0 && !value.is_null() && value_len as usize >= 52 {
+                    // SAFETY: query returned a VS_FIXEDFILEINFO block of at least 52 bytes.
+                    let info = unsafe { std::ptr::read_unaligned(value.cast::<VsFixedFileInfo>()) };
+                    if info.signature == 0xFEEF04BD {
+                        version = Some(format!(
+                            "{}.{}.{}.{}",
+                            info.file_version_ms >> 16,
+                            info.file_version_ms & 0xFFFF,
+                            info.file_version_ls >> 16,
+                            info.file_version_ls & 0xFFFF
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    // SAFETY: module was loaded above.
+    unsafe { FreeLibrary(module) };
+    match version {
+        Some(version) => format!("{version} ({name})"),
+        None => FALLBACK.to_string(),
+    }
+}
+
+#[cfg(not(windows))]
+fn detect_game_build() -> String {
+    "not readable on this OS (hooks verified for 1.0.2.1)".to_string()
+}
+
 #[cfg(windows)]
 fn equipped_hash_from_memory(base: usize) -> Option<u32> {
     if base == 0 {
@@ -601,19 +745,7 @@ impl Host for GameHost {
 
     fn gun_pose(&mut self, slot: &str) -> Result<GunPose, AttachError> {
         let gun = self.current_weapon_entity()?;
-        let mut raw = [0u8; 64];
-        let matrix_at = gun.checked_add(0x40).ok_or(AttachError::Code(2))?;
-        if !read_game_bytes(matrix_at, &mut raw) {
-            return Err(AttachError::Code(2));
-        }
-        let mut columns = [[0.0f32; 4]; 4];
-        for (column, values) in columns.iter_mut().enumerate() {
-            for (row, value) in values.iter_mut().enumerate() {
-                let at = (column * 4 + row) * 4;
-                *value = f32::from_le_bytes(raw[at..at + 4].try_into().unwrap());
-            }
-        }
-        let mut pose = attach::pose_from_columns(columns).ok_or(AttachError::Code(3))?;
+        let mut pose = read_entity_pose(gun).ok_or(AttachError::Code(3))?;
         let skeleton_call = self.verified_call(
             "GetEntitySkeleton",
             RVA_GET_ENTITY_SKELETON,
@@ -681,10 +813,7 @@ impl Host for GameHost {
                 .and_then(read_usize)
             {
                 if info >= 0x1_0000 {
-                    if let Some(key) = info
-                        .checked_add(MODEL_INFO_KEY64_OFF)
-                        .and_then(read_u64)
-                    {
+                    if let Some(key) = info.checked_add(MODEL_INFO_KEY64_OFF).and_then(read_u64) {
                         if key != 0 {
                             self.note_equipped_model_key(key);
                             return Some(key);
@@ -830,6 +959,17 @@ impl Host for GameHost {
             gameworld_add_fn(cobj, interior, 0, 0);
             Ok(cobj)
         }
+    }
+
+    fn attach_pose(&mut self, object: usize) -> Option<GunPose> {
+        if object < 0x1_0000 {
+            return None;
+        }
+        read_entity_pose(object)
+    }
+
+    fn game_build(&mut self) -> String {
+        self.game_build.clone()
     }
 
     fn attach_update(&mut self, object: usize, pose: &GunPose) -> Result<(), AttachError> {

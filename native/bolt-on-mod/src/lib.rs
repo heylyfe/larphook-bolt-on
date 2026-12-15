@@ -32,6 +32,7 @@ pub mod pattern;
 pub mod ref16;
 pub mod runtime;
 pub mod sdk;
+pub mod selfcheck;
 pub mod sets;
 pub mod settings;
 pub mod shape;
