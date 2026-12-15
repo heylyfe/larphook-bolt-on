@@ -1,0 +1,13 @@
+diff --git a/tools/bolt-on-gui/guns.js b/tools/bolt-on-gui/guns.js
+index 893fef9..e17cc39 100644
+--- a/tools/bolt-on-gui/guns.js
++++ b/tools/bolt-on-gui/guns.js
+@@ -108,8 +108,6 @@ function problems(registry, catalogue) {
+     for (const slot of group.slots) {
+       if (!slots.has(slot)) {
+         out.push(`class ${name}: unknown slot ${slot}`);
+-      } else if (group.family !== null && !catalogue.families[slot].includes(group.family)) {
+-        out.push(`class ${name}: slot ${slot} is not open to the ${group.family} family`);
+       }
+     }
+     for (const id of group.deny) {

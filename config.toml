@@ -9,6 +9,12 @@
 # items: one entry per slot. A slot you leave out stays at the stock part.
 #        The full list is in docs/ATTACHMENTS_MOD.md.
 #
+# [gun_slots] and [guns] list all 59 guns on the LarpCity list, exact
+# names, once each. Every gun takes the same parts per slot except the
+# physical drops: launchers drop optic, barrel, magazine and stock; the
+# stun gun takes charm and paint only; revolvers drop magazine because
+# there is no speed-loader entry.
+#
 # Example below: a quiet, steady rifle. It should log
 #   config loadout rifle: damage 93  recoil 60  ...  price 3900
 # then one line per part, for example
@@ -25,3 +31,84 @@ underbarrel = "underbarrel.angled"
 magazine = "magazine.extended"
 stock = "stock.heavy"
 ammo = "ammo.subsonic"
+
+[gun_slots]
+pistol = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
+revolver = ["muzzle", "barrel", "optic", "underbarrel", "stock", "ammo", "charm", "paint"]
+smg = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
+assault-rifle = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
+shotgun = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
+sniper = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
+machine-gun = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
+launcher = ["muzzle", "underbarrel", "ammo", "charm", "paint"]
+stun = ["charm", "paint"]
+
+[guns]
+# Pistols
+"Arras Flasher" = "pistol"
+"Duke 1922" = "pistol"
+"Fairview Kalinga .50" = "pistol"
+"Girardi ES18" = "pistol"
+"Girardi ES9" = "pistol"
+"Klose K17" = "pistol"
+"Klose K17 MCD" = "pistol"
+"Pistol*" = "pistol"
+"Schlamm DRX" = "pistol"
+"Scorpio Nipper .38" = "pistol"
+# Revolvers
+"Duke Mustang .357" = "revolver"
+"Hawk & Little .38" = "revolver"
+"Hawk & Little Morgan" = "revolver"
+"Scorpio Akulus" = "revolver"
+"Wortham WCR1" = "revolver"
+# SMGs
+"AdB PD-90" = "smg"
+"BZI Vatra" = "smg"
+"Deever Tech DSG" = "smg"
+"Schlamm DW-9" = "smg"
+"Vom Feuer VF5" = "smg"
+"Vom Feuer VF5C" = "smg"
+"Wortham W-10" = "smg"
+"Zhang Wu Type 9" = "smg"
+# Assault rifles
+"AdB FRA" = "assault-rifle"
+"Assault Rifle*" = "assault-rifle"
+"Duke 556" = "assault-rifle"
+"Hawk & Little Mediator" = "assault-rifle"
+"Hillinger Heathen" = "assault-rifle"
+"Hillinger M306" = "assault-rifle"
+"Hillinger M306 TMR" = "assault-rifle"
+"Kozlov Hind" = "assault-rifle"
+"Kozlov KZ-59" = "assault-rifle"
+"Vom Feuer VF-G1" = "assault-rifle"
+"Wortham W-14" = "assault-rifle"
+"Wortham W-22" = "assault-rifle"
+# Shotguns
+"Fortune & Son Gorse 425" = "shotgun"
+"Fortune & Son Moreland 850" = "shotgun"
+"Girardi AZ1200" = "shotgun"
+"Girardi Super400" = "shotgun"
+"Girardi Verro" = "shotgun"
+"Goodwin Comshot 12" = "shotgun"
+"Kozlov KVGA-12" = "shotgun"
+"Mason & Keen Longshot" = "shotgun"
+"Mason & Keen Shortstraw" = "shotgun"
+"Shotgun*" = "shotgun"
+"Shrewsbury Drifter" = "shotgun"
+"Shrewsbury Hobo" = "shotgun"
+# Sniper rifles
+"Fairview FF-50" = "sniper"
+"Fairview FF-SR" = "sniper"
+"Fortune & Son Laird 350" = "sniper"
+"Shrewsbury SM-69" = "sniper"
+"Shrewsbury SMS-01" = "sniper"
+# Machine guns
+"AdB M350" = "machine-gun"
+"Goodwin LMG 6" = "machine-gun"
+# Launchers
+"Arras Bullhead" = "launcher"
+"Deever Tech GLR40" = "launcher"
+"Hauners H-AT" = "launcher"
+"Hillinger Boomer" = "launcher"
+# Stun gun
+"Coil Shocker" = "stun"

@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use crate::attach;
 use crate::config::{
-    build_write_state, filter_for_family, items_text, load_keybinds, plan_for_items, KeyBinds,
-    LoadedLoadout, ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_TOGGLE,
+    build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
+    plan_for_items, KeyBinds, LoadedLoadout, ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_TOGGLE,
 };
 use crate::glb::{self, GunModel};
 use crate::host::{
@@ -73,6 +73,21 @@ pub struct Runtime {
     key_prev: [bool; 3],
 }
 
+fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) {
+    if guns.is_empty() {
+        return;
+    }
+    let game_names = host.gun_names().unwrap_or_default();
+    let (matched, unmatched) = match_gun_names(guns, &game_names);
+    for name in unmatched {
+        host.log(LogLevel::Warn, &format!("gun unmatched: {name}"));
+    }
+    host.log(
+        LogLevel::Info,
+        &format!("guns: {matched} of {} matched", guns.len()),
+    );
+}
+
 impl Runtime {
     pub fn new(root: Option<PathBuf>, keys_path: Option<PathBuf>, host: &mut dyn Host) -> Runtime {
         host.log(
@@ -122,6 +137,9 @@ impl Runtime {
                 None
             }
         };
+        if let Some(loaded) = &loadout {
+            log_gun_matches(host, &loaded.config.guns);
+        }
 
         let sounds = match root.as_deref() {
             Some(root_path) => {

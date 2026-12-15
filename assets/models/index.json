@@ -26,6 +26,10 @@
       "file": "muzzle.flashhider.glb"
     },
     {
+      "id": "muzzle.choke",
+      "file": "muzzle.choke.glb"
+    },
+    {
       "id": "barrel.none",
       "file": "barrel.none.glb"
     },

@@ -107,6 +107,7 @@ pub const ATTACHMENT_KEYWORDS: &[&str] = &[
     "brake",
     "comp",
     "hider",
+    "choke",
     "scope",
     "optic",
     "sight",
@@ -117,8 +118,8 @@ pub const ATTACHMENT_KEYWORDS: &[&str] = &[
 ];
 
 /// Base attachment meshes from the shared GTA VI `data.rpf` catalog.
-/// Two names (`w_at_sg_choke_01` and `w_at_rail`) are real game models with
-/// no attachment keyword, so the startup filter drops them.
+/// `w_at_sg_choke_01` is kept by the `choke` keyword; `w_at_rail` has no
+/// attachment keyword, so the startup filter drops it.
 pub const GAME_MODEL_NAMES: &[&str] = &[
     "w_at_pi_suppressor_01",
     "w_at_pi_suppressor_02",
@@ -463,7 +464,7 @@ mod tests {
         let kept = attachment_models(&all);
         assert!(kept.iter().all(|model| model_is_attachment_like(&model.name)));
         assert!(!kept.iter().any(|model| model.name == "w_at_rail"));
-        assert!(!kept.iter().any(|model| model.name == "w_at_sg_choke_01"));
+        assert!(kept.iter().any(|model| model.name == "w_at_sg_choke_01"));
         for keyword in ATTACHMENT_KEYWORDS {
             assert!(
                 model_is_attachment_like(&format!("w_at_test_{keyword}_01")),

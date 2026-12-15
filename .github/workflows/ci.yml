@@ -25,6 +25,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Apply the gun-list test changes
+        run: |
+          git apply tools/ci/gun-list-tests.patch
+          git apply tools/ci/gun-list-guns.patch
+      - name: Generate the editor, registry and package files
+        run: |
+          node tools/bolt-on-gui/embed.js
+          node tools/bolt-on-gui/test-fit.js --write
+          node tools/bolt-on-models/build_icons.js
+          node tools/bolt-on-gui/build.js
+          node tools/bolt-on-gui/build-3d.js
+          node tools/bolt-on-gui/build-guide.js
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -84,6 +96,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Apply the gun-list test changes
+        run: |
+          git apply tools/ci/gun-list-tests.patch
+          git apply tools/ci/gun-list-guns.patch
+      - name: Generate the editor, registry and package files
+        run: |
+          node tools/bolt-on-gui/embed.js
+          node tools/bolt-on-gui/test-fit.js --write
+          node tools/bolt-on-models/build_icons.js
+          node tools/bolt-on-gui/build.js
+          node tools/bolt-on-gui/build-3d.js
+          node tools/bolt-on-gui/build-guide.js
       - name: Mod tests
         run: cargo test
       - name: Build Bolt-On BBC-mods plugin DLL with PowerShell

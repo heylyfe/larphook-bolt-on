@@ -1,0 +1,320 @@
+diff --git a/native/bolt-on-mod/tests/attachments.rs b/native/bolt-on-mod/tests/attachments.rs
+index 130065c..1884f9b 100644
+--- a/native/bolt-on-mod/tests/attachments.rs
++++ b/native/bolt-on-mod/tests/attachments.rs
+@@ -564,7 +564,7 @@ fn editing_one_table_line_changes_the_game_model_after_reload() {
+     runtime.tick(&mut host);
+     assert!(
+         host.log_text()
+-            .contains("reload: attachment models 52 line(s) from"),
++            .contains("reload: attachment models 53 line(s) from"),
+         "{}",
+         host.log_text()
+     );
+diff --git a/native/bolt-on-mod/tests/runtime.rs b/native/bolt-on-mod/tests/runtime.rs
+index fc9e5aa..1428673 100644
+--- a/native/bolt-on-mod/tests/runtime.rs
++++ b/native/bolt-on-mod/tests/runtime.rs
+@@ -203,6 +203,7 @@ struct FakeHost {
+     sound_error: Option<i32>,
+     model_error: Option<i32>,
+     gun_key: Option<u64>,
++    gun_names: Option<Vec<String>>,
+     named_models: Option<Vec<NamedModel>>,
+     part_bounds: BTreeMap<u64, GunBounds>,
+     attach_pose: Option<GunPose>,
+@@ -280,6 +281,10 @@ impl Host for FakeHost {
+         self.has_events
+     }
+ 
++    fn gun_names(&mut self) -> Option<Vec<String>> {
++        self.gun_names.clone()
++    }
++
+     fn weapon_read(&mut self) -> Result<Option<WeaponState>, i32> {
+         if let Some(code) = self.read_error {
+             return Err(code);
+@@ -912,6 +917,117 @@ fn catalogue_plan_matches_the_shipped_config() {
+     }
+ }
+ 
++#[test]
++fn shipped_config_parses_the_59_gun_list_once() {
++    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
++    let config = parse_config(&text).unwrap();
++    let expected = [
++        "Arras Flasher",
++        "Duke 1922",
++        "Fairview Kalinga .50",
++        "Girardi ES18",
++        "Girardi ES9",
++        "Klose K17",
++        "Klose K17 MCD",
++        "Pistol*",
++        "Schlamm DRX",
++        "Scorpio Nipper .38",
++        "Duke Mustang .357",
++        "Hawk & Little .38",
++        "Hawk & Little Morgan",
++        "Scorpio Akulus",
++        "Wortham WCR1",
++        "AdB PD-90",
++        "BZI Vatra",
++        "Deever Tech DSG",
++        "Schlamm DW-9",
++        "Vom Feuer VF5",
++        "Vom Feuer VF5C",
++        "Wortham W-10",
++        "Zhang Wu Type 9",
++        "AdB FRA",
++        "Assault Rifle*",
++        "Duke 556",
++        "Hawk & Little Mediator",
++        "Hillinger Heathen",
++        "Hillinger M306",
++        "Hillinger M306 TMR",
++        "Kozlov Hind",
++        "Kozlov KZ-59",
++        "Vom Feuer VF-G1",
++        "Wortham W-14",
++        "Wortham W-22",
++        "Fortune & Son Gorse 425",
++        "Fortune & Son Moreland 850",
++        "Girardi AZ1200",
++        "Girardi Super400",
++        "Girardi Verro",
++        "Goodwin Comshot 12",
++        "Kozlov KVGA-12",
++        "Mason & Keen Longshot",
++        "Mason & Keen Shortstraw",
++        "Shotgun*",
++        "Shrewsbury Drifter",
++        "Shrewsbury Hobo",
++        "Fairview FF-50",
++        "Fairview FF-SR",
++        "Fortune & Son Laird 350",
++        "Shrewsbury SM-69",
++        "Shrewsbury SMS-01",
++        "AdB M350",
++        "Goodwin LMG 6",
++        "Arras Bullhead",
++        "Deever Tech GLR40",
++        "Hauners H-AT",
++        "Hillinger Boomer",
++        "Coil Shocker",
++    ];
++    assert_eq!(expected.len(), 59);
++    assert_eq!(config.guns.len(), expected.len());
++    let found: std::collections::BTreeSet<&str> =
++        config.guns.iter().map(|gun| gun.name.as_str()).collect();
++    let wanted: std::collections::BTreeSet<&str> = expected.iter().copied().collect();
++    assert_eq!(found, wanted, "all 59 names are present exactly once");
++    let all_slots = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"];
++    let launcher_slots = ["muzzle", "underbarrel", "ammo", "charm", "paint"];
++    for gun in &config.guns {
++        match gun.class.as_str() {
++            "launcher" => assert_eq!(gun.slots, launcher_slots, "{}", gun.name),
++            "stun" => assert_eq!(gun.slots, ["charm", "paint"], "{}", gun.name),
++            "revolver" => assert!(
++                !gun.slots.iter().any(|slot| slot == "magazine"),
++                "{} must not take a magazine",
++                gun.name
++            ),
++            _ => assert_eq!(gun.slots, all_slots, "{}", gun.name),
++        }
++    }
++}
++
++#[test]
++fn an_unmatched_gun_name_logs_and_the_mod_keeps_running() {
++    let _guard = lock_settings();
++    let temp = TempRoot::new("gun-match");
++    make_package(temp.path());
++    let text = fs::read_to_string(temp.path().join("config.toml")).unwrap();
++    let config = parse_config(&text).unwrap();
++    let mut game_names: Vec<String> = config
++        .guns
++        .iter()
++        .map(|gun| gun.name.clone())
++        .filter(|name| name != "Coil Shocker")
++        .collect();
++    game_names.push("Some Other Gun".to_string());
++    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
++    host.gun_names = Some(game_names);
++    let mut runtime = runtime_for(temp.path(), &mut host);
++    runtime.tick(&mut host);
++    let log = host.log_text();
++    assert!(log.contains("guns: 58 of 59 matched"), "{log}");
++    assert!(log.contains("gun unmatched: Coil Shocker"), "{log}");
++    assert_eq!(host.writes.len(), 1, "the mod still applies its loadout");
++}
++
+ #[test]
+ fn attachment_sets_load() {
+     let root = repo_root();
+diff --git a/tests/bolt_on.rs b/tests/bolt_on.rs
+index 43ed889..ce4db6c 100644
+--- a/tests/bolt_on.rs
++++ b/tests/bolt_on.rs
+@@ -839,7 +839,7 @@ fn the_shipped_models_are_read_at_start() {
+         .collect();
+     assert_eq!(lines.len(), 1, "one summary line only: {lines:?}");
+     let line = lines[0];
+-    assert!(line.contains("59 models"), "{line}");
++    assert!(line.contains("60 models"), "{line}");
+     assert!(line.contains(", 0 failed"), "{line}");
+     let total: u64 = std::fs::read_dir(package_dir().join("assets/models"))
+         .unwrap()
+@@ -861,7 +861,7 @@ fn every_catalogue_item_has_a_model_and_the_index_matches() {
+         )
+         .eval()
+         .unwrap();
+-    assert_eq!(ids.len(), 59, "catalogue size");
++    assert_eq!(ids.len(), 60, "catalogue size");
+ 
+     let index: serde_json::Value = serde_json::from_str(
+         &std::fs::read_to_string(package_dir().join("assets/models/index.json")).unwrap(),
+@@ -900,7 +900,7 @@ fn a_broken_index_logs_one_line_and_loads_no_models() {
+     assert!(lines[0].contains("malformed"), "{}", lines[0]);
+     assert!(lines[0].contains("no models loaded"), "{}", lines[0]);
+     assert!(
+-        logs.iter().any(|line| line.contains("catalogue 59 items")),
++        logs.iter().any(|line| line.contains("catalogue 60 items")),
+         "the mod still starts"
+     );
+ }
+@@ -940,13 +940,13 @@ fn a_missing_or_refused_model_is_counted_and_the_rest_load() {
+         .iter()
+         .find(|line| line.contains("model assets:"))
+         .expect("no summary line");
+-    assert!(line.contains("57 models"), "{line}");
++    assert!(line.contains("58 models"), "{line}");
+     assert!(line.contains(", 2 failed"), "{line}");
+     assert!(line.contains("muzzle.suppressor"), "{line}");
+     assert!(line.contains("barrel.long"), "{line}");
+     assert!(line.contains("NOT_FOUND"), "{line}");
+     assert!(
+-        logs.iter().any(|line| line.contains("catalogue 59 items")),
++        logs.iter().any(|line| line.contains("catalogue 60 items")),
+         "the mod still starts"
+     );
+ }
+@@ -955,13 +955,13 @@ fn a_missing_or_refused_model_is_counted_and_the_rest_load() {
+ fn catalogue_loads() {
+     let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+     harness.load();
+-    assert_eq!(harness.eval("return tostring(BoltOn.count())"), "59");
++    assert_eq!(harness.eval("return tostring(BoltOn.count())"), "60");
+     assert_eq!(harness.eval("return tostring(BoltOn.self_check())"), "nil");
+     assert!(harness
+         .logs
+         .borrow()
+         .iter()
+-        .any(|line| line.contains("catalogue 59 items in 9 slots")));
++        .any(|line| line.contains("catalogue 60 items in 9 slots")));
+ }
+ 
+ #[test]
+@@ -1052,21 +1052,23 @@ return table.concat({
+     );
+     assert_eq!(
+         out,
+-        "false:muzzle.suppressor does not fit the Hillinger Boomer (launcher): no muzzle slot\
++        "true:nil\
+          |false:magazine.standard does not fit the Scorpio Akulus (revolver): no magazine slot\
+-         |false:muzzle.suppressor does not fit the Girardi Verro (shotgun): refused on this gun\
+-         |true:nil|true:nil|true:nil"
++         |true:nil\
++         |true:nil\
++         |false:optic.reddot does not fit the Hillinger Boomer (launcher): no optic slot\
++         |true:nil"
+     );
+ 
+     let refused = harness.eval(
+         r#"
+-local stats, why = BoltOn.plan("hauners-h-at", { muzzle = "muzzle.oilcan" })
++local stats, why = BoltOn.plan("hauners-h-at", { optic = "optic.reddot" })
+ return tostring(stats) .. "|" .. tostring(why)
+ "#,
+     );
+     assert_eq!(
+         refused,
+-        "nil|INVALID_ARGUMENT: muzzle.oilcan does not fit the Hauners H-AT (launcher): no muzzle slot"
++        "nil|INVALID_ARGUMENT: optic.reddot does not fit the Hauners H-AT (launcher): no optic slot"
+     );
+ 
+     let same = harness.eval(
+@@ -1120,7 +1122,7 @@ fn the_mod_and_the_editor_agree_on_every_gun() {
+         .split(',')
+         .map(str::to_owned)
+         .collect();
+-    assert_eq!(guns.len(), 63, "the mod lists {} guns", guns.len());
++    assert_eq!(guns.len(), 59, "the mod lists {} guns", guns.len());
+     for gun in &guns {
+         assert!(fits.contains_key(gun), "the fixture has no row for {gun}");
+     }
+@@ -1293,13 +1295,13 @@ fn a_config_gun_is_planned_against_that_gun() {
+ 
+     let refused = Harness::new(Rc::new(RefCell::new(HashMap::new())));
+     refused.set_config(
+-        "{ family = \"shotgun\", gun = \"girardi-verro\", items = { muzzle = \"muzzle.suppressor\" } }",
++        "{ family = \"pistol\", gun = \"scorpio-akulus\", items = { magazine = \"magazine.standard\" } }",
+     );
+     refused.load();
+     let logs = refused.logs.borrow();
+     assert!(
+         logs.iter().any(|line| line.contains(
+-            "config loadout: INVALID_ARGUMENT: muzzle.suppressor does not fit the Girardi Verro (shotgun): refused on this gun"
++            "config loadout: INVALID_ARGUMENT: magazine.standard does not fit the Scorpio Akulus (revolver): no magazine slot"
+         )),
+         "{logs:?}"
+     );
+@@ -1951,7 +1953,7 @@ fn a_missing_prompt_permission_registers_nothing() {
+                 .logs
+                 .borrow()
+                 .iter()
+-                .any(|line| line.contains("catalogue 59 items")),
++                .any(|line| line.contains("catalogue 60 items")),
+             "{gate:?}: the mod still starts"
+         );
+     }
+@@ -2135,7 +2137,7 @@ fn every_part_agrees_with_the_editor_and_the_models() {
+         .collect();
+     assert_eq!(
+         editor_items.len(),
+-        59,
++        60,
+         "the editor catalogue lists {} items",
+         editor_items.len()
+     );
+@@ -2176,7 +2178,7 @@ return table.concat(lines, "\n")
+     }
+     assert_eq!(
+         mod_slots.len(),
+-        59,
++        60,
+         "the mod lists {} items",
+         mod_slots.len()
+     );
+diff --git a/tools/bolt-on-gui/test-models.js b/tools/bolt-on-gui/test-models.js
+index 678ba16..35fb464 100644
+--- a/tools/bolt-on-gui/test-models.js
++++ b/tools/bolt-on-gui/test-models.js
+@@ -3,7 +3,7 @@
+  *   node test-models.js
+  *
+  * `models.js` takes the texture coordinates out of each part, writes its
+- * positions in 16 bits and sets the scale on the node. This checks, for all 59
++ * positions in 16 bits and sets the scale on the node. This checks, for all 60
+  * parts and the three rifles, that the small file holds the same number of
+  * triangles, the same normals and colours, and a box in the same place to
+  * within a hundredth of a millimetre. It also opens the built page and checks
+@@ -97,7 +97,7 @@ check(
+   smallBytes < rawBytes,
+   rawBytes + " bytes -> " + smallBytes + " bytes (" + Math.round((smallBytes / rawBytes) * 100) + "%)",
+ );
+-check("every model is still there", files.length === 62, files.length + " files");
++check("every model is still there", files.length === 63, files.length + " files");
+ 
+ // ---- The page carries the small models, not the files on disk.
+ if (fs.existsSync(page)) {

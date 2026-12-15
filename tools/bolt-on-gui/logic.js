@@ -75,9 +75,6 @@
         if (group.deny.indexOf(item.id) !== -1 || gun.deny.indexOf(item.id) !== -1) {
           return item.id + " does not fit the " + gun.name + " (" + gun.class + "): refused on this gun";
         }
-        if (group.family !== null && !familyFits(item, group.family)) {
-          return item.id + " does not fit a " + group.family;
-        }
         return null;
       }
       if (familyFits(item, target)) {

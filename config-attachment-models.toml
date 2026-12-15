@@ -11,6 +11,7 @@
 "muzzle.compensator" = "w_at_pi_muzzle_01"
 "muzzle.brake" = "w_at_ar_muzzle_01"
 "muzzle.flashhider" = "w_at_ar_muzzle_02"
+"muzzle.choke" = "w_at_sg_choke_01"
 
 "barrel.long" = ""
 "barrel.short" = ""

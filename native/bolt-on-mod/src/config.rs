@@ -208,12 +208,21 @@ pub fn load_keybinds(path: Option<&Path>) -> KeyBinds {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct GunEntry {
+    pub name: String,
+    pub class: String,
+    pub slots: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct LoadoutConfig {
     pub family: String,
     pub gun: Option<String>,
     pub rounds: Option<f64>,
     /// Slot name -> item id, in the order read from the file.
     pub items: BTreeMap<String, String>,
+    /// Every gun name in the `[guns]` table, in file order, with its slots.
+    pub guns: Vec<GunEntry>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -277,6 +286,44 @@ fn parse_quoted(value: &str) -> Result<String, String> {
     Ok(trimmed[1..trimmed.len() - 1].to_string())
 }
 
+fn parse_key(value: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.starts_with('"') {
+        parse_quoted(trimmed)
+    } else if trimmed.is_empty() {
+        Err("expected a key".to_string())
+    } else {
+        Ok(trimmed.to_string())
+    }
+}
+
+fn parse_string_array(value: &str) -> Result<Vec<String>, String> {
+    let trimmed = value.trim();
+    if trimmed.len() < 2 || !trimmed.starts_with('[') || !trimmed.ends_with(']') {
+        return Err(format!("expected a list of quoted strings, got `{trimmed}`"));
+    }
+    let mut out = Vec::new();
+    let mut rest = trimmed[1..trimmed.len() - 1].trim();
+    while !rest.is_empty() {
+        if !rest.starts_with('"') {
+            return Err(format!("expected a quoted string in list, got `{rest}`"));
+        }
+        let Some(end) = rest[1..].find('"').map(|at| at + 1) else {
+            return Err(format!("unterminated string in list `{trimmed}`"));
+        };
+        out.push(rest[1..end].to_string());
+        rest = rest[end + 1..].trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let Some(after) = rest.strip_prefix(',') else {
+            return Err(format!("expected a comma in list `{trimmed}`"));
+        };
+        rest = after.trim_start();
+    }
+    Ok(out)
+}
+
 /// Parse the small part of TOML that `config.toml` uses. Other tables such as
 /// `[finishes]` are ignored, like the Lua mod ignores them.
 pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
@@ -284,6 +331,8 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     enum Section {
         Top,
         Items,
+        GunSlots,
+        Guns,
         Other,
     }
     let mut section = Section::Top;
@@ -291,6 +340,9 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     let mut gun: Option<String> = None;
     let mut rounds: Option<f64> = None;
     let mut items = BTreeMap::new();
+    let mut class_slots: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut raw_guns: Vec<(String, String)> = Vec::new();
+    let mut seen_guns = std::collections::BTreeSet::new();
 
     for (line_no, raw) in text.lines().enumerate() {
         let line = strip_comment(raw).trim();
@@ -299,10 +351,11 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         }
         if line.starts_with('[') && line.ends_with(']') {
             let name = line[1..line.len() - 1].trim();
-            section = if name == "items" {
-                Section::Items
-            } else {
-                Section::Other
+            section = match name {
+                "items" => Section::Items,
+                "gun_slots" => Section::GunSlots,
+                "guns" => Section::Guns,
+                _ => Section::Other,
             };
             continue;
         }
@@ -332,6 +385,29 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                 }
                 items.insert(key.to_string(), parse_quoted(value)?);
             }
+            Section::GunSlots => {
+                let class = parse_key(key)?;
+                if class_slots.contains_key(&class) {
+                    return Err(format!("config: duplicate gun class `{class}`"));
+                }
+                let slots = parse_string_array(value)
+                    .map_err(|why| format!("config line {}: {why}", line_no + 1))?;
+                for slot in &slots {
+                    if slot_index(slot).is_none() {
+                        return Err(format!(
+                            "config: unknown slot `{slot}` in class `{class}`"
+                        ));
+                    }
+                }
+                class_slots.insert(class, slots);
+            }
+            Section::Guns => {
+                let name = parse_key(key)?;
+                if !seen_guns.insert(name.clone()) {
+                    return Err(format!("config: duplicate gun name `{name}`"));
+                }
+                raw_guns.push((name, parse_quoted(value)?));
+            }
             Section::Other => {}
         }
     }
@@ -339,6 +415,19 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     let family = family.ok_or_else(|| "config: missing family".to_string())?;
     if !known_family(&family) {
         return Err(format!("config: unknown family `{family}`"));
+    }
+    let mut guns = Vec::new();
+    for (name, class) in raw_guns {
+        let Some(slots) = class_slots.get(&class) else {
+            return Err(format!(
+                "config: gun `{name}` uses class `{class}`, which has no [gun_slots] entry"
+            ));
+        };
+        guns.push(GunEntry {
+            name,
+            class,
+            slots: slots.clone(),
+        });
     }
     for (slot, id) in &items {
         let Some(item) = item_by_id(id) else {
@@ -361,7 +450,26 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         gun,
         rounds,
         items,
+        guns,
     })
+}
+
+/// Match the config's gun names against the names the game exposes, ignoring
+/// ASCII case. Returns the matched count and the names that never matched.
+pub fn match_gun_names<'a>(guns: &'a [GunEntry], game_names: &[String]) -> (usize, Vec<&'a str>) {
+    let mut matched = 0;
+    let mut unmatched = Vec::new();
+    for gun in guns {
+        if game_names
+            .iter()
+            .any(|name| name.trim().eq_ignore_ascii_case(gun.name.trim()))
+        {
+            matched += 1;
+        } else {
+            unmatched.push(gun.name.as_str());
+        }
+    }
+    (matched, unmatched)
 }
 
 impl LoadoutConfig {

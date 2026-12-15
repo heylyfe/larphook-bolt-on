@@ -27,6 +27,7 @@ pub const ITEMS: &[Item] = &[
     Item { id: "muzzle.compensator", slot: "muzzle", price: 250, effect: &[("ads", 2.0), ("move", -1.0), ("noise", 8.0), ("recoil", -18.0), ("spread", 6.0)] },
     Item { id: "muzzle.brake", slot: "muzzle", price: 400, effect: &[("move", -2.0), ("noise", 25.0), ("recoil", -24.0), ("spread", 5.0)] },
     Item { id: "muzzle.flashhider", slot: "muzzle", price: 30, effect: &[("noise", 5.0), ("recoil", -4.0), ("spread", -6.0)] },
+    Item { id: "muzzle.choke", slot: "muzzle", price: 300, effect: &[("ads", 5.0), ("move", -1.0), ("range", 8.0), ("spread", -10.0)] },
     Item { id: "barrel.none", slot: "barrel", price: 0, effect: &[] },
     Item { id: "barrel.long", slot: "barrel", price: 900, effect: &[("ads", 10.0), ("damage", 6.0), ("move", -4.0), ("noise", 8.0), ("range", 18.0)] },
     Item { id: "barrel.short", slot: "barrel", price: 350, effect: &[("ads", -12.0), ("move", 5.0), ("noise", 5.0), ("range", -14.0), ("spread", 8.0)] },

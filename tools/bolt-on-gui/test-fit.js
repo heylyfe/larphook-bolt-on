@@ -12,8 +12,10 @@
  *
  * It also checks the registry itself, that the generated copies in main.lua
  * and index.html are fresh, that a family-only call still answers exactly as
- * before, and the named cases: no suppressor or other muzzle part on any
- * launcher, no magazine on any revolver, and a normal rifle build unchanged.
+ * before, that config.toml lists the same 59 guns and slot rules, and the
+ * named cases: no optic, barrel, magazine or stock on a launcher, no magazine
+ * on any revolver, charm and paint only on the stun gun, a choke and suppressor
+ * on shotguns, and a normal rifle build unchanged.
  */
 
 "use strict";
@@ -77,13 +79,13 @@ const LOADOUT_CASES = [
 
 const problems = guns.problems(registry, catalogue);
 check("guns.json has no problem", problems.length === 0, problems.join("; "));
-check("63 guns, every name on the list", registry.guns.length === 63, registry.guns.length);
+check("59 guns, every name on the list", registry.guns.length === 59, registry.guns.length);
 const perClass = {};
 for (const gun of registry.guns) {
   perClass[gun.class] = (perClass[gun.class] || 0) + 1;
 }
 check(
-  "the ten classes and their counts",
+  "the nine classes and their counts",
   JSON.stringify(perClass) ===
     JSON.stringify({
       pistol: 10,
@@ -94,7 +96,6 @@ check(
       sniper: 5,
       "machine-gun": 2,
       launcher: 4,
-      thrown: 4,
       stun: 1,
     }),
   JSON.stringify(perClass)
@@ -107,7 +108,7 @@ check(
 );
 const unmeasured = registry.guns.filter((gun) => !gun.sound).map((gun) => gun.id);
 check(
-  "the nine guns with no recording have null sound numbers",
+  "the five guns with no recording have null sound numbers",
   unmeasured.join() ===
     [
       "arras-flasher",
@@ -115,10 +116,6 @@ check(
       "generic-assault-rifle",
       "generic-shotgun",
       "arras-bullhead",
-      "flash",
-      "frag",
-      "molotov",
-      "sticky-bomb",
     ].join(),
   unmeasured.join(" ")
 );
@@ -176,52 +173,46 @@ check("a family refusal keeps its old words", wordsDiffer === 0, wordsDiffer);
 // ---- Per gun
 
 const classOf = (gun) => registry.classes[gun.class];
-let widened = [];
-for (const gun of registry.guns) {
-  const family = classOf(gun).family;
-  for (const item of catalogue.items) {
-    if (mod.fits(item.id, gun.id) && family !== null && !mod.fits(item.id, family)) {
-      widened.push(`${gun.id}/${item.id}`);
-    }
-  }
-}
-check("no gun takes a part its family refuses", widened.length === 0, widened.slice(0, 5).join(" "));
-
+const allSlots = catalogue.slots;
+const launcherSlots = ["muzzle", "underbarrel", "ammo", "charm", "paint"];
+const stunSlots = ["charm", "paint"];
 const launchers = registry.guns.filter((gun) => gun.class === "launcher");
-const muzzles = catalogue.items.filter((item) => item.slot === "muzzle");
+const stunGuns = registry.guns.filter((gun) => gun.class === "stun");
+const revolvers = registry.guns.filter((gun) => gun.class === "revolver");
+const ordinary = registry.guns.filter(
+  (gun) => !["launcher", "stun", "revolver"].includes(gun.class)
+);
+check("four launchers", launchers.length === 4, launchers.length);
 check(
-  "no launcher takes a suppressor or any other muzzle part",
-  launchers.length === 4 &&
-    launchers.every((gun) =>
-      muzzles.every(
-        (item) =>
-          !mod.fits(item.id, gun.id) &&
-          mod.refusal(item.id, gun.id) === `${item.id} does not fit the ${gun.name} (launcher): no muzzle slot`
-      )
-    ),
+  "a launcher takes no optic, barrel, magazine or stock part",
+  launchers.every((gun) =>
+    catalogue.items.every((item) =>
+      launcherSlots.includes(item.slot)
+        ? mod.fits(item.id, gun.id)
+        : mod.refusal(item.id, gun.id) ===
+          `${item.id} does not fit the ${gun.name} (launcher): no ${item.slot} slot`
+    )
+  ),
   launchers.map((gun) => gun.id).join(" ")
 );
 check(
-  "a launcher takes no barrel, rail, magazine, stock or ammo part",
+  "a launcher still takes muzzle, underbarrel, ammo, charm and paint",
   launchers.every((gun) =>
-    catalogue.items
-      .filter((item) => ["barrel", "underbarrel", "magazine", "stock", "ammo"].includes(item.slot))
-      .every((item) => !mod.fits(item.id, gun.id))
+    ["muzzle.suppressor", "muzzle.choke", "underbarrel.bipod", "ammo.ap", "charm.dogtag", "paint.olive"].every(
+      (id) => mod.fits(id, gun.id)
+    )
   )
 );
-check(
-  "a launcher still takes a sight, a charm and paint",
-  launchers.every((gun) => mod.fits("optic.reddot", gun.id) && mod.fits("charm.dogtag", gun.id) && mod.fits("paint.olive", gun.id))
-);
-const revolvers = registry.guns.filter((gun) => gun.class === "revolver");
-const magazines = catalogue.items.filter((item) => item.slot === "magazine");
 check(
   "no revolver takes a magazine part, not even the standard one",
   revolvers.length === 5 &&
     revolvers.every((gun) =>
-      magazines.every(
-        (item) =>
-          mod.refusal(item.id, gun.id) === `${item.id} does not fit the ${gun.name} (revolver): no magazine slot`
+      catalogue.items.every((item) =>
+        item.slot === "magazine"
+          ? !mod.fits(item.id, gun.id) &&
+            mod.refusal(item.id, gun.id) ===
+              `${item.id} does not fit the ${gun.name} (revolver): no magazine slot`
+          : mod.fits(item.id, gun.id)
       )
     )
 );
@@ -230,20 +221,65 @@ check(
   mod.fits("magazine.extended", "klose-k17") && mod.fits("magazine.extended", "pistol")
 );
 check(
-  "a shotgun refuses a suppressor by its own rule, where the family call allows it",
-  mod.refusal("muzzle.suppressor", "girardi-verro") ===
-    "muzzle.suppressor does not fit the Girardi Verro (shotgun): refused on this gun" &&
-    mod.fits("muzzle.suppressor", "shotgun")
+  "shotguns take a suppressor and the new choke",
+  catalogue.items.some((item) => item.id === "muzzle.choke") &&
+    registry.guns
+      .filter((gun) => gun.class === "shotgun")
+      .every((gun) => mod.fits("muzzle.suppressor", gun.id) && mod.fits("muzzle.choke", gun.id))
 );
 check(
-  "the stun gun takes cosmetics only",
-  catalogue.items.every((item) => mod.fits(item.id, "coil-shocker") === (item.slot === "charm" || item.slot === "paint"))
+  "the stun gun takes charm and paint only",
+  stunGuns.length === 1 &&
+    catalogue.items.every((item) =>
+      stunSlots.includes(item.slot)
+        ? mod.fits(item.id, "coil-shocker")
+        : mod.refusal(item.id, "coil-shocker") ===
+          `${item.id} does not fit the Coil Shocker (stun): no ${item.slot} slot`
+    )
 );
 check(
-  "a thrown item takes nothing",
-  registry.guns
-    .filter((gun) => gun.class === "thrown")
-    .every((gun) => catalogue.items.every((item) => !mod.fits(item.id, gun.id)))
+  "every other gun takes every part in every slot",
+  ordinary.length === 49 &&
+    ordinary.every((gun) =>
+      allSlots.length === 9 &&
+        catalogue.items.every((item) => mod.fits(item.id, gun.id))
+    ),
+  ordinary.filter((gun) => !catalogue.items.every((item) => mod.fits(item.id, gun.id))).map((gun) => gun.id).join(" ")
+);
+check(
+  "every gun uses the same slot table as config.toml",
+  (() => {
+    const text = fs.readFileSync(path.join(root, "config.toml"), "utf8").replace(/\r\n/g, "\n");
+    const section = (name) => {
+      const start = text.indexOf("[" + name + "]\n");
+      if (start === -1) return "";
+      const rest = text.slice(start + name.length + 3);
+      const next = rest.search(/^\[/m);
+      return next === -1 ? rest : rest.slice(0, next);
+    };
+    const configGuns = [];
+    for (const line of section("guns").split("\n")) {
+      const match = line.match(/^"([^"]+)"\s*=\s*"([^"]+)"/);
+      if (match) configGuns.push([match[1], match[2]]);
+    }
+    const configSlots = {};
+    for (const line of section("gun_slots").split("\n")) {
+      const match = line.match(/^([a-z-]+)\s*=\s*(\[[^\]]*\])/);
+      if (match) configSlots[match[1]] = JSON.parse(match[2]);
+    }
+    const names = configGuns.map((pair) => pair[0]);
+    const byName = new Map(registry.guns.map((gun) => [gun.name, gun]));
+    return (
+      configGuns.length === 59 &&
+      new Set(names).size === 59 &&
+      names.every((name) => byName.has(name)) &&
+      configGuns.every(
+        ([name, cls]) =>
+          byName.get(name).class === cls &&
+          JSON.stringify(configSlots[cls]) === JSON.stringify(classOf(byName.get(name)).slots)
+      )
+    );
+  })()
 );
 check("an unknown part is refused for a gun too", mod.refusal("muzzle.nope", "duke-556") === "no item muzzle.nope");
 

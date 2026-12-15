@@ -90,6 +90,12 @@ pub trait Host {
     fn weapon_family(&mut self) -> Option<String> {
         None
     }
+    /// Gun display names the game exposes for matching the config's `[guns]`
+    /// list. `None` means the game has no verified name source; the runtime
+    /// then logs every config gun as unmatched and keeps running.
+    fn gun_names(&mut self) -> Option<Vec<String>> {
+        None
+    }
     /// Pose of the gun's `attach:<slot>` bone in world space.
     fn gun_pose(&mut self, _slot: &str) -> Result<GunPose, AttachError> {
         Err(AttachError::Missing("GetCurWpnEnt"))
