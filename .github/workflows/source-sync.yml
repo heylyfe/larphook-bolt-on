@@ -1,0 +1,33 @@
+name: Put the gun-list changes into the source
+
+on:
+  push:
+    paths:
+      - .github/workflows/source-sync.yml
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply patches, clean up, push
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply tools/ci/gun-list-tests.patch
+          git apply tools/ci/gun-list-guns.patch
+          git apply tools/ci/gun-list-main.patch
+          git apply tools/ci/gun-list-sounds.patch
+          sed -i '/- name: Apply the gun-list test changes/,+5d' .github/workflows/ci.yml
+          rm -f tools/ci/gun-list-*.patch
+          rm -f .github/workflows/source-sync.yml
+          git add -A
+          git commit -m "Put the gun-list source changes on main"
+          git push origin HEAD:main
