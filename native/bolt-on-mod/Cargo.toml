@@ -1,0 +1,18 @@
+[package]
+name = "bolt-on-mod"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Bolt-On native mod DLL for the mod-friendly LarpCity launcher"
+
+[lib]
+name = "bolt_on_mod"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+panic = "unwind"
+opt-level = "s"
+lto = true
+
+[workspace]
