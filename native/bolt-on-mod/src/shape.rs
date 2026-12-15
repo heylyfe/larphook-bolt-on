@@ -254,11 +254,233 @@ pub fn place_parts(
     (placements, fallbacks)
 }
 
-/// Fit one game model to the gun box. The model face toward the gun touches
-/// the slot bone at local zero; the cross axes stay centred. The uniform scale
-/// uses the part model's own bounds and the gun box (no code-shape size is
-/// used on the game-model path). Rotation is left as identity in the bone
-/// frame: the runtime applies the slot bone basis, not the world basis.
+/// Columns of the rotation matrix for a unit quaternion `[x, y, z, w]`.
+/// Column 0 is the image of the part x axis, column 1 of y, column 2 of z.
+pub fn rotation_axes(rotation: [f32; 4]) -> [[f32; 3]; 3] {
+    let [mut x, mut y, mut z, mut w] = rotation;
+    let length = (x * x + y * y + z * z + w * w).sqrt();
+    if !length.is_finite() || length < 1e-8 {
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    }
+    x /= length;
+    y /= length;
+    z /= length;
+    w /= length;
+    [
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y + z * w),
+            2.0 * (x * z - y * w),
+        ],
+        [
+            2.0 * (x * y - z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + x * w),
+        ],
+        [
+            2.0 * (x * z + y * w),
+            2.0 * (y * z - x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
+    ]
+}
+
+/// Rotate one vector by a unit quaternion `[x, y, z, w]`.
+pub fn rotate_vector(rotation: [f32; 4], vector: [f32; 3]) -> [f32; 3] {
+    let axes = rotation_axes(rotation);
+    [
+        axes[0][0] * vector[0] + axes[1][0] * vector[1] + axes[2][0] * vector[2],
+        axes[0][1] * vector[0] + axes[1][1] * vector[1] + axes[2][1] * vector[2],
+        axes[0][2] * vector[0] + axes[1][2] * vector[1] + axes[2][2] * vector[2],
+    ]
+}
+
+fn matrix_determinant(rows: [[f32; 3]; 3]) -> f32 {
+    rows[0][0] * (rows[1][1] * rows[2][2] - rows[1][2] * rows[2][1])
+        - rows[0][1] * (rows[1][0] * rows[2][2] - rows[1][2] * rows[2][0])
+        + rows[0][2] * (rows[1][0] * rows[2][1] - rows[1][1] * rows[2][0])
+}
+
+fn quaternion_from_matrix(rows: [[f32; 3]; 3]) -> [f32; 4] {
+    let trace = rows[0][0] + rows[1][1] + rows[2][2];
+    let (mut x, mut y, mut z, mut w);
+    if trace > 0.0 {
+        let s = (trace + 1.0).sqrt() * 2.0;
+        w = 0.25 * s;
+        x = (rows[2][1] - rows[1][2]) / s;
+        y = (rows[0][2] - rows[2][0]) / s;
+        z = (rows[1][0] - rows[0][1]) / s;
+    } else if rows[0][0] > rows[1][1] && rows[0][0] > rows[2][2] {
+        let s = (1.0 + rows[0][0] - rows[1][1] - rows[2][2]).sqrt() * 2.0;
+        w = (rows[2][1] - rows[1][2]) / s;
+        x = 0.25 * s;
+        y = (rows[0][1] + rows[1][0]) / s;
+        z = (rows[0][2] + rows[2][0]) / s;
+    } else if rows[1][1] > rows[2][2] {
+        let s = (1.0 + rows[1][1] - rows[0][0] - rows[2][2]).sqrt() * 2.0;
+        w = (rows[0][2] - rows[2][0]) / s;
+        x = (rows[0][1] + rows[1][0]) / s;
+        y = 0.25 * s;
+        z = (rows[1][2] + rows[2][1]) / s;
+    } else {
+        let s = (1.0 + rows[2][2] - rows[0][0] - rows[1][1]).sqrt() * 2.0;
+        w = (rows[1][0] - rows[0][1]) / s;
+        x = (rows[0][2] + rows[2][0]) / s;
+        y = (rows[1][2] + rows[2][1]) / s;
+        z = 0.25 * s;
+    }
+    let length = (x * x + y * y + z * z + w * w).sqrt();
+    if length.is_finite() && length > 1e-8 {
+        x /= length;
+        y /= length;
+        z /= length;
+        w /= length;
+    } else {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    [x, y, z, w]
+}
+
+/// One rotation rule per slot from the model's own box. It maps the longest
+/// axis forward (+X), the next up (+Y), and the shortest to width (+Z), while
+/// keeping vertical magazine and underbarrel parts on the down axis and
+/// hanging charms from their top edge. The result is always a proper rotation.
+pub fn slot_rotation(slot: &str, part: &GunBounds) -> [f32; 4] {
+    let spans = [
+        (part.max[0] - part.min[0]).abs().max(1e-6),
+        (part.max[1] - part.min[1]).abs().max(1e-6),
+        (part.max[2] - part.min[2]).abs().max(1e-6),
+    ];
+    let mut order = [0usize, 1, 2];
+    order.sort_by(|&a, &b| {
+        spans[b]
+            .partial_cmp(&spans[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
+    });
+    let (src_x, src_y, src_z) = match slot {
+        "charm" => (order[2], order[0], order[1]),
+        "underbarrel" | "magazine" if spans[1] >= spans[0].max(spans[2]) => {
+            let (horizontal, depth) = if spans[0] >= spans[2] { (0, 2) } else { (2, 0) };
+            (horizontal, 1, depth)
+        }
+        _ => (order[0], order[1], order[2]),
+    };
+    let mut rows = [[0.0f32; 3]; 3];
+    rows[0][src_x] = 1.0;
+    rows[1][src_y] = 1.0;
+    rows[2][src_z] = 1.0;
+    if matrix_determinant(rows) < 0.0 {
+        rows[2][src_z] = -1.0;
+    }
+    quaternion_from_matrix(rows)
+}
+
+/// Bounds of a part after rotating it into the slot frame.
+pub fn rotated_bounds(part: &GunBounds, rotation: [f32; 4]) -> GunBounds {
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for &x in &[part.min[0], part.max[0]] {
+        for &y in &[part.min[1], part.max[1]] {
+            for &z in &[part.min[2], part.max[2]] {
+                let point = rotate_vector(rotation, [x, y, z]);
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(point[axis]);
+                    max[axis] = max[axis].max(point[axis]);
+                }
+            }
+        }
+    }
+    GunBounds { min, max }
+}
+
+/// Target part size per slot from the gun's own box (length, height, width).
+pub fn slot_target_size(slot: &str, gun_size: [f32; 3]) -> [f32; 3] {
+    let length = gun_size[0].abs().max(0.001);
+    let height = gun_size[1].abs().max(0.001);
+    let width = gun_size[2].abs().max(0.001);
+    match slot {
+        "muzzle" => [0.30 * length, 0.26 * height, 0.85 * width],
+        "barrel" => [0.34 * length, 0.20 * height, 0.75 * width],
+        "stock" => [0.34 * length, 0.36 * height, 0.85 * width],
+        "optic" => [0.28 * length, 0.24 * height, 0.85 * width],
+        "underbarrel" => [0.20 * length, 0.28 * height, 0.85 * width],
+        "magazine" => [0.18 * length, 0.36 * height, 0.85 * width],
+        "ammo" => [0.14 * length, 0.16 * height, 0.60 * width],
+        "charm" => [0.08 * length, 0.18 * height, 0.50 * width],
+        _ => [0.22 * length, 0.22 * height, 0.22 * width],
+    }
+}
+
+/// Fit one part model to the gun box using the slot's geometry rule. The
+/// model face toward the gun touches the slot bone at local zero; the cross
+/// axes stay centred. Returns an error when the bounds cannot give a sensible
+/// finite scale, so the caller can log it and keep the code shape.
+pub fn fit_part_model_checked(
+    placement: &mut PartPlacement,
+    gun: &GunBounds,
+    part: &GunBounds,
+    model_name: String,
+    model_key: u64,
+) -> Result<(), String> {
+    if !gun.is_sane() || !part.is_sane() {
+        return Err("model bounds are not finite or have zero size".to_string());
+    }
+    let gun_size = [
+        gun.length().abs().max(0.001),
+        gun.height().abs().max(0.001),
+        gun.width().abs().max(0.001),
+    ];
+    let rotation = slot_rotation(&placement.slot, part);
+    let rotated = rotated_bounds(part, rotation);
+    let rotated_size = [
+        (rotated.max[0] - rotated.min[0]).abs().max(0.001),
+        (rotated.max[1] - rotated.min[1]).abs().max(0.001),
+        (rotated.max[2] - rotated.min[2]).abs().max(0.001),
+    ];
+    let target = slot_target_size(&placement.slot, gun_size);
+    let uniform = (0..3)
+        .map(|axis| target[axis] / rotated_size[axis])
+        .fold(f32::INFINITY, f32::min);
+    if !uniform.is_finite() || uniform < 1e-4 || uniform > 10_000.0 {
+        return Err(format!(
+            "part bounds {:.3} x {:.3} x {:.3} cannot be scaled sensibly to the gun box",
+            rotated_size[0], rotated_size[1], rotated_size[2]
+        ));
+    }
+    let scale = [uniform, uniform, uniform];
+    let center = [
+        (rotated.min[0] + rotated.max[0]) / 2.0 * scale[0],
+        (rotated.min[1] + rotated.max[1]) / 2.0 * scale[1],
+        (rotated.min[2] + rotated.max[2]) / 2.0 * scale[2],
+    ];
+    let mut origin = [-center[0], -center[1], -center[2]];
+    match placement.slot.as_str() {
+        "muzzle" | "barrel" => origin[0] = -rotated.min[0] * scale[0],
+        "stock" => origin[0] = -rotated.max[0] * scale[0],
+        "optic" | "paint" => origin[1] = -rotated.min[1] * scale[1],
+        "underbarrel" | "magazine" | "ammo" | "charm" => {
+            origin[1] = -rotated.max[1] * scale[1]
+        }
+        _ => {}
+    }
+    placement.size = [
+        rotated_size[0] * scale[0],
+        rotated_size[1] * scale[1],
+        rotated_size[2] * scale[2],
+    ];
+    placement.scale = scale;
+    placement.local_origin = origin;
+    placement.rotation = rotation;
+    placement.model_name = Some(model_name);
+    placement.model_key = Some(model_key);
+    placement.fell_back = false;
+    Ok(())
+}
+
+/// Fit one game model to the gun box. Keeps the old infallible call shape for
+/// callers that do not need an explicit error; invalid bounds leave the code
+/// shape in place.
 pub fn fit_part_model(
     placement: &mut PartPlacement,
     gun: &GunBounds,
@@ -266,57 +488,19 @@ pub fn fit_part_model(
     model_name: String,
     model_key: u64,
 ) {
-    let gun_size = [
-        gun.length().abs().max(0.001),
-        gun.height().abs().max(0.001),
-        gun.width().abs().max(0.001),
-    ];
-    let part_size = [
-        part.length().abs().max(0.001),
-        part.height().abs().max(0.001),
-        part.width().abs().max(0.001),
-    ];
-    let gun_volume = gun_size[0] * gun_size[1] * gun_size[2];
-    let part_volume = part_size[0] * part_size[1] * part_size[2];
-    let fit = (gun_volume / part_volume).cbrt() * 0.45;
-    let max_fit = (0..3)
-        .map(|axis| gun_size[axis] / part_size[axis])
-        .fold(f32::INFINITY, f32::min)
-        * 0.90;
-    let uniform = fit.min(max_fit).clamp(0.001, 1000.0);
-    let scale = [uniform, uniform, uniform];
-    let part_center = part.center();
-    let mut origin = [
-        -part_center[0] * scale[0],
-        -part_center[1] * scale[1],
-        -part_center[2] * scale[2],
-    ];
-    match placement.slot.as_str() {
-        "muzzle" | "barrel" => origin[0] = -part.min[0] * scale[0],
-        "stock" => origin[0] = -part.max[0] * scale[0],
-        "optic" | "paint" => origin[1] = -part.min[1] * scale[1],
-        "underbarrel" | "magazine" | "ammo" | "charm" => {
-            origin[1] = -part.max[1] * scale[1]
-        }
-        _ => {}
-    }
-    placement.size = [
-        part_size[0] * scale[0],
-        part_size[1] * scale[1],
-        part_size[2] * scale[2],
-    ];
-    placement.scale = scale;
-    placement.local_origin = origin;
-    placement.rotation = [0.0, 0.0, 0.0, 1.0];
-    placement.model_name = Some(model_name);
-    placement.model_key = Some(model_key);
-    placement.fell_back = false;
+    let _ = fit_part_model_checked(placement, gun, part, model_name, model_key);
 }
 
 /// The mounting-face point of a game model relative to its slot bone.
-/// It must be zero on the placement axis so the model touches the gun.
+/// It must be zero on the placement axis so the model touches the gun, and
+/// zero on the cross axes so the part stays centred.
 pub fn model_contact_local(placement: &PartPlacement, part: &GunBounds) -> [f32; 3] {
-    let center = part.center();
+    let rotated = rotated_bounds(part, placement.rotation);
+    let center = [
+        (rotated.min[0] + rotated.max[0]) / 2.0,
+        (rotated.min[1] + rotated.max[1]) / 2.0,
+        (rotated.min[2] + rotated.max[2]) / 2.0,
+    ];
     let mut point = [
         placement.local_origin[0] + center[0] * placement.scale[0],
         placement.local_origin[1] + center[1] * placement.scale[1],
@@ -324,14 +508,14 @@ pub fn model_contact_local(placement: &PartPlacement, part: &GunBounds) -> [f32;
     ];
     match placement.slot.as_str() {
         "muzzle" | "barrel" => {
-            point[0] = placement.local_origin[0] + part.min[0] * placement.scale[0]
+            point[0] = placement.local_origin[0] + rotated.min[0] * placement.scale[0]
         }
-        "stock" => point[0] = placement.local_origin[0] + part.max[0] * placement.scale[0],
+        "stock" => point[0] = placement.local_origin[0] + rotated.max[0] * placement.scale[0],
         "optic" | "paint" => {
-            point[1] = placement.local_origin[1] + part.min[1] * placement.scale[1]
+            point[1] = placement.local_origin[1] + rotated.min[1] * placement.scale[1]
         }
         "underbarrel" | "magazine" | "ammo" | "charm" => {
-            point[1] = placement.local_origin[1] + part.max[1] * placement.scale[1]
+            point[1] = placement.local_origin[1] + rotated.max[1] * placement.scale[1]
         }
         _ => {}
     }

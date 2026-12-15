@@ -4,7 +4,7 @@ Run:
   py -3 tools/bolt-on-models/build_parts.py
 
 Outputs:
-  assets/models/<id>.glb   one model each, written over any earlier file
+  tools/bolt-on-models/preview/<id>.glb  one code-shape preview model each
 
 The models are our own work, built from boxes, tubes and lofted sections in
 plain Python, so neither Blender nor a game asset is needed. The helpers and the
@@ -23,7 +23,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-OUT = os.path.join(ROOT, "assets", "models")
+OUT = os.path.join(ROOT, "tools", "bolt-on-models", "preview")
 
 sys.path.insert(0, HERE)
 import build_guns as G  # noqa: E402  the helpers and the GLB writer

@@ -24,8 +24,11 @@ and log. It reads
 `bolt-on-keys.ini` (F1/F2/F3 defaults plus optional `stand_in_model`), checks
 game function bytes and relocates short/near branches before placing each
 detour with other threads frozen, plays the mod's WAVs through Windows audio,
-and fits small code shapes to the real gun box read from the last
-`LookupModelByKey` result. It spawns one `CObject` per fitted part with the
+and loads the high-detail Sketchfab GLBs in `assets/models/<id>.glb` for the 47
+modelled attachment parts, fitting each one flush to the real gun box read from
+the last `LookupModelByKey` result. Code shapes are kept only as a fallback
+when a GLB is missing or fails to load. It spawns one `CObject` per fitted part
+with the
 checked BBC-mods `CObj*` calls and moves it with `SetEntityMatrixFast`; the
 fault switch **Spawn attachment objects** frees the objects. It derives the
 missing `EntityRef16 -> CEntity*` inverse at runtime by disassembling the
@@ -62,7 +65,8 @@ missing.
 | `tools/build-mod.ps1` | PowerShell build of `dist\BoltOn.dll` and `dist\bolt-on-keys.ini` |
 | `tools/install-mod.ps1` | PowerShell install into `Larp\bin\mods\BoltOn.dll` and `Larp\mods\BoltOn\` |
 | `tools/test-mod.ps1` | PowerShell-only plugin tests, real DLL export check and fake-folder install check |
-| `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
+| `assets/models/` | One `.glb` per item and `index.json`, read at start and logged; the 47 Sketchfab part models are fitted at runtime |
+| `docs/ASSET-CREDITS.md` | Author, licence and Sketchfab source for every third-party part model, with the Bolt-On part id |
 | `assets/models/guns/` | Optional old stand-in rifles and mount table; not shipped by default |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | What works in game today and what the loader and game still do not provide |
@@ -163,11 +167,15 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   boundary, relocated for short/near branches and patched with other threads
   frozen. Each placed hook logs one plain line; a scan failure logs why and
   leaves the game running.
-- **Model fit.** Each fitted part is a small code shape (tube, box, ring,
-  stick or block) sized from the real gun box read from the last
-  `LookupModelByKey` result. On the real host there are no verified
-  `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
-  An optional GLB can still supply nodes. The old GLBs are an override only.
+- **Model fit.** The 47 modelled parts load their high-detail Sketchfab GLBs
+  from `assets/models/<id>.glb` and are fitted flush to the real gun box read
+  from the last `LookupModelByKey` result: centred on the slot anchor, scaled
+  to the gun's barrel/receiver/rail box and rotated per slot so muzzles point
+  forward and optics sit on top. On the real host there are no verified
+  `attach:<slot>` nodes, so the fit uses the box edge and logs it. Code shapes
+  (tube, box, ring, stick or block) are only the fallback for a missing or
+  invalid GLB; the six paint items remain code shapes. An optional old GLB can
+  still supply nodes; the old rifle GLBs are an override only.
 - **Spawned part objects.** One `CObject` is created per fitted part with the
   checked BBC-mods `CObj*` calls, using the gun's own model key or the one
   `stand_in_model` key. It follows the gun with `SetEntityMatrixFast`, and is
@@ -317,7 +325,12 @@ The legacy Lua package still carries its twelve shot files and `index.json`;
    `assets/models/icons/index.json`. The bytes are the same on every run, so a
    rebuild with no model change leaves the sheet alone.
 
-The models are primitives on proxy guns. This repository has no real gun
+The shipped `assets/models/<id>.glb` files are optimised Sketchfab models for
+the 47 modelled attachment parts (see `docs/ASSET-CREDITS.md`; the
+`underbarrel.angled` model is CC-BY-SA). The legacy Blender code-shape builders
+write preview GLBs to `tools/bolt-on-models/preview/`, which the browser pages
+and viewer tests use; they no longer overwrite the shipped high-detail parts.
+The code shapes remain the runtime fallback. This repository has no real gun
 meshes, so the fit is geometric only.
 
 ### The package
@@ -359,9 +372,13 @@ to the release.
   needed `CWeaponInfo` offsets and hooks are listed in `docs\BBC-MODS.md` and
   are not verified on stock LarpCity. It still plans and logs loadouts and the
   editor still works.
-- The plugin fits code shapes to the real gun box, but no verified native
-  draw/attach call draws them yet. The old GLBs remain an optional override.
-  `docs/NATIVE-GAPS.md` lists the missing names and functions.
+- The plugin loads and fits the shipped high-detail GLBs for the editor preview
+  and placement poses, but BBC-mods has no verified call to inject an arbitrary
+  GLB mesh for a spawned attachment object. Spawned `CObject`s therefore use
+  the game model key from `config-attachment-models.toml` (or `stand_in_model`),
+  so the live game mesh can differ from the editor GLB. Code shapes remain the
+  fallback when a part GLB is missing. `docs/NATIVE-GAPS.md` lists the missing
+  names and functions.
 - No game was booted in this repository; all game-side behavior beyond the
   fake-image checks is untested. Other game builds were not tested.
 - The in-game editor panel is a Windows GDI window owned by the plugin and

@@ -27,8 +27,9 @@ const zlib = require("zlib");
 const viewer = require(path.resolve(__dirname, "..", "bolt-on-gui", "viewer.js"));
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const MODEL_DIR = path.join(ROOT, "assets", "models");
-const ICON_DIR = path.join(MODEL_DIR, "icons");
+const INDEX_FILE = path.join(ROOT, "assets", "models", "index.json");
+const MODEL_DIR = path.join(ROOT, "tools", "bolt-on-models", "preview");
+const ICON_DIR = path.join(ROOT, "assets", "models", "icons");
 
 const CELL = 96; // pixels per part in the sheet
 const COLUMNS = 8;
@@ -315,7 +316,7 @@ function writePng(width, height, rgba) {
 // ---- The sheet.
 
 function build({ cell = CELL, outDir = ICON_DIR } = {}) {
-  const index = JSON.parse(fs.readFileSync(path.join(MODEL_DIR, "index.json"), "utf8"));
+  const index = JSON.parse(fs.readFileSync(INDEX_FILE, "utf8"));
   const parts = index.models.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const columns = COLUMNS;

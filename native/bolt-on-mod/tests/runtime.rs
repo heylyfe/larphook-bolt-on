@@ -1715,6 +1715,83 @@ fn runtime_model_swap_fits_code_shapes_and_degrades() {
 }
 
 #[test]
+fn runtime_loads_local_part_glbs_and_falls_back_when_one_is_missing() {
+    let _guard = lock_settings();
+    settings::set_spawn_parts(true);
+    let temp = TempRoot::new("local-part-glbs");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.scope8x\"\ncharm = \"charm.paracord\"\n",
+    )
+    .unwrap();
+    let parts_dir = temp.path().join("assets/models");
+    fs::create_dir_all(&parts_dir).unwrap();
+    for item in ["muzzle.suppressor", "optic.scope8x"] {
+        fs::copy(
+            repo_root().join(format!("assets/models/{item}.glb")),
+            parts_dir.join(format!("{item}.glb")),
+        )
+        .unwrap();
+    }
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.models.len(), 1);
+    let model = &host.models[0].1;
+    assert_eq!(model.placements.len(), 3);
+
+    let muzzle = model
+        .placements
+        .iter()
+        .find(|part| part.slot == "muzzle")
+        .unwrap();
+    assert_eq!(
+        muzzle.model_name.as_deref(),
+        Some("assets/models/muzzle.suppressor.glb")
+    );
+    assert_eq!(
+        muzzle.model_key,
+        Some(model_key::local_part_key("muzzle.suppressor"))
+    );
+    assert!(muzzle.scale.iter().all(|value| *value > 0.0));
+
+    let charm = model
+        .placements
+        .iter()
+        .find(|part| part.slot == "charm")
+        .unwrap();
+    assert!(charm.model_name.is_none(), "{charm:?}");
+    assert_eq!(charm.kind, bolt_on_mod::shape::ShapeKind::Ring);
+
+    let log = host.log_text();
+    assert!(
+        log.contains(
+            "part model: muzzle muzzle.suppressor -> assets/models/muzzle.suppressor.glb (high-detail GLB)"
+        ),
+        "{log}"
+    );
+    assert!(
+        log.contains(
+            "attachment coverage: 2 of 53 parts have a high-detail GLB model; 51 use code shape fallback"
+        ),
+        "{log}"
+    );
+    assert!(
+        log.contains("part charm.paracord: model file missing:") && log.contains("using code shape ring"),
+        "{log}"
+    );
+    assert!(
+        host.spawned_parts
+            .iter()
+            .any(|(slot, key, _, _)| slot == "muzzle"
+                && *key == model_key::model_key64("w_at_pi_suppressor_01")),
+        "spawned: {:?}",
+        host.spawned_parts
+    );
+}
+
+#[test]
 fn runtime_model_swap_runs_when_stat_offsets_are_not_ready() {
     let _guard = lock_settings();
     let temp = TempRoot::new("model-no-stats");

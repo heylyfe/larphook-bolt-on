@@ -66,9 +66,9 @@ pub fn unpack_world_pos(position: [u32; 4]) -> [f32; 3] {
     [lx + sx * SECTOR, ly + sy * SECTOR, z]
 }
 
-/// Put a fitted part on its slot bone. The offset is rotated by the bone
-/// basis, the part uses the bone rotation (not world identity) and the scale
-/// stays on the part's own axes.
+/// Put a fitted part on its slot bone. The offset and the part's normalising
+/// rotation are both applied in the bone basis, so the part follows the bone
+/// rotation (not world identity) and the scale stays on its own axes.
 pub fn place_on_bone(bone: &GunPose, placement: &PartPlacement) -> GunPose {
     let local = placement.local_origin;
     let position = [
@@ -85,10 +85,18 @@ pub fn place_on_bone(bone: &GunPose, placement: &PartPlacement) -> GunPose {
             + bone.forward[2] * local[1]
             + bone.up[2] * local[2],
     ];
+    let axes = crate::shape::rotation_axes(placement.rotation);
+    let transform = |vector: [f32; 3]| {
+        [
+            bone.right[0] * vector[0] + bone.forward[0] * vector[1] + bone.up[0] * vector[2],
+            bone.right[1] * vector[0] + bone.forward[1] * vector[1] + bone.up[1] * vector[2],
+            bone.right[2] * vector[0] + bone.forward[2] * vector[1] + bone.up[2] * vector[2],
+        ]
+    };
     GunPose {
-        right: bone.right,
-        forward: bone.forward,
-        up: bone.up,
+        right: transform(axes[0]),
+        forward: transform(axes[1]),
+        up: transform(axes[2]),
         position,
         scale: placement.scale,
     }

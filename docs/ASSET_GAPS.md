@@ -13,8 +13,11 @@ on each pick. It reads the plain keybind file, plans
 loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
 editor, loads one base shot and one base reload and builds the attachment
 variants with Rust filters, checks game function bytes and places the verified
-detours with branch relocation and other threads frozen, and fits small code
-shapes to the real gun box read from the last `LookupModelByKey` result. The
+detours with branch relocation and other threads frozen, and loads the
+high-detail Sketchfab GLBs in `assets/models/<id>.glb` for the 47 modelled
+parts, fitting them flush to the real gun box read from the last
+`LookupModelByKey` result. Code shapes are only the fallback for a missing or
+invalid GLB (the six paint items remain code shapes). The
 weapon hook places and reads the equipped id; the `CWeaponInfo` slot/stat
 offsets are still unverified, so those writes stay off with a plain log line.
 The `EntityRef16 -> CEntity*` inverse is derived at runtime from the verified
@@ -61,12 +64,19 @@ works on its own without the game.
   instruction boundary, branch-relocated with iced-x86 and patched while other
   threads are frozen. Each placed hook logs one plain line; a scan failure
   logs its plain reason and leaves the game running.
-- **Part fit from the gun's real box.** Each fitted part is one of five code
-  shapes (tube, box, ring, stick, block) sized from the real gun box read from
-  the last `LookupModelByKey` result. On the real host there are no verified
-  `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
-  An optional GLB can still supply nodes. The old GLBs are an override and are
-  not installed or packed.
+- **Part fit from the gun's real box.** Each of the 47 modelled parts loads
+  its high-detail Sketchfab GLB from `assets/models/<id>.glb` and is fitted
+  flush to the real gun box read from the last `LookupModelByKey` result:
+  centred on the slot anchor, scaled to the gun's barrel/receiver/rail box and
+  rotated per slot so muzzles point forward and optics sit on top. Bounds that
+  cannot make a sensible scale log a warning and use the code shape. The five
+  code shapes (tube, box, ring, stick, block) are only the fallback for a
+  missing or invalid GLB; the six paint items remain code shapes. On the real
+  host there are no verified `attach:<slot>` nodes, so every part uses the box
+  edge and logs it. `docs/ASSET-CREDITS.md` lists authors and licences,
+  including the CC-BY-SA `underbarrel.angled` model. An optional old GLB can
+  still supply nodes; the old rifle GLBs are an override and are not installed
+  or packed.
 - **Shot and reload WAVs.** A gun with no fitted sound-changing part plays no
   mod sound. With a fitted muzzle, barrel, ammo or magazine part, the plugin
   matches the held gun at runtime from `GetCurWpnEnt` (display name/`[gun_ids]`,
@@ -96,7 +106,11 @@ works on its own without the game.
    exact instruction stream was not checked here; if the decoder cannot find a
    safe pool layout it logs `handle: path off` once and keeps running. There
    are still no verified `attach:<slot>` bone tags, so fitted parts use the gun
-   box edge fallback. An old GLB can still be supplied as an optional override.
+   box edge fallback. Spawned `CObject`s use the numeric game model key from
+   `config-attachment-models.toml` (or `stand_in_model`), because no verified
+   BBC-mods call injects an arbitrary GLB mesh; the editor preview and fit use
+   the high-detail GLB bounds, so the live spawned mesh can differ from the
+   preview. An old GLB can still be supplied as an optional override.
    `docs/NATIVE-GAPS.md` lists the exact gaps.
 3. **Reload event hook.** No verified reload function exists in the BBC-mods
    1.0.2.1 table. `ReloadEvent` logs its scan reason and reload sound keeps

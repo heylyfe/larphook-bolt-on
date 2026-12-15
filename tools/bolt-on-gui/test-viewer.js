@@ -15,15 +15,16 @@ const fs = require("fs");
 
 const { parseGlb } = require("./viewer.js");
 
-const modelsDir = path.resolve(__dirname, "..", "..", "assets", "models");
-const gunsDir = path.join(modelsDir, "guns");
+const root = path.resolve(__dirname, "..", "..");
+const modelsDir = path.join(root, "tools", "bolt-on-models", "preview");
+const gunsDir = path.join(root, "assets", "models", "guns");
 const files = fs
   .readdirSync(modelsDir)
   .filter((name) => name.endsWith(".glb"))
   .sort();
 
 const modelIndex = JSON.parse(
-  fs.readFileSync(path.join(modelsDir, "index.json"), "utf8")
+  fs.readFileSync(path.join(root, "assets", "models", "index.json"), "utf8")
 );
 assert.ok(
   files.length === modelIndex.models.length,

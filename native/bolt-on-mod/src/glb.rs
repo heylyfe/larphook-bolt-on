@@ -227,6 +227,36 @@ impl<'a> Json<'a> {
         Some(out)
     }
 
+    /// Consume a JSON array token and return its first three numbers only if
+    /// the array has exactly three entries. Non-3 arrays are skipped safely,
+    /// which matters because glTF accessors include scalar/vec2/vec4 min/max.
+    fn array3(&mut self) -> Option<[f32; 3]> {
+        if self.peek() != Some(b'[') {
+            self.skip_value();
+            return None;
+        }
+        self.at += 1;
+        let mut values = Vec::new();
+        loop {
+            if self.take(b']') {
+                break;
+            }
+            values.push(self.number()? as f32);
+            if self.take(b',') {
+                continue;
+            }
+            if self.take(b']') {
+                break;
+            }
+            return None;
+        }
+        if values.len() == 3 {
+            Some([values[0], values[1], values[2]])
+        } else {
+            None
+        }
+    }
+
     fn skip_value(&mut self) -> bool {
         match self.peek() {
             Some(b'"') => self.string().is_some(),
@@ -508,8 +538,8 @@ fn parse_bounds(json_bytes: &[u8]) -> Result<GunBounds, String> {
                             return Err("GLB accessor is missing ':'".to_string());
                         }
                         match field.as_str() {
-                            "min" => low = json.array::<3>(),
-                            "max" => high = json.array::<3>(),
+                            "min" => low = json.array3(),
+                            "max" => high = json.array3(),
                             _ => {
                                 if !json.skip_value() {
                                     return Err("GLB accessor has a bad value".to_string());
@@ -687,6 +717,51 @@ pub fn placements_for_items(
         max: bounds_max,
     };
     crate::shape::place_parts(&bounds, nodes, items)
+}
+
+/// Folder with one high-detail GLB per modelled attachment part, named by
+/// the part id from `config.toml` (for example `muzzle.suppressor.glb`).
+pub fn part_model_dir(root: &Path) -> PathBuf {
+    root.join("assets").join("models")
+}
+
+/// The shipped path of one part model. The filename is the part id plus
+/// `.glb`, the same layout `assets/models/index.json` lists.
+pub fn part_model_path(root: &Path, item: &str) -> PathBuf {
+    part_model_dir(root).join(format!("{item}.glb"))
+}
+
+/// True when the install has part GLBs in `assets/models` (not only the
+/// optional `guns` folder). Tests without an asset folder keep the old game
+/// model fallback path; an active install uses the part GLB or code shape.
+pub fn part_models_present(root: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(part_model_dir(root)) else {
+        return false;
+    };
+    entries.filter_map(|entry| entry.ok()).any(|entry| {
+        entry.file_type().map(|kind| kind.is_file()).unwrap_or(false)
+            && entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
+    })
+}
+
+/// Load one part GLB at runtime and return its geometry bounds. Missing,
+/// corrupt or empty files return a plain reason for the code-shape fallback.
+pub fn load_part_model_bounds(root: &Path, item: &str) -> Result<GunBounds, String> {
+    let path = part_model_path(root, item);
+    if !path.is_file() {
+        return Err(format!("model file missing: {}", path.display()));
+    }
+    let data = fs::read(&path).map_err(|error| format!("read failed: {error}"))?;
+    let info = validate_glb_bytes(&data)?;
+    let json_bytes = &data[20..20 + info.json_len as usize];
+    let bounds = parse_bounds(json_bytes)?;
+    if !bounds.is_sane() {
+        return Err("GLB has no valid POSITION bounds".to_string());
+    }
+    Ok(bounds)
 }
 
 /// The optional override path. Default installs do not ship gun GLBs.

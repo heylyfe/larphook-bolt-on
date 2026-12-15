@@ -75,6 +75,7 @@ pub struct Runtime {
     part_no_model_logged: BTreeSet<String>,
     attachment_fallback_logged: BTreeSet<String>,
     model_size_warned: BTreeSet<String>,
+    part_asset_warned: BTreeSet<String>,
     spawn_parts_on: bool,
     attach_disabled: bool,
     key_prev: [bool; 3],
@@ -91,15 +92,52 @@ fn log_attachment_coverage(
     host: &mut dyn Host,
     models: &[NamedModel],
     table: &BTreeMap<String, String>,
+    root: Option<&Path>,
 ) -> BTreeSet<String> {
     let mut missing = BTreeSet::new();
     let mut named = 0usize;
     let mut total = 0usize;
+    let local_active = root.is_some_and(glb::part_models_present);
     for item in crate::catalogue::ITEMS {
         if is_stock_item(item.id) {
             continue;
         }
         total += 1;
+        if local_active {
+            let root_path = root.expect("local assets need a root");
+            match glb::load_part_model_bounds(root_path, item.id) {
+                Ok(bounds) if bounds.is_sane() => {
+                    named += 1;
+                    host.log(
+                        LogLevel::Info,
+                        &format!(
+                            "part model: {} {} -> assets/models/{}.glb (high-detail GLB)",
+                            item.slot, item.id, item.id
+                        ),
+                    );
+                }
+                Ok(_) => {
+                    missing.insert(item.id.to_string());
+                    let kind = shape::shape_for_item(item.id, item.slot).kind.name();
+                    host.log(
+                        LogLevel::Warn,
+                        &format!(
+                            "part {}: GLB has no valid bounds; using code shape {kind}",
+                            item.id
+                        ),
+                    );
+                }
+                Err(why) => {
+                    missing.insert(item.id.to_string());
+                    let kind = shape::shape_for_item(item.id, item.slot).kind.name();
+                    host.log(
+                        LogLevel::Warn,
+                        &format!("part {}: {why}; using code shape {kind}", item.id),
+                    );
+                }
+            }
+            continue;
+        }
         match model_key::resolve_attachment_model(item.slot, item.id, models, table) {
             Some(found) => {
                 named += 1;
@@ -121,10 +159,15 @@ fn log_attachment_coverage(
             }
         }
     }
+    let kind = if local_active {
+        "high-detail GLB model"
+    } else {
+        "game model"
+    };
     host.log(
         LogLevel::Info,
         &format!(
-            "attachment coverage: {named} of {total} parts have a game model; {} use code shape fallback",
+            "attachment coverage: {named} of {total} parts have a {kind}; {} use code shape fallback",
             total - named
         ),
     );
@@ -308,7 +351,12 @@ impl Runtime {
             );
         }
         host.log_startup_model_keys();
-        let missing_models = log_attachment_coverage(host, &attachment_models, &attachment_table);
+        let missing_models = log_attachment_coverage(
+            host,
+            &attachment_models,
+            &attachment_table,
+            root.as_deref(),
+        );
 
         let active = settings::attachments();
         Runtime {
@@ -322,6 +370,7 @@ impl Runtime {
             part_no_model_logged: missing_models,
             attachment_fallback_logged: BTreeSet::new(),
             model_size_warned: BTreeSet::new(),
+            part_asset_warned: BTreeSet::new(),
             spawn_parts_on: settings::spawn_parts(),
             attach_disabled: false,
             root,
@@ -595,9 +644,28 @@ impl Runtime {
             override_path,
         );
         let mut part_bounds = BTreeMap::new();
+        let local_active = glb::part_models_present(&root);
         for item in crate::catalogue::ITEMS {
             if crate::config::is_stock_item(item.id) {
                 continue;
+            }
+            let local_key = model_key::local_part_key(item.id);
+            match glb::load_part_model_bounds(&root, item.id) {
+                Ok(bounds) if bounds.is_sane() => {
+                    part_bounds.insert(local_key, bounds);
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    if local_active && self.part_asset_warned.insert(item.id.to_string()) {
+                        host.log(
+                            LogLevel::Warn,
+                            &format!(
+                                "editor: part {}: {why}; using code shape fallback",
+                                item.id
+                            ),
+                        );
+                    }
+                }
             }
             if let Some(found) = model_key::resolve_attachment_model(
                 item.slot,
@@ -677,8 +745,12 @@ impl Runtime {
                     root.join(model_key::ATTACHMENT_MODELS_FILE).display()
                 ),
             );
-            self.part_no_model_logged =
-                log_attachment_coverage(host, &self.attachment_models, &self.attachment_table);
+            self.part_no_model_logged = log_attachment_coverage(
+                host,
+                &self.attachment_models,
+                &self.attachment_table,
+                Some(&root),
+            );
             let bank = SoundBank::load(&root, None);
             for warning in &bank.warnings {
                 host.log(LogLevel::Warn, &format!("sound: {warning}"));
@@ -945,7 +1017,85 @@ impl Runtime {
 
         let (mut placements, missing_nodes) =
             shape::place_parts(&model.bounds, &model.nodes, items);
+        let local_active = glb::part_models_present(root);
         for placement in &mut placements {
+            let local_key = model_key::local_part_key(&placement.item);
+            if local_active {
+                let fitted = match glb::load_part_model_bounds(root, &placement.item) {
+                    Ok(part_bounds) if part_bounds.is_sane() => {
+                        let label = format!("assets/models/{}.glb", placement.item);
+                        match shape::fit_part_model_checked(
+                            placement,
+                            &model.bounds,
+                            &part_bounds,
+                            label,
+                            local_key,
+                        ) {
+                            Ok(()) => true,
+                            Err(why) => {
+                                if self.part_asset_warned.insert(placement.item.clone()) {
+                                    host.log(
+                                        LogLevel::Warn,
+                                        &format!(
+                                            "part {}: {why}; using code shape fallback",
+                                            placement.item
+                                        ),
+                                    );
+                                }
+                                false
+                            }
+                        }
+                    }
+                    Ok(_) => {
+                        if self.part_asset_warned.insert(placement.item.clone()) {
+                            host.log(
+                                LogLevel::Warn,
+                                &format!(
+                                    "part {}: GLB has no valid bounds; using code shape fallback",
+                                    placement.item
+                                ),
+                            );
+                        }
+                        false
+                    }
+                    Err(why) => {
+                        if self.part_asset_warned.insert(placement.item.clone()) {
+                            host.log(
+                                LogLevel::Warn,
+                                &format!(
+                                    "part {}: {why}; using code shape fallback",
+                                    placement.item
+                                ),
+                            );
+                        }
+                        false
+                    }
+                };
+                if fitted {
+                    continue;
+                }
+                placement.model_name = None;
+                placement.model_key = None;
+                let item = placement.item.clone();
+                if self.part_no_model_logged.insert(item.clone()) {
+                    host.log(
+                        LogLevel::Warn,
+                        &format!("part {item}: high-detail GLB unavailable; using code shape"),
+                    );
+                }
+                let fallback_key = format!("{}:{}", placement.slot, item);
+                if self.attachment_fallback_logged.insert(fallback_key) {
+                    host.log(
+                        LogLevel::Info,
+                        &format!(
+                            "attach: fallback {} uses code shape {} for {item}",
+                            placement.slot,
+                            placement.kind.name()
+                        ),
+                    );
+                }
+                continue;
+            }
             let resolved = model_key::resolve_attachment_model(
                 &placement.slot,
                 &placement.item,
@@ -955,13 +1105,29 @@ impl Runtime {
             match resolved {
                 Some(found) => match host.part_model_bounds(found.key) {
                     Some(part_bounds) if part_bounds.is_sane() => {
-                        shape::fit_part_model(
+                        match shape::fit_part_model_checked(
                             placement,
                             &model.bounds,
                             &part_bounds,
                             found.name.clone(),
                             found.key,
-                        );
+                        ) {
+                            Ok(()) => {}
+                            Err(why) => {
+                                let key = format!("{}:{}", placement.slot, placement.item);
+                                if self.model_size_warned.insert(key) {
+                                    host.log(
+                                        LogLevel::Warn,
+                                        &format!(
+                                            "part {}: {why}; using code shape fallback",
+                                            placement.item
+                                        ),
+                                    );
+                                }
+                                placement.model_name = None;
+                                placement.model_key = None;
+                            }
+                        }
                     }
                     _ => {
                         placement.model_name = Some(found.name.clone());
@@ -1186,20 +1352,28 @@ impl Runtime {
             if self.parts.contains_key(&placement.slot) {
                 continue;
             }
-            let model_key = match placement.model_key {
+            let local_key = model_key::local_part_key(&placement.item);
+            let mut key_from_game = placement.model_key.filter(|key| *key != local_key);
+            if key_from_game.is_none() && placement.model_key == Some(local_key) {
+                key_from_game = model_key::resolve_attachment_model(
+                    &placement.slot,
+                    &placement.item,
+                    &self.attachment_models,
+                    &self.attachment_table,
+                )
+                .map(|found| found.key);
+            }
+            let model_key = match key_from_game.or(fallback_key) {
                 Some(key) => key,
-                None => match fallback_key {
-                    Some(key) => key,
-                    None => {
-                        if self.attach_warned.insert("model-key".to_string()) {
-                            host.log(
-                                LogLevel::Warn,
-                                "attach: no stand-in model key available; part objects skipped",
-                            );
-                        }
-                        continue;
+                None => {
+                    if self.attach_warned.insert("model-key".to_string()) {
+                        host.log(
+                            LogLevel::Warn,
+                            "attach: no stand-in model key available; part objects skipped",
+                        );
                     }
-                },
+                    continue;
+                }
             };
             let pose = match host.gun_pose(&placement.slot) {
                 Ok(pose) => pose,

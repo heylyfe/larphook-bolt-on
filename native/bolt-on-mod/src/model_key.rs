@@ -220,6 +220,13 @@ pub fn model_is_attachment_like(name: &str) -> bool {
         .any(|keyword| lower.contains(keyword))
 }
 
+/// The key used while a part is fitted from its shipped GLB file rather than
+/// a game catalog model. It is not a game model key; the runtime resolves the
+/// engine model key separately when it spawns the part object.
+pub fn local_part_key(item: &str) -> u64 {
+    model_key64(&format!("bolt-on/assets/models/{item}.glb"))
+}
+
 /// All model keys the host exposes with a name.
 pub fn game_model_catalog() -> Vec<NamedModel> {
     GAME_MODEL_NAMES

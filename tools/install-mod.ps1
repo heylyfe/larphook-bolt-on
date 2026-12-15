@@ -13,12 +13,13 @@
 #   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
 #   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips
 #   <Larp>\mods\BoltOn\assets\attachment_sounds\*.wav  428 recorded variants
+#   <Larp>\mods\BoltOn\assets\models\<id>.glb  part models (47 high-detail GLBs + index.json)
 #
-# The plugin uses the game's own attachment models (one model per part from
-# config-attachment-models.toml, with code shapes only as a fallback) and builds
+# The plugin uses the high-detail Sketchfab GLBs in assets\models\<id>.glb (one
+# file per modelled part, with code shapes only as a fallback) and builds
 # filtered sound variants at runtime. It does not install a gun-model bank or
-# the old twelve-shot bank. A user may
-# still drop an old GLB into assets\models\guns as an optional override.
+# the old twelve-shot bank. A user may still drop an old GLB into
+# assets\models\guns as an optional override.
 #
 # It does not change any game file. The launcher root is the folder that holds
 # bin\larp.exe; BBC-mods puts xinput1_4.dll and bbc_mods.dll in <Larp>\bin.
@@ -173,6 +174,20 @@ try {
         Write-Output "kept existing $targetModels (add -Force to replace it)"
     }
 
+    $modelsSource = Join-Path $repo "assets\models"
+    if (Test-Path -LiteralPath $modelsSource -PathType Container) {
+        $modelsTarget = Join-Path $data "assets\models"
+        if (-not (Test-Path -LiteralPath $modelsTarget)) {
+            New-Item -ItemType Directory -Path $modelsTarget -Force | Out-Null
+        }
+        Get-ChildItem -LiteralPath $modelsSource -File | ForEach-Object {
+            $target = Join-Path $modelsTarget $_.Name
+            if ($Force -or -not (Test-Path -LiteralPath $target)) {
+                Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+            }
+        }
+        Write-Output "installed part models in $modelsTarget"
+    }
     Copy-Tree (Join-Path $repo "assets\sounds\base") (Join-Path $data "assets\sounds\base") $Force.IsPresent
     Copy-Wavs (Join-Path $repo "sound-clips") (Join-Path $data "assets") $Force.IsPresent
     Copy-Wavs (Join-Path $repo "sound-clips\reloads") (Join-Path $data "assets\reloads") $Force.IsPresent

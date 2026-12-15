@@ -71,6 +71,8 @@ try {
         "mods\BoltOn\bolt-on-keys.ini",
         "mods\BoltOn\assets\sounds\base\shot.wav",
         "mods\BoltOn\assets\sounds\base\reload.wav",
+        "mods\BoltOn\assets\models\muzzle.suppressor.glb",
+        "mods\BoltOn\assets\models\index.json",
         "mods\BoltOn\assets\Duke 556.wav",
         "mods\BoltOn\assets\reloads\Duke 556.wav",
         "mods\BoltOn\assets\attachment_sounds\Duke 556_suppressor.wav"
