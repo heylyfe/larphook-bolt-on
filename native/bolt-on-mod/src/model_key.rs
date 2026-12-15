@@ -209,13 +209,257 @@ pub const GAME_MODEL_NAMES: &[&str] = &[
     "w_ammo_762mm_01",
 ];
 
+/// What a collected game model is, used to keep the part-to-model review
+/// honest. `Barrel` and `Stock` exist as groups but have zero collected names:
+/// no barrel or stock mesh appears in the 76 GTA VI catalog names, in the
+/// BBC-mods source, or in the repo config/docs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelGroup {
+    Barrel,
+    MuzzleDevice,
+    Optic,
+    Grip,
+    Magazine,
+    Stock,
+    Ammo,
+    CharmProp,
+    SkinRail,
+    Light,
+    Weapon,
+}
+
+impl ModelGroup {
+    pub fn name(self) -> &'static str {
+        match self {
+            ModelGroup::Barrel => "barrel",
+            ModelGroup::MuzzleDevice => "muzzle device",
+            ModelGroup::Optic => "optic",
+            ModelGroup::Grip => "grip",
+            ModelGroup::Magazine => "magazine",
+            ModelGroup::Stock => "stock",
+            ModelGroup::Ammo => "ammo",
+            ModelGroup::CharmProp => "charm-sized prop",
+            ModelGroup::SkinRail => "skin/rail",
+            ModelGroup::Light => "light/laser",
+            ModelGroup::Weapon => "weapon",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CatalogGroup {
+    pub group: ModelGroup,
+    pub names: &'static [&'static str],
+}
+
+/// Every model name available without the game running: the 76 GTA VI
+/// attachment/ammo names in `GAME_MODEL_NAMES` plus the 45 gun root model
+/// names from the repo sound table. BBC-mods exposes no extra named model list
+/// of its own. Names are grouped by their real visual kind; there are no true
+/// barrel, stock, sling, charm or full-body paint models in this set.
+pub const MODEL_CATALOG: &[CatalogGroup] = &[
+    CatalogGroup {
+        group: ModelGroup::Barrel,
+        names: &[],
+    },
+    CatalogGroup {
+        group: ModelGroup::MuzzleDevice,
+        names: &[
+            "w_at_pi_suppressor_01",
+            "w_at_pi_suppressor_02",
+            "w_at_pi_muzzle_01",
+            "w_at_pi_muzzle_02",
+            "w_at_pi_muzzle_03",
+            "w_at_ar_muzzle_01",
+            "w_at_ar_muzzle_02",
+            "w_at_ar_muzzle_03",
+            "w_at_ar_muzzle_04",
+            "w_at_sr_suppressor_01",
+            "w_at_sr_suppressor_02",
+            "w_at_sr_muzzle_01",
+            "w_at_sg_suppressor_01",
+            "w_at_sg_choke_01",
+            "w_at_sg_choke_01_d01",
+            "w_at_suppressor_01",
+            "w_at_suppressor_02",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::Optic,
+        names: &[
+            "w_at_pi_optic_dot_01",
+            "w_at_pi_optic_dot_02",
+            "w_at_pi_optic_holo_01",
+            "w_at_pi_optic_holo_02",
+            "w_at_optic_scope_01",
+            "w_at_optic_scope_02",
+            "w_at_optic_scope_03",
+            "w_at_optic_scope_04",
+            "w_at_optic_scopeinner_01",
+            "w_at_optic_holo_01",
+            "w_at_optic_holo_02",
+            "w_at_optic_dot_01",
+            "w_at_optic_dot_02",
+            "w_at_optic_dot_03",
+            "w_at_ironsights_01",
+            "w_at_ironsights_01a",
+            "w_at_ironsights_01b",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::Grip,
+        names: &[
+            "w_at_vertgrip_01",
+            "w_at_vertgrip_02",
+            "w_at_angledgrip_01",
+            "w_at_angledgrip_02",
+            "w_at_frontgrip_00",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::Magazine,
+        names: &[
+            "w_at_ar_mag_01a",
+            "w_at_ar_mag_01b",
+            "w_at_ar_mag_02a",
+            "w_at_ar_mag_02b",
+            "w_at_ar_mag_03a",
+            "w_at_ar_mag_03b",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::Stock,
+        names: &[],
+    },
+    CatalogGroup {
+        group: ModelGroup::Ammo,
+        names: &[
+            "w_ammo_12g_01",
+            "w_ammo_40mm_01",
+            "w_ammo_50cal_pistol_01",
+            "w_ammo_50cal_rifle_01",
+            "w_ammo_556mm_01",
+            "w_ammo_762mm_01",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::CharmProp,
+        names: &[
+            "w_at_ar_magpull_01",
+            "w_at_ar_mag_01a_follower_01",
+            "w_at_sg_follower_01",
+            "w_at_pi_railplate_01",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::SkinRail,
+        names: &[
+            "w_at_sg_shellsaddle_01",
+            "w_at_sg_rail_01",
+            "w_at_sg_opticmount_01",
+            "w_at_sg_flashlight_mount_01",
+            "w_at_flashlight_mount_01",
+            "w_at_flashlight_mount_02",
+            "w_at_optic_riser_01",
+            "w_at_optic_riser_02",
+            "w_at_optic_rail_01",
+            "w_at_railcover_01",
+            "w_at_rail_bottom_01",
+            "w_at_rail_bottom_02",
+            "w_at_rail_side_01",
+            "w_at_rail_side_02",
+            "w_at_rail",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::Light,
+        names: &[
+            "w_at_pi_flashlight_01",
+            "w_at_pi_flashlight_02",
+            "w_at_pi_flashlight_01_b",
+            "w_at_pi_flashlight_02_b",
+            "w_at_flashlight_torch_01",
+            "w_at_flashlight_torch_02",
+        ],
+    },
+    CatalogGroup {
+        group: ModelGroup::Weapon,
+        names: &[
+            "w_ar_adb_01",
+            "w_ar_duke_01",
+            "w_ar_hillinger_01",
+            "w_ar_kozlov_01",
+            "w_ar_vomfeuer_01",
+            "w_lr_deever_01",
+            "w_lr_flaregun_01",
+            "w_lr_hauners_01",
+            "w_lr_hillinger_01",
+            "w_lr_speargun",
+            "w_mg_adb_01",
+            "w_mg_goodwin_01",
+            "w_pi_duke_01",
+            "w_pi_fairview_01",
+            "w_pi_girardi_01",
+            "w_pi_klose_01",
+            "w_pi_schlamm_01",
+            "w_pi_scorpio_01",
+            "w_pi_shocker",
+            "w_rv_duke_01",
+            "w_rv_hawklittle_01",
+            "w_rv_hawklittle_02",
+            "w_rv_scorpio_01",
+            "w_rv_wortham_01",
+            "w_sg_fortune_01",
+            "w_sg_girardi_01",
+            "w_sg_goodwin_01",
+            "w_sg_kozlov_01",
+            "w_sg_masonkeen_01",
+            "w_sg_shrewsbury_01",
+            "w_smg_adb_01",
+            "w_smg_bzi_01",
+            "w_smg_deever_01",
+            "w_smg_schlamm_01",
+            "w_smg_vomfeuer_01",
+            "w_smg_wortham_01",
+            "w_smg_zhangwu_01",
+            "w_sr_fairview_01",
+            "w_sr_fairview_02",
+            "w_sr_fortune_01",
+            "w_sr_shrewsbury_01",
+            "w_tr_hawklittle_01",
+            "w_tr_hillinger_01",
+            "w_tr_wortham_01",
+            "w_tr_wortham_02",
+        ],
+    },
+];
+
+/// Group one collected model name by what it is.
+pub fn model_catalog_group(name: &str) -> Option<ModelGroup> {
+    MODEL_CATALOG
+        .iter()
+        .find(|group| group.names.iter().any(|candidate| *candidate == name))
+        .map(|group| group.group)
+}
+
+/// All collected model names, grouped, with no duplicates.
+pub fn model_catalog_entries() -> Vec<(&'static str, ModelGroup)> {
+    let mut out = Vec::new();
+    for group in MODEL_CATALOG {
+        for name in group.names {
+            out.push((*name, group.group));
+        }
+    }
+    out
+}
+
 /// Geometry fallback for every non-stock part: the closest existing game
-/// model key among the 76 names in `GAME_MODEL_NAMES`. Chosen by shape class
-/// and proportions (tube, box, stick, ring, block) from the part's own shape
-/// and the catalog model's geometry, because the game has no barrel, stock,
-/// bipod, laser, sling, charm or paint attachment models. The shipped
-/// `config-attachment-models.toml` has the same mapping so Nate can edit any
-/// line; this table keeps a missing or `auto` row working out of the box.
+/// model key among the 76 names in `GAME_MODEL_NAMES`, reviewed by kind first
+/// and then by size. The game has no true barrel, stock, sling, charm, bipod,
+/// laser or full-body paint mesh, so those slots use the least wrong model and
+/// each row notes it. The shipped `config-attachment-models.toml` has the same
+/// explicit mapping; this table keeps a missing or `auto` row working out of
+/// the box.
 pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     // Muzzle: direct game models.
     ("muzzle.suppressor", "w_at_pi_suppressor_01"),
@@ -224,13 +468,13 @@ pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     ("muzzle.brake", "w_at_ar_muzzle_01"),
     ("muzzle.flashhider", "w_at_ar_muzzle_02"),
     ("muzzle.choke", "w_at_sg_choke_01"),
-    // Barrel: long/short/heavy/light/match tubes borrow the closest suppressor
-    // or muzzle tube by length and girth.
-    ("barrel.long", "w_at_sr_suppressor_01"),
+    // Barrel: no barrel mesh exists. Use the closest round tube by length and
+    // girth; these are still suppressor tubes, not true barrels.
+    ("barrel.long", "w_at_sr_suppressor_02"),
     ("barrel.short", "w_at_pi_suppressor_01"),
-    ("barrel.heavy", "w_at_suppressor_02"),
+    ("barrel.heavy", "w_at_sg_suppressor_01"),
     ("barrel.light", "w_at_pi_suppressor_02"),
-    ("barrel.match", "w_at_suppressor_01"),
+    ("barrel.match", "w_at_sr_suppressor_01"),
     // Optics: direct game models.
     ("optic.reddot", "w_at_optic_dot_01"),
     ("optic.holo", "w_at_optic_holo_01"),
@@ -243,26 +487,25 @@ pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     ("optic.micro", "w_at_optic_dot_03"),
     // Underbarrel: vertical/angled/flashlight are direct. Bipod borrows the
     // second vertical grip stick, laser the compact pistol light box, sling
-    // the small ring-shaped shotgun choke.
+    // the small strap-like magazine pull loop instead of a shotgun choke.
     ("underbarrel.angled", "w_at_angledgrip_01"),
     ("underbarrel.vertical", "w_at_vertgrip_01"),
     ("underbarrel.bipod", "w_at_vertgrip_02"),
     ("underbarrel.laser", "w_at_pi_flashlight_01"),
     ("underbarrel.flashlight", "w_at_flashlight_torch_01"),
-    ("underbarrel.sling", "w_at_sg_choke_01"),
+    ("underbarrel.sling", "w_at_ar_magpull_01"),
     // Magazines: direct game models.
     ("magazine.extended", "w_at_ar_mag_01a"),
     ("magazine.drum", "w_at_ar_mag_02a"),
     ("magazine.quickdraw", "w_at_ar_mag_03a"),
     ("magazine.taped", "w_at_ar_mag_01b"),
     ("magazine.belt", "w_at_ar_mag_02b"),
-    // Stock: the game has no stock model. Use the closest long block/plate
-    // shapes: boxy and slim magazines, the shotgun shell saddle and the
-    // skeletonised optic rail.
-    ("stock.heavy", "w_at_ar_mag_02a"),
+    // Stock: the game has no stock model. Use the closest long flat plate or
+    // slim block shapes: shell saddle, slim magazines, rail cover and rail.
+    ("stock.heavy", "w_at_sg_shellsaddle_01"),
     ("stock.light", "w_at_ar_mag_03b"),
     ("stock.folding", "w_at_ar_mag_03a"),
-    ("stock.riser", "w_at_sg_shellsaddle_01"),
+    ("stock.riser", "w_at_railcover_01"),
     ("stock.skeleton", "w_at_optic_rail_01"),
     // Ammo: direct game models.
     ("ammo.ap", "w_ammo_556mm_01"),
@@ -270,18 +513,17 @@ pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     ("ammo.tracer", "w_ammo_556mm_01"),
     ("ammo.rubber", "w_ammo_12g_01"),
     ("ammo.subsonic", "w_ammo_762mm_01"),
-    // Charm: small hanging shapes. Cartridge charms borrow the matching
-    // ammo model; paracord the small mag pull loop; dogtag, medal and shell
-    // the small flat follower/rail plate and 12g cartridge.
-    ("charm.brass-olive", "w_ammo_556mm_01"),
-    ("charm.spent-case", "w_ammo_762mm_01"),
+    // Charm: small hanging props. Use the small flat rail plate, followers
+    // and mag pull loop instead of full cartridges; the shell charm keeps the
+    // 12g shell model because it is literally a shell.
+    ("charm.brass-olive", "w_at_pi_railplate_01"),
+    ("charm.spent-case", "w_at_ar_mag_01a_follower_01"),
     ("charm.paracord", "w_at_ar_magpull_01"),
-    ("charm.dogtag", "w_at_sg_follower_01"),
-    ("charm.medal", "w_at_pi_railplate_01"),
+    ("charm.dogtag", "w_at_pi_railplate_01"),
+    ("charm.medal", "w_at_sg_follower_01"),
     ("charm.shell", "w_ammo_12g_01"),
-    // Paint: finish only, never spawned as an object. The flat rail cover is
-    // the closest thin panel geometry in the 76-name catalog for the binding
-    // and log line.
+    // Paint: no full-body finish mesh exists. The flat rail cover panel is the
+    // closest part that reads as a finish and stays inside the fitted panel.
     ("paint.olive", "w_at_railcover_01"),
     ("paint.worn", "w_at_railcover_01"),
     ("paint.ranger", "w_at_railcover_01"),
@@ -839,18 +1081,73 @@ mod tests {
     }
 
     #[test]
-    fn shipped_table_maps_every_non_stock_part_to_a_real_game_model() {
+    fn model_catalog_collects_all_names_without_duplicates() {
+        assert_eq!(GAME_MODEL_NAMES.len(), 76);
+        let entries = model_catalog_entries();
+        assert_eq!(entries.len(), 76 + 45);
+        let unique: std::collections::BTreeSet<&str> =
+            entries.iter().map(|(name, _)| *name).collect();
+        assert_eq!(unique.len(), entries.len());
+        for name in GAME_MODEL_NAMES {
+            assert!(
+                model_catalog_group(name).is_some(),
+                "{name} missing from the model catalog"
+            );
+        }
+        let sound_source = include_str!("sound.rs");
+        let weapons: Vec<&str> = entries
+            .iter()
+            .filter(|(_, group)| *group == ModelGroup::Weapon)
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(weapons.len(), 45);
+        for name in weapons {
+            assert!(
+                sound_source.contains(&format!("\"{name}\"")),
+                "weapon catalog name {name} is not in sound.rs"
+            );
+        }
+        let barrel = MODEL_CATALOG
+            .iter()
+            .find(|group| group.group == ModelGroup::Barrel)
+            .unwrap();
+        let stock = MODEL_CATALOG
+            .iter()
+            .find(|group| group.group == ModelGroup::Stock)
+            .unwrap();
+        assert!(barrel.names.is_empty(), "no true barrel models exist yet");
+        assert!(stock.names.is_empty(), "no true stock models exist yet");
+        assert_eq!(
+            model_catalog_group("w_at_pi_suppressor_01"),
+            Some(ModelGroup::MuzzleDevice)
+        );
+        assert_eq!(
+            model_catalog_group("w_at_ar_magpull_01"),
+            Some(ModelGroup::CharmProp)
+        );
+    }
+
+    #[test]
+    fn shipped_table_has_one_explicit_real_model_row_per_non_stock_part() {
         let catalog = game_model_catalog();
         let (table, warnings) =
             parse_attachment_model_table(include_str!("../../../config-attachment-models.toml"));
         assert!(warnings.is_empty(), "{warnings:?}");
-        for item in crate::catalogue::ITEMS {
-            if crate::config::is_stock_item(item.id) {
-                continue;
-            }
+        let non_stock: Vec<_> = crate::catalogue::ITEMS
+            .iter()
+            .filter(|item| !crate::config::is_stock_item(item.id))
+            .collect();
+        assert_eq!(non_stock.len(), 53);
+        assert_eq!(table.len(), 53, "the table must hold only the 53 part rows");
+        for item in non_stock {
+            let row = table
+                .get(item.id)
+                .unwrap_or_else(|| panic!("{} missing from config-attachment-models.toml", item.id));
+            let row = row.trim();
+            assert!(!row.is_empty(), "{} has an empty row", item.id);
             assert!(
-                table.contains_key(item.id),
-                "{} missing from config-attachment-models.toml",
+                !row.eq_ignore_ascii_case("auto"),
+                "{} still says auto; every row must be explicit",
                 item.id
             );
             let choice = resolve_attachment_model_choice(item.slot, item.id, &catalog, &table)
@@ -858,10 +1155,22 @@ mod tests {
             assert_eq!(choice.source, ModelChoiceSource::Table, "{}", item.id);
             assert!(
                 GAME_MODEL_NAMES.contains(&choice.model.name.as_str()),
-                "{}: {} is not a game model",
+                "{}: {} is not a real game model",
                 item.id,
                 choice.model.name
             );
+            assert!(
+                model_catalog_group(&choice.model.name).is_some(),
+                "{}: {} is not in the model catalog",
+                item.id,
+                choice.model.name
+            );
+        }
+        for stock in crate::catalogue::ITEMS
+            .iter()
+            .filter(|item| crate::config::is_stock_item(item.id))
+        {
+            assert!(!table.contains_key(stock.id), "{} must not have a row", stock.id);
         }
     }
 }

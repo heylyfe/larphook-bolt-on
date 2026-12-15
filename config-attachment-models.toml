@@ -1,13 +1,13 @@
-# Bolt-On attachment models. Plain TOML, one line per part.
+# Bolt-On attachment models. Plain TOML, one explicit line per part.
 # Left side: the part id from config.toml. Right side: a real game model name
-# (or 0x key) from the startup log. Edit one line and press F3 in game (or
+# from the catalog (or its 0x key). Edit one line and press F3 in game (or
 # restart) to reload this file without rebuilding Bolt-On.
 #
-# Every part maps to one of the 76 real game model names. The game has no
-# barrel, stock, bipod, laser, sling, charm or paint attachment mesh, so those
-# rows use the closest existing game model geometry (tube, block, ring or
-# small plate) and keep the same flush fit code.
-# "auto" uses that closest geometry fallback; "" means no model (code shape).
+# Every row is explicit: no row uses "auto". The game has no true barrel,
+# stock, sling, charm, bipod, laser or full-body paint model, so those rows use
+# the closest real model by kind and size. docs/PART-MODELS.md lists every row
+# with its key and a note on how close it looks.
+# "" means no model (code shape); avoid it unless you want a code shape.
 # The startup log prints one line per part with the model name and 64-bit key.
 [models]
 "muzzle.suppressor" = "w_at_pi_suppressor_01"
@@ -17,11 +17,11 @@
 "muzzle.flashhider" = "w_at_ar_muzzle_02"
 "muzzle.choke" = "w_at_sg_choke_01"
 
-"barrel.long" = "w_at_sr_suppressor_01"
+"barrel.long" = "w_at_sr_suppressor_02"
 "barrel.short" = "w_at_pi_suppressor_01"
-"barrel.heavy" = "w_at_suppressor_02"
+"barrel.heavy" = "w_at_sg_suppressor_01"
 "barrel.light" = "w_at_pi_suppressor_02"
-"barrel.match" = "w_at_suppressor_01"
+"barrel.match" = "w_at_sr_suppressor_01"
 
 "optic.reddot" = "w_at_optic_dot_01"
 "optic.holo" = "w_at_optic_holo_01"
@@ -38,7 +38,7 @@
 "underbarrel.bipod" = "w_at_vertgrip_02"
 "underbarrel.laser" = "w_at_pi_flashlight_01"
 "underbarrel.flashlight" = "w_at_flashlight_torch_01"
-"underbarrel.sling" = "w_at_sg_choke_01"
+"underbarrel.sling" = "w_at_ar_magpull_01"
 
 "magazine.extended" = "w_at_ar_mag_01a"
 "magazine.drum" = "w_at_ar_mag_02a"
@@ -46,10 +46,10 @@
 "magazine.taped" = "w_at_ar_mag_01b"
 "magazine.belt" = "w_at_ar_mag_02b"
 
-"stock.heavy" = "w_at_ar_mag_02a"
+"stock.heavy" = "w_at_sg_shellsaddle_01"
 "stock.light" = "w_at_ar_mag_03b"
 "stock.folding" = "w_at_ar_mag_03a"
-"stock.riser" = "w_at_sg_shellsaddle_01"
+"stock.riser" = "w_at_railcover_01"
 "stock.skeleton" = "w_at_optic_rail_01"
 
 "ammo.ap" = "w_ammo_556mm_01"
@@ -58,11 +58,11 @@
 "ammo.rubber" = "w_ammo_12g_01"
 "ammo.subsonic" = "w_ammo_762mm_01"
 
-"charm.brass-olive" = "w_ammo_556mm_01"
-"charm.spent-case" = "w_ammo_762mm_01"
+"charm.brass-olive" = "w_at_pi_railplate_01"
+"charm.spent-case" = "w_at_ar_mag_01a_follower_01"
 "charm.paracord" = "w_at_ar_magpull_01"
-"charm.dogtag" = "w_at_sg_follower_01"
-"charm.medal" = "w_at_pi_railplate_01"
+"charm.dogtag" = "w_at_pi_railplate_01"
+"charm.medal" = "w_at_sg_follower_01"
 "charm.shell" = "w_ammo_12g_01"
 
 "paint.olive" = "w_at_railcover_01"

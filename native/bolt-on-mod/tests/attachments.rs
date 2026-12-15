@@ -430,7 +430,7 @@ fn startup_logs_every_part_model_or_missing_part_once() {
         "{log}"
     );
     for (slot, item, model_name) in [
-        ("barrel", "barrel.long", "w_at_sr_suppressor_01"),
+        ("barrel", "barrel.long", "w_at_sr_suppressor_02"),
         ("underbarrel", "underbarrel.laser", "w_at_pi_flashlight_01"),
         ("charm", "charm.paracord", "w_at_ar_magpull_01"),
         ("paint", "paint.olive", "w_at_railcover_01"),
@@ -450,7 +450,7 @@ fn startup_logs_every_part_model_or_missing_part_once() {
     );
     assert_eq!(
         host.spawn("barrel").1,
-        model_key::model_key64("w_at_sr_suppressor_01")
+        model_key::model_key64("w_at_sr_suppressor_02")
     );
     assert_eq!(
         host.spawn("underbarrel").1,

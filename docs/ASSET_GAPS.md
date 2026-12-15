@@ -71,8 +71,9 @@ works on its own without the game.
   direct attachment models and 25 closest-geometry fallbacks for barrel,
   stock, bipod, laser, sling, charm and paint. Each is fitted flush to the
   real gun model box and gun box from the last `LookupModelByKey` result:
-  centred on the slot anchor, scaled uniformly and rotated per slot so muzzles
-  point forward and optics sit on top. The in-game editor draws the same
+  centred on the slot anchor, scaled uniformly with a per-slot clamp and
+  rotated per slot so muzzles point forward and optics sit on top. The reviewed
+  catalogue and every part row are in `docs/PART-MODELS.md`. The in-game editor draws the same
   fitted stock-model bounds. The 47 high-detail Sketchfab GLBs and six paint
   swatches stay for the offline browser viewer, icons and asset report; they
   are not used in game. On the real host there are no verified `attach:<slot>`

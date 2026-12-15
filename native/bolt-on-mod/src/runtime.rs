@@ -72,6 +72,8 @@ struct SelfCheckPrepared {
 struct SelfCheckFailure {
     reason: String,
     lines: Vec<String>,
+    model: Option<String>,
+    scale: Option<[f32; 3]>,
 }
 
 #[derive(Clone)]
@@ -1348,12 +1350,14 @@ impl Runtime {
                     if self.attach_logged.insert(log_key) {
                         let line = match &placement.model_name {
                             Some(name) => format!(
-                                "attach: spawned {} model 0x{model_key:016X} ({name})",
-                                placement.slot
+                                "attach: spawned {} model 0x{model_key:016X} ({name}) final scale {}",
+                                placement.slot,
+                                selfcheck::fmt3(placement.scale)
                             ),
                             None => format!(
-                                "attach: spawned {} model 0x{model_key:016X}",
-                                placement.slot
+                                "attach: spawned {} model 0x{model_key:016X} final scale {}",
+                                placement.slot,
+                                selfcheck::fmt3(placement.scale)
                             ),
                         };
                         host.log(LogLevel::Info, &line);
@@ -2258,7 +2262,12 @@ impl Runtime {
             format!("slot: {}", part.slot),
             format!("part id: {}", part.id),
         ];
-        let fail = |reason: String, lines: Vec<String>| SelfCheckFailure { reason, lines };
+        let fail = |reason: String, lines: Vec<String>| SelfCheckFailure {
+            reason,
+            lines,
+            model: None,
+            scale: None,
+        };
         let Some(choice) = model_key::resolve_attachment_model_choice(
             part.slot,
             part.id,
@@ -2271,6 +2280,12 @@ impl Runtime {
         };
         let model_name = choice.model.name.clone();
         let model_key = choice.model.key;
+        let fail_model = |reason: String, lines: Vec<String>| SelfCheckFailure {
+            reason,
+            lines,
+            model: Some(model_name.clone()),
+            scale: None,
+        };
         let source = selfcheck::source_tag(choice.source);
         details.push(format!(
             "model: {model_name} key=0x{model_key:016X} ({source})"
@@ -2288,7 +2303,7 @@ impl Runtime {
                 details.push(
                     "box from LookupModelByKey: not usable (non-finite or zero size)".to_string(),
                 );
-                return Err(fail(
+                return Err(fail_model(
                     format!("LookupModelByKey 0x{model_key:016X} gave an unusable box"),
                     details,
                 ));
@@ -2297,7 +2312,7 @@ impl Runtime {
                 details.push(format!(
                     "box from LookupModelByKey: none for 0x{model_key:016X}"
                 ));
-                return Err(fail(
+                return Err(fail_model(
                     format!(
                         "LookupModelByKey 0x{model_key:016X} returned no box or model not loaded"
                     ),
@@ -2306,7 +2321,7 @@ impl Runtime {
             }
             Err(_) => {
                 details.push("box from LookupModelByKey: call panicked".to_string());
-                return Err(fail(
+                return Err(fail_model(
                     "LookupModelByKey part bounds call panicked".to_string(),
                     details,
                 ));
@@ -2317,7 +2332,7 @@ impl Runtime {
         let (mut placements, _) = shape::place_parts(&held.model.bounds, &held.model.nodes, &items);
         let Some(mut placement) = placements.pop() else {
             details.push("fit: none (shape placement produced no part)".to_string());
-            return Err(fail(
+            return Err(fail_model(
                 "shape placement produced no part".to_string(),
                 details,
             ));
@@ -2330,7 +2345,7 @@ impl Runtime {
             model_key,
         ) {
             details.push("fit: failed".to_string());
-            return Err(fail(why, details));
+            return Err(fail_model(why, details));
         }
         let fit_base = format!(
             "fit: scale {} rotation {} local_origin {} gun_local_center {}",
@@ -2343,17 +2358,24 @@ impl Runtime {
             Ok(Ok(pose)) => pose,
             Ok(Err(error)) => {
                 details.push(format!("{fit_base} world unavailable"));
-                return Err(fail(
-                    format!(
+                return Err(SelfCheckFailure {
+                    reason: format!(
                         "slot bone pose failed: {}",
                         selfcheck::attach_error_text(error)
                     ),
-                    details,
-                ));
+                    lines: details,
+                    model: Some(model_name.clone()),
+                    scale: Some(placement.scale),
+                });
             }
             Err(_) => {
                 details.push(format!("{fit_base} world unavailable"));
-                return Err(fail("slot bone pose call panicked".to_string(), details));
+                return Err(SelfCheckFailure {
+                    reason: "slot bone pose call panicked".to_string(),
+                    lines: details,
+                    model: Some(model_name.clone()),
+                    scale: Some(placement.scale),
+                });
             }
         };
         let part_pose = attach::place_on_bone(&gun_pose, &placement);
@@ -2362,7 +2384,12 @@ impl Runtime {
             selfcheck::fmt3(part_pose.position)
         ));
         if !attach::pose_is_sane(&part_pose) {
-            return Err(fail("fitted world pose is not sane".to_string(), details));
+            return Err(SelfCheckFailure {
+                reason: "fitted world pose is not sane".to_string(),
+                lines: details,
+                model: Some(model_name.clone()),
+                scale: Some(placement.scale),
+            });
         }
         Ok(SelfCheckPrepared {
             placement,
@@ -2441,8 +2468,16 @@ impl Runtime {
         let mut lines = Vec::new();
         let mut reasons = Vec::new();
         let mut spawned_ok = false;
+        let final_model: Option<String>;
+        let final_scale: Option<[f32; 3]>;
         match self.prepare_selfcheck_part(host, &run.held, part) {
             Ok(prepared) => {
+                final_model = prepared
+                    .placement
+                    .model_name
+                    .clone()
+                    .or_else(|| Some(format!("0x{:016X}", prepared.model_key)));
+                final_scale = Some(prepared.placement.scale);
                 lines.extend(prepared.details.iter().cloned());
                 match self.spawn_selfcheck_object(
                     host,
@@ -2493,6 +2528,8 @@ impl Runtime {
                 }
             }
             Err(failure) => {
+                final_model = failure.model;
+                final_scale = failure.scale;
                 lines.extend(failure.lines);
                 lines.push("spawn: not attempted (exists=no in_world=no)".to_string());
                 lines.push("final world position: none".to_string());
@@ -2517,23 +2554,31 @@ impl Runtime {
         if spawned_ok {
             run.parts_spawned += 1;
         }
+        let model_text = final_model.as_deref().unwrap_or("none");
+        let scale_text = final_scale
+            .map(selfcheck::fmt3)
+            .unwrap_or_else(|| "none".to_string());
         if reasons.is_empty() {
             lines.push(format!(
-                "part {}/{} {} {}: PASS",
+                "part {}/{} {} {}: PASS model {} final scale {}",
                 index + 1,
                 total,
                 part.slot,
-                part.id
+                part.id,
+                model_text,
+                scale_text
             ));
         } else {
             let reason = reasons.join("; ");
             SelfCheckRun::record_failure(run, format!("{} {}: {reason}", part.slot, part.id));
             lines.push(format!(
-                "part {}/{} {} {}: FAIL: {reason}",
+                "part {}/{} {} {}: FAIL: {reason} model {} final scale {}",
                 index + 1,
                 total,
                 part.slot,
-                part.id
+                part.id,
+                model_text,
+                scale_text
             ));
         }
         lines

@@ -452,15 +452,18 @@ fn selfcheck_walks_all_53_parts_and_restores_loadout() {
     let part_lines = part_result_lines(&log);
     assert_eq!(part_lines.len(), 53, "{log}");
     for part in selfcheck::parts() {
-        let expected_suffix = format!("{} {}: PASS", part.slot, part.id);
-        let count = part_lines
+        let expected = format!("{} {}: PASS model ", part.slot, part.id);
+        let matches: Vec<&&str> = part_lines
             .iter()
-            .filter(|line| line.ends_with(&expected_suffix))
-            .count();
-        assert_eq!(
-            count, 1,
-            "missing result for {} {}:\n{log}",
-            part.slot, part.id
+            .filter(|line| line.contains(&expected))
+            .collect();
+        assert_eq!(matches.len(), 1, "missing result for {} {}:\n{log}", part.slot, part.id);
+        assert!(
+            matches[0].contains(" final scale ["),
+            "result line has no final scale for {} {}: {}",
+            part.slot,
+            part.id,
+            matches[0]
         );
     }
     assert_eq!(log.matches("result: PASS").count(), 4);
@@ -505,8 +508,8 @@ fn selfcheck_records_failed_part_and_continues() {
     let temp = TempRoot::new("failure");
     make_package(temp.path(), LOADOUT_CONFIG);
     let mut host = FakeHost::normal(temp.path());
-    // barrel.long uses w_at_sr_suppressor_01 only; its spawn fails.
-    let failed_key = model_key::model_key64("w_at_sr_suppressor_01");
+    // barrel.long uses w_at_sr_suppressor_02 only; its spawn fails.
+    let failed_key = model_key::model_key64("w_at_sr_suppressor_02");
     host.fail_spawn_key = Some(failed_key);
     // optic.micro uses w_at_optic_dot_03 only; remove its model box.
     let missing_key = model_key::model_key64("w_at_optic_dot_03");
@@ -544,7 +547,7 @@ fn selfcheck_records_failed_part_and_continues() {
     assert_eq!(
         part_lines
             .iter()
-            .filter(|line| line.ends_with(": PASS"))
+            .filter(|line| line.contains(": PASS model "))
             .count(),
         51
     );
@@ -560,7 +563,7 @@ fn selfcheck_records_failed_part_and_continues() {
         part_lines
             .last()
             .unwrap()
-            .ends_with("paint paint.rust: PASS"),
+            .contains("paint paint.rust: PASS model "),
         "{log}"
     );
     assert!(log.contains("failures:"), "{log}");

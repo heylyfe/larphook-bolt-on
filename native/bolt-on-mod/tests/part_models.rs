@@ -426,7 +426,7 @@ fn per_slot_fit_maths_centres_points_forward_and_sits_flush() {
         }
     }
 
-    // A fit that cannot produce a sensible scale returns an error for logging.
+    // An oversized model now clamps to the muzzle minimum and still sits flush.
     let mut items = BTreeMap::new();
     items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
     let (mut placed, _) = shape::place_parts(&gun, &BTreeMap::new(), &items);
@@ -434,15 +434,20 @@ fn per_slot_fit_maths_centres_points_forward_and_sits_flush() {
         min: [-500_000.0, -500_000.0, -500_000.0],
         max: [500_000.0, 500_000.0, 500_000.0],
     };
-    let err = shape::fit_part_model_checked(
+    shape::fit_part_model_checked(
         &mut placed[0],
         &gun,
         &huge,
         "huge".to_string(),
         model_key64("huge"),
     )
-    .unwrap_err();
-    assert!(err.contains("cannot be scaled"), "{err}");
+    .unwrap();
+    assert_eq!(placed[0].scale, [0.25, 0.25, 0.25]);
+    let contact = shape::model_contact_local(&placed[0], &huge);
+    assert!(
+        contact.iter().all(|value| value.abs() < 1e-4),
+        "huge model is not flush: {contact:?}"
+    );
 }
 
 #[test]

@@ -412,10 +412,30 @@ pub fn slot_target_size(slot: &str, gun_size: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// Per-slot uniform fit scale limits. The raw rule scales the model to the
+/// slot target size; these clamps stop an unusually small or large model from
+/// coming out tiny or huge on any gun while keeping its own proportions.
+pub fn slot_scale_limits(slot: &str) -> (f32, f32) {
+    match slot {
+        "muzzle" => (0.25, 2.5),
+        "barrel" => (0.25, 3.0),
+        "optic" => (0.25, 2.5),
+        "underbarrel" => (0.25, 2.5),
+        "magazine" => (0.25, 2.5),
+        "stock" => (0.25, 3.0),
+        "ammo" => (0.30, 3.0),
+        "charm" => (0.30, 4.0),
+        "paint" => (0.25, 3.0),
+        _ => (0.25, 2.5),
+    }
+}
+
 /// Fit one part model to the gun box using the slot's geometry rule. The
 /// model face toward the gun touches the slot bone at local zero; the cross
-/// axes stay centred. Returns an error when the bounds cannot give a sensible
-/// finite scale, so the caller can log it and keep the code shape.
+/// axes stay centred. The uniform scale is clamped to the slot's limits before
+/// the mounting face is placed, so the face stays flush. Returns an error when
+/// the bounds cannot give a sensible finite scale, so the caller can log it and
+/// keep the code shape.
 pub fn fit_part_model_checked(
     placement: &mut PartPlacement,
     gun: &GunBounds,
@@ -439,15 +459,17 @@ pub fn fit_part_model_checked(
         (rotated.max[2] - rotated.min[2]).abs().max(0.001),
     ];
     let target = slot_target_size(&placement.slot, gun_size);
-    let uniform = (0..3)
+    let raw_uniform = (0..3)
         .map(|axis| target[axis] / rotated_size[axis])
         .fold(f32::INFINITY, f32::min);
-    if !uniform.is_finite() || uniform < 1e-4 || uniform > 10_000.0 {
+    if !raw_uniform.is_finite() || raw_uniform <= 0.0 {
         return Err(format!(
             "part bounds {:.3} x {:.3} x {:.3} cannot be scaled sensibly to the gun box",
             rotated_size[0], rotated_size[1], rotated_size[2]
         ));
     }
+    let (min_scale, max_scale) = slot_scale_limits(&placement.slot);
+    let uniform = raw_uniform.clamp(min_scale, max_scale);
     let scale = [uniform, uniform, uniform];
     let center = [
         (rotated.min[0] + rotated.max[0]) / 2.0 * scale[0],
@@ -714,6 +736,78 @@ mod tests {
 
     fn model_key_sample() -> u64 {
         crate::model_key::model_key64("w_at_pi_suppressor_01")
+    }
+
+    #[test]
+    fn scale_clamp_holds_at_both_ends_and_keeps_mount_face_flush() {
+        let gun = GunBounds {
+            min: [-0.50, -0.10, -0.04],
+            max: [0.50, 0.10, 0.04],
+        };
+        let huge = GunBounds {
+            min: [-100.0, -20.0, -20.0],
+            max: [100.0, 20.0, 20.0],
+        };
+        let tiny = GunBounds {
+            min: [-0.0001, -0.00002, -0.00002],
+            max: [0.0001, 0.00002, 0.00002],
+        };
+        for (slot, item) in [
+            ("muzzle", "muzzle.suppressor"),
+            ("barrel", "barrel.long"),
+            ("optic", "optic.scope4x"),
+            ("underbarrel", "underbarrel.vertical"),
+            ("magazine", "magazine.extended"),
+            ("stock", "stock.heavy"),
+            ("ammo", "ammo.ap"),
+            ("charm", "charm.paracord"),
+            ("paint", "paint.olive"),
+        ] {
+            let mut items = BTreeMap::new();
+            items.insert(slot.to_string(), item.to_string());
+            let (mut placed, _) = place_parts(&gun, &BTreeMap::new(), &items);
+            let placement = &mut placed[0];
+            let (min_scale, max_scale) = slot_scale_limits(slot);
+            assert!(min_scale > 0.0 && max_scale > min_scale, "{slot}");
+
+            fit_part_model_checked(
+                placement,
+                &gun,
+                &huge,
+                "huge".to_string(),
+                1,
+            )
+            .unwrap();
+            assert!(
+                (placement.scale[0] - min_scale).abs() < 1e-6,
+                "{slot}: huge model scale {} did not clamp to {min_scale}",
+                placement.scale[0]
+            );
+            let contact = model_contact_local(placement, &huge);
+            assert!(
+                contact.iter().all(|value| value.abs() < 1e-4),
+                "{slot}: huge model gap {contact:?}"
+            );
+
+            fit_part_model_checked(
+                placement,
+                &gun,
+                &tiny,
+                "tiny".to_string(),
+                2,
+            )
+            .unwrap();
+            assert!(
+                (placement.scale[0] - max_scale).abs() < 1e-6,
+                "{slot}: tiny model scale {} did not clamp to {max_scale}",
+                placement.scale[0]
+            );
+            let contact = model_contact_local(placement, &tiny);
+            assert!(
+                contact.iter().all(|value| value.abs() < 1e-4),
+                "{slot}: tiny model gap {contact:?}"
+            );
+        }
     }
 
     #[test]

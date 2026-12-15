@@ -169,11 +169,13 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   frozen. Each placed hook logs one plain line; a scan failure logs why and
   leaves the game running.
 - **Model fit.** Every non-stock part resolves to one of the 76 real game
-  model names: 28 have a direct attachment model, and the other 25 (barrel,
-  stock, bipod, laser, sling, charm, paint) use the closest existing game model
-  geometry. Each is fitted flush to the real gun model box and gun box from
-  `LookupModelByKey`: centred on the slot anchor, scaled uniformly and rotated
-  per slot so muzzles point forward and optics sit on top. On the real host
+  model names by kind first and size second; the reviewed table is in
+  `docs/PART-MODELS.md`. The 28 direct-kind parts keep their real attachment
+  model, and the other 25 (barrel, stock, bipod, laser, sling, charm, paint)
+  use the least wrong existing model and note it. Each is fitted flush to the
+  real gun model box and gun box from `LookupModelByKey`: centred on the slot
+  anchor, scaled uniformly with a per-slot clamp, and rotated per slot so
+  muzzles point forward and optics sit on top. On the real host
   there are no verified `attach:<slot>` nodes, so the fit uses the box edge and
   logs it. The in-game editor draws those same fitted stock-model bounds. The
   high-detail Sketchfab GLBs are not used in game; an empty model-table row is

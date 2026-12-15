@@ -2143,7 +2143,7 @@ fn runtime_attachment_parts_follow_a_moving_gun() {
     assert_eq!(spawn_key("optic"), model_key::model_key64("w_at_optic_dot_01"));
     assert_eq!(
         spawn_key("stock"),
-        model_key::model_key64("w_at_ar_mag_02a"),
+        model_key::model_key64("w_at_sg_shellsaddle_01"),
         "stock geometry fallback"
     );
     let log = host.log_text();

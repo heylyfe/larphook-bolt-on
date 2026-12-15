@@ -69,7 +69,9 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   row is missing/`auto`). It is placed at the slot bone, scaled from the
   model's own box and the real gun box read from the last `LookupModelByKey`
   result, and rotated with the slot bone, so it meets the gun with no gap or
-  float. With no `attach:<slot>` node it uses the box edge and logs the
+  float. Each slot clamps the uniform fit scale to a safe per-slot range so a
+  part cannot come out tiny or huge; `docs/PART-MODELS.md` has the reviewed
+  model table and fit limits. With no `attach:<slot>` node it uses the box edge and logs the
   fallback. The game engine has no path-based mesh loader; the high-detail
   GLBs are only for the offline browser viewer/icons and are never used as
   in-game fit bounds.
@@ -87,19 +89,26 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
     all 5 ammo parts (`ammo.ap`/`ammo.tracer` use `w_ammo_556mm_01`,
     `ammo.hollow`/`ammo.subsonic` use `w_ammo_762mm_01`, `ammo.rubber` uses
     `w_ammo_12g_01`).
-  - **Closest game geometry (25 parts):** barrels borrow suppressor/muzzle
-    tubes (`w_at_sr_suppressor_01`, `w_at_pi_suppressor_01/02`,
-    `w_at_suppressor_01/02`); stocks borrow box/plate magazine, shell-saddle
-    and rail models (`w_at_ar_mag_02a/03a/03b`, `w_at_sg_shellsaddle_01`,
-    `w_at_optic_rail_01`); `underbarrel.bipod` uses `w_at_vertgrip_02`;
-    `underbarrel.laser` uses `w_at_pi_flashlight_01`; `underbarrel.sling`
-    uses `w_at_sg_choke_01`; charms borrow the matching cartridge, mag-pull
-    loop or flat follower/rail plate (`w_ammo_556mm_01`, `w_ammo_762mm_01`,
-    `w_ammo_12g_01`, `w_at_ar_magpull_01`, `w_at_sg_follower_01`,
-    `w_at_pi_railplate_01`); paint binds `w_at_railcover_01` (thin flat panel)
-    and is fitted/spawned like the rest. Edit any line in
-    `config-attachment-models.toml` to override it. A part with an empty row
-    still logs `part <name>: no game model (code shape <kind>)`.
+  - **Closest game geometry (25 parts):** no true barrel, stock, sling, charm,
+    bipod, laser or full-body paint model exists in the catalog, so these use
+    the least wrong model by kind and size:
+    - barrels use round suppressor tubes (`w_at_sr_suppressor_02`,
+      `w_at_sr_suppressor_01`, `w_at_pi_suppressor_01/02`,
+      `w_at_sg_suppressor_01`) and still look like suppressor tubes;
+    - stocks use a shell saddle, slim magazines, a rail cover and an optic rail
+      (`w_at_sg_shellsaddle_01`, `w_at_ar_mag_03a/03b`,
+      `w_at_railcover_01`, `w_at_optic_rail_01`);
+    - `underbarrel.bipod` uses `w_at_vertgrip_02`, `underbarrel.laser` uses
+      `w_at_pi_flashlight_01`, and `underbarrel.sling` uses the strap-like
+      `w_at_ar_magpull_01`;
+    - charms use small props (`w_at_pi_railplate_01`,
+      `w_at_ar_mag_01a_follower_01`, `w_at_sg_follower_01`,
+      `w_at_ar_magpull_01`), with `charm.shell` still using `w_ammo_12g_01`
+      because it is a shell;
+    - paint binds `w_at_railcover_01` (a flat rail cover panel).
+    `docs/PART-MODELS.md` lists every part, its model, key and fit note. Edit
+    any line in `config-attachment-models.toml` to override it. A part with an
+    empty row still logs `part <name>: no game model (code shape <kind>)`.
 - **Self-check.** Hold the gun you want to test, open pause menu > Mod Settings
   > **Bolt-On**, and turn on **Run self-check** (or press **F5** with keybinds
   on). The check walks all 53 non-stock parts one at a time on the held gun
@@ -110,7 +119,10 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   part id, resolved model name and key, the box from `LookupModelByKey`, fit
   scale, rotation and position, whether the spawned object exists and is in
   the world, its final world position, and any error, then one
-  `part <n>/53 <slot> <part>: PASS` or `FAIL: <reason>` line. It also checks a
+  `part <n>/53 <slot> <part>: PASS` or `FAIL: <reason>` line that includes the
+  model name and the final scale after the per-slot clamp (for example
+  `PASS model w_at_pi_suppressor_01 final scale [0.2500, 0.2500, 0.2500]`).
+  The self-check log now includes the scale. It also checks a
   gun with no attachments spawns no extra objects, the held gun model is
   untouched, part coordinates follow a gun move and stay put after one shot,
   and the attached-gun sound call works without changing the stock sound path.
