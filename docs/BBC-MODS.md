@@ -214,13 +214,22 @@ fitted part, with `stand_in_model` or the gun's own `LookupModelByKey` key as
 the first stand-in, and frees objects with `QueueDestroyObject` when a part
 changes, attachments switch off or the gun is unequipped.
 
-The live path still stops at one missing BBC-mods call: `GetCurWpnEnt` returns
-an `EntityRef16`, and BBC-mods verifies no `EntityRef16 -> CEntity*` resolver,
-so the real host cannot read the gun's world matrix or its `attach:<slot>` bone
-with `GetEntityBonePos`. It logs `attach: missing EntityRef16ToEntity` once.
-Fake-host tests cover matrix conversion, following a moving gun, freeing on
-unequip and part change, `stand_in_model`, the fault switch and missing calls.
-`docs/NATIVE-GAPS.md` lists the BBC-mods functions and the missing pieces.
+`GetCurWpnEnt` returns a 16-byte `EntityRef16`. Bolt-On checks and disassembles
+BBC-mods' verified `EntityToRef16` bytes (`+0x002A_6520`) with iced-x86 at
+runtime, follows direct calls, reads the pool base, stride and index mask from
+the decoded code, and builds only the inverse with checked reads. It logs
+`handle: pool <addr> stride <n> mask <n>` once, then `attach: matrix <ok|odd>`
+with the four columns and position read. A bad handle returns nothing; a
+null/odd pool or entity pointer, unreadable memory or a pointer that does not
+look like an entity logs `handle: path off` once and leaves the game running.
+Startup also logs `model key: equipped gun 0x<key>` (or pending, then the key
+when the lookup hook sees it) and real GTA VI attachment model keys whose names
+contain suppressor, muzzle or scope, read only, for `stand_in_model`. Fake-host
+and synthetic-code tests cover handle round-trip, bad-handle refusal,
+null/odd-pointer path off, once-only logs, matrix conversion, following a
+moving gun, freeing on unequip and part change, `stand_in_model`, the fault
+switch and missing calls. `docs/NATIVE-GAPS.md` lists the BBC-mods functions
+and the remaining pieces.
 
 ### 3. Reload event
 

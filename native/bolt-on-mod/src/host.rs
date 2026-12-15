@@ -58,6 +58,9 @@ pub struct GunPose {
 pub enum AttachError {
     Missing(&'static str),
     Code(i32),
+    /// The runtime-derived `EntityRef16ToEntity` path failed a safety check.
+    /// The runtime logs `handle: path off` once and stops spawning parts.
+    HandleOff,
 }
 
 pub trait Host {
@@ -92,6 +95,14 @@ pub trait Host {
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
         None
     }
+    /// One-time handle layout line queued by the host after it disassembles
+    /// `EntityToRef16`. The runtime logs it once before the first matrix line.
+    fn take_handle_message(&mut self) -> Option<String> {
+        None
+    }
+    /// Log the equipped gun model key and real attachment model keys at
+    /// startup. Read only; default hosts have nothing to log.
+    fn log_startup_model_keys(&mut self) {}
     /// Create one CObject for a fitted part and return its engine pointer.
     fn attach_spawn(
         &mut self,

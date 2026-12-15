@@ -49,8 +49,14 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `LookupModelByKey` key; `stand_in_model` in `bolt-on-keys.ini` replaces it
   without rebuilding. Each object is moved with `SetEntityMatrixFast` and freed
   with `QueueDestroyObject` when the part changes, the path is switched off or
-  the gun is unequipped. Logs are `attach: spawned <part> model <key>`,
-  `attach: matrix <ok|odd>` and `attach: missing <call>`.
+  the gun is unequipped. The 16-byte `EntityRef16` is resolved by an inverse
+  of `EntityToRef16` derived at runtime by disassembling its verified bytes
+  with iced-x86. Logs are `handle: pool <addr> stride <n> mask <n>` once,
+  `attach: matrix <ok|odd>` with the matrix numbers read,
+  `attach: spawned <part> model <key>` and `attach: missing <call>`. A failed
+  handle check logs `handle: path off` once and keeps the game running. Startup
+  logs the equipped gun model key and attachment keys containing suppressor,
+  muzzle or scope for `stand_in_model`.
 - **Shot and reload WAVs.** The plugin loads one base shot and one base reload,
   builds each attachment variant with the Rust filter table, and plays through
   Windows audio (`winmm`). `SideArmSounds` / `PistolReloads` folders override
@@ -75,12 +81,15 @@ pieces still have no verified game data, and Bolt-On does not guess:
   offsets for the nine attachment slots or the twelve stat fields, so the
   plugin logs `weapon read has no valid slots or stats; weapon write skipped`
   and changes no weapon memory on stock.
-- **Gun entity resolver.** The spawn path uses only BBC-mods checked calls.
-  `GetCurWpnEnt` returns a 16-byte `EntityRef16`, not a `CEntity*`, and
-  BBC-mods verifies no `EntityRef16 -> CEntity*` resolver. The real host logs
-  `attach: missing EntityRef16ToEntity` once and creates no live objects yet.
-  Fake-host tests prove matrix conversion, following a moving gun, freeing on
-  unequip/part change, `stand_in_model`, the switch and missing-call behaviour.
+- **Live gun entity inverse.** `GetCurWpnEnt` returns a 16-byte `EntityRef16`,
+  not a `CEntity*`. The host disassembles the verified `EntityToRef16` code at
+  runtime and derives the pool base, stride and index mask, then resolves the
+  handle with checked reads. Fake-host and synthetic-code tests prove the
+  round-trip, bad-handle refusal, null/odd-pointer path off, once-only logs,
+  matrix conversion, following a moving gun, freeing on unequip/part change,
+  `stand_in_model`, the switch and missing-call behaviour. The real build's
+  exact instruction stream was not available here; if it does not match the
+  decoder, the log shows `handle: path off` and the game keeps running.
   `docs/NATIVE-GAPS.md` lists the exact RhaiHook names and BBC-mods functions.
 
 `docs\BBC-MODS.md` lists the exact functions, offsets, byte checks and node

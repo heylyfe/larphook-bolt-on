@@ -19,12 +19,17 @@ detour with other threads frozen, plays the mod's WAVs through Windows audio,
 and fits small code shapes to the real gun box read from the last
 `LookupModelByKey` result. It spawns one `CObject` per fitted part with the
 checked BBC-mods `CObj*` calls and moves it with `SetEntityMatrixFast`; the
-fault switch **Spawn attachment objects** frees the objects. The live path
-still stops at `GetCurWpnEnt`: BBC-mods has no verified `EntityRef16 ->
-CEntity*` resolver, so the host logs `attach: missing EntityRef16ToEntity`
-once. The weapon hook places and reads the equipped id; the `CWeaponInfo`
-slot/stat offsets are still unverified (see [`docs/BBC-MODS.md`](docs/BBC-MODS.md)
-and [`docs/NATIVE-GAPS.md`](docs/NATIVE-GAPS.md)).
+fault switch **Spawn attachment objects** frees the objects. It derives the
+missing `EntityRef16 -> CEntity*` inverse at runtime by disassembling the
+verified `EntityToRef16` bytes with iced-x86, reads the pool base, stride and
+index mask from the code, and logs `handle: pool <addr> stride <n> mask <n>`
+once before `attach: matrix ok|odd` with the numbers it read. Any failed check
+logs `handle: path off` once and leaves the game running. At startup it logs
+the equipped gun model key and real attachment model keys whose names contain
+`suppressor`, `muzzle` or `scope`, so `stand_in_model` can be set from the log.
+The weapon hook places and reads the equipped id; the `CWeaponInfo` slot/stat
+offsets are still unverified (see [`docs/BBC-MODS.md`](docs/BBC-MODS.md) and
+[`docs/NATIVE-GAPS.md`](docs/NATIVE-GAPS.md)).
 
 The HTML attachment screen works on its own without the game. The legacy
 LarpHook package (`main.lua`, `mod.toml`, `.larpmod`) and its tests remain;
@@ -145,11 +150,17 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   `stand_in_model` key. It follows the gun with `SetEntityMatrixFast`, and is
   freed with `QueueDestroyObject` when a part changes, the switch goes off or
   the gun is unequipped. Fake-host tests cover this path.
-- **Not yet on stock:** attachment slot/stat writes and the live gun entity
-  resolver. BBC-mods has no verified `EntityRef16 -> CEntity*` call for the
-  `GetCurWpnEnt` result, so the host logs
-  `attach: missing EntityRef16ToEntity` and keeps running. Reload sound uses
-  the R-key edge fallback until a verified reload function exists.
+- **Handle inverse and model keys.** `EntityToRef16` bytes are checked and
+  disassembled at runtime; the inverse uses the pool base, stride and index
+  mask found in the code, with checked entity reads. It logs the pool line
+  once, then `attach: matrix <ok|odd>` with the matrix numbers; a failed check
+  logs `handle: path off` once and keeps the game running. Startup also logs
+  the equipped gun model key and real GTA VI attachment model keys containing
+  suppressor, muzzle or scope. Checked against synthetic instruction bytes in
+  tests; the real build's exact `EntityToRef16` instruction shape has not been
+  run in the game here.
+- **Not yet on stock:** attachment slot/stat writes; reload sound uses the
+  R-key edge fallback until a verified reload function exists.
 - **Untested in the real game:** live `bbc_mods.dll` Mod Settings, live detour
   placement and thread freezing, real key and audio output, and whether the
   input-edge sound fallback matches real shots and reloads. `docs\INGAME.md`

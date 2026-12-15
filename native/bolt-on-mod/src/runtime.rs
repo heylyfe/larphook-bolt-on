@@ -59,6 +59,8 @@ pub struct Runtime {
     attach_missing: BTreeSet<&'static str>,
     attach_warned: BTreeSet<String>,
     matrix_logged: bool,
+    handle_pool_logged: bool,
+    handle_off_logged: bool,
     spawn_parts_on: bool,
     attach_disabled: bool,
     key_prev: [bool; 3],
@@ -165,6 +167,8 @@ impl Runtime {
             );
         }
 
+        host.log_startup_model_keys();
+
         let active = settings::attachments();
         Runtime {
             parts: BTreeMap::new(),
@@ -172,6 +176,8 @@ impl Runtime {
             attach_missing: BTreeSet::new(),
             attach_warned: BTreeSet::new(),
             matrix_logged: false,
+            handle_pool_logged: false,
+            handle_off_logged: false,
             spawn_parts_on: settings::spawn_parts(),
             attach_disabled: false,
             root,
@@ -681,6 +687,13 @@ impl Runtime {
                 self.note_attach_missing(host, call);
                 self.attach_disabled = true;
             }
+            AttachError::HandleOff => {
+                if !self.handle_off_logged {
+                    self.handle_off_logged = true;
+                    host.log(LogLevel::Warn, "handle: path off");
+                }
+                self.attach_disabled = true;
+            }
             AttachError::Code(code) => {
                 let key = format!("{slot}:{code}");
                 if self.attach_warned.insert(key) {
@@ -689,6 +702,15 @@ impl Runtime {
                         &format!("attach: {slot} failed (code {code}); game keeps running"),
                     );
                 }
+            }
+        }
+    }
+
+    fn drain_handle_message(&mut self, host: &mut dyn Host) {
+        if let Some(line) = host.take_handle_message() {
+            if !self.handle_pool_logged {
+                self.handle_pool_logged = true;
+                host.log(LogLevel::Info, &line);
             }
         }
     }
@@ -703,13 +725,33 @@ impl Runtime {
                 } else {
                     LogLevel::Warn
                 },
-                &format!("attach: matrix {}", if ok { "ok" } else { "odd" }),
+                &format!(
+                    "attach: matrix {} right [{:.3}, {:.3}, {:.3}] forward [{:.3}, {:.3}, {:.3}] up [{:.3}, {:.3}, {:.3}] position [{:.3}, {:.3}, {:.3}]",
+                    if ok { "ok" } else { "odd" },
+                    pose.right[0],
+                    pose.right[1],
+                    pose.right[2],
+                    pose.forward[0],
+                    pose.forward[1],
+                    pose.forward[2],
+                    pose.up[0],
+                    pose.up[1],
+                    pose.up[2],
+                    pose.position[0],
+                    pose.position[1],
+                    pose.position[2]
+                ),
             );
         }
         ok
     }
 
-    fn sync_parts(&mut self, host: &mut dyn Host, weapon_id: u32, placements: &[shape::PartPlacement]) {
+    fn sync_parts(
+        &mut self,
+        host: &mut dyn Host,
+        weapon_id: u32,
+        placements: &[shape::PartPlacement],
+    ) {
         if !settings::spawn_parts() || self.attach_disabled {
             return;
         }
@@ -754,10 +796,12 @@ impl Runtime {
             let pose = match host.gun_pose(&placement.slot) {
                 Ok(pose) => pose,
                 Err(error) => {
+                    self.drain_handle_message(host);
                     self.note_attach_error(host, &placement.slot, error);
                     continue;
                 }
             };
+            self.drain_handle_message(host);
             if !self.note_matrix(host, &pose) {
                 continue;
             }
@@ -800,6 +844,7 @@ impl Runtime {
             };
             match host.gun_pose(&slot) {
                 Ok(pose) => {
+                    self.drain_handle_message(host);
                     if !self.note_matrix(host, &pose) {
                         continue;
                     }
@@ -807,7 +852,10 @@ impl Runtime {
                         self.note_attach_error(host, &slot, error);
                     }
                 }
-                Err(error) => self.note_attach_error(host, &slot, error),
+                Err(error) => {
+                    self.drain_handle_message(host);
+                    self.note_attach_error(host, &slot, error);
+                }
             }
         }
     }

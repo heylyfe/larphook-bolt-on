@@ -12,10 +12,15 @@ variants with Rust filters, checks game function bytes and places the verified
 detours with branch relocation and other threads frozen, and fits small code
 shapes to the real gun box read from the last `LookupModelByKey` result. The
 weapon hook places and reads the equipped id; the `CWeaponInfo` slot/stat
-offsets and the live `EntityRef16 -> CEntity*` resolver are still unverified,
-so those writes stay off with a plain log line; the fake-host path proves the
-spawn/follow/free pipeline. The HTML loadout editor still works on its own
-without the game.
+offsets are still unverified, so those writes stay off with a plain log line.
+The `EntityRef16 -> CEntity*` inverse is derived at runtime from the verified
+`EntityToRef16` code with iced-x86, checked before every read, and logs
+`handle: pool <addr> stride <n> mask <n>` then
+`attach: matrix <ok|odd>` with the values read; a failed check logs
+`handle: path off` once. Startup also logs the equipped gun model key and real
+attachment model keys containing suppressor, muzzle or scope. The fake-host
+path proves the spawn/follow/free pipeline. The HTML loadout editor still
+works on its own without the game.
 
 ## What works today
 
@@ -66,12 +71,14 @@ without the game.
    attachment slots or the twelve stat fields. Bolt-On does not guess offsets;
    it logs `weapon read has no valid slots or stats; weapon write skipped` and
    leaves the game untouched.
-2. **Gun entity resolver and live nodes.** The spawn/follow/free calls are
-   verified in BBC-mods, but `GetCurWpnEnt` returns an `EntityRef16` and
-   BBC-mods has no verified `EntityRef16 -> CEntity*` resolver. The host logs
-   `attach: missing EntityRef16ToEntity` once; live gun matrix and
-   `attach:<slot>` bone reads wait on that call. An old GLB can still be
-   supplied as an optional override. `docs/NATIVE-GAPS.md` lists the exact gaps.
+2. **Live nodes and runtime instruction shape.** The spawn/follow/free calls
+   are verified in BBC-mods and the `EntityRef16` inverse is derived from the
+   game's `EntityToRef16` code at runtime with checked reads. The real build's
+   exact instruction stream was not checked here; if the decoder cannot find a
+   safe pool layout it logs `handle: path off` once and keeps running. There
+   are still no verified `attach:<slot>` bone tags, so fitted parts use the gun
+   box edge fallback. An old GLB can still be supplied as an optional override.
+   `docs/NATIVE-GAPS.md` lists the exact gaps.
 3. **Reload event hook.** No verified reload function exists in the BBC-mods
    1.0.2.1 table. `ReloadEvent` logs its scan reason and reload sound keeps
    the `R` key edge fallback.

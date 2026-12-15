@@ -12,9 +12,11 @@
 //! events and model lookups come from the hooks. The real gun box comes from
 //! the last `LookupModelByKey` result (`CBaseModelInfo +0x30` / `+0x40`).
 //! Attachment parts are spawned as `CObject`s with BBC-mods' checked calls and
-//! moved with `SetEntityMatrixFast` every frame. The one missing BBC-mods call
-//! is the 16-byte `EntityRef16` to `CEntity*` resolver; when it is missing the
-//! host logs `attach: missing EntityRef16ToEntity` once and keeps running.
+//! moved with `SetEntityMatrixFast` every frame. The 16-byte `EntityRef16` is
+//! resolved with an inverse of `EntityToRef16` derived at runtime by
+//! disassembling the verified function bytes with iced-x86. If the code does
+//! not expose a safe pool base, stride and mask, the host turns the handle
+//! path off once and keeps running.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -22,13 +24,15 @@ use std::path::Path;
 use crate::attach;
 use crate::audio;
 use crate::glb::GunModel;
-use crate::hooks::{self, FEATURE_ATTACHMENTS, FEATURE_MODEL, FEATURE_SOUND_EVENTS, VerifyReport};
+use crate::hooks::{self, VerifyReport, FEATURE_ATTACHMENTS, FEATURE_MODEL, FEATURE_SOUND_EVENTS};
 use crate::host::{
-    platform_key_down, AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel,
-    EVENT_RELOAD, EVENT_SHOT, UNSUPPORTED,
+    platform_key_down, AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD,
+    EVENT_SHOT, UNSUPPORTED,
 };
-use crate::shape::GunBounds;
+use crate::model_key::{model_key64, ATTACHMENT_MODEL_NAMES};
+use crate::ref16::{self, Ref16Error, Ref16Layout};
 use crate::sdk;
+use crate::shape::GunBounds;
 use crate::weapon::{WeaponState, WEAPON_EQUIPPED};
 
 const RVA_PLAYER_PED: usize = 0x0AB5_6E38;
@@ -43,32 +47,52 @@ const RVA_STR_REQ_TAG: usize = 0x0AAE_B6EC;
 
 const RVA_GET_CUR_WPN_ENT: usize = 0x0213_CE40;
 const ENTRY_GET_CUR_WPN_ENT: &[u8] = &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xD2, 0x48];
+const RVA_ENTITY_TO_REF16: usize = 0x002A_6520;
+const ENTRY_ENTITY_TO_REF16: &[u8] = &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38];
 const RVA_GET_ENTITY_SKELETON: usize = 0x04E2_58A0;
-const ENTRY_GET_ENTITY_SKELETON: &[u8] = &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8, 0x43, 0x00, 0x00];
+const ENTRY_GET_ENTITY_SKELETON: &[u8] = &[
+    0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8, 0x43, 0x00, 0x00,
+];
 const RVA_GET_BONE_IDX_FROM_TAG: usize = 0x0007_46E0;
-const ENTRY_GET_BONE_IDX_FROM_TAG: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53];
+const ENTRY_GET_BONE_IDX_FROM_TAG: &[u8] = &[
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
+];
 const RVA_GET_ENTITY_BONE_POS: usize = 0x00AA_A700;
-const ENTRY_GET_ENTITY_BONE_POS: &[u8] = &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x58, 0x4C, 0x89, 0xC6];
+const ENTRY_GET_ENTITY_BONE_POS: &[u8] = &[
+    0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x58, 0x4C, 0x89, 0xC6,
+];
 const RVA_SET_ENTITY_MATRIX_FAST: usize = 0x0011_D0A0;
-const ENTRY_SET_ENTITY_MATRIX_FAST: &[u8] = &[0xC5, 0xFC, 0x10, 0x02, 0xC5, 0xFC, 0x10, 0x4A, 0x20, 0xC5];
+const ENTRY_SET_ENTITY_MATRIX_FAST: &[u8] =
+    &[0xC5, 0xFC, 0x10, 0x02, 0xC5, 0xFC, 0x10, 0x4A, 0x20, 0xC5];
 const RVA_LOOKUP_MODEL_BY_KEY: usize = 0x000B_F810;
-const ENTRY_LOOKUP_MODEL_BY_KEY: &[u8] = &[0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44];
+const ENTRY_LOOKUP_MODEL_BY_KEY: &[u8] =
+    &[0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44];
 const RVA_COBJ_DATA_INIT: usize = 0x0068_DE80;
 const ENTRY_COBJ_DATA_INIT: &[u8] = &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xC5, 0xFA, 0x10];
 const RVA_COBJ_CREATE_SYNC: usize = 0x00BE_1DF0;
 const ENTRY_COBJ_CREATE_SYNC: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81];
 const RVA_COBJ_ADD_WORLD_SYNC: usize = 0x00BA_2920;
-const ENTRY_COBJ_ADD_WORLD_SYNC: &[u8] = &[0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x50];
+const ENTRY_COBJ_ADD_WORLD_SYNC: &[u8] =
+    &[0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x50];
 const RVA_GAMEWORLD_ADD: usize = 0x0509_C0B0;
 const ENTRY_GAMEWORLD_ADD: &[u8] = &[0x48, 0x83, 0xEC, 0x58, 0x31, 0xC0, 0x44, 0x88];
 const RVA_QUEUE_DESTROY_OBJECT: usize = 0x009E_A7E0;
-const ENTRY_QUEUE_DESTROY_OBJECT: &[u8] = &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0x8B, 0x89];
+const ENTRY_QUEUE_DESTROY_OBJECT: &[u8] =
+    &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0x8B, 0x89];
 const RVA_MODEL_REQ_REQUEST: usize = 0x016F_74F0;
-const ENTRY_MODEL_REQ_REQUEST: &[u8] = &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x89, 0xD3];
+const ENTRY_MODEL_REQ_REQUEST: &[u8] =
+    &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x89, 0xD3];
 const RVA_MODEL_REQ_HAS_LOADED: usize = 0x0207_8B00;
-const ENTRY_MODEL_REQ_HAS_LOADED: &[u8] = &[0x0F, 0xB6, 0x41, 0x14, 0x83, 0xF8, 0x01, 0x75, 0x09, 0x48];
+const ENTRY_MODEL_REQ_HAS_LOADED: &[u8] =
+    &[0x0F, 0xB6, 0x41, 0x14, 0x83, 0xF8, 0x01, 0x75, 0x09, 0x48];
 const RVA_STR_REQ_MODEL: usize = 0x007A_0F90;
 const ENTRY_STR_REQ_MODEL: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57];
+
+enum Ref16State {
+    Pending,
+    Active(Ref16Layout),
+    Off,
+}
 
 pub struct GameHost {
     pub base: usize,
@@ -84,6 +108,10 @@ pub struct GameHost {
     model_stream_ityp: [u8; 0x20],
     model_stream_drawable: u32,
     model_stream_drawable_requested: bool,
+    ref16_state: Ref16State,
+    pending_handle_message: Option<String>,
+    model_keys_logged: bool,
+    equipped_model_key_logged: bool,
 }
 
 impl GameHost {
@@ -102,6 +130,10 @@ impl GameHost {
             model_stream_ityp: [0u8; 0x20],
             model_stream_drawable: 0,
             model_stream_drawable_requested: false,
+            ref16_state: Ref16State::Pending,
+            pending_handle_message: None,
+            model_keys_logged: false,
+            equipped_model_key_logged: false,
         }
     }
 
@@ -145,10 +177,67 @@ impl GameHost {
         }
     }
 
-    /// BBC-mods has no verified `EntityRef16 -> CEntity*` call. Keep this
-    /// function as the single place that returns `None` until one exists.
-    fn resolve_ref16(&self, _ref16: [u64; 2]) -> Option<usize> {
-        None
+    /// Disassemble the verified `EntityToRef16` function bytes with iced-x86
+    /// and derive the pool base, stride and index mask from the code itself.
+    fn derive_ref16_layout(&self) -> Result<Ref16Layout, Ref16Error> {
+        let address = self
+            .verified_call("EntityToRef16", RVA_ENTITY_TO_REF16, ENTRY_ENTITY_TO_REF16)
+            .map_err(|_| Ref16Error::Layout)?;
+        let mut code = vec![0u8; 512];
+        let mut got = 0usize;
+        for size in [512usize, 256, 128, 64, 32] {
+            if read_game_bytes(address, &mut code[..size]) {
+                got = size;
+                break;
+            }
+        }
+        if got < ENTRY_ENTITY_TO_REF16.len() {
+            return Err(Ref16Error::Read);
+        }
+        let memory = GameMemory { base: self.base };
+        ref16::analyze(&code[..got], address, &memory)
+    }
+
+    /// Replace the missing `EntityRef16ToEntity` call with the inverse derived
+    /// from the game's own `EntityToRef16` code. Every failure turns the path
+    /// off so the runtime logs `handle: path off` once and keeps running.
+    fn resolve_ref16(&mut self, ref16: [u64; 2]) -> Result<usize, AttachError> {
+        let layout = match std::mem::replace(&mut self.ref16_state, Ref16State::Off) {
+            Ref16State::Off => return Err(AttachError::HandleOff),
+            Ref16State::Active(layout) => layout,
+            Ref16State::Pending => match self.derive_ref16_layout() {
+                Ok(layout) => {
+                    self.pending_handle_message = Some(layout.pool_line());
+                    self.ref16_state = Ref16State::Active(layout.clone());
+                    layout
+                }
+                Err(_) => {
+                    self.ref16_state = Ref16State::Off;
+                    return Err(AttachError::HandleOff);
+                }
+            },
+        };
+        let memory = GameMemory { base: self.base };
+        match layout.resolve(ref16, &memory) {
+            Ok(entity) => {
+                self.ref16_state = Ref16State::Active(layout);
+                Ok(entity)
+            }
+            Err(_) => {
+                self.ref16_state = Ref16State::Off;
+                Err(AttachError::HandleOff)
+            }
+        }
+    }
+
+    fn note_equipped_model_key(&mut self, key: u64) {
+        if !self.equipped_model_key_logged {
+            self.equipped_model_key_logged = true;
+            self.log(
+                LogLevel::Info,
+                &format!("model key: equipped gun 0x{key:016X}"),
+            );
+        }
     }
 
     fn lookup_model_key(
@@ -202,11 +291,8 @@ impl GameHost {
             return Ok(());
         };
         if !self.model_stream_drawable_requested {
-            let str_address = self.verified_call(
-                "StrReqModel",
-                RVA_STR_REQ_MODEL,
-                ENTRY_STR_REQ_MODEL,
-            )?;
+            let str_address =
+                self.verified_call("StrReqModel", RVA_STR_REQ_MODEL, ENTRY_STR_REQ_MODEL)?;
             let zero_u32 = 0u32;
             let zero_u128 = [0u8; 16];
             // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
@@ -287,6 +373,18 @@ pub(crate) fn read_game_bytes(address: usize, out: &mut [u8]) -> bool {
 #[cfg(not(windows))]
 pub(crate) fn read_game_bytes(_address: usize, _out: &mut [u8]) -> bool {
     false
+}
+
+struct GameMemory {
+    base: usize,
+}
+
+impl ref16::Memory for GameMemory {
+    fn read(&self, address: usize, out: &mut [u8]) -> bool {
+        // Read-only checks of the mapped title image and heap; never writes.
+        let _ = self.base;
+        read_game_bytes(address, out)
+    }
 }
 
 fn read_u32(address: usize) -> Option<u32> {
@@ -398,6 +496,7 @@ impl Host for GameHost {
             return None;
         };
         let bounds = GunBounds { min, max };
+        self.note_equipped_model_key(key);
         self.log(
             LogLevel::Info,
             &format!(
@@ -466,11 +565,8 @@ impl Host for GameHost {
 
     fn gun_pose(&mut self, slot: &str) -> Result<GunPose, AttachError> {
         let ped = self.local_player_ped().ok_or(AttachError::Code(1))?;
-        let get_wpn = self.verified_call(
-            "GetCurWpnEnt",
-            RVA_GET_CUR_WPN_ENT,
-            ENTRY_GET_CUR_WPN_ENT,
-        )?;
+        let get_wpn =
+            self.verified_call("GetCurWpnEnt", RVA_GET_CUR_WPN_ENT, ENTRY_GET_CUR_WPN_ENT)?;
         let mut ref16 = [0u64; 2];
         // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
         let get_wpn_fn: extern "win64" fn(*mut [u64; 2], usize, u32) =
@@ -479,9 +575,7 @@ impl Host for GameHost {
         if ref16[0] == 0 && ref16[1] == 0 {
             return Err(AttachError::Code(1));
         }
-        let Some(gun) = self.resolve_ref16(ref16) else {
-            return Err(AttachError::Missing("EntityRef16ToEntity"));
-        };
+        let gun = self.resolve_ref16(ref16)?;
         let mut raw = [0u8; 64];
         let matrix_at = gun.checked_add(0x40).ok_or(AttachError::Code(2))?;
         if !read_game_bytes(matrix_at, &mut raw) {
@@ -541,7 +635,32 @@ impl Host for GameHost {
     }
 
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
-        hooks::last_model_lookup().map(|(key, _)| key)
+        let key = hooks::last_model_lookup().map(|(key, _)| key)?;
+        self.note_equipped_model_key(key);
+        Some(key)
+    }
+
+    fn take_handle_message(&mut self) -> Option<String> {
+        self.pending_handle_message.take()
+    }
+
+    fn log_startup_model_keys(&mut self) {
+        if self.model_keys_logged {
+            return;
+        }
+        self.model_keys_logged = true;
+        if let Some((key, _)) = hooks::last_model_lookup() {
+            self.note_equipped_model_key(key);
+        } else {
+            self.log(
+                LogLevel::Info,
+                "model key: equipped gun pending LookupModelByKey",
+            );
+        }
+        for name in ATTACHMENT_MODEL_NAMES {
+            let key = model_key64(name);
+            self.log(LogLevel::Info, &format!("model key: {name} 0x{key:016X}"));
+        }
     }
 
     fn attach_spawn(
@@ -568,11 +687,8 @@ impl Host for GameHost {
             }
             model_idx
         };
-        let init_call = self.verified_call(
-            "CObjDataInit",
-            RVA_COBJ_DATA_INIT,
-            ENTRY_COBJ_DATA_INIT,
-        )?;
+        let init_call =
+            self.verified_call("CObjDataInit", RVA_COBJ_DATA_INIT, ENTRY_COBJ_DATA_INIT)?;
         let create_call = self.verified_call(
             "CObjCreateSync",
             RVA_COBJ_CREATE_SYNC,
@@ -583,11 +699,8 @@ impl Host for GameHost {
             RVA_COBJ_ADD_WORLD_SYNC,
             ENTRY_COBJ_ADD_WORLD_SYNC,
         )?;
-        let gameworld_add_call = self.verified_call(
-            "GameWorldAdd",
-            RVA_GAMEWORLD_ADD,
-            ENTRY_GAMEWORLD_ADD,
-        )?;
+        let gameworld_add_call =
+            self.verified_call("GameWorldAdd", RVA_GAMEWORLD_ADD, ENTRY_GAMEWORLD_ADD)?;
         #[repr(C, align(16))]
         struct CObjCreateData([u8; 0xA0]);
         let mut data = CObjCreateData([0u8; 0xA0]);
@@ -620,7 +733,7 @@ impl Host for GameHost {
                 dp.add(0x30) as *mut [f32; 4],
                 [pose.position[0], pose.position[1], pose.position[2], 0.0],
             );
-            std::ptr::write_unaligned(dp.add(0x40) as *mut u8, 2u8);
+            std::ptr::write_unaligned(dp.add(0x40), 2u8);
             std::ptr::write_unaligned(dp.add(0x50) as *mut u64, model_key);
             std::ptr::write_unaligned(dp.add(0x68) as *mut f32, 1.0f32);
             let cobj = create_fn(dp, 1);

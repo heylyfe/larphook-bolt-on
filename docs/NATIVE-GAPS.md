@@ -25,12 +25,16 @@ frame. It does not draw arbitrary attachment shapes.
 
 So Bolt-On can read the real gun box from BBC-mods' `LookupModelByKey` hook
 and has the BBC-mods calls to spawn one `CObject` per fitted part, move it with
-`SetEntityMatrixFast` and free it with `QueueDestroyObject`. The live path is
-blocked at one call BBC-mods does not verify: `GetCurWpnEnt` returns a 16-byte
-`EntityRef16`, not a `CEntity*`, and BBC-mods has no checked
-`EntityRef16 -> CEntity*` resolver. The host logs
-`attach: missing EntityRef16ToEntity` once and keeps running. Reload still has
-no verified native and logs `native missing: MAKE_PED_RELOAD`.
+`SetEntityMatrixFast` and free it with `QueueDestroyObject`. `GetCurWpnEnt`
+returns a 16-byte `EntityRef16`, not a `CEntity*`, so the host now checks and
+disassembles BBC-mods' verified `EntityToRef16` bytes at runtime with iced-x86,
+reads the pool base, stride and index mask from that code, and builds only the
+inverse with checked reads. It logs `handle: pool <addr> stride <n> mask <n>`
+once, then `attach: matrix <ok|odd>` with the numbers read; a failed check
+logs `handle: path off` once and keeps running. Startup also logs the equipped
+gun model key and real GTA VI attachment model keys whose names contain
+suppressor, muzzle or scope. Reload still has no verified native and logs
+`native missing: MAKE_PED_RELOAD`.
 
 ## RhaiHook names that exist
 
@@ -150,36 +154,55 @@ The attachment object path is now wired end to end:
   point. The first check logs `attach: matrix ok` or `attach: matrix odd` once.
 - Spawn log: `attach: spawned <slot> model 0x<key>` once per slot and key.
   Missing call log: `attach: missing <call>` once per call.
+- Runtime handle inverse: `EntityToRef16` (`+0x002A_6520`, entry
+  `41 56 56 57 53 48 83 EC 38`) is checked before use and decoded with
+  iced-x86. The analysis follows direct calls, finds the RIP-relative pool
+  descriptor global, reads the pool base field and stride, reads the index
+  mask from the handle expression or pool field, and records where the handle
+  sits in the 16-byte reference. It logs
+  `handle: pool <addr> stride <n> mask <n>` once, then
+  `attach: matrix <ok|odd>` with the four columns and position read. The
+  inverse masks the index bits, multiplies by the stride and adds the pool
+  base. A null/odd pool or entity pointer, unreadable memory or a pointer
+  whose first bytes/type do not look like an entity turns the path off and
+  logs `handle: path off` once. A bad or zero handle returns nothing without
+  crashing.
+- Startup model keys: `model key: equipped gun 0x<key>` when the
+  `LookupModelByKey` hook has supplied it (otherwise logged on the first
+  lookup), and one `model key: <name> 0x<key>` line for each real GTA VI
+  attachment model name containing suppressor, muzzle or scope, hashed with
+  the game's MurmurHash3_x64_128 low-64 model-key function. Read only.
 
-On the real host the path stops after `GetCurWpnEnt`: the returned `EntityRef16`
-is not a pointer, and `resolve_ref16` returns `None` rather than guessing an
-address or calling an unverified RVA. The fake-host tests prove the spawn,
-follow, free, stand-in model, switch and missing-call behaviour.
+The fake-host and synthetic-code tests prove handle round-trip through the
+game's packing, bad-handle refusal, null/odd-pointer path off, field log order
+and once-only logging, plus spawn, follow, free, stand-in model, switch and
+missing-call behaviour. The real build's exact `EntityToRef16` instruction
+stream is not available outside the game; if its shape differs the path logs
+`handle: path off` instead of guessing.
 
 ## What is still missing
 
-### 1. `EntityRef16 -> CEntity*` resolver and live gun bones
+### 1. Live gun bones on the real build
 
-`GetCurWpnEnt` returns a 16-byte `EntityRef16` (script GUID). `GetEntityBonePos`
-and `SetEntityMatrixFast` need a live `CEntity*`. BBC-mods verifies no
-`EntityRef16 -> CEntity*` conversion, so `GameHost::gun_pose` cannot read the
-gun matrix or its `attach:<slot>` bone on stock yet. It logs
-`attach: missing EntityRef16ToEntity` once.
+The inverse of `EntityToRef16` is now derived at runtime, so the host can turn
+the `GetCurWpnEnt` reference into a checked entity pointer and read its matrix
+and `attach:<slot>` bone. The synthetic instruction test proves the decoder;
+the real build's exact instruction stream was not available here. If the
+runtime decoder does not find a pool base, stride and index mask in the real
+function, it logs `handle: path off` once and leaves the game running. There are
+still no verified `attach:<slot>` bone tags in BBC-mods' table, so parts use the
+gun box edge fallback until those exist.
 
-Needed: a verified `EntityRef16 -> CEntity*` function in BBC-mods' checked
-table with entry bytes, or a BBC-mods helpers that returns the current weapon
-entity as a `CEntity*` directly. Do not guess a resolver address.
+### 2. Per-shape attachment model keys
 
-### 2. Attachment model keys
+The startup log now lists real GTA VI attachment model keys containing
+suppressor, muzzle or scope (plus the equipped gun key when the game supplies
+it). Nate can copy one into `stand_in_model`. There is still no automatic
+per-shape mapping for magazine, stock, grip and the other shapes.
 
-The spawn path can create the gun's own model key as the first stand-in, and
-Nate can set any real 64-bit key through `stand_in_model`. There is still no
-verified per-shape model key table for a suppressor, magazine, optic and the
-other shapes.
-
-Needed: a verified prop model key per shape (or one generic part prop) that
-is present in the installed game. The plugin already requests unknown keys
-through BBC-mods' checked model-stream calls before creating the `CObject`.
+Needed: a verified model key per shape (or accept one `stand_in_model` prop for
+all parts). The plugin already requests unknown keys through BBC-mods' checked
+model-stream calls before creating the `CObject`.
 
 ### 3. Reload event
 
