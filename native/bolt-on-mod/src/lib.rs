@@ -16,6 +16,7 @@
 //! Licence: GPL-3.0-or-later. This plugin uses the BBC-mods plugin SDK and
 //! keeps credit to BBC-mods by fxceless (https://github.com/fxceless/bbc-mods).
 
+pub mod attach;
 pub mod audio;
 pub mod catalogue;
 pub mod config;

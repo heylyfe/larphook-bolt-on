@@ -27,6 +27,9 @@ pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyBinds {
     pub keys: [u32; ACTION_COUNT],
+    /// Optional 64-bit model key for one stand-in attachment object. `None`
+    /// uses the gun's own model key, so the pipeline can be seen first.
+    pub stand_in_model: Option<u64>,
     pub warnings: Vec<String>,
     pub from_file: bool,
 }
@@ -35,9 +38,24 @@ impl Default for KeyBinds {
     fn default() -> Self {
         Self {
             keys: DEFAULT_KEYS,
+            stand_in_model: None,
             warnings: Vec::new(),
             from_file: false,
         }
+    }
+}
+
+/// Parse a decimal or `0x` hexadecimal 64-bit model key.
+pub fn parse_model_key(text: &str) -> Option<u64> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") || trimmed.eq_ignore_ascii_case("gun") {
+        return None;
+    }
+    let clean = trimmed.replace('_', "");
+    if let Some(hex) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()
+    } else {
+        clean.parse::<u64>().ok()
     }
 }
 
@@ -127,6 +145,23 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
             continue;
         };
         let action = left.trim().to_ascii_lowercase();
+        if action == "stand_in_model" {
+            let key_text = right.trim();
+            if key_text.is_empty()
+                || key_text.eq_ignore_ascii_case("auto")
+                || key_text.eq_ignore_ascii_case("gun")
+            {
+                out.stand_in_model = None;
+            } else {
+                match parse_model_key(key_text) {
+                    Some(key) if key != 0 => out.stand_in_model = Some(key),
+                    _ => out.warnings.push(format!(
+                        "keybinds: bad model key `{key_text}` for `stand_in_model`; keeping the gun model key"
+                    )),
+                }
+            }
+            continue;
+        }
         let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) else {
             out.warnings
                 .push(format!("keybinds: unknown action `{}`", left.trim()));

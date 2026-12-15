@@ -42,6 +42,24 @@ pub struct ModelSwap {
     pub placements: Vec<PartPlacement>,
 }
 
+/// A gun bone pose in world space. `right`, `forward` and `up` are the gun
+/// entity's matrix basis columns; `position` is the `attach:<slot>` bone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GunPose {
+    pub right: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    pub position: [f32; 3],
+}
+
+/// Why one attachment-object call could not run. `Missing(call)` logs one
+/// plain `attach: missing <call>` line and leaves the game running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachError {
+    Missing(&'static str),
+    Code(i32),
+}
+
 pub trait Host {
     fn log(&mut self, level: LogLevel, message: &str);
     fn has_weapon_hook(&self) -> bool;
@@ -65,6 +83,31 @@ pub trait Host {
     /// Optional gun family from the game, for fit checks.
     fn weapon_family(&mut self) -> Option<String> {
         None
+    }
+    /// Pose of the gun's `attach:<slot>` bone in world space.
+    fn gun_pose(&mut self, _slot: &str) -> Result<GunPose, AttachError> {
+        Err(AttachError::Missing("GetCurWpnEnt"))
+    }
+    /// The gun's own model key, used as the first stand-in part model.
+    fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
+        None
+    }
+    /// Create one CObject for a fitted part and return its engine pointer.
+    fn attach_spawn(
+        &mut self,
+        _slot: &str,
+        _model_key: u64,
+        _pose: &GunPose,
+    ) -> Result<usize, AttachError> {
+        Err(AttachError::Missing("CObjCreateSync"))
+    }
+    /// Move one spawned part to the current gun bone pose.
+    fn attach_update(&mut self, _object: usize, _pose: &GunPose) -> Result<(), AttachError> {
+        Err(AttachError::Missing("SetEntityMatrixFast"))
+    }
+    /// Free one spawned part with `QueueDestroyObject`.
+    fn attach_free(&mut self, _object: usize) -> Result<(), AttachError> {
+        Err(AttachError::Missing("QueueDestroyObject"))
     }
 }
 

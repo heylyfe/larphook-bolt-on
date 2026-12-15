@@ -3,6 +3,7 @@
 //!
 //! Tab: "Bolt-On". All controls are switches, saved in `mods.ini` by BBC-mods:
 //! * `bolt_on.attachments`    - attachments on/off
+//! * `bolt_on.spawn_parts`    - spawned attachment objects on/off (fault switch)
 //! * `bolt_on.sounds`         - shot and reload sounds on/off
 //! * `bolt_on.keybinds`       - keybinds on/off
 //! * `bolt_on.set_config`     - active set: config.toml
@@ -19,6 +20,7 @@ use crate::sdk::PluginApi;
 
 pub const GROUP: &str = "Bolt-On";
 pub const KEY_ATTACHMENTS: &str = "bolt_on.attachments";
+pub const KEY_SPAWN_PARTS: &str = "bolt_on.spawn_parts";
 pub const KEY_SOUNDS: &str = "bolt_on.sounds";
 pub const KEY_KEYBINDS: &str = "bolt_on.keybinds";
 pub const KEY_SET_CONFIG: &str = "bolt_on.set_config";
@@ -39,6 +41,7 @@ pub const SET_SWITCH_LABELS: [&str; 4] = [
 ];
 
 static ATTACHMENTS: AtomicBool = AtomicBool::new(true);
+static SPAWN_PARTS: AtomicBool = AtomicBool::new(true);
 static SOUNDS: AtomicBool = AtomicBool::new(true);
 static KEYBINDS: AtomicBool = AtomicBool::new(true);
 static SET_INDEX: AtomicUsize = AtomicUsize::new(0);
@@ -49,6 +52,14 @@ pub fn attachments() -> bool {
 
 pub fn set_attachments(on: bool) {
     ATTACHMENTS.store(on, Ordering::Release);
+}
+
+pub fn spawn_parts() -> bool {
+    SPAWN_PARTS.load(Ordering::Acquire)
+}
+
+pub fn set_spawn_parts(on: bool) {
+    SPAWN_PARTS.store(on, Ordering::Release);
 }
 
 pub fn sounds() -> bool {
@@ -77,6 +88,7 @@ pub fn set_set_index(index: usize) {
 
 pub fn reset() {
     ATTACHMENTS.store(true, Ordering::Release);
+    SPAWN_PARTS.store(true, Ordering::Release);
     SOUNDS.store(true, Ordering::Release);
     KEYBINDS.store(true, Ordering::Release);
     SET_INDEX.store(0, Ordering::Release);
@@ -88,6 +100,14 @@ extern "C" fn get_attachments() -> bool {
 
 extern "C" fn set_attachments_cb(on: bool) {
     set_attachments(on);
+}
+
+extern "C" fn get_spawn_parts() -> bool {
+    spawn_parts()
+}
+
+extern "C" fn set_spawn_parts_cb(on: bool) {
+    set_spawn_parts(on);
 }
 
 extern "C" fn get_sounds() -> bool {
@@ -136,6 +156,14 @@ pub fn register(api: &mut dyn PluginApi) {
         "Apply the fitted parts and their weapon stat changes to the equipped gun.",
         get_attachments,
         set_attachments_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_SPAWN_PARTS,
+        "Spawn attachment objects",
+        "Create one CObject per fitted part and move it with the gun; turn off if it faults.",
+        get_spawn_parts,
+        set_spawn_parts_cb,
     );
     api.register_switch(
         GROUP,
