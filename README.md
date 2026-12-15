@@ -1,33 +1,29 @@
 # Bolt-On
 
-A gun-attachments mod for LarpCity, made for the LarpHook loader.
+A gun-attachments mod for LarpCity. The game side is a **BBC-mods plugin**
+(`BoltOn.dll`) that loads on stock LarpCity v1.2.2 through v1.3.x with the
+universal BBC-mods loader (`https://github.com/fxceless/bbc-mods`).
 
 It adds 59 parts in 9 slots: muzzle, barrel, optic, underbarrel, magazine,
 stock, ammo, charm and paint. Each part changes the gun's stats and gives
-something back. The mod writes its plan, one line per part and the net change
-against the stock gun into the LarpHook log.
+something back. Fit rules match the HTML loadout editor: every compatible gun
+family accepts the same parts per slot, and the two conflicts stay refused.
 
-The mod is Lua and runs in the LarpHook sandbox. The weapon applier is not
-built: `BoltOn.apply` returns `UNSUPPORTED` until the game gives a verified
-weapon interface.
+The plugin registers a **Bolt-On** tab in BBC-mods' in-game pause-menu Mod
+Settings screen with attachments on/off, shot and reload sounds on/off,
+keybinds on/off and the active attachment set (Config file, Stock, Quiet rifle,
+Long-range rifle). It reads `bolt-on-keys.ini` (F1/F2/F3 defaults), checks
+game function bytes before any hook, plays the mod's WAVs through Windows
+audio, and checks the Bolt-On GLB model files. Attachment stat writes and GLB
+model swaps stay off with a plain log line until the game functions listed in
+[`docs/BBC-MODS.md`](docs/BBC-MODS.md) are verified.
 
-It registers one "Customize" interaction prompt through `Larp.UI.prompt`, at
-2.5 m, next to the game's NPC talk prompt. `BoltOn.fire` asks `Larp.Audio` for
-the shot sound that matches the fitted parts. A refused permission or
-capability is not an error: the mod stays quiet and carries on.
+The HTML attachment screen works on its own without the game. The legacy
+LarpHook package (`main.lua`, `mod.toml`, `.larpmod`) and its tests remain;
+`BoltOn.apply` in Lua is still `UNSUPPORTED`.
 
-Neither the prompt nor the sound can be seen or heard until the game gives the
-loader a draw hook and an audio hook. Both backends record the call and do
-nothing else today, and the mod never pretends to draw or play.
-
-The package ships a model for every item, 59 files in `assets/models/`, named
-after the item id. `assets/models/index.json` lists each id and its file. The
-mod reads the index and every model at start through `Larp.Assets`, then logs
-one line: how many models, the total bytes and any that failed. Nothing draws
-them: the loader has no model or render API, so the parts are read, not shown.
-A broken or empty index logs one line and the mod starts with no models. A
-missing or refused model is counted in the summary line and the rest still
-load.
+Credit: BBC-mods by fxceless. The Bolt-On plugin is
+GPL-3.0-or-later (see `native/bolt-on-mod/LICENSE`).
 
 ## What is here
 
@@ -36,11 +32,17 @@ load.
 | `main.lua` | The whole mod: catalogue, fit rules, planner, storage, apply and revert |
 | `mod.toml` | The manifest the loader reads |
 | `config.toml` | The shipped rifle loadout |
+| `bolt-on-keys.ini` | Default plugin keybinds (F1 open/editor log, F2 toggle, F3 reload) |
+| `native/bolt-on-mod/` | BBC-mods plugin DLL: `bbc_mod_init`, Mod Settings, pattern-checked hooks, loadout, WAV and model logic, tests |
+| `docs/BBC-MODS.md` | BBC-mods plugin contract: exact drop paths, Mod Settings keys, game byte checks and needed game functions/offsets |
+| `tools/build-mod.ps1` | PowerShell build of `dist\BoltOn.dll` and `dist\bolt-on-keys.ini` |
+| `tools/install-mod.ps1` | PowerShell install into `Larp\bin\mods\BoltOn.dll` and `Larp\mods\BoltOn\` |
+| `tools/test-mod.ps1` | PowerShell-only plugin tests, real DLL export check and fake-folder install check |
 | `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
 | `assets/models/guns/` | Three stand-in rifles and their mount table, drawn by the attachment screen |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | What works in game today and what the loader and game still do not provide |
-| `docs/INGAME.md` | What LarpCity v1.3.1 lets a mod DLL do, with source references, and the smallest change needed for attachments |
+| `docs/INGAME.md` | Plain words: what works on stock LarpCity with BBC-mods and what is untested |
 | `docs/SOUNDS.md` | Every muzzle and barrel part, the sound it picks and why |
 | `tools/pack.ps1` | Windows PowerShell build of the package; needs no bash, Node or zip tool |
 | `tools/pack.js` | The package builder for Linux, macOS, CI and releases; builds the same contents |
@@ -53,76 +55,74 @@ load.
 | `tools/bolt-on-models` | The Blender builder for the parts, the rifle builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
 
-## Install on Windows
+## Install the BBC-mods plugin on Windows
 
-A Windows player needs only PowerShell. You do not need bash, WSL, Git Bash,
-Node, Python or a zip tool to install the mod.
+A Windows player needs only PowerShell plus Rust (cargo) only if building the
+DLL yourself.
 
-1. Get `larp.bolt-on-1.2.2.larpmod`: download it from the
-   [v1.2.2 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.2),
-   or build it from this repo with the one PowerShell command in "The package".
-2. Install LarpCity (current stable v1.3.1) and LarpHook (current main, 0.5.0).
-   Put the LarpHook DLL at `Larp\mods\LarpHook.dll`. LarpCity loads `.dll` and
-   `.asi` files from `Larp\mods\` at startup (it also checks `Larp\bin\mods` and
-   `%LOCALAPPDATA%\larp\mods`). Do not set `LARP_NO_MODS=1`.
-3. Install the package with PowerShell. Run this from the repo folder, and
-   change `C:\Larp` to your LarpCity folder:
+1. Install LarpCity v1.2.2 through v1.3.x (stock, NVIDIA or AMD).
+2. Install BBC-mods into the LarpCity folder: BBC Mod Manager or its universal
+   package places `bin\xinput1_4.dll` and `bin\bbc_mods.dll`. BBC-mods never
+   replaces `bin\larp.exe`.
+3. Build the plugin DLL (or use `dist\BoltOn.dll` if you already built it):
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 -Package larp.bolt-on-1.2.2.larpmod -Root "C:\Larp"
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1
    ```
 
-   The script extracts the package into
-   `Larp\mods\LarpHook\packages\larp.bolt-on` and checks every path first. If
-   that folder already exists it stops and keeps your files; add `-Force` to
-   replace it (that also replaces `config.toml`, so back it up first).
-
-   With the LarpHook CLI instead:
+4. Install the plugin into your LarpCity folder (`C:\Larp` is the folder with
+   `bin\larp.exe`):
 
    ```powershell
-   larphook-cli install larp.bolt-on-1.2.2.larpmod --root "C:\path\to\Larp" --yes
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root "C:\Larp"
    ```
 
-4. Start LarpCity the normal way. The launcher runs
-   `larp.exe run ... --execute`; LarpCity loads mods only in that mode, so if
-   you start `larp.exe` by hand include `--execute`. In
-   `Larp\mods\LarpHook\logs\larphook.log` look for
-   `catalogue 59 items in 9 slots` and one line such as
-   `model assets: 59 models, 1102716 bytes, 0 failed`.
-5. To remove it, run
-   `larphook-cli uninstall larp.bolt-on --root "C:\path\to\Larp"` or delete
-   the `Larp\mods\LarpHook\packages\larp.bolt-on` folder. It changes no save
-   file.
+   This copies `BoltOn.dll` to `Larp\bin\mods\BoltOn.dll` and puts
+   `config.toml`, `bolt-on-keys.ini`, `assets\sounds\` and
+   `assets\models\guns\` under `Larp\mods\BoltOn\`. Add `-Force` to
+   replace existing files. It changes no game file.
+5. Start LarpCity through BBC-mods. In the pause menu open **Mod Settings >
+   Bolt-On**. The tab has Attachments, Shot and reload sounds, Keybinds and
+   Attachment set. The three switches persist in `Larp\mods.ini`; the set
+   choice is live for the session.
+6. Logs: `Larp\logs\bbc-mods.log` and `Larp\logs\bolt-on.log`. Look for
+   `Bolt-On plugin` and the loadout plan line. A game byte mismatch logs
+   `Bolt-On: game bytes do not match ...; no patch placed, game runs unchanged`.
 
-The package holds `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
-`assets/sounds/` at its root. It has no editor. `mod.toml` asks for
-`storage = true`, `assets = true`, `audio = true`, `"ui.prompts" = true`,
-`input = false`, `ui = false` and `network = false`, and accepts LarpHook
-`>=0.2.0, <1.0.0`. LarpHook 0.5.0 meets all of these. A loader without those
-capabilities refuses the calls with `PERMISSION_DENIED` or `UNSUPPORTED`, and
-the mod still loads and plans.
+To remove the plugin, delete `Larp\bin\mods\BoltOn.dll` and the
+`Larp\mods\BoltOn\` folder. Your `mods.ini` entries stay until you remove
+them.
 
-## What works in game today
+### Legacy LarpHook package
 
-Checked against LarpHook 0.5.0 and LarpCity v1.3.1 on 15 Dec 2026. No game was
-started.
+The old Lua package can still be built and installed for LarpHook with
+`tools\install.ps1` and `tools\pack.ps1`. It is independent of the BBC-mods
+plugin; the plugin does not load or need LarpHook.
 
-- LarpHook loads the package, builds the 59-part catalogue, plans `config.toml`
-  and logs the plan and the model summary. The mod reads all 59 models through
-  `Larp.Assets`.
-- The mod registers its `Customize` prompt through `Larp.UI.prompt` and asks
-  `Larp.Audio.play` for the shot sound that matches the fitted parts. A refused
-  permission or capability is not an error: the mod stays quiet and carries on.
-- **Not yet:** LarpCity gives LarpHook no draw hook and no audio hook. Its
-  prompt and audio backends only record the call, so no player sees the prompt,
-  hears a shot or sees a model. LarpHook has no model or render API.
-- **Not yet:** the game gives LarpHook no verified weapon read/write path, so
-  `BoltOn.apply` returns `UNSUPPORTED` and no gun stat changes in game.
-  `docs/ASSET_GAPS.md` lists the gaps.
-- LarpCity v1.3.1's own `mods\` loader reads only top-level `.dll` and `.asi`
-  files with `LoadLibraryW`. It reads no Bolt-On data, config, asset or Lua
-  files and gives mods no callback, export or global. `docs/INGAME.md` has the
-  source list and the smallest change the game needs for attachments.
+## What works on stock LarpCity with BBC-mods
+
+Checked on 15 December 2026. No game was started and no game file was changed.
+
+- **Plugin load and Mod Settings.** `BoltOn.dll` exports `bbc_mod_init` and
+  registers the `Bolt-On` tab through `bbc_mods.dll`'s version 1 C-ABI SDK.
+  Tests call the plugin entry and register the tab against a fake SDK.
+- **Loadout, fit rules and sets.** The plugin parses `config.toml` and the
+  three starter sets, checks the same 59 items, 9 slots, conflicts and gun
+  families as the editor, and plans the same stats as the browser editor.
+- **Keybinds.** `bolt-on-keys.ini` defaults to F1/F2/F3 and does not clash with
+  the game or BBC-mods defaults. Key input uses Win32 `GetAsyncKeyState`.
+- **Sounds.** The plugin loads and validates the twelve shot WAVs and any
+  `SideArmSounds` / `PistolReloads` folders, selects the shot case from the
+  fitted muzzle and barrel, and plays through Windows `winmm`.
+- **Pattern checks.** The seven game functions verified in BBC-mods' build
+  1.0.2.1 table are checked byte for byte against the mapped image before any
+  use. A mismatch logs one plain line and places no patch.
+- **Not yet on stock:** attachment slot/stat writes and GLB model swap. The
+  game's `CWeaponInfo` slot and stat offsets and a GLB model hook are not
+  verified in BBC-mods. The plugin leaves those hooks off and logs why.
+- **Untested in the real game:** live `bbc_mods.dll` Mod Settings, real key
+  and audio output, and whether the input-edge sound fallback matches real
+  shots and reloads. `docs\INGAME.md` and `docs\BBC-MODS.md` have details.
 
 ## Build it yourself
 
@@ -150,8 +150,9 @@ started.
    two-tone camo. The colours and the patterns are made in code, so there is no
    image file. A finish is a look only: it changes no stat, price or rule.
 7. Press **Export config.toml** and put the file at
-   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
-   finish on each part in a `[finishes]` table, which the mod ignores.
+   `Larp\mods\BoltOn\config.toml` (or the legacy LarpHook package path
+   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`). The file carries
+   the finish on each part in a `[finishes]` table, which the plugin ignores.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 306,188 bytes,
 with no 3D view. It fits every part from the slot list and keeps the same sheet,
@@ -302,19 +303,16 @@ to the release.
 ## Known gaps
 
 - The four cosmetic parts (`charm.brass-olive`, `charm.spent-case`,
-  `paint.olive`, `paint.worn`) have no effect in the game. They change no stat
-  and nothing draws them, so they are catalogued and priced but do nothing yet.
-  They are listed here instead of being hidden.
-- The "Customize" prompt is registered and its callback works, but no player
-  sees it. `BoltOn.fire` asks for a sound, but no player hears it. No model is
-  drawn and no gun stat changes. These wait for game hooks: a draw hook, an
-  audio hook and a verified weapon read/write path. `docs/ASSET_GAPS.md` and
-  `docs/INGAME.md` have the details.
-- The loadout editor is a browser page opened from disk, not an in-game menu;
-  LarpHook has no input or overlay hook. You export `config.toml` from the page
-  and install it by hand (or run `tools/install.ps1`).
-- Tested against LarpHook 0.5.0 and LarpCity v1.3.1. Other versions were not
-  tested, and no game was started in this repository.
+  `paint.olive`, `paint.worn`) change no stat and nothing draws them.
+- The plugin cannot yet write attachment slots or weapon stats in game: the
+  needed `CWeaponInfo` offsets and hooks are listed in `docs\BBC-MODS.md` and
+  are not verified on stock LarpCity. It still plans and logs loadouts and the
+  editor still works.
+- The plugin cannot yet swap the gun to a Bolt-On `.glb` model: stock
+  BBC-mods streams the game's own model keys, not external GLB files.
+- No game was booted in this repository; all game-side behavior beyond the
+  fake-image checks is untested. Other game builds were not tested.
+- The loadout editor is a browser page opened from disk, not an in-game menu.
 
 ## Checks
 
@@ -347,7 +345,7 @@ balance check is the only script that needs Python; the Cargo tests, editor
 tests and package build do not. The CI workflow runs the full suite on both
 `ubuntu-24.04` and `windows-latest` (Windows PowerShell, no bash).
 
-The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
+The tests need no game and no loader. Run the plugin tests with `cargo test --manifest-path native/bolt-on-mod/Cargo.toml`, or run `tools\test-mod.ps1` on Windows PowerShell for the catalogue check, native tests, PowerShell build, real DLL export check and installer check. `every_part_agrees_with_the_editor_and_the_models`
 compares all 59 items against the mod, the editor's catalogue and the model
 index, checks the fit rules both ways for 54 family and slot pairs, checks both
 conflicts, and fits every part on the shipped rifle one at a time: 2,040
