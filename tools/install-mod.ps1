@@ -1,23 +1,49 @@
-# Install the native Bolt-On mod DLL into a game folder with PowerShell only.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Install the Bolt-On BBC-mods plugin into a LarpCity folder with PowerShell only.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root "C:\Larp"
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root "C:\Larp" -Dll dist\BoltOn.dll -Force
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root "C:\Larp" -Force
 #
-# It copies BoltOn.dll into <Larp>\mods\ (the folder the launcher scans for
-# top-level .dll files) and bolt-on-keys.ini beside it. It does not change the
-# Bolt-On package or any game file. The mod-friendly launcher must call
-# larphook_mod_entry; stock v1.3.1 does not. Install the package first with
-# tools\install.ps1 so config.toml and assets\ are in
-# <Larp>\mods\LarpHook\packages\larp.bolt-on.
+# Layout installed (BBC-mods must already be in <Larp>\bin):
+#   <Larp>\bin\mods\BoltOn.dll          plugin DLL (bbc_mod_init export)
+#   <Larp>\mods\BoltOn\config.toml      active loadout (set 0 "Config file")
+#   <Larp>\mods\BoltOn\bolt-on-keys.ini plain keybinds (F1/F2/F3)
+#   <Larp>\mods\BoltOn\assets\sounds\   twelve shot WAVs + index
+#   <Larp>\mods\BoltOn\assets\models\guns\  carbine/rifle/marksman GLBs
+#
+# It does not change any game file. The launcher root is the folder that holds
+# bin\larp.exe; BBC-mods puts xinput1_4.dll and bbc_mods.dll in <Larp>\bin.
 
 param(
     [string]$Root = "C:\Larp",
     [string]$Dll,
     [string]$Keys,
+    [string]$Config,
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
+
+function Copy-Tree([string]$Source, [string]$Destination, [bool]$Overwrite) {
+    if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
+        return
+    }
+    if (-not (Test-Path -LiteralPath $Destination)) {
+        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    }
+    $sourceFull = [System.IO.Path]::GetFullPath($Source)
+    Get-ChildItem -LiteralPath $sourceFull -Recurse -File | ForEach-Object {
+        $relative = $_.FullName.Substring($sourceFull.Length).TrimStart('\')
+        $target = Join-Path $Destination $relative
+        $parent = Split-Path -Parent $target
+        if (-not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+        if ($Overwrite -or -not (Test-Path -LiteralPath $target)) {
+            Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+        }
+    }
+}
 
 try {
     $repo = Split-Path -Parent $PSScriptRoot
@@ -43,15 +69,35 @@ try {
         throw "keybind file not found: $Keys"
     }
 
+    if (-not $Config) {
+        $Config = Join-Path $repo "config.toml"
+    }
+    if (-not [System.IO.Path]::IsPathRooted($Config)) {
+        $Config = Join-Path (Get-Location).ProviderPath $Config
+    }
+    $Config = [System.IO.Path]::GetFullPath($Config)
+    if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) {
+        throw "config.toml not found: $Config"
+    }
+
     if (-not [System.IO.Path]::IsPathRooted($Root)) {
         $Root = Join-Path (Get-Location).ProviderPath $Root
     }
     $Root = [System.IO.Path]::GetFullPath($Root)
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
-        throw "game folder not found: $Root"
+        throw "LarpCity folder not found: $Root"
     }
 
-    $mods = Join-Path $Root "mods"
+    $bin = Join-Path $Root "bin"
+    if (-not (Test-Path -LiteralPath $bin -PathType Container)) {
+        throw "LarpCity bin folder not found: $bin"
+    }
+    $bbcMods = Join-Path $bin "bbc_mods.dll"
+    if (-not (Test-Path -LiteralPath $bbcMods -PathType Leaf)) {
+        Write-Warning "BBC-mods not found at $bbcMods. Install BBC-mods first (bin\xinput1_4.dll and bin\bbc_mods.dll)."
+    }
+
+    $mods = Join-Path $bin "mods"
     if (-not (Test-Path -LiteralPath $mods)) {
         New-Item -ItemType Directory -Path $mods -Force | Out-Null
     }
@@ -60,25 +106,37 @@ try {
         throw "$targetDll is already installed. Add -Force to replace it."
     }
     Copy-Item -LiteralPath $Dll -Destination $targetDll -Force
+    Write-Output "installed $targetDll"
 
-    $targetKeys = Join-Path $mods "bolt-on-keys.ini"
-    if (-not (Test-Path -LiteralPath $targetKeys)) {
+    $data = Join-Path $Root "mods\BoltOn"
+    if (-not (Test-Path -LiteralPath $data)) {
+        New-Item -ItemType Directory -Path $data -Force | Out-Null
+    }
+
+    $targetKeys = Join-Path $data "bolt-on-keys.ini"
+    if (-not (Test-Path -LiteralPath $targetKeys) -or $Force) {
         Copy-Item -LiteralPath $Keys -Destination $targetKeys -Force
         Write-Output "installed $targetKeys"
-    } elseif ($Force) {
-        Copy-Item -LiteralPath $Keys -Destination $targetKeys -Force
-        Write-Output "replaced $targetKeys"
     } else {
         Write-Output "kept existing $targetKeys (add -Force to replace it)"
     }
 
-    $package = Join-Path $mods "LarpHook\packages\larp.bolt-on\config.toml"
-    if (-not (Test-Path -LiteralPath $package -PathType Leaf)) {
-        Write-Warning "Bolt-On package not found at $package. Install larp.bolt-on-<version>.larpmod with tools\install.ps1 first."
+    $targetConfig = Join-Path $data "config.toml"
+    if (-not (Test-Path -LiteralPath $targetConfig) -or $Force) {
+        Copy-Item -LiteralPath $Config -Destination $targetConfig -Force
+        Write-Output "installed $targetConfig"
+    } else {
+        Write-Output "kept existing $targetConfig (add -Force to replace it)"
     }
 
-    Write-Output "installed $targetDll"
-    Write-Output "Start the game with the mod-friendly launcher. Stock v1.3.1 does not call larphook_mod_entry."
+    Copy-Tree (Join-Path $repo "assets\sounds") (Join-Path $data "assets\sounds") $Force.IsPresent
+    Copy-Tree (Join-Path $repo "assets\models\guns") (Join-Path $data "assets\models\guns") $Force.IsPresent
+    Copy-Tree (Join-Path $repo "SideArmSounds") (Join-Path $data "SideArmSounds") $Force.IsPresent
+    Copy-Tree (Join-Path $repo "PistolReloads") (Join-Path $data "PistolReloads") $Force.IsPresent
+    Write-Output "installed data in $data"
+
+    Write-Output "Start LarpCity through BBC-mods (bin\xinput1_4.dll + bin\bbc_mods.dll)."
+    Write-Output "In the pause menu open Mod Settings > Bolt-On. Log: $Root\logs\bbc-mods.log and $Root\logs\bolt-on.log"
 } catch {
     [Console]::Error.WriteLine("install-mod.ps1: " + $_.Exception.Message)
     exit 1
