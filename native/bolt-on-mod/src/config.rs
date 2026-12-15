@@ -1,15 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Keybind parsing, `config.toml` (small TOML subset) parsing, the planner and
-//! the weapon write state builder. The numbers and rules match `main.lua` and
-//! the editor catalogue.
+//! the weapon state builder. The numbers and rules match `main.lua` and the
+//! editor catalogue.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::abi::{
+use crate::catalogue::{CONFLICTS, FAMILIES, ITEMS, Item, SLOTS};
+use crate::weapon::{
     WeaponState, SLOT_NAME_MAX, STAT_COUNT, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID,
     WEAPON_STATS_VALID,
 };
-use crate::catalogue::{CONFLICTS, FAMILIES, ITEMS, Item, SLOTS};
 
 pub const ACTION_OPEN_EDITOR: usize = 0;
 pub const ACTION_TOGGLE: usize = 1;
@@ -17,9 +18,11 @@ pub const ACTION_RELOAD: usize = 2;
 pub const ACTION_COUNT: usize = 3;
 pub const ACTION_NAMES: [&str; ACTION_COUNT] = ["open_editor", "toggle", "reload"];
 
-/// F6, F7 and F8. The game's default controls use F9 and F10 for its overlay
-/// and settings menu, and letters, digits, arrows and F for play actions.
-pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x75, 0x76, 0x77];
+/// F1, F2 and F3. The game uses F9/F10 for its overlay and settings menu.
+/// BBC-mods mods use F4 (First Person) and F6 (Custom Radio play/pause).
+/// Letters, digits, arrows and F are game controls. These defaults do not
+/// clash with those.
+pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyBinds {
@@ -82,7 +85,7 @@ pub fn parse_vk(name: &str) -> Option<u32> {
         }
     }
     if let Some(rest) = upper.strip_prefix("0X") {
-        if rest.len() >= 1 && rest.len() <= 2 {
+        if !rest.is_empty() && rest.len() <= 2 {
             if let Ok(v) = u32::from_str_radix(rest, 16) {
                 if (1..=0xFE).contains(&v) {
                     return Some(v);
@@ -329,27 +332,64 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
 impl LoadoutConfig {
     /// One line for the log.
     pub fn items_text(&self) -> String {
-        if self.items.is_empty() {
-            return "none".to_string();
-        }
-        self.items
-            .iter()
-            .map(|(slot, id)| format!("{slot}={id}"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        items_text(&self.items)
     }
+}
+
+pub fn items_text(items: &BTreeMap<String, String>) -> String {
+    if items.is_empty() {
+        return "none".to_string();
+    }
+    items
+        .iter()
+        .map(|(slot, id)| format!("{slot}={id}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Keep only the fitted parts that fit `family`. This lets the same loadout
+/// work on every compatible gun: a pistol keeps its muzzle and optic, and
+/// skips a barrel or stock that a pistol does not take.
+pub fn filter_for_family(
+    items: &BTreeMap<String, String>,
+    family: &str,
+) -> (BTreeMap<String, String>, Vec<String>) {
+    let mut kept = BTreeMap::new();
+    let mut skipped = Vec::new();
+    for (slot, id) in items {
+        let allowed = slot_index(slot).is_some()
+            && item_by_id(id).map(|item| item.slot == slot).unwrap_or(false)
+            && family_allows(slot, family);
+        if allowed {
+            kept.insert(slot.clone(), id.clone());
+        } else {
+            skipped.push(format!("{slot}={id} (does not fit {family})"));
+        }
+    }
+    for (a, b) in CONFLICTS {
+        if kept.values().any(|id| id == a) && kept.values().any(|id| id == b) {
+            skipped.push(format!("{a} cannot go with {b}; skipped"));
+            if let Some(slot) = item_by_id(a).map(|item| item.slot) {
+                kept.remove(slot);
+            }
+        }
+    }
+    (kept, skipped)
 }
 
 /// Plan the stats in the same order and with the same rules as `main.lua`.
 /// The native runtime uses the default aim stance: the two conditional
 /// effects (`braced` and `hip`) do not apply.
-pub fn plan(config: &LoadoutConfig) -> Result<Plan, String> {
+pub fn plan_for_items(
+    items: &BTreeMap<String, String>,
+    rounds_base: Option<f64>,
+) -> Result<Plan, String> {
     let mut stats = [100.0f32; STAT_COUNT];
     stats[10] = 1.0;
     stats[11] = 1.0;
     let mut price = 0i64;
     for slot in SLOTS {
-        let Some(id) = config.items.get(slot) else {
+        let Some(id) = items.get(slot) else {
             continue;
         };
         let item = item_by_id(id).ok_or_else(|| format!("no item `{id}`"))?;
@@ -365,7 +405,7 @@ pub fn plan(config: &LoadoutConfig) -> Result<Plan, String> {
             }
         }
     }
-    let rounds = config.rounds.map(|base| {
+    let rounds = rounds_base.map(|base| {
         let count = (base * stats[8] as f64 / 100.0).floor() as i64;
         count.max(1) as u32
     });
@@ -374,6 +414,10 @@ pub fn plan(config: &LoadoutConfig) -> Result<Plan, String> {
         price,
         rounds,
     })
+}
+
+pub fn plan(config: &LoadoutConfig) -> Result<Plan, String> {
+    plan_for_items(&config.items, config.rounds)
 }
 
 pub fn parse_and_plan(text: &str) -> Result<LoadedLoadout, String> {
@@ -391,15 +435,11 @@ pub fn build_write_state(
     items: &BTreeMap<String, String>,
 ) -> WeaponState {
     let mut out = *base;
-    out.struct_size = crate::abi::WEAPON_STATE_SIZE;
     out.flags = base.flags | WEAPON_EQUIPPED | WEAPON_SLOTS_VALID | WEAPON_STATS_VALID;
     out.slots = [[0u8; SLOT_NAME_MAX]; 9];
     for (slot, id) in items {
         if let Some(index) = slot_index(slot) {
-            let bytes = id.as_bytes();
-            let len = bytes.len().min(SLOT_NAME_MAX - 1);
-            out.slots[index][..len].copy_from_slice(&bytes[..len]);
-            out.slots[index][len] = 0;
+            out.set_slot_text(index, id);
         }
     }
     for index in 0..10 {
