@@ -10,6 +10,9 @@
 #   <Larp>\mods\BoltOn\config-attachment-models.toml  part -> game model table
 #   <Larp>\mods\BoltOn\bolt-on-keys.ini plain keybinds (F1/F2/F3)
 #   <Larp>\mods\BoltOn\assets\sounds\base\  one base shot + one base reload WAV
+#   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
+#   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips
+#   <Larp>\mods\BoltOn\assets\attachment_sounds\*.wav  428 recorded variants
 #
 # The plugin uses the game's own attachment models (one model per part from
 # config-attachment-models.toml, with code shapes only as a fallback) and builds
@@ -30,6 +33,21 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+function Copy-Wavs([string]$Source, [string]$Destination, [bool]$Overwrite) {
+    if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
+        throw "sound clip folder not found: $Source"
+    }
+    if (-not (Test-Path -LiteralPath $Destination)) {
+        New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    }
+    Get-ChildItem -LiteralPath $Source -File | Where-Object { $_.Extension -ieq ".wav" } | ForEach-Object {
+        $target = Join-Path $Destination $_.Name
+        if ($Overwrite -or -not (Test-Path -LiteralPath $target)) {
+            Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+        }
+    }
+}
 
 function Copy-Tree([string]$Source, [string]$Destination, [bool]$Overwrite) {
     if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
@@ -156,6 +174,9 @@ try {
     }
 
     Copy-Tree (Join-Path $repo "assets\sounds\base") (Join-Path $data "assets\sounds\base") $Force.IsPresent
+    Copy-Wavs (Join-Path $repo "sound-clips") (Join-Path $data "assets") $Force.IsPresent
+    Copy-Wavs (Join-Path $repo "sound-clips\reloads") (Join-Path $data "assets\reloads") $Force.IsPresent
+    Copy-Wavs (Join-Path $repo "sound-clips\attachment_sounds") (Join-Path $data "assets\attachment_sounds") $Force.IsPresent
     Copy-Tree (Join-Path $repo "SideArmSounds") (Join-Path $data "SideArmSounds") $Force.IsPresent
     Copy-Tree (Join-Path $repo "PistolReloads") (Join-Path $data "PistolReloads") $Force.IsPresent
     Write-Output "installed data in $data"

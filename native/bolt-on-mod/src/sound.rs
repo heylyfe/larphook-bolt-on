@@ -20,6 +20,84 @@ pub const END_FADE_SECONDS: f32 = 0.010;
 pub const CLICK_LOW_HZ: f32 = 1000.0;
 pub const CLICK_HIGH_HZ: f32 = 2500.0;
 
+/// Gun id -> clip file stem, the same names as `assets/guns/guns.json`.
+/// Clip files are named by the gun's display name, not its id.
+pub const GUN_CLIP_NAMES: &[(&str, &str)] = &[
+    ("scorpio-nipper-38", "Scorpio Nipper .38"),
+    ("girardi-es9", "Girardi ES9"),
+    ("klose-k17", "Klose K17"),
+    ("duke-1922", "Duke 1922"),
+    ("klose-k17-mcd", "Klose K17 MCD"),
+    ("schlamm-drx", "Schlamm DRX"),
+    ("fairview-kalinga-50", "Fairview Kalinga .50"),
+    ("girardi-es18", "Girardi ES18"),
+    ("arras-flasher", "Arras Flasher"),
+    ("generic-pistol", "Pistol*"),
+    ("wortham-wcr1", "Wortham WCR1"),
+    ("hawk-little-38", "Hawk & Little .38"),
+    ("duke-mustang-357", "Duke Mustang .357"),
+    ("scorpio-akulus", "Scorpio Akulus"),
+    ("hawk-little-morgan", "Hawk & Little Morgan"),
+    ("wortham-w-10", "Wortham W-10"),
+    ("zhang-wu-type-9", "Zhang Wu Type 9"),
+    ("deever-tech-dsg", "Deever Tech DSG"),
+    ("adb-pd-90", "AdB PD-90"),
+    ("bzi-vatra", "BZI Vatra"),
+    ("schlamm-dw-9", "Schlamm DW-9"),
+    ("vom-feuer-vf5", "Vom Feuer VF5"),
+    ("vom-feuer-vf5c", "Vom Feuer VF5C"),
+    ("duke-556", "Duke 556"),
+    ("kozlov-kz-59", "Kozlov KZ-59"),
+    ("hawk-little-mediator", "Hawk & Little Mediator"),
+    ("wortham-w-14", "Wortham W-14"),
+    ("hillinger-m306", "Hillinger M306"),
+    ("adb-fra", "AdB FRA"),
+    ("generic-assault-rifle", "Assault Rifle*"),
+    ("hillinger-heathen", "Hillinger Heathen"),
+    ("hillinger-m306-tmr", "Hillinger M306 TMR"),
+    ("kozlov-hind", "Kozlov Hind"),
+    ("vom-feuer-vf-g1", "Vom Feuer VF-G1"),
+    ("wortham-w-22", "Wortham W-22"),
+    ("fortune-son-moreland-850", "Fortune & Son Moreland 850"),
+    ("fortune-son-gorse-425", "Fortune & Son Gorse 425"),
+    ("shrewsbury-drifter", "Shrewsbury Drifter"),
+    ("shrewsbury-hobo", "Shrewsbury Hobo"),
+    ("girardi-az1200", "Girardi AZ1200"),
+    ("girardi-super400", "Girardi Super400"),
+    ("girardi-verro", "Girardi Verro"),
+    ("goodwin-comshot-12", "Goodwin Comshot 12"),
+    ("kozlov-kvga-12", "Kozlov KVGA-12"),
+    ("mason-keen-longshot", "Mason & Keen Longshot"),
+    ("mason-keen-shortstraw", "Mason & Keen Shortstraw"),
+    ("generic-shotgun", "Shotgun*"),
+    ("fortune-son-laird-350", "Fortune & Son Laird 350"),
+    ("fairview-ff-50", "Fairview FF-50"),
+    ("fairview-ff-sr", "Fairview FF-SR"),
+    ("shrewsbury-sm-69", "Shrewsbury SM-69"),
+    ("shrewsbury-sms-01", "Shrewsbury SMS-01"),
+    ("adb-m350", "AdB M350"),
+    ("goodwin-lmg-6", "Goodwin LMG 6"),
+    ("arras-bullhead", "Arras Bullhead"),
+    ("deever-tech-glr40", "Deever Tech GLR40"),
+    ("hauners-h-at", "Hauners H-AT"),
+    ("hillinger-boomer", "Hillinger Boomer"),
+    ("coil-shocker", "Coil Shocker"),
+];
+
+pub fn gun_name_for_id(id: &str) -> Option<&'static str> {
+    GUN_CLIP_NAMES
+        .iter()
+        .find(|(gun_id, _)| *gun_id == id)
+        .map(|(_, name)| *name)
+}
+
+fn gun_id_for_name(name: &str) -> Option<&'static str> {
+    GUN_CLIP_NAMES
+        .iter()
+        .find(|(_, gun_name)| *gun_name == name)
+        .map(|(gun_id, _)| *gun_id)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WavInfo {
     pub channels: u16,
@@ -235,6 +313,8 @@ pub enum Signature {
 pub struct SoundSpec {
     pub part: &'static str,
     pub case_id: &'static str,
+    /// Suffix of the recorded variant in `assets/attachment_sounds/`, if one exists.
+    pub clip_variant: Option<&'static str>,
     pub source: SourceKind,
     /// Total output length in seconds. The base shot is 0.25 s and the base
     /// reload is 0.10 s; a recipe only lengthens or shortens it for its tail.
@@ -264,6 +344,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "muzzle.suppressor",
         case_id: "suppressed",
+        clip_variant: Some("suppressor"),
         source: SourceKind::Shot,
         seconds: 0.40,
         low_pass_hz: Some(700.0),
@@ -282,6 +363,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "muzzle.oilcan",
         case_id: "oilcan",
+        clip_variant: Some("oilcan"),
         source: SourceKind::Shot,
         seconds: 0.40,
         low_pass_hz: Some(700.0),
@@ -309,6 +391,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "muzzle.brake",
         case_id: "brake",
+        clip_variant: Some("brake"),
         source: SourceKind::Shot,
         seconds: 0.21,
         low_pass_hz: NONE,
@@ -330,6 +413,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "muzzle.compensator",
         case_id: "compensated",
+        clip_variant: Some("compensator"),
         source: SourceKind::Shot,
         seconds: 0.17,
         low_pass_hz: NONE,
@@ -348,6 +432,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "muzzle.flashhider",
         case_id: "hider",
+        clip_variant: Some("flashhider"),
         source: SourceKind::Shot,
         seconds: 0.25,
         low_pass_hz: NONE,
@@ -366,6 +451,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "barrel.long",
         case_id: "long-barrel",
+        clip_variant: Some("long-barrel"),
         source: SourceKind::Shot,
         seconds: 0.36,
         low_pass_hz: Some(3000.0),
@@ -387,6 +473,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "barrel.short",
         case_id: "short-barrel",
+        clip_variant: Some("short-barrel"),
         source: SourceKind::Shot,
         seconds: 0.20,
         low_pass_hz: NONE,
@@ -405,6 +492,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "barrel.match",
         case_id: "match-barrel",
+        clip_variant: Some("match-barrel"),
         source: SourceKind::Shot,
         seconds: 0.175,
         low_pass_hz: NONE,
@@ -426,6 +514,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "barrel.heavy",
         case_id: "heavy-barrel",
+        clip_variant: None,
         source: SourceKind::Shot,
         seconds: 0.25,
         low_pass_hz: Some(1900.0),
@@ -447,6 +536,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "barrel.light",
         case_id: "light-barrel",
+        clip_variant: None,
         source: SourceKind::Shot,
         seconds: 0.22,
         low_pass_hz: NONE,
@@ -465,6 +555,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.extended",
         case_id: "reload-extended",
+        clip_variant: Some("extended-mag"),
         source: SourceKind::Reload,
         seconds: 0.30,
         low_pass_hz: NONE,
@@ -492,6 +583,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.drum",
         case_id: "reload-drum",
+        clip_variant: Some("drum"),
         source: SourceKind::Reload,
         seconds: 0.38,
         low_pass_hz: NONE,
@@ -519,6 +611,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.quickdraw",
         case_id: "reload-quickdraw",
+        clip_variant: None,
         source: SourceKind::Reload,
         seconds: 0.22,
         low_pass_hz: NONE,
@@ -546,6 +639,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.taped",
         case_id: "reload-taped",
+        clip_variant: None,
         source: SourceKind::Reload,
         seconds: 0.27,
         low_pass_hz: NONE,
@@ -573,6 +667,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.belt",
         case_id: "reload-belt",
+        clip_variant: None,
         source: SourceKind::Reload,
         seconds: 0.33,
         low_pass_hz: NONE,
@@ -1192,6 +1287,73 @@ fn find_named_dirs(base: &Path, target_lower: &str, depth: usize, out: &mut Vec<
     }
 }
 
+/// Recorded clip index built from filenames only. Startup reads no WAV bytes;
+/// a clip is loaded and cached by `audio` the first time it plays.
+#[derive(Clone, Debug, Default)]
+pub struct ClipIndex {
+    pub root: Option<PathBuf>,
+    pub shots: BTreeMap<String, PathBuf>,
+    pub reloads: BTreeMap<String, PathBuf>,
+    /// Gun id -> variant suffix -> clip path.
+    pub variants: BTreeMap<String, BTreeMap<String, PathBuf>>,
+}
+
+impl ClipIndex {
+    fn load(root: &Path) -> ClipIndex {
+        let mut index = ClipIndex::default();
+        let candidates = [
+            root.join("assets"),
+            root.join("sound-clips"),
+            root.join("assets").join("sound-clips"),
+        ];
+        for dir in candidates {
+            if !dir.is_dir() {
+                continue;
+            }
+            let has_clips = !wav_files(&dir).is_empty()
+                || dir.join("reloads").is_dir()
+                || dir.join("attachment_sounds").is_dir();
+            if !has_clips {
+                continue;
+            }
+            index.root = Some(dir.clone());
+            for path in wav_files(&dir) {
+                if let Some(stem) = path.file_stem().and_then(|name| name.to_str()) {
+                    if let Some(id) = gun_id_for_name(stem) {
+                        index.shots.insert(id.to_string(), path);
+                    }
+                }
+            }
+            for path in wav_files(&dir.join("reloads")) {
+                if let Some(stem) = path.file_stem().and_then(|name| name.to_str()) {
+                    if let Some(id) = gun_id_for_name(stem) {
+                        index.reloads.insert(id.to_string(), path);
+                    }
+                }
+            }
+            for path in wav_files(&dir.join("attachment_sounds")) {
+                if let Some(stem) = path.file_stem().and_then(|name| name.to_str()) {
+                    if let Some((name, variant)) = stem.rsplit_once('_') {
+                        if let Some(id) = gun_id_for_name(name) {
+                            index
+                                .variants
+                                .entry(id.to_string())
+                                .or_default()
+                                .insert(variant.to_string(), path);
+                        }
+                    }
+                }
+            }
+            break;
+        }
+        index
+    }
+
+    pub fn variant(&self, gun_id: &str, variant: &str) -> Option<&Path> {
+        self.variants.get(gun_id)?.get(variant).map(PathBuf::as_path)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct SoundBank {
     /// Attachment shot case -> one generated WAV file.
@@ -1204,6 +1366,8 @@ pub struct SoundBank {
     pub reloads: Vec<PathBuf>,
     /// The shipped base reload, used when no PistolReloads override exists.
     pub reload_base: Option<PathBuf>,
+    /// Recorded gun clips, scanned lazily by filename at startup.
+    pub clips: ClipIndex,
     pub warnings: Vec<String>,
 }
 
@@ -1338,6 +1502,7 @@ impl SoundBank {
         }
         bank.reloads.sort();
         bank.reloads.dedup();
+        bank.clips = ClipIndex::load(root);
         bank
     }
 
@@ -1347,6 +1512,53 @@ impl SoundBank {
 
     pub fn reload_file_count(&self) -> usize {
         self.reload_cases.values().map(|files| files.len()).sum()
+    }
+
+    pub fn clip_shot_count(&self) -> usize {
+        self.clips.shots.len()
+    }
+
+    pub fn clip_reload_count(&self) -> usize {
+        self.clips.reloads.len()
+    }
+
+    pub fn clip_variant_count(&self) -> usize {
+        self.clips.variants.values().map(|map| map.len()).sum()
+    }
+
+    /// Pick the recorded variant for a gun id and attachment suffix. Missing
+    /// clips return `None` so the caller can fall back to the recipe WAV.
+    pub fn clip_variant(&self, gun_id: &str, variant: &str) -> Option<PathBuf> {
+        self.clips.variant(gun_id, variant).map(PathBuf::from)
+    }
+
+    /// One startup line per gun: its shot clip, reload clip and variant count.
+    pub fn clip_log_lines(&self) -> Vec<String> {
+        GUN_CLIP_NAMES
+            .iter()
+            .map(|(id, name)| {
+                let shot = self
+                    .clips
+                    .shots
+                    .get(*id)
+                    .and_then(|path| path.file_name())
+                    .and_then(|file| file.to_str())
+                    .map(|file| format!("\"{file}\""))
+                    .unwrap_or_else(|| "none".to_string());
+                let reload = self
+                    .clips
+                    .reloads
+                    .get(*id)
+                    .and_then(|path| path.file_name())
+                    .and_then(|file| file.to_str())
+                    .map(|file| format!("\"{file}\""))
+                    .unwrap_or_else(|| "none".to_string());
+                let variants = self.clips.variants.get(*id).map(|map| map.len()).unwrap_or(0);
+                format!(
+                    "sound clip: {id} ({name}): shot {shot}, reload {reload}, {variants} attachment variants"
+                )
+            })
+            .collect()
     }
 
     /// Pick a shot file for a case and a 1-based take number. SideArmSounds
@@ -1394,22 +1606,44 @@ impl SoundBank {
     }
 }
 
+/// The first fitted shot recipe in table order.
+pub fn shot_spec_for_items(items: &BTreeMap<String, String>) -> Option<&'static SoundSpec> {
+    SOUND_TABLE
+        .iter()
+        .filter(|spec| spec.source == SourceKind::Shot)
+        .find(|spec| items.values().any(|item| item == spec.part))
+}
+
+/// The fitted magazine recipe, if the loadout has one.
+pub fn reload_spec_for_items(items: &BTreeMap<String, String>) -> Option<&'static SoundSpec> {
+    SOUND_TABLE
+        .iter()
+        .filter(|spec| spec.source == SourceKind::Reload)
+        .find(|spec| items.values().any(|item| item == spec.part))
+}
+
+/// True for a non-stock part in a slot that can change a sound.
+pub fn part_changes_sound(part: &str) -> bool {
+    if matches!(
+        part,
+        "muzzle.none" | "barrel.none" | "magazine.standard" | "ammo.standard"
+    ) {
+        return false;
+    }
+    part.starts_with("muzzle.")
+        || part.starts_with("barrel.")
+        || part.starts_with("magazine.")
+        || part.starts_with("ammo.")
+}
+
 /// The shot case for a loadout: the first fitted shot part in the sound table wins.
 pub fn shot_case(items: &BTreeMap<String, String>) -> &'static str {
-    for spec in SOUND_TABLE.iter().filter(|s| s.source == SourceKind::Shot) {
-        if items.values().any(|item| item == spec.part) {
-            return spec.case_id;
-        }
-    }
-    "plain"
+    shot_spec_for_items(items)
+        .map(|spec| spec.case_id)
+        .unwrap_or("plain")
 }
 
 /// The reload case for a loadout: the fitted magazine part, if it has a recipe.
 pub fn reload_case(items: &BTreeMap<String, String>) -> Option<&'static str> {
-    for spec in SOUND_TABLE.iter().filter(|s| s.source == SourceKind::Reload) {
-        if items.values().any(|item| item == spec.part) {
-            return Some(spec.case_id);
-        }
-    }
-    None
+    reload_spec_for_items(items).map(|spec| spec.case_id)
 }

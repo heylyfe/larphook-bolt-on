@@ -23,8 +23,9 @@ missing.
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
 | Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, plus optional `stand_in_model` |
-| Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; the plugin builds the variants |
-| Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace the generated shot / base reload |
+| Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback and variants |
+| Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 428 attachment variants; indexed lazily by filename |
+| Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace generated shot / reload recipe fallbacks |
 | Optional gun models | `<Larp>\mods\BoltOn\assets\models\guns\` | Not installed by default; a user may drop in `carbine.glb`, `rifle.glb`, `marksman.glb` and `index.json` as an override |
 | Mod settings | `<Larp>\mods.ini` | BBC-mods saves all eight Bolt-On switches here, including one switch per attachment set |
 | Logs | `<Larp>\logs\bbc-mods.log` and `<Larp>\logs\bolt-on.log` | Plugin lines and a copy of the Bolt-On lines |

@@ -21,7 +21,7 @@ use crate::model_key::{self, NamedModel};
 use crate::sets;
 use crate::settings;
 use crate::shape;
-use crate::sound::{reload_case, shot_case, SoundBank};
+use crate::sound::{reload_spec_for_items, shot_spec_for_items, SoundBank};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
 };
@@ -201,13 +201,19 @@ impl Runtime {
                 host.log(
                     LogLevel::Info,
                     &format!(
-                        "sounds: 1 base shot + {} generated variants, {} magazine reload variants, 1 base reload, {} SideArmSounds files, {} reload overrides",
+                        "sounds: 1 base shot + {} generated variants, {} magazine reload variants, 1 base reload, {} SideArmSounds files, {} reload overrides; clips: {} shot, {} reload, {} attachment variants",
                         bank.shot_file_count(),
                         bank.reload_file_count(),
                         bank.sidearm.len(),
-                        bank.reloads.len()
+                        bank.reloads.len(),
+                        bank.clip_shot_count(),
+                        bank.clip_reload_count(),
+                        bank.clip_variant_count()
                     ),
                 );
+                for line in bank.clip_log_lines() {
+                    host.log(LogLevel::Info, &line);
+                }
                 Some(bank)
             }
             None => {
@@ -485,13 +491,19 @@ impl Runtime {
             host.log(
                 LogLevel::Info,
                 &format!(
-                    "reload: sounds 1 base + {} generated, {} magazine reloads, {} SideArmSounds, {} reload overrides",
+                    "reload: sounds 1 base + {} generated, {} magazine reloads, {} SideArmSounds, {} reload overrides; clips {} shot, {} reload, {} attachment variants",
                     bank.shot_file_count(),
                     bank.reload_file_count(),
                     bank.sidearm.len(),
-                    bank.reloads.len()
+                    bank.reloads.len(),
+                    bank.clip_shot_count(),
+                    bank.clip_reload_count(),
+                    bank.clip_variant_count()
                 ),
             );
+            for line in bank.clip_log_lines() {
+                host.log(LogLevel::Info, &line);
+            }
             self.sounds = Some(bank);
         }
         self.reload_loadout(host, false);
@@ -1082,27 +1094,58 @@ impl Runtime {
         }
     }
 
+    /// The fitted items for the equipped weapon, after the same family fit
+    /// filter that the apply path uses. No attachments means no mod sound.
+    fn fitted_sound_items(
+        &self,
+        host: &mut dyn Host,
+    ) -> Option<(BTreeMap<String, String>, Option<String>)> {
+        if !self.active {
+            return None;
+        }
+        let loaded = self.loadout.as_ref()?;
+        let family = host
+            .weapon_family()
+            .unwrap_or_else(|| loaded.config.family.clone());
+        let (items, _) = filter_for_family(&loaded.config.items, &family);
+        if items.is_empty() {
+            return None;
+        }
+        Some((items, loaded.config.gun.clone()))
+    }
+
     fn play_shot(&mut self, host: &mut dyn Host) {
         if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
-        let Some(loaded) = self.loadout.as_ref() else {
+        let Some((items, gun_id)) = self.fitted_sound_items(host) else {
             return;
         };
-        let case_id = shot_case(&loaded.config.items);
+        let Some(spec) = shot_spec_for_items(&items) else {
+            return;
+        };
+        let case_id = spec.case_id;
         let variant = self.shot_variant + 1;
         let Some(sounds) = self.sounds.as_ref() else {
             return;
         };
-        let Some(path) = sounds.shot_path(case_id, variant) else {
-            return;
+        let clip = gun_id.as_deref().and_then(|id| {
+            spec.clip_variant
+                .and_then(|name| sounds.clip_variant(id, name))
+        });
+        let (path, source) = match clip {
+            Some(path) => (path, "clip"),
+            None => match sounds.shot_path(case_id, variant) {
+                Some(path) => (path, "recipe"),
+                None => return,
+            },
         };
         self.shot_variant = variant;
         let absolute = std::path::absolute(&path).unwrap_or(path);
         match host.sound_play(&absolute, SoundChannel::Shot, 1.0) {
             Ok(()) => host.log(
                 LogLevel::Debug,
-                &format!("shot sound {case_id}: {}", absolute.display()),
+                &format!("shot sound {case_id} ({source}): {}", absolute.display()),
             ),
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;
@@ -1127,27 +1170,34 @@ impl Runtime {
         if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
+        let Some((items, gun_id)) = self.fitted_sound_items(host) else {
+            return;
+        };
+        let Some(spec) = reload_spec_for_items(&items) else {
+            return;
+        };
+        let case_id = spec.case_id;
+        let variant = self.reload_variant + 1;
         let Some(sounds) = self.sounds.as_ref() else {
             return;
         };
-        let variant = self.reload_variant + 1;
-        let case_id = self
-            .loadout
-            .as_ref()
-            .and_then(|loaded| reload_case(&loaded.config.items));
-        let Some(path) = sounds.reload_path_for(case_id, variant) else {
-            return;
+        let clip = gun_id.as_deref().and_then(|id| {
+            spec.clip_variant
+                .and_then(|name| sounds.clip_variant(id, name))
+        });
+        let (path, source) = match clip {
+            Some(path) => (path, "clip"),
+            None => match sounds.reload_path_for(Some(case_id), variant) {
+                Some(path) => (path, "recipe"),
+                None => return,
+            },
         };
         self.reload_variant = variant;
         let absolute = std::path::absolute(&path).unwrap_or(path);
         match host.sound_play(&absolute, SoundChannel::Reload, 1.0) {
             Ok(()) => host.log(
                 LogLevel::Debug,
-                &format!(
-                    "reload sound {}: {}",
-                    case_id.unwrap_or("base"),
-                    absolute.display()
-                ),
+                &format!("reload sound {case_id} ({source}): {}", absolute.display()),
             ),
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;

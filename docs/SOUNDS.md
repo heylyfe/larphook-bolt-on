@@ -1,6 +1,23 @@
 # Attachment sounds
 
-The plugin ships two WAVs and builds every attachment sound from them:
+The plugin has two sound sources. Real recorded clips ship in `sound-clips/`
+and install under `assets/` in the same layout: 54 shot clips at the root,
+53 reload clips in `reloads/`, and 428 attachment variants in
+`attachment_sounds/` (352 shot variants for 44 guns, 76 magazine variants for
+38 guns). Startup scans filenames only and logs one line per gun with its
+clip names and variant count. A clip's WAV bytes are read on first play and
+cached in `audio.rs`, so startup does not read 51 MB.
+
+A gun with no attachments keeps the game's own shot and reload sound and the
+mod plays nothing. When a fitted muzzle, barrel, ammo or magazine part changes
+the sound, the plugin picks the gun's variant clip by gun id and part when the
+gun has one. If the gun or part has no clip, it falls back to the recipe WAVs
+described below. The clip lookup uses the optional `gun = "<id>"` line in
+`config.toml` (an id from `assets/guns/guns.json`); without that id the plugin
+uses the recipes.
+
+The recipe fallback ships two base WAVs and builds every attachment case from
+them:
 
 - `assets/sounds/base/shot.wav` — the one base shot, 0.25 s, 22.05 kHz mono 16-bit.
 - `assets/sounds/base/reload.wav` — the one base reload, 0.10 s, 22.05 kHz mono 16-bit.

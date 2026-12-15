@@ -54,12 +54,16 @@ works on its own without the game.
   `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
   An optional GLB can still supply nodes. The old GLBs are an override and are
   not installed or packed.
-- **Shot and reload WAVs.** The plugin validates 16-bit PCM WAV headers, reads
-  the two base files, applies the Rust filter table and writes one plain WAV
-  per attachment case. `SideArmSounds` and `PistolReloads` override when
-  present. Playback uses Windows `winmm` `PlaySoundW`. Shot uses the placed
-  `InitWpnRef` hook; reload uses the left-mouse-independent `R` key edge
-  fallback because no verified reload function exists yet.
+- **Shot and reload WAVs.** A gun with no fitted sound-changing part plays no
+  mod sound. With a fitted muzzle, barrel, ammo or magazine part, the plugin
+  picks the recorded variant clip under `assets\attachment_sounds\` by gun id
+  (from `config.toml`) and part, or falls back to the recipe WAVs built from
+  the two base files with the Rust filter table. Startup scans clip names only;
+  WAV bytes load lazily and cache on first play. `SideArmSounds` and
+  `PistolReloads` override recipe fallbacks when present. Playback uses Windows
+  `winmm` `PlaySoundW`. Shot uses the placed `InitWpnRef` hook; reload uses the
+  left-mouse-independent `R` key edge fallback because no verified reload
+  function exists yet.
 - **The HTML editor works from disk.** `tools/bolt-on-gui/bolt-on-3d.html`
   and `tools/bolt-on-gui/bolt-on-editor.html` open from `file://` and export
   `config.toml` for `Larp\mods\BoltOn\config.toml`.

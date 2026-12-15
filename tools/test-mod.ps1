@@ -70,7 +70,10 @@ try {
         "mods\BoltOn\config-attachment-models.toml",
         "mods\BoltOn\bolt-on-keys.ini",
         "mods\BoltOn\assets\sounds\base\shot.wav",
-        "mods\BoltOn\assets\sounds\base\reload.wav"
+        "mods\BoltOn\assets\sounds\base\reload.wav",
+        "mods\BoltOn\assets\Duke 556.wav",
+        "mods\BoltOn\assets\reloads\Duke 556.wav",
+        "mods\BoltOn\assets\attachment_sounds\Duke 556_suppressor.wav"
     )
     foreach ($name in $checks) {
         if (-not (Test-Path -LiteralPath (Join-Path $larp $name) -PathType Leaf)) {

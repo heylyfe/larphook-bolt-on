@@ -4,10 +4,12 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -OutDir C:\temp\out
 #
 # The version comes from mod.toml. The package holds main.lua, mod.toml,
-# config.toml, assets/models/ and assets/sounds/ at its root. The zip has
-# forward-slash names, sorted entries and fixed timestamps, so the contents
-# and layout are the same on every Windows PC. It uses no external zip tool,
-# only .NET from Windows PowerShell.
+# config.toml, assets/models/, assets/sounds/ and the recorded clips under
+# assets/ at its root. Clips come from sound-clips/ in the same layout:
+# shot WAVs at assets/ root, reloads/ and attachment_sounds/ beside them.
+# The zip has forward-slash names, sorted entries and fixed timestamps, so
+# the contents and layout are the same on every Windows PC. It uses no
+# external zip tool, only .NET from Windows PowerShell.
 
 param(
     [Parameter(Position = 0)]
@@ -130,6 +132,43 @@ public static class BoltOnPack
         }
     }
 
+    static void AddClipFolder(string root, string sub, string prefix, List<string> files)
+    {
+        string full = sub.Length == 0
+            ? Path.Combine(root, "sound-clips")
+            : Path.Combine(root, "sound-clips", sub.Replace('/', Path.DirectorySeparatorChar));
+        if (!Directory.Exists(full))
+        {
+            throw new DirectoryNotFoundException("missing sound clip folder: " + (sub.Length == 0 ? "sound-clips" : "sound-clips/" + sub));
+        }
+        foreach (string path in Directory.GetFiles(full, "*.wav", SearchOption.TopDirectoryOnly))
+        {
+            files.Add(prefix + "/" + Path.GetFileName(path));
+        }
+    }
+
+    static string SourcePath(string root, string relative)
+    {
+        string direct = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        if (File.Exists(direct))
+        {
+            return direct;
+        }
+        if (relative.StartsWith("assets/", StringComparison.Ordinal) && relative.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            string rest = relative.Substring("assets/".Length);
+            if (!rest.StartsWith("sounds/", StringComparison.Ordinal) && !rest.StartsWith("models/", StringComparison.Ordinal))
+            {
+                string clip = Path.Combine(root, "sound-clips", rest.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(clip))
+                {
+                    return clip;
+                }
+            }
+        }
+        return direct;
+    }
+
     public static int Pack(string root, string output)
     {
         List<string> files = new List<string>();
@@ -138,6 +177,9 @@ public static class BoltOnPack
         files.Add("config.toml");
         AddFolder(root, "assets/models", "assets/models", files);
         AddFolder(root, "assets/sounds", "assets/sounds", files);
+        AddClipFolder(root, "", "assets", files);
+        AddClipFolder(root, "reloads", "assets/reloads", files);
+        AddClipFolder(root, "attachment_sounds", "assets/attachment_sounds", files);
         files.Sort(StringComparer.Ordinal);
 
         string parent = Path.GetDirectoryName(output);
@@ -152,7 +194,7 @@ public static class BoltOnPack
             uint offset = 0;
             foreach (string relative in files)
             {
-                string source = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+                string source = SourcePath(root, relative);
                 byte[] data = File.ReadAllBytes(source);
                 byte[] compressed = Deflate(data);
                 uint checksum = Crc32(data);

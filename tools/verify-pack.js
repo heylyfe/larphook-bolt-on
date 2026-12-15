@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
-const { collectFiles, readVersion, crc32 } = require("./pack.js");
+const { collectFiles, sourcePath, readVersion, crc32 } = require("./pack.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -170,7 +170,7 @@ function verify(file, root) {
   const expected = new Map(
     expectedFiles.map((relative) => [
       relative,
-      fs.readFileSync(path.join(root, ...relative.split("/")))
+      fs.readFileSync(sourcePath(root, relative))
     ])
   );
 
@@ -230,6 +230,15 @@ function verify(file, root) {
   }
   if (!entries.some((entry) => entry.name.startsWith("assets/sounds/"))) {
     errors.push("no sound files in the package");
+  }
+  if (!entries.some((entry) => /^assets\/[^/]+\.wav$/i.test(entry.name))) {
+    errors.push("no recorded shot clips in the package");
+  }
+  if (!entries.some((entry) => entry.name.startsWith("assets/reloads/"))) {
+    errors.push("no recorded reload clips in the package");
+  }
+  if (!entries.some((entry) => entry.name.startsWith("assets/attachment_sounds/"))) {
+    errors.push("no recorded attachment variants in the package");
   }
   if (entries.some((entry) => entry.name.endsWith(".larpmod"))) {
     errors.push("package contains another .larpmod file");

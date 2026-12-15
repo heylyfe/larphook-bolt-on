@@ -1228,6 +1228,226 @@ fn runtime_sound_events_play_wavs_and_reload_preference() {
 }
 
 #[test]
+fn runtime_without_attachments_plays_no_mod_sounds() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("no-attachments-sound");
+    make_package(temp.path());
+    for path in [
+        "assets/Duke 556.wav",
+        "assets/reloads/Duke 556.wav",
+        "assets/attachment_sounds/Duke 556_suppressor.wav",
+        "assets/attachment_sounds/Duke 556_extended-mag.wav",
+    ] {
+        write_valid_wav(&temp.path().join(path));
+    }
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert!(
+        host.sounds.is_empty(),
+        "a gun with no attachments played mod sounds: {:?}",
+        host.sounds
+    );
+
+    // Parts that do not change the sound also keep the game's own sounds.
+    let temp_parts = TempRoot::new("non-sound-parts");
+    make_package(temp_parts.path());
+    fs::write(
+        temp_parts.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\ncharm = \"charm.paracord\"\n",
+    )
+    .unwrap();
+    let mut host_parts = FakeHost::normal(WeaponState::stock(7, 30));
+    host_parts.events.push_back(EVENT_SHOT);
+    host_parts.events.push_back(EVENT_RELOAD);
+    let mut runtime_parts = runtime_for(temp_parts.path(), &mut host_parts);
+    runtime_parts.tick(&mut host_parts);
+    runtime_parts.tick(&mut host_parts);
+    assert!(
+        host_parts.sounds.is_empty(),
+        "non-sound parts played mod sounds: {:?}",
+        host_parts.sounds
+    );
+
+    // With attachments switched off the gun is stock again.
+    let temp_off = TempRoot::new("attachments-off-sound");
+    make_package(temp_off.path());
+    fs::write(
+        temp_off.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    settings::set_attachments(false);
+    let mut host_off = FakeHost::normal(WeaponState::stock(7, 30));
+    host_off.events.push_back(EVENT_SHOT);
+    host_off.events.push_back(EVENT_RELOAD);
+    let mut runtime_off = runtime_for(temp_off.path(), &mut host_off);
+    runtime_off.tick(&mut host_off);
+    runtime_off.tick(&mut host_off);
+    assert!(
+        host_off.sounds.is_empty(),
+        "attachments off played mod sounds: {:?}",
+        host_off.sounds
+    );
+    settings::set_attachments(true);
+}
+
+#[test]
+fn runtime_fitted_parts_play_variant_clips() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("variant-clips");
+    make_package(temp.path());
+    for path in [
+        "assets/Duke 556.wav",
+        "assets/reloads/Duke 556.wav",
+        "assets/attachment_sounds/Duke 556_suppressor.wav",
+        "assets/attachment_sounds/Duke 556_extended-mag.wav",
+    ] {
+        write_valid_wav(&temp.path().join(path));
+    }
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+
+    let shots: Vec<&PathBuf> = host
+        .sounds
+        .iter()
+        .filter(|(_, channel, _)| *channel == SoundChannel::Shot)
+        .map(|(path, _, _)| path)
+        .collect();
+    let reloads: Vec<&PathBuf> = host
+        .sounds
+        .iter()
+        .filter(|(_, channel, _)| *channel == SoundChannel::Reload)
+        .map(|(path, _, _)| path)
+        .collect();
+    assert_eq!(shots.len(), 1, "sounds: {:?}", host.sounds);
+    assert_eq!(reloads.len(), 1, "sounds: {:?}", host.sounds);
+    assert!(
+        shots[0].ends_with("assets/attachment_sounds/Duke 556_suppressor.wav"),
+        "{}",
+        shots[0].display()
+    );
+    assert!(
+        reloads[0].ends_with("assets/attachment_sounds/Duke 556_extended-mag.wav"),
+        "{}",
+        reloads[0].display()
+    );
+    let log = host.log_text();
+    assert!(
+        log.contains("sound clip: duke-556 (Duke 556): shot \"Duke 556.wav\", reload \"Duke 556.wav\", 2 attachment variants"),
+        "{log}"
+    );
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("sound clip: "))
+            .count(),
+        59,
+        "{log}"
+    );
+}
+
+#[test]
+fn runtime_missing_clip_falls_back_to_recipe_without_crashing() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("missing-clip");
+    make_package(temp.path());
+    // Another variant exists, but the fitted suppressor and extended magazine do not.
+    write_valid_wav(&temp.path().join("assets/attachment_sounds/Duke 556_brake.wav"));
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 2, "sounds: {:?}", host.sounds);
+    assert!(
+        host.sounds[0]
+            .0
+            .ends_with("assets/sounds/generated/suppressed.wav"),
+        "{}",
+        host.sounds[0].0.display()
+    );
+    assert!(
+        host.sounds[1]
+            .0
+            .ends_with("assets/sounds/generated/reload-extended.wav"),
+        "{}",
+        host.sounds[1].0.display()
+    );
+}
+
+#[test]
+fn sound_clips_are_indexed_lazily_and_cached_once() {
+    let root = repo_root();
+    let bank = SoundBank::load(&root, None);
+    assert_eq!(bank.clip_shot_count(), 54, "warnings: {:?}", bank.warnings);
+    assert_eq!(bank.clip_reload_count(), 53);
+    assert_eq!(bank.clip_variant_count(), 428);
+    let lines = bank.clip_log_lines();
+    assert_eq!(lines.len(), 59);
+    assert!(
+        lines.iter().any(|line| line
+            == "sound clip: duke-556 (Duke 556): shot \"Duke 556.wav\", reload \"Duke 556.wav\", 10 attachment variants"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line
+            == "sound clip: arras-flasher (Arras Flasher): shot none, reload none, 0 attachment variants"),
+        "{lines:?}"
+    );
+    assert!(bank
+        .clip_variant("duke-556", "suppressor")
+        .unwrap()
+        .ends_with("sound-clips/attachment_sounds/Duke 556_suppressor.wav"));
+    assert!(bank.clip_variant("arras-flasher", "suppressor").is_none());
+
+    // Loading only scans names. Invalid bytes are accepted at startup and read
+    // (and cached) only when the clip is first requested.
+    let temp = TempRoot::new("lazy-clip");
+    make_package(temp.path());
+    let clip = temp
+        .path()
+        .join("assets/attachment_sounds/Duke 556_suppressor.wav");
+    fs::create_dir_all(clip.parent().unwrap()).unwrap();
+    fs::write(&clip, b"not a wav yet").unwrap();
+    let lazy = SoundBank::load(temp.path(), None);
+    let path = lazy.clip_variant("duke-556", "suppressor").unwrap();
+    let mut cache = bolt_on_mod::audio::WavCache::default();
+    let first = cache.get(&path).unwrap();
+    assert_eq!(cache.disk_reads(), 1);
+    let second = cache.get(&path).unwrap();
+    assert_eq!(cache.disk_reads(), 1);
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+    assert_eq!(&*first, b"not a wav yet");
+    assert!(cache
+        .get(&temp.path().join("assets/attachment_sounds/missing.wav"))
+        .is_err());
+    assert_eq!(cache.disk_reads(), 1);
+}
+
+#[test]
 fn runtime_model_swap_fits_code_shapes_and_degrades() {
     let _guard = lock_settings();
     let temp = TempRoot::new("model");

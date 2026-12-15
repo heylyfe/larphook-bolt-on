@@ -28,7 +28,11 @@ What is here:
   They read a clips folder with this same layout (shot clips at the root,
   `reloads\` and `attachment_sounds\` beside them).
 
-The shipped mod does not use these clips directly. Editor and mod sounds
-are synthesised in-page from the measured numbers in
-`assets/guns/guns.json` (see `docs/SOUNDS.md` and `docs/GUNS.md`). These
-reports are the evidence those numbers came from.
+The BBC-mods plugin indexes these clips by gun id without reading their WAV
+bytes at startup. When a fitted muzzle, barrel or magazine part changes the
+sound, it plays the matching variant clip lazily and caches the bytes. A gun
+with no fitted sound-changing part plays no mod sound; a gun or part with no
+clip falls back to the recipe WAVs. The package and `tools/install-mod.ps1`
+install these clips under `assets/` in this same layout. See
+`docs/SOUNDS.md` for the fallback recipes and `docs/GUNS.md` for gun ids.
+These reports remain the evidence for the measured numbers.

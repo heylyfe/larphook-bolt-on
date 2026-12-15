@@ -6,9 +6,12 @@
  *   node tools/pack.js --root <dir> [folder]  packs the sources in <dir>
  *
  * The version comes from mod.toml. The zip holds main.lua, mod.toml,
- * config.toml, assets/models/ and assets/sounds/ at its root, which is the
- * layout the loader installs. The zip is written with fixed timestamps and a
- * sorted file list, so the same sources give the same bytes on every machine.
+ * config.toml, assets/models/, assets/sounds/ and the recorded sound clips
+ * under assets/ at its root, which is the layout the loader installs. The
+ * clips come from sound-clips/ and keep the same layout inside assets/:
+ * root shot WAVs, reloads/*.wav and attachment_sounds/*.wav. The zip is
+ * written with fixed timestamps and a sorted file list, so the same sources
+ * give the same bytes on every machine.
  */
 
 "use strict";
@@ -64,6 +67,24 @@ function walk(directory, prefix, files) {
   }
 }
 
+function collectClipFolder(root, sub, prefix, files) {
+  const folder = sub
+    ? path.join(root, "sound-clips", ...sub.split("/"))
+    : path.join(root, "sound-clips");
+  if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+    throw new Error(
+      "missing sound clip folder: " + (sub ? "sound-clips/" + sub : "sound-clips")
+    );
+  }
+  const entries = fs
+    .readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".wav"))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const entry of entries) {
+    files.push(prefix + "/" + entry.name);
+  }
+}
+
 function collectFiles(root) {
   const files = ["main.lua", "mod.toml", "config.toml"];
   for (const folder of ["assets/models", "assets/sounds"]) {
@@ -73,8 +94,30 @@ function collectFiles(root) {
     }
     walk(full, folder, files);
   }
+  collectClipFolder(root, "", "assets", files);
+  collectClipFolder(root, "reloads", "assets/reloads", files);
+  collectClipFolder(root, "attachment_sounds", "assets/attachment_sounds", files);
   files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return files;
+}
+
+/// Map a package path to its source file. Recorded clips keep the sound-clips
+/// layout under assets/, so their bytes come from sound-clips/.
+function sourcePath(root, relative) {
+  const direct = path.join(root, ...relative.split("/"));
+  if (fs.existsSync(direct)) {
+    return direct;
+  }
+  if (relative.startsWith("assets/") && relative.toLowerCase().endsWith(".wav")) {
+    const rest = relative.slice("assets/".length);
+    if (!rest.startsWith("sounds/") && !rest.startsWith("models/")) {
+      const clip = path.join(root, "sound-clips", ...rest.split("/"));
+      if (fs.existsSync(clip)) {
+        return clip;
+      }
+    }
+  }
+  return direct;
 }
 
 function readVersion(root) {
@@ -93,7 +136,7 @@ function buildZip(root, files) {
 
   for (const relative of files) {
     const name = Buffer.from(relative, "utf8");
-    const data = fs.readFileSync(path.join(root, ...relative.split("/")));
+    const data = fs.readFileSync(sourcePath(root, relative));
     const compressed = zlib.deflateRawSync(data, { level: 9 });
     const checksum = crc32(data);
 
@@ -184,4 +227,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { pack, collectFiles, buildZip, readVersion, crc32 };
+module.exports = { pack, collectFiles, sourcePath, buildZip, readVersion, crc32 };

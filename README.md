@@ -248,13 +248,21 @@ and the tests copy them.
 
 ### The shot sounds
 
-The plugin ships `assets/sounds/base/shot.wav` and
+The plugin ships 54 recorded shot clips, 53 reload clips and 428 attachment
+variants in `sound-clips/`; the package and `tools/install-mod.ps1` place them
+under `assets/` in the same layout. A gun with no attachments keeps the game's
+own sounds and the mod plays nothing. With a fitted muzzle, barrel, ammo or
+magazine part, the plugin plays the matching variant clip for the gun id in
+`config.toml` when it exists; otherwise it falls back to the recipe WAVs.
+
+For the fallback, the plugin ships `assets/sounds/base/shot.wav` and
 `assets/sounds/base/reload.wav`. At load time Rust applies the small filter
 table in `native/bolt-on-mod/src/sound.rs` and writes one plain WAV per
 attachment case into `assets/sounds/generated/`. A low-pass and a soft tail
 make the suppressor, a high-pass and more level make the brake, and the hider,
 compensator, long barrel and short barrel have their own rows. The base files
-are unchanged. `docs/SOUNDS.md` explains each filter and where to add a part.
+are unchanged. Clip bytes load lazily and cache on first play. `docs/SOUNDS.md`
+explains the clips, each filter and where to add a part.
 
 The legacy Lua package still carries its twelve shot files and `index.json`;
 `BoltOn.fire` uses those. The BBC-mods plugin does not use that bank.

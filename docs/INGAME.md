@@ -87,12 +87,19 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `attachment models: <kept> of <all> named game models`, one `model key:
   <name> 0x<key>` line per kept attachment model, and the per-part model or
   no-model lines above.
-- **Shot and reload WAVs.** The plugin loads one base shot and one base reload,
-  builds each attachment variant with the Rust filter table, and plays through
-  Windows audio (`winmm`). `SideArmSounds` / `PistolReloads` folders override
-  when present. Shot uses the placed `InitWpnRef` hook when present; reload
-  uses the safe `R` key edge fallback because no verified reload function
-  exists yet.
+- **Shot and reload WAVs.** A gun with no fitted sound-changing part keeps
+  the game's own shot and reload sound; the mod plays nothing. When a fitted
+  muzzle, barrel, ammo or magazine part changes the sound, the plugin uses the
+  recorded variant clip under `assets\attachment_sounds\` for the gun id in
+  `config.toml` (startup logs each gun's base shot and reload clip too). If the
+  gun or part has no clip, it falls back to the recipe WAVs in
+  `assets\sounds\generated\`, built from `assets\sounds\base\`. Startup scans
+  clip file names only and logs one `sound clip:` line per gun; WAV bytes load
+  lazily and cache on first play in `audio.rs`. Playback uses Windows
+  `winmm` (`PlaySoundW`). `SideArmSounds` / `PistolReloads` folders still
+  override recipe fallbacks when present. Shot uses the placed `InitWpnRef`
+  hook when present; reload uses the safe `R` key edge fallback because no
+  verified reload function exists yet.
 - **Plain logging.** Every step logs to `logs\bbc-mods.log` and
   `logs\bolt-on.log`.
 - **The HTML editor is separate.** `tools\bolt-on-gui\bolt-on-3d.html` and
