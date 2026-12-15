@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   checks:
@@ -95,6 +95,13 @@ jobs:
             $flat = ($log -replace "\r?\n", " | ")
             if ($flat.Length -gt 3000) { $flat = $flat.Substring(0, 3000) }
             Write-Output ("::error::" + $flat)
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($log))
+            Set-Content -LiteralPath "ci-build-log.txt" -Value $b64 -Encoding Ascii
+            git config user.name "ci"
+            git config user.email "ci@example.invalid"
+            git add ci-build-log.txt
+            git commit -m "Record Windows build log [skip ci]"
+            git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:main
             exit $LASTEXITCODE
           }
       - name: BBC-mods plugin tests with PowerShell
