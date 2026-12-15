@@ -49,6 +49,10 @@ function walk(directory, prefix, files) {
     const relative = prefix + "/" + entry.name;
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) {
+      // The old gun-model bank is an optional local override, not a package file.
+      if (relative === "assets/models/guns") {
+        continue;
+      }
       walk(full, relative, files);
     } else if (entry.isFile() && !entry.name.toLowerCase().endsWith(".larpmod")) {
       files.push(relative);
