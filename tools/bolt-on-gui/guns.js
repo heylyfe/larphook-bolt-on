@@ -108,8 +108,6 @@ function problems(registry, catalogue) {
     for (const slot of group.slots) {
       if (!slots.has(slot)) {
         out.push(`class ${name}: unknown slot ${slot}`);
-      } else if (group.family !== null && !catalogue.families[slot].includes(group.family)) {
-        out.push(`class ${name}: slot ${slot} is not open to the ${group.family} family`);
       }
     }
     for (const id of group.deny) {

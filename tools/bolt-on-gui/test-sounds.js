@@ -233,23 +233,29 @@ async function main() {
     await tab.evaluate('document.querySelector(".sound-row.playing") && document.querySelector(".sound-row.playing").click()');
     await sleep(150);
 
-    // ---- A launcher takes no muzzle part: the suppressor comes off.
+    // ---- A launcher takes no optic part: the red dot comes off, the
+    // suppressor it does allow stays.
+    await tab.evaluate('window.BoltOnPage.fitPart("optic.reddot")');
+    await sleep(150);
     await tab.evaluate('window.BoltOnPage.pickGun("hillinger-boomer")');
     await sleep(200);
     const boomer = await build(tab);
     const boomerSound = await state(tab);
     const status = await tab.evaluate('document.getElementById("status").textContent');
     check(
-      "a launcher takes the suppressor off and says why",
-      boomer.gun === "hillinger-boomer" && !boomer.items.muzzle && /Removed Suppressor \(no muzzle slot\)/.test(status),
+      "a launcher takes the red dot off and says why",
+      boomer.gun === "hillinger-boomer" && !boomer.items.optic && /Removed Red dot \(no optic slot\)/.test(status),
       status
     );
-    check("the launcher's sound is plain again", boomerSound.derived === "shot.plain", boomerSound.derived);
+    check("the launcher keeps the suppressor it allows", boomer.items.muzzle === "muzzle.suppressor");
+    check("the launcher's sound stays suppressed", boomerSound.derived === "shot.suppressed", boomerSound.derived);
     check(
       "the 3D view says it shows a stand-in, not the gun",
       /stand-in, not a model of this gun/.test(status) && boomer.rifle === "marksman",
       boomer.rifle
     );
+    await tab.evaluate('window.BoltOnPage.fitPart("muzzle.none")');
+    await sleep(150);
     await tab.evaluate('window.BoltOnPage.pickGun("duke-556")');
     await sleep(150);
 

@@ -839,7 +839,7 @@ fn the_shipped_models_are_read_at_start() {
         .collect();
     assert_eq!(lines.len(), 1, "one summary line only: {lines:?}");
     let line = lines[0];
-    assert!(line.contains("59 models"), "{line}");
+    assert!(line.contains("60 models"), "{line}");
     assert!(line.contains(", 0 failed"), "{line}");
     let total: u64 = std::fs::read_dir(package_dir().join("assets/models"))
         .unwrap()
@@ -861,7 +861,7 @@ fn every_catalogue_item_has_a_model_and_the_index_matches() {
         )
         .eval()
         .unwrap();
-    assert_eq!(ids.len(), 59, "catalogue size");
+    assert_eq!(ids.len(), 60, "catalogue size");
 
     let index: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(package_dir().join("assets/models/index.json")).unwrap(),
@@ -900,7 +900,7 @@ fn a_broken_index_logs_one_line_and_loads_no_models() {
     assert!(lines[0].contains("malformed"), "{}", lines[0]);
     assert!(lines[0].contains("no models loaded"), "{}", lines[0]);
     assert!(
-        logs.iter().any(|line| line.contains("catalogue 59 items")),
+        logs.iter().any(|line| line.contains("catalogue 60 items")),
         "the mod still starts"
     );
 }
@@ -940,13 +940,13 @@ fn a_missing_or_refused_model_is_counted_and_the_rest_load() {
         .iter()
         .find(|line| line.contains("model assets:"))
         .expect("no summary line");
-    assert!(line.contains("57 models"), "{line}");
+    assert!(line.contains("58 models"), "{line}");
     assert!(line.contains(", 2 failed"), "{line}");
     assert!(line.contains("muzzle.suppressor"), "{line}");
     assert!(line.contains("barrel.long"), "{line}");
     assert!(line.contains("NOT_FOUND"), "{line}");
     assert!(
-        logs.iter().any(|line| line.contains("catalogue 59 items")),
+        logs.iter().any(|line| line.contains("catalogue 60 items")),
         "the mod still starts"
     );
 }
@@ -955,13 +955,13 @@ fn a_missing_or_refused_model_is_counted_and_the_rest_load() {
 fn catalogue_loads() {
     let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
     harness.load();
-    assert_eq!(harness.eval("return tostring(BoltOn.count())"), "59");
+    assert_eq!(harness.eval("return tostring(BoltOn.count())"), "60");
     assert_eq!(harness.eval("return tostring(BoltOn.self_check())"), "nil");
     assert!(harness
         .logs
         .borrow()
         .iter()
-        .any(|line| line.contains("catalogue 59 items in 9 slots")));
+        .any(|line| line.contains("catalogue 60 items in 9 slots")));
 }
 
 #[test]
@@ -1052,21 +1052,23 @@ return table.concat({
     );
     assert_eq!(
         out,
-        "false:muzzle.suppressor does not fit the Hillinger Boomer (launcher): no muzzle slot\
+        "true:nil\
          |false:magazine.standard does not fit the Scorpio Akulus (revolver): no magazine slot\
-         |false:muzzle.suppressor does not fit the Girardi Verro (shotgun): refused on this gun\
-         |true:nil|true:nil|true:nil"
+         |true:nil\
+         |true:nil\
+         |false:optic.reddot does not fit the Hillinger Boomer (launcher): no optic slot\
+         |true:nil"
     );
 
     let refused = harness.eval(
         r#"
-local stats, why = BoltOn.plan("hauners-h-at", { muzzle = "muzzle.oilcan" })
+local stats, why = BoltOn.plan("hauners-h-at", { optic = "optic.reddot" })
 return tostring(stats) .. "|" .. tostring(why)
 "#,
     );
     assert_eq!(
         refused,
-        "nil|INVALID_ARGUMENT: muzzle.oilcan does not fit the Hauners H-AT (launcher): no muzzle slot"
+        "nil|INVALID_ARGUMENT: optic.reddot does not fit the Hauners H-AT (launcher): no optic slot"
     );
 
     let same = harness.eval(
@@ -1120,7 +1122,7 @@ fn the_mod_and_the_editor_agree_on_every_gun() {
         .split(',')
         .map(str::to_owned)
         .collect();
-    assert_eq!(guns.len(), 63, "the mod lists {} guns", guns.len());
+    assert_eq!(guns.len(), 59, "the mod lists {} guns", guns.len());
     for gun in &guns {
         assert!(fits.contains_key(gun), "the fixture has no row for {gun}");
     }
@@ -1293,13 +1295,13 @@ fn a_config_gun_is_planned_against_that_gun() {
 
     let refused = Harness::new(Rc::new(RefCell::new(HashMap::new())));
     refused.set_config(
-        "{ family = \"shotgun\", gun = \"girardi-verro\", items = { muzzle = \"muzzle.suppressor\" } }",
+        "{ family = \"pistol\", gun = \"scorpio-akulus\", items = { magazine = \"magazine.standard\" } }",
     );
     refused.load();
     let logs = refused.logs.borrow();
     assert!(
         logs.iter().any(|line| line.contains(
-            "config loadout: INVALID_ARGUMENT: muzzle.suppressor does not fit the Girardi Verro (shotgun): refused on this gun"
+            "config loadout: INVALID_ARGUMENT: magazine.standard does not fit the Scorpio Akulus (revolver): no magazine slot"
         )),
         "{logs:?}"
     );
@@ -1951,7 +1953,7 @@ fn a_missing_prompt_permission_registers_nothing() {
                 .logs
                 .borrow()
                 .iter()
-                .any(|line| line.contains("catalogue 59 items")),
+                .any(|line| line.contains("catalogue 60 items")),
             "{gate:?}: the mod still starts"
         );
     }
@@ -2135,7 +2137,7 @@ fn every_part_agrees_with_the_editor_and_the_models() {
         .collect();
     assert_eq!(
         editor_items.len(),
-        59,
+        60,
         "the editor catalogue lists {} items",
         editor_items.len()
     );
@@ -2176,7 +2178,7 @@ return table.concat(lines, "\n")
     }
     assert_eq!(
         mod_slots.len(),
-        59,
+        60,
         "the mod lists {} items",
         mod_slots.len()
     );

@@ -3,7 +3,7 @@
  *   node test-models.js
  *
  * `models.js` takes the texture coordinates out of each part, writes its
- * positions in 16 bits and sets the scale on the node. This checks, for all 59
+ * positions in 16 bits and sets the scale on the node. This checks, for all 60
  * parts and the three rifles, that the small file holds the same number of
  * triangles, the same normals and colours, and a box in the same place to
  * within a hundredth of a millimetre. It also opens the built page and checks
@@ -97,7 +97,7 @@ check(
   smallBytes < rawBytes,
   rawBytes + " bytes -> " + smallBytes + " bytes (" + Math.round((smallBytes / rawBytes) * 100) + "%)",
 );
-check("every model is still there", files.length === 62, files.length + " files");
+check("every model is still there", files.length === 63, files.length + " files");
 
 // ---- The page carries the small models, not the files on disk.
 if (fs.existsSync(page)) {

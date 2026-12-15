@@ -564,7 +564,7 @@ fn editing_one_table_line_changes_the_game_model_after_reload() {
     runtime.tick(&mut host);
     assert!(
         host.log_text()
-            .contains("reload: attachment models 52 line(s) from"),
+            .contains("reload: attachment models 53 line(s) from"),
         "{}",
         host.log_text()
     );

@@ -203,6 +203,7 @@ struct FakeHost {
     sound_error: Option<i32>,
     model_error: Option<i32>,
     gun_key: Option<u64>,
+    gun_names: Option<Vec<String>>,
     named_models: Option<Vec<NamedModel>>,
     part_bounds: BTreeMap<u64, GunBounds>,
     attach_pose: Option<GunPose>,
@@ -278,6 +279,10 @@ impl Host for FakeHost {
 
     fn has_event_hook(&self) -> bool {
         self.has_events
+    }
+
+    fn gun_names(&mut self) -> Option<Vec<String>> {
+        self.gun_names.clone()
     }
 
     fn weapon_read(&mut self) -> Result<Option<WeaponState>, i32> {
@@ -910,6 +915,117 @@ fn catalogue_plan_matches_the_shipped_config() {
             loaded.plan.stats[index]
         );
     }
+}
+
+#[test]
+fn shipped_config_parses_the_59_gun_list_once() {
+    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
+    let config = parse_config(&text).unwrap();
+    let expected = [
+        "Arras Flasher",
+        "Duke 1922",
+        "Fairview Kalinga .50",
+        "Girardi ES18",
+        "Girardi ES9",
+        "Klose K17",
+        "Klose K17 MCD",
+        "Pistol*",
+        "Schlamm DRX",
+        "Scorpio Nipper .38",
+        "Duke Mustang .357",
+        "Hawk & Little .38",
+        "Hawk & Little Morgan",
+        "Scorpio Akulus",
+        "Wortham WCR1",
+        "AdB PD-90",
+        "BZI Vatra",
+        "Deever Tech DSG",
+        "Schlamm DW-9",
+        "Vom Feuer VF5",
+        "Vom Feuer VF5C",
+        "Wortham W-10",
+        "Zhang Wu Type 9",
+        "AdB FRA",
+        "Assault Rifle*",
+        "Duke 556",
+        "Hawk & Little Mediator",
+        "Hillinger Heathen",
+        "Hillinger M306",
+        "Hillinger M306 TMR",
+        "Kozlov Hind",
+        "Kozlov KZ-59",
+        "Vom Feuer VF-G1",
+        "Wortham W-14",
+        "Wortham W-22",
+        "Fortune & Son Gorse 425",
+        "Fortune & Son Moreland 850",
+        "Girardi AZ1200",
+        "Girardi Super400",
+        "Girardi Verro",
+        "Goodwin Comshot 12",
+        "Kozlov KVGA-12",
+        "Mason & Keen Longshot",
+        "Mason & Keen Shortstraw",
+        "Shotgun*",
+        "Shrewsbury Drifter",
+        "Shrewsbury Hobo",
+        "Fairview FF-50",
+        "Fairview FF-SR",
+        "Fortune & Son Laird 350",
+        "Shrewsbury SM-69",
+        "Shrewsbury SMS-01",
+        "AdB M350",
+        "Goodwin LMG 6",
+        "Arras Bullhead",
+        "Deever Tech GLR40",
+        "Hauners H-AT",
+        "Hillinger Boomer",
+        "Coil Shocker",
+    ];
+    assert_eq!(expected.len(), 59);
+    assert_eq!(config.guns.len(), expected.len());
+    let found: std::collections::BTreeSet<&str> =
+        config.guns.iter().map(|gun| gun.name.as_str()).collect();
+    let wanted: std::collections::BTreeSet<&str> = expected.iter().copied().collect();
+    assert_eq!(found, wanted, "all 59 names are present exactly once");
+    let all_slots = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"];
+    let launcher_slots = ["muzzle", "underbarrel", "ammo", "charm", "paint"];
+    for gun in &config.guns {
+        match gun.class.as_str() {
+            "launcher" => assert_eq!(gun.slots, launcher_slots, "{}", gun.name),
+            "stun" => assert_eq!(gun.slots, ["charm", "paint"], "{}", gun.name),
+            "revolver" => assert!(
+                !gun.slots.iter().any(|slot| slot == "magazine"),
+                "{} must not take a magazine",
+                gun.name
+            ),
+            _ => assert_eq!(gun.slots, all_slots, "{}", gun.name),
+        }
+    }
+}
+
+#[test]
+fn an_unmatched_gun_name_logs_and_the_mod_keeps_running() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("gun-match");
+    make_package(temp.path());
+    let text = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    let config = parse_config(&text).unwrap();
+    let mut game_names: Vec<String> = config
+        .guns
+        .iter()
+        .map(|gun| gun.name.clone())
+        .filter(|name| name != "Coil Shocker")
+        .collect();
+    game_names.push("Some Other Gun".to_string());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_names = Some(game_names);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(log.contains("guns: 58 of 59 matched"), "{log}");
+    assert!(log.contains("gun unmatched: Coil Shocker"), "{log}");
+    assert_eq!(host.writes.len(), 1, "the mod still applies its loadout");
 }
 
 #[test]
