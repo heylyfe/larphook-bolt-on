@@ -1,31 +1,112 @@
-//! Bolt-On native mod DLL.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Bolt-On BBC-mods plugin DLL (`BoltOn.dll`).
 //!
-//! The launcher loads this DLL from `mods\` and calls `larphook_mod_entry`
-//! once after the title is mapped. The mod validates the ABI table, resolves
-//! its package folder, builds its loadout plan and starts one worker thread.
-//! Every missing hook or failed call is logged; the game keeps running.
+//! The BBC-mods universal loader (`bin\xinput1_4.dll`) loads `bbc_mods.dll`
+//! and then every plugin DLL from `<Larp>\mods\*.dll` and
+//! `<Larp>\bin\mods\*.dll`. It calls this DLL's exported
+//! `bbc_mod_init(base, tls_index)` once on the title's main thread, right
+//! before the title entry point runs.
+//!
+//! Bolt-On registers a "Bolt-On" tab in the in-game Mod Settings screen with
+//! attachments on/off, shot sounds on/off, keybinds on/off and the active
+//! attachment set. Game function bytes are checked before any hook is used.
+//! A mismatch logs a plain line and leaves the game unchanged.
+//!
+//! Licence: GPL-3.0-or-later. This plugin uses the BBC-mods plugin SDK and
+//! keeps credit to BBC-mods by fxceless (https://github.com/fxceless/bbc-mods).
 
-pub mod abi;
+pub mod audio;
 pub mod catalogue;
 pub mod config;
+pub mod game;
+pub mod glb;
+pub mod hooks;
 pub mod host;
+pub mod pattern;
 pub mod runtime;
+pub mod sdk;
+pub mod sets;
+pub mod settings;
 pub mod sound;
+pub mod weapon;
 
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::{Once, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-use abi::{LarphookHostApi, ABI_VERSION, HOST_API_SIZE};
-use host::{Host, LogLevel, RawHost};
+use game::GameHost;
+use host::{Host, LogLevel};
 use runtime::Runtime;
+use sdk::PluginApi;
 
-static STARTED: AtomicBool = AtomicBool::new(false);
+static INIT_ONCE: Once = Once::new();
+static LOG_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
 
-/// Resolve the Bolt-On package folder that holds `config.toml` and `assets/`.
-/// `BOLT_ON_ROOT` wins; otherwise look beside the DLL and the game executable.
+fn same_name(path: &Path, name: &str) -> bool {
+    path.file_name()
+        .map(|part| part.to_string_lossy().eq_ignore_ascii_case(name))
+        .unwrap_or(false)
+}
+
+/// Find the LarpCity folder from a directory. Handles:
+/// * `<Larp>\bin\mods` (Bolt-On's default drop folder)
+/// * `<Larp>\mods` (user drop folder)
+/// * `<Larp>\bin`
+/// * `<Larp>` itself
+pub fn larp_root_from_dir(dir: &Path) -> PathBuf {
+    if same_name(dir, "mods") {
+        if let Some(bin) = dir.parent() {
+            if same_name(bin, "bin") {
+                if let Some(root) = bin.parent() {
+                    return root.to_path_buf();
+                }
+            }
+            return bin.to_path_buf();
+        }
+    }
+    if same_name(dir, "bin") {
+        if let Some(root) = dir.parent() {
+            return root.to_path_buf();
+        }
+    }
+    dir.to_path_buf()
+}
+
+fn log_file_path() -> Option<PathBuf> {
+    LOG_PATH
+        .get_or_init(|| {
+            if let Some(explicit) = std::env::var_os("BOLT_ON_LOG").filter(|v| !v.is_empty()) {
+                return Some(PathBuf::from(explicit));
+            }
+            let dir = module_dir()?;
+            let root = larp_root_from_dir(&dir);
+            Some(root.join("logs").join("bolt-on.log"))
+        })
+        .clone()
+}
+
+/// Append one plain line to `logs\bolt-on.log` (best effort).
+pub fn append_log(line: &str) {
+    let Some(path) = log_file_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let clean = line.replace('\0', " ");
+        let _ = writeln!(file, "Bolt-On: {clean}");
+    }
+}
+
+/// Resolve the Bolt-On data folder that holds `config.toml`, `assets\` and
+/// `bolt-on-keys.ini`. `BOLT_ON_ROOT` wins. Default layout:
+/// `<Larp>\mods\BoltOn\` for the data files and `<Larp>\bin\mods\BoltOn.dll`
+/// for the plugin.
 pub fn resolve_asset_root() -> Option<PathBuf> {
     if let Some(explicit) = std::env::var_os("BOLT_ON_ROOT").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(explicit));
@@ -34,64 +115,104 @@ pub fn resolve_asset_root() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(|p| p.to_path_buf()));
-    let mut candidates = Vec::new();
-    if let Some(dir) = &dll_dir {
-        candidates.push(dir.join("LarpHook").join("packages").join("larp.bolt-on"));
-        candidates.push(dir.join("packages").join("larp.bolt-on"));
-        candidates.push(dir.clone());
-    }
-    if let Some(dir) = &exe_dir {
-        candidates.push(dir.join("mods").join("LarpHook").join("packages").join("larp.bolt-on"));
-        if let Some(parent) = dir.parent() {
-            candidates.push(parent.join("mods").join("LarpHook").join("packages").join("larp.bolt-on"));
-            candidates.push(parent.join("mods").join("BoltOn"));
-        }
-    }
-    candidates
-        .into_iter()
-        .find(|dir| dir.join("config.toml").is_file() || dir.join("assets").join("sounds").is_dir())
+    resolve_asset_root_from(dll_dir.as_deref(), exe_dir.as_deref())
 }
 
-/// Resolve the keybind file. `BOLT_ON_KEYS` wins; else `bolt-on-keys.ini`
-/// beside the DLL, else beside the executable. A missing file uses defaults.
-pub fn resolve_keys_path() -> Option<PathBuf> {
+pub fn resolve_asset_root_from(dll_dir: Option<&Path>, exe_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(dir) = dll_dir {
+        let root = larp_root_from_dir(dir);
+        candidates.push(root.join("mods").join("BoltOn"));
+        candidates.push(
+            root.join("mods")
+                .join("LarpHook")
+                .join("packages")
+                .join("larp.bolt-on"),
+        );
+        candidates.push(root.join("BoltOn"));
+        candidates.push(dir.join("BoltOn"));
+        candidates.push(dir.to_path_buf());
+    }
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("mods").join("BoltOn"));
+        if let Some(parent) = dir.parent() {
+            candidates.push(parent.join("mods").join("BoltOn"));
+            candidates.push(
+                parent
+                    .join("mods")
+                    .join("LarpHook")
+                    .join("packages")
+                    .join("larp.bolt-on"),
+            );
+        }
+        candidates.push(dir.to_path_buf());
+    }
+    candidates.into_iter().find(|dir| {
+        dir.join("config.toml").is_file()
+            || dir.join("assets").join("sounds").is_dir()
+            || dir.join("assets").join("models").is_dir()
+    })
+}
+
+/// Resolve the keybind file. `BOLT_ON_KEYS` wins; else
+/// `<package-root>\bolt-on-keys.ini`, else beside the DLL or executable.
+pub fn resolve_keys_path(root: Option<&Path>) -> PathBuf {
     if let Some(explicit) = std::env::var_os("BOLT_ON_KEYS").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(explicit));
+        return PathBuf::from(explicit);
+    }
+    if let Some(root) = root {
+        let candidate = root.join("bolt-on-keys.ini");
+        if candidate.is_file() {
+            return candidate;
+        }
     }
     if let Some(dir) = module_dir() {
         let candidate = dir.join("bolt-on-keys.ini");
         if candidate.is_file() {
-            return Some(candidate);
+            return candidate;
         }
-        return Some(candidate);
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(|p| p.to_path_buf().join("bolt-on-keys.ini")))
+    if let Some(root) = root {
+        return root.join("bolt-on-keys.ini");
+    }
+    module_dir()
+        .map(|dir| dir.join("bolt-on-keys.ini"))
+        .unwrap_or_else(|| PathBuf::from("bolt-on-keys.ini"))
 }
 
 #[cfg(windows)]
 fn module_dir() -> Option<PathBuf> {
-    use std::ffi::OsString;
+    use std::ffi::c_void;
     use std::os::windows::ffi::OsStringExt;
 
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetModuleFileNameW(
-            h_module: *mut std::ffi::c_void,
-            filename: *mut u16,
-            size: u32,
-        ) -> u32;
+        fn GetModuleHandleExW(flags: u32, address: *const c_void, module: *mut *mut c_void) -> i32;
+        fn GetModuleFileNameW(h_module: *mut c_void, filename: *mut u16, size: u32) -> u32;
+    }
+    static ANCHOR: u8 = 0;
+    const FROM_ADDRESS: u32 = 0x0000_0004;
+    const UNCHANGED_REFCOUNT: u32 = 0x0000_0002;
+    let mut module: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the anchor is inside this DLL. Asking for the module from an
+    // address in this DLL gives this DLL's HMODULE, not the host EXE.
+    let ok = unsafe {
+        GetModuleHandleExW(
+            FROM_ADDRESS | UNCHANGED_REFCOUNT,
+            (&ANCHOR as *const u8).cast::<c_void>(),
+            &mut module,
+        )
+    };
+    if ok == 0 || module.is_null() {
+        return None;
     }
     let mut buffer = vec![0u16; 32_768];
-    // SAFETY: null h_module asks for this DLL's path; buffer is valid for size.
-    let len = unsafe {
-        GetModuleFileNameW(std::ptr::null_mut(), buffer.as_mut_ptr(), buffer.len() as u32)
-    } as usize;
+    // SAFETY: module is this DLL and buffer is valid for its length.
+    let len = unsafe { GetModuleFileNameW(module, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
     if len == 0 || len >= buffer.len() {
         return None;
     }
-    let path = PathBuf::from(OsString::from_wide(&buffer[..len]));
+    let path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..len]));
     path.parent().map(|p| p.to_path_buf())
 }
 
@@ -102,69 +223,71 @@ fn module_dir() -> Option<PathBuf> {
         .and_then(|path| path.parent().map(|p| p.to_path_buf()))
 }
 
-fn entry_impl(host: *const LarphookHostApi) -> u32 {
-    if host.is_null() {
-        return 0;
-    }
-    // SAFETY: the launcher passes a valid table pointer. Only the two leading
-    // u32 fields are read until the size is checked.
-    let api = unsafe { &*host };
-    if api.abi_version != ABI_VERSION || api.struct_size < HOST_API_SIZE {
-        return 0;
-    }
-    let mut raw = RawHost::new(host);
-    if STARTED.swap(true, Ordering::SeqCst) {
-        raw.log(
-            LogLevel::Warn,
-            "larphook_mod_entry called again; already registered",
-        );
-        return ABI_VERSION;
-    }
+fn init_impl(base: usize, tls_index: u32) {
+    let Some(mut sdk) = sdk::resolve() else {
+        append_log(&format!(
+            "bbc_mods.dll SDK not found (base={base:#x}, tls_index={tls_index}); plugin idle"
+        ));
+        return;
+    };
+    sdk.log(
+        LogLevel::Info,
+        &format!(
+            "Bolt-On plugin {} starting as a BBC-mods plugin (base={base:#x}, tls_index={tls_index})",
+            env!("CARGO_PKG_VERSION")
+        ),
+    );
+
+    settings::register(&mut sdk);
+
+    let image = hooks::WinImage { base };
+    let report = hooks::verify_and_install(&mut sdk, &image, base, hooks::SPECS, &[]);
+    sdk.log(
+        LogLevel::Info,
+        &format!(
+            "Bolt-On: byte patterns verified {}/{}, mismatched {}, game-required hooks {} still unverified; no patch placed for unverified hooks",
+            report.verified.len(),
+            hooks::SPECS.iter().filter(|spec| spec.verified).count(),
+            report.mismatched.len(),
+            report.unverified.len()
+        ),
+    );
 
     let root = resolve_asset_root();
-    let keys_path = resolve_keys_path();
-    let runtime = Runtime::new(root, keys_path, &mut raw);
-    let host_address = host as usize;
+    let keys_path = resolve_keys_path(root.as_deref());
+    let mut host = GameHost::new(base, &report);
+    let mut runtime = Runtime::new(root, Some(keys_path), &mut host);
     let worker = thread::Builder::new()
-        .name("bolt-on-mod".to_string())
-        .spawn(move || {
-            let mut worker_host = RawHost::new(host_address as *const LarphookHostApi);
-            let mut rt = runtime;
-            loop {
-                let result = catch_unwind(AssertUnwindSafe(|| rt.tick(&mut worker_host)));
-                if result.is_err() {
-                    worker_host.log(
-                        LogLevel::Error,
-                        "worker stopped after an internal error; game keeps running",
-                    );
-                    break;
-                }
-                thread::sleep(Duration::from_millis(16));
+        .name("bolt-on-plugin".to_string())
+        .spawn(move || loop {
+            let result = catch_unwind(AssertUnwindSafe(|| runtime.tick(&mut host)));
+            if let Err(_) = result {
+                sdk::forward_log(
+                    LogLevel::Error,
+                    "Bolt-On: worker stopped after an internal error; game keeps running",
+                );
+                break;
             }
+            thread::sleep(Duration::from_millis(16));
         });
     if worker.is_err() {
-        raw.log(
+        sdk.log(
             LogLevel::Error,
-            "worker thread did not start; mod stays idle, game keeps running",
+            "Bolt-On: worker thread did not start; mod stays idle, game keeps running",
         );
     }
-    ABI_VERSION
 }
 
-/// The single export the launcher calls after the title is mapped.
-///
-/// Returns `ABI_VERSION` (1) when the host table is accepted, or 0 for a null,
-/// too-small or wrong-version table. It never unwinds across the C boundary.
-#[no_mangle]
-pub extern "C" fn larphook_mod_entry(host: *const LarphookHostApi) -> u32 {
-    match catch_unwind(|| entry_impl(host)) {
-        Ok(value) => value,
-        Err(_) => 0,
-    }
+/// Entry point called by BBC-mods' universal loader right before the title
+/// entry point runs. Never unwinds across the C boundary.
+#[unsafe(no_mangle)]
+pub extern "C" fn bbc_mod_init(base: usize, tls_index: u32) {
+    INIT_ONCE.call_once(|| {
+        let _ = catch_unwind(AssertUnwindSafe(|| init_impl(base, tls_index)));
+    });
 }
 
-/// Core registration helper for tests: builds the runtime and returns it
-/// without starting the worker thread.
+/// Test helper: build the runtime without starting the worker thread.
 pub fn make_runtime(root: Option<PathBuf>, keys: Option<PathBuf>, host: &mut dyn Host) -> Runtime {
     Runtime::new(root, keys, host)
 }
