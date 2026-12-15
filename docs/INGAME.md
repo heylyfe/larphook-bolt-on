@@ -17,17 +17,21 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   loaded by BBC-mods right before the title starts. If `bbc_mods.dll` is
   missing, it writes one line to `logs\bolt-on.log` and stays idle.
 - **Mod Settings tab.** Pause menu > Mod Settings has a `Bolt-On` tab with
-  seven switches: Attachments, Shot and reload sounds, Keybinds, and one switch
-  per attachment set (Config file, Stock, Quiet rifle, Long-range rifle). The
-  set switches are mutually exclusive; all seven are saved in `mods.ini`, so
-  the active set survives a restart. Changes apply at once.
+  eight switches: Attachments, Spawn attachment objects, Shot and reload
+  sounds, Keybinds, and one switch per attachment set (Config file, Stock, Quiet
+  rifle, Long-range rifle). The set switches are mutually exclusive; all eight
+  are saved in `mods.ini`, so the active set survives a restart. Changes apply
+  at once. **Spawn attachment objects** is the one switch that turns the
+  object path off and frees its objects if it faults.
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
   selected set), checks the same 9 slots, 59 parts, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts
   the same parts in each slot that the editor allows.
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
   F1 (log the current plan and keys), F2 (toggle attachments on/off) and F3
-  (reread the config, keybind file and sounds). The defaults do not clash with
+  (reread the config, keybind file and sounds). `stand_in_model` is one
+  optional 64-bit model key: leave it empty to use the gun's own model key, or
+  set a real part model key without rebuilding. The defaults do not clash with
   the game's controls or BBC-mods First Person (F4) and Custom Radio (F6).
 - **Checked hooks, in order.** At startup the plugin checks the bytes for the
   weapon-stat writer, weapon spec lookup, shot event and model lookup hooks.
@@ -40,6 +44,13 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   last `LookupModelByKey` result. On the real host there are no verified
   `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
   An optional GLB can still supply nodes. The old GLBs are an override only.
+- **Spawned part objects.** One `CObject` is created per fitted part with the
+  checked BBC-mods `CObj*` calls. The first stand-in model is the gun's own
+  `LookupModelByKey` key; `stand_in_model` in `bolt-on-keys.ini` replaces it
+  without rebuilding. Each object is moved with `SetEntityMatrixFast` and freed
+  with `QueueDestroyObject` when the part changes, the path is switched off or
+  the gun is unequipped. Logs are `attach: spawned <part> model <key>`,
+  `attach: matrix <ok|odd>` and `attach: missing <call>`.
 - **Shot and reload WAVs.** The plugin loads one base shot and one base reload,
   builds each attachment variant with the Rust filter table, and plays through
   Windows audio (`winmm`). `SideArmSounds` / `PistolReloads` folders override
@@ -64,10 +75,12 @@ pieces still have no verified game data, and Bolt-On does not guess:
   offsets for the nine attachment slots or the twelve stat fields, so the
   plugin logs `weapon read has no valid slots or stats; weapon write skipped`
   and changes no weapon memory on stock.
-- **Shape rendering.** The model lookup hook places and the plugin reads the
-  real gun box, but the game has no verified native draw/attach call for the
-  fitted shapes. The host logs `native missing: ATTACH_ENTITY_TO_ENTITY` once
-  and keeps running. An old GLB can still be supplied as an optional override.
+- **Gun entity resolver.** The spawn path uses only BBC-mods checked calls.
+  `GetCurWpnEnt` returns a 16-byte `EntityRef16`, not a `CEntity*`, and
+  BBC-mods verifies no `EntityRef16 -> CEntity*` resolver. The real host logs
+  `attach: missing EntityRef16ToEntity` once and creates no live objects yet.
+  Fake-host tests prove matrix conversion, following a moving gun, freeing on
+  unequip/part change, `stand_in_model`, the switch and missing-call behaviour.
   `docs/NATIVE-GAPS.md` lists the exact RhaiHook names and BBC-mods functions.
 
 `docs\BBC-MODS.md` lists the exact functions, offsets, byte checks and node

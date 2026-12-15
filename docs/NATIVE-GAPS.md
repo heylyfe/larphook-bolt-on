@@ -23,9 +23,14 @@ functions directly. Its chainsaw mod is the only module that creates and moves
 extra geometry: it creates a `CObject` synchronously and sets its matrix every
 frame. It does not draw arbitrary attachment shapes.
 
-So Bolt-On can read the real gun box from BBC-mods' `LookupModelByKey` hook,
-but it cannot yet draw or attach the fitted shapes, and it has no verified
-reload native. Those pieces stay off and log `native missing: <name>`.
+So Bolt-On can read the real gun box from BBC-mods' `LookupModelByKey` hook
+and has the BBC-mods calls to spawn one `CObject` per fitted part, move it with
+`SetEntityMatrixFast` and free it with `QueueDestroyObject`. The live path is
+blocked at one call BBC-mods does not verify: `GetCurWpnEnt` returns a 16-byte
+`EntityRef16`, not a `CEntity*`, and BBC-mods has no checked
+`EntityRef16 -> CEntity*` resolver. The host logs
+`attach: missing EntityRef16ToEntity` once and keeps running. Reload still has
+no verified native and logs `native missing: MAKE_PED_RELOAD`.
 
 ## RhaiHook names that exist
 
@@ -76,7 +81,6 @@ The plugin logs one line per missing name, for example:
 native missing: GET_ENTITY_MODEL
 native missing: GET_MODEL_DIMENSIONS
 native missing: GET_ENTITY_BONE_COORDS
-native missing: ATTACH_ENTITY_TO_ENTITY
 native missing: MAKE_PED_RELOAD
 ```
 
@@ -120,37 +124,62 @@ info, checks that the box is finite, positive and gun-sized, and returns a
 `GunModel` with that real box and an empty node map. The runtime then places
 each fitted part from the box edge and logs the fallback.
 
-The model swap now runs even when the `CWeaponInfo` slot/stat offsets are not
+The model swap runs even when the `CWeaponInfo` slot/stat offsets are not
 verified. Before this change it was behind a successful stat write, so the
 real host never reached it.
 
-This is a real game box, not a guessed offset. It is still only a box: the
-model lookup does not give the gun's `attach:<slot>` nodes.
+The attachment object path is now wired end to end:
+
+- The `Bolt-On` tab has a single fault switch,
+  `bolt_on.spawn_parts` / **Spawn attachment objects**, which frees every
+  spawned part when switched off.
+- `bolt-on-keys.ini` has `stand_in_model`, an optional 64-bit model key.
+  Empty or `auto` uses the gun's own model key captured by
+  `LookupModelByKey`. A real part key can be typed there without rebuilding.
+- `GameHost` checks each BBC-mods entry before using it: `GetCurWpnEnt`,
+  `GetEntitySkeleton`, `GetBoneIdxFromTag`, `GetEntityBonePos`,
+  `SetEntityMatrixFast`, `LookupModelByKey`, `CObjDataInit`, `CObjCreateSync`,
+  `CObjAddWorldSync`, `GameWorldAdd`, `QueueDestroyObject` and the BBC-mods
+  model-stream calls for a non-resident stand-in.
+- The runtime creates one `CObject` per fitted part, moves it to the gun's
+  `attach:<slot>` bone every tick, and calls `QueueDestroyObject` when the part
+  changes, the attachments are switched off, or the gun is unequipped.
+- Matrix sanity reads four columns at the verified `CEntity` matrix offsets.
+  The three basis `w` lanes must read `0, 0, 0`; the fourth lane is the RAGE 9
+  packed sector word, so the position is unpacked and checked as a finite
+  point. The first check logs `attach: matrix ok` or `attach: matrix odd` once.
+- Spawn log: `attach: spawned <slot> model 0x<key>` once per slot and key.
+  Missing call log: `attach: missing <call>` once per call.
+
+On the real host the path stops after `GetCurWpnEnt`: the returned `EntityRef16`
+is not a pointer, and `resolve_ref16` returns `None` rather than guessing an
+address or calling an unverified RVA. The fake-host tests prove the spawn,
+follow, free, stand-in model, switch and missing-call behaviour.
 
 ## What is still missing
 
-### 1. Gun attachment nodes
+### 1. `EntityRef16 -> CEntity*` resolver and live gun bones
 
-The model lookup gives the box, not the gun's bone or component positions.
-BBC-mods' `GetEntityBonePos` needs a live `CEntity*`; `GetCurWpnEnt` returns a
-16-byte `EntityRef16`, and BBC-mods has no verified `EntityRef16 -> CEntity*`
-conversion. Without that conversion, Bolt-On cannot read the gun's own bones.
+`GetCurWpnEnt` returns a 16-byte `EntityRef16` (script GUID). `GetEntityBonePos`
+and `SetEntityMatrixFast` need a live `CEntity*`. BBC-mods verifies no
+`EntityRef16 -> CEntity*` conversion, so `GameHost::gun_pose` cannot read the
+gun matrix or its `attach:<slot>` bone on stock yet. It logs
+`attach: missing EntityRef16ToEntity` once.
 
-Needed: a verified `EntityRef16 -> CEntity*` function, or a verified
-`CWeaponInfo` model key plus a live weapon object pointer, or a native name
-table with `GET_ENTITY_BONE_COORDS`.
+Needed: a verified `EntityRef16 -> CEntity*` function in BBC-mods' checked
+table with entry bytes, or a BBC-mods helpers that returns the current weapon
+entity as a `CEntity*` directly. Do not guess a resolver address.
 
-### 2. Drawing or attaching the fitted shapes
+### 2. Attachment model keys
 
-BBC-mods' method is to create a `CObject` from a model key and set its matrix
-each frame. Bolt-On has no model key for a suppressor, magazine, optic or the
-other code shapes. The only model key in BBC-mods' chainsaw code is
-`prop_am_chainsaw_01a`, which is not an attachment shape.
+The spawn path can create the gun's own model key as the first stand-in, and
+Nate can set any real 64-bit key through `stand_in_model`. There is still no
+verified per-shape model key table for a suppressor, magazine, optic and the
+other shapes.
 
-Needed: a small prop model per shape (or one generic prop) with a verified
-model key, plus a verified `CObject` create/add path. Until then the plugin
-fits the shapes and logs `native missing: ATTACH_ENTITY_TO_ENTITY`; nothing is
-drawn.
+Needed: a verified prop model key per shape (or one generic part prop) that
+is present in the installed game. The plugin already requests unknown keys
+through BBC-mods' checked model-stream calls before creating the `CObject`.
 
 ### 3. Reload event
 

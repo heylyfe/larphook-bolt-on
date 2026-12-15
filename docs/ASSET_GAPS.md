@@ -4,17 +4,18 @@ Checked on 15 December 2026. No game was started and no game file was changed.
 
 **Short status:** BBC-mods loads `BoltOn.dll` as a drop-in plugin on stock
 LarpCity v1.2.2 through v1.3.x. The plugin registers a "Bolt-On" tab in the
-pause-menu Mod Settings screen with seven switches (all saved in `mods.ini`,
-including one per attachment set), reads the plain keybind file, plans
+pause-menu Mod Settings screen with eight switches (all saved in `mods.ini`,
+including one per attachment set and the spawned-object fault switch), reads the plain keybind file, plans
 loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
 editor, loads one base shot and one base reload and builds the attachment
 variants with Rust filters, checks game function bytes and places the verified
 detours with branch relocation and other threads frozen, and fits small code
 shapes to the real gun box read from the last `LookupModelByKey` result. The
 weapon hook places and reads the equipped id; the `CWeaponInfo` slot/stat
-offsets, the gun's `attach:<slot>` nodes and a native shape renderer are still
-unverified, so those writes stay off with a plain log line. The HTML loadout
-editor still works on its own without the game.
+offsets and the live `EntityRef16 -> CEntity*` resolver are still unverified,
+so those writes stay off with a plain log line; the fake-host path proves the
+spawn/follow/free pipeline. The HTML loadout editor still works on its own
+without the game.
 
 ## What works today
 
@@ -24,16 +25,18 @@ editor still works on its own without the game.
   `bbc_mod_init(base, tls_index)`. Bolt-On installs to
   `<Larp>\bin\mods\BoltOn.dll`.
 - **Mod Settings.** Through `bbc_sdk_register_switch`, Bolt-On registers one
-  `Bolt-On` tab with Attachments, Shot and reload sounds, Keybinds, and four
-  mutually exclusive attachment-set switches (Config file, Stock, Quiet rifle,
-  Long-range rifle). BBC-mods saves all seven switches in `mods.ini` and
-  applies changes live, so the active set survives a restart.
+  `Bolt-On` tab with Attachments, Spawn attachment objects, Shot and reload
+  sounds, Keybinds, and four mutually exclusive attachment-set switches
+  (Config file, Stock, Quiet rifle, Long-range rifle). BBC-mods saves all
+  eight switches in `mods.ini` and applies changes live, so the active set
+  survives a restart.
 - **Loadout planner and fit rules.** `config.toml` and the Stock, Quiet rifle
   and Long-range rifle sets use the same catalogue and numbers as `main.lua`
   and the browser editor. Every compatible gun family accepts the same parts
   per slot in the tests.
 - **Keybinds.** `mods\BoltOn\bolt-on-keys.ini` defaults to F1 (log plan),
-  F2 (toggle) and F3 (reread). Win32 `GetAsyncKeyState` reads the keys.
+  F2 (toggle) and F3 (reread), and has optional `stand_in_model`. Win32
+  `GetAsyncKeyState` reads the keys.
 - **Checked detours, in order.** `WeaponStatWriter` on `SetCurrentPedWeapon`,
   `WeaponSpecLookup` on `FindWeaponSpec`, `ShotEvent` on `InitWpnRef` and
   `GunModelSwap` on `LookupModelByKey` are checked, decoded to a clean
@@ -63,13 +66,12 @@ editor still works on its own without the game.
    attachment slots or the twelve stat fields. Bolt-On does not guess offsets;
    it logs `weapon read has no valid slots or stats; weapon write skipped` and
    leaves the game untouched.
-2. **Shape renderer and gun nodes.** BBC-mods' model helpers stream the game's
-   own model keys, not external `.glb` files. The `GunModelSwap` hook places
-   and the plugin reads the real gun box, but there is no verified native
-   draw/attach call for the fitted shapes and no verified gun
-   `attach:<slot>` nodes. The host logs `native missing:
-   ATTACH_ENTITY_TO_ENTITY` once. An old GLB can still be supplied as an
-   optional override. `docs/NATIVE-GAPS.md` lists the exact gaps.
+2. **Gun entity resolver and live nodes.** The spawn/follow/free calls are
+   verified in BBC-mods, but `GetCurWpnEnt` returns an `EntityRef16` and
+   BBC-mods has no verified `EntityRef16 -> CEntity*` resolver. The host logs
+   `attach: missing EntityRef16ToEntity` once; live gun matrix and
+   `attach:<slot>` bone reads wait on that call. An old GLB can still be
+   supplied as an optional override. `docs/NATIVE-GAPS.md` lists the exact gaps.
 3. **Reload event hook.** No verified reload function exists in the BBC-mods
    1.0.2.1 table. `ReloadEvent` logs its scan reason and reload sound keeps
    the `R` key edge fallback.
@@ -77,8 +79,8 @@ editor still works on its own without the game.
    Settings, live detour placement and thread freezing, keybinds, audio output
    and the input-edge fallback are untested in the real game.
 5. **Cosmetic parts have no effect.** `charm.brass-olive`, `charm.spent-case`,
-   `paint.olive` and `paint.worn` change no stat, and no model loader draws
-   them yet.
+   `paint.olive` and `paint.worn` change no stat, and there is still no
+   per-part model key mapping yet.
 
 ## Legacy LarpHook package
 

@@ -22,11 +22,11 @@ missing.
 | Bolt-On plugin DLL | `<Larp>\bin\mods\BoltOn.dll` | Exports `bbc_mod_init`; scanned by BBC-mods from `bin\mods\*.dll` |
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
-| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3 |
+| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, plus optional `stand_in_model` |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; the plugin builds the variants |
 | Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace the generated shot / base reload |
 | Optional gun models | `<Larp>\mods\BoltOn\assets\models\guns\` | Not installed by default; a user may drop in `carbine.glb`, `rifle.glb`, `marksman.glb` and `index.json` as an override |
-| Mod settings | `<Larp>\mods.ini` | BBC-mods saves all seven Bolt-On switches here, including one switch per attachment set |
+| Mod settings | `<Larp>\mods.ini` | BBC-mods saves all eight Bolt-On switches here, including one switch per attachment set |
 | Logs | `<Larp>\logs\bbc-mods.log` and `<Larp>\logs\bolt-on.log` | Plugin lines and a copy of the Bolt-On lines |
 
 `BOLT_ON_ROOT` overrides the data folder, `BOLT_ON_KEYS` overrides
@@ -54,7 +54,7 @@ pub extern "C" fn bbc_mod_init(base: usize, tls_index: u32)
 | --- | --- |
 | `bbc_sdk_version() -> u32` | Must return 1 |
 | `bbc_sdk_log(ptr: *const u8, len: usize)` | Write a line to `logs\bbc-mods.log` |
-| `bbc_sdk_register_switch(group, key, label, help, get, set)` | Register the seven Bolt-On switches |
+| `bbc_sdk_register_switch(group, key, label, help, get, set)` | Register the eight Bolt-On switches |
 
 If `bbc_mods.dll` or its SDK is missing, the plugin writes one line to
 `logs\bolt-on.log` and stays idle. It never crashes the loader. Bolt-On places
@@ -69,15 +69,16 @@ by itimoreo (<https://github.com/itimoreo/rhaihook>, GPL-3.0-or-later);
 ## Mod Settings tab
 
 The plugin registers a `Bolt-On` tab in the pause-menu Mod Settings screen.
-BBC-mods saves all seven switches in `<Larp>\mods.ini` and applies them live.
+BBC-mods saves all eight switches in `<Larp>\mods.ini` and applies them live.
 
 | `mods.ini` key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `bolt_on.attachments` | switch | 1 | Apply attachment slots and weapon stats; off restores applied weapons |
+| `bolt_on.spawn_parts` | switch | 1 | Create one `CObject` per fitted part and follow the gun; the fault switch, off frees all parts |
 | `bolt_on.sounds` | switch | 1 | Play shot and reload WAVs |
 | `bolt_on.keybinds` | switch | 1 | Use `bolt-on-keys.ini` |
 | `bolt_on.set_config` | switch | 1 | Active set: `config.toml` |
-| `bolt_on.set_stock` | switch | 0 | Active set: Stock |
+| `bolt_on.set_stock` | switch | 1 | Active set: Stock |
 | `bolt_on.set_quiet` | switch | 0 | Active set: Quiet rifle |
 | `bolt_on.set_long_range` | switch | 0 | Active set: Long-range rifle |
 
@@ -92,6 +93,8 @@ Keybind file defaults:
 open_editor = F1
 toggle = F2
 reload = F3
+# empty or auto = the gun's own model key
+stand_in_model =
 ```
 
 These do not clash with the game's controls or the BBC-mods defaults used by
@@ -202,24 +205,29 @@ offsets are added to BBC-mods' table and checked by Bolt-On, the weapon hook
 reads the equipped id but logs `weapon read has no valid slots or stats; weapon
 write skipped`. Attachments stay planned only on stock.
 
-### 2. Shape renderer and gun nodes
+### 2. Spawned part objects and live gun nodes
 
-BBC-mods' model helpers (`LookupModelByKey`, `ModelReqRequest`,
-`ModelReqHasLoaded`, `StrReqModel`) stream the game's own model keys, not
-external `.glb` files. The `GunModelSwap` hook is placed, and the plugin now
-reads the real gun box from the last `LookupModelByKey` result. It still has no
-verified gun `attach:<slot>` nodes and no verified native draw/attach call, so
-it fits the code shapes to the box and logs
-`native missing: ATTACH_ENTITY_TO_ENTITY`; nothing is drawn yet. An old GLB
-can still be supplied as an optional override. `docs/NATIVE-GAPS.md` lists the
-BBC-mods functions and the missing pieces.
+BBC-mods' checked calls create a live `CObject` (`CObjDataInit`,
+`CObjCreateSync`, `CObjAddWorldSync`, `GameWorldAdd`) and move it each frame
+(`SetEntityMatrixFast`). Bolt-On now uses those calls for one object per
+fitted part, with `stand_in_model` or the gun's own `LookupModelByKey` key as
+the first stand-in, and frees objects with `QueueDestroyObject` when a part
+changes, attachments switch off or the gun is unequipped.
+
+The live path still stops at one missing BBC-mods call: `GetCurWpnEnt` returns
+an `EntityRef16`, and BBC-mods verifies no `EntityRef16 -> CEntity*` resolver,
+so the real host cannot read the gun's world matrix or its `attach:<slot>` bone
+with `GetEntityBonePos`. It logs `attach: missing EntityRef16ToEntity` once.
+Fake-host tests cover matrix conversion, following a moving gun, freeing on
+unequip and part change, `stand_in_model`, the fault switch and missing calls.
+`docs/NATIVE-GAPS.md` lists the BBC-mods functions and the missing pieces.
 
 ### 3. Reload event
 
-The shot event hook is placed on `InitWpnRef`. No verified reload function
-exists in the BBC-mods 1.0.2.1 table, so `ReloadEvent` logs its scan reason and
-the WAV playback keeps the safe Win32 `R` key edge fallback. Shot playback uses
-the placed hook when present.
+The shot event is placed on `InitWpnRef` (and `ShotEvent` below), and no
+verified reload function exists in the BBC-mods 1.0.2.1 table. The `ReloadEvent`
+hook logs its scan reason and the WAV playback keeps the safe Win32 `R` key
+edge fallback.
 
 ## Build and test with PowerShell
 
@@ -242,4 +250,4 @@ tests the PowerShell installer in a temporary fake LarpCity folder. No game is
 started.
 
 `tools\install-mod.ps1` copies the DLL to `<Larp>\bin\mods\BoltOn.dll` and
-the data files to `<Larp>\mods\BoltOn\`.
+`tools\install-mod.ps1` copies the data files to `<Larp>\mods\BoltOn\`.
