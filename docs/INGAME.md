@@ -89,17 +89,21 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   no-model lines above.
 - **Shot and reload WAVs.** A gun with no fitted sound-changing part keeps
   the game's own shot and reload sound; the mod plays nothing. When a fitted
-  muzzle, barrel, ammo or magazine part changes the sound, the plugin uses the
-  recorded variant clip under `assets\attachment_sounds\` for the gun id in
-  `config.toml` (startup logs each gun's base shot and reload clip too). If the
-  gun or part has no clip, it falls back to the recipe WAVs in
-  `assets\sounds\generated\`, built from `assets\sounds\base\`. Startup scans
-  clip file names only and logs one `sound clip:` line per gun; WAV bytes load
-  lazily and cache on first play in `audio.rs`. Playback uses Windows
-  `winmm` (`PlaySoundW`). `SideArmSounds` / `PistolReloads` folders still
-  override recipe fallbacks when present. Shot uses the placed `InitWpnRef`
-  hook when present; reload uses the safe `R` key edge fallback because no
-  verified reload function exists yet.
+  muzzle, barrel, ammo or magazine part changes the sound, the plugin matches
+  the held gun from `GetCurWpnEnt` (game name via `[gun_ids]`, exact weapon
+  hash, or unique model key; a `gun = "<id>"` line still overrides) and uses
+  the recorded variant clip under `assets\attachment_sounds\`. Each gun change
+  logs `sound clip: matched <game name> -> <gun id>` once, or
+  `sound clip: no gun match for "<game name>", using recipes`; shared models
+  are not guessed. If the gun or part has no clip, it falls back to the recipe
+  WAVs in `assets\sounds\generated\`, built from `assets\sounds\base\`. Startup
+  logs a summary (48 guns with a clip, 11 without and using recipes, and how
+  many had no match) and scans clip names only; WAV bytes load lazily and
+  cache on first play in `audio.rs`. Playback uses Windows `winmm`
+  (`PlaySoundW`). `SideArmSounds` / `PistolReloads` folders still override
+  recipe fallbacks when present. Shot uses the placed `InitWpnRef` hook when
+  present; reload uses the safe `R` key edge fallback because no verified
+  reload function exists yet.
 - **Plain logging.** Every step logs to `logs\bbc-mods.log` and
   `logs\bolt-on.log`.
 - **The HTML editor is separate.** `tools\bolt-on-gui\bolt-on-3d.html` and

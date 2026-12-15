@@ -250,10 +250,14 @@ and the tests copy them.
 
 The plugin ships 54 recorded shot clips, 53 reload clips and 428 attachment
 variants in `sound-clips/`; the package and `tools/install-mod.ps1` place them
-under `assets/` in the same layout. A gun with no attachments keeps the game's
-own sounds and the mod plays nothing. With a fitted muzzle, barrel, ammo or
-magazine part, the plugin plays the matching variant clip for the gun id in
-`config.toml` when it exists; otherwise it falls back to the recipe WAVs.
+under `assets/` in the same layout. A gun with no attachments, or with only
+optic or cosmetic parts, keeps the game's own sounds and the mod plays nothing.
+With a fitted muzzle, barrel, ammo or magazine part, the plugin matches the
+held gun at runtime from `GetCurWpnEnt` (game name/`[gun_ids]`, exact weapon
+hash or unique model key; `gun = "<id>"` still overrides) and plays the
+matching variant clip when it exists; otherwise it falls back to the recipe
+WAVs. Each gun change logs its match or recipe fallback once, and startup logs
+the summary (48 guns with a clip, 11 without).
 
 For the fallback, the plugin ships `assets/sounds/base/shot.wav` and
 `assets/sounds/base/reload.wav`. At load time Rust applies the small filter

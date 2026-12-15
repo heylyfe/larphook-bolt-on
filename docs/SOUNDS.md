@@ -8,13 +8,26 @@ and install under `assets/` in the same layout: 54 shot clips at the root,
 clip names and variant count. A clip's WAV bytes are read on first play and
 cached in `audio.rs`, so startup does not read 51 MB.
 
-A gun with no attachments keeps the game's own shot and reload sound and the
-mod plays nothing. When a fitted muzzle, barrel, ammo or magazine part changes
-the sound, the plugin picks the gun's variant clip by gun id and part when the
-gun has one. If the gun or part has no clip, it falls back to the recipe WAVs
-described below. The clip lookup uses the optional `gun = "<id>"` line in
-`config.toml` (an id from `assets/guns/guns.json`); without that id the plugin
-uses the recipes.
+A gun with no attachments, or with only optic or cosmetic parts, keeps the
+game's own shot and reload sound and the mod plays nothing. When a fitted
+muzzle, barrel, ammo or magazine part changes the sound, the plugin identifies
+the held gun at runtime and picks that gun's variant clip for the fitted part.
+If the gun or part has no clip, it falls back to the recipe WAVs described
+below.
+
+The runtime gets the current weapon entity from `GetCurWpnEnt` and matches the
+gun to one of the 59 ids in `assets/guns/guns.json`. Matching is exact and uses
+the game display name (including the shipped `[gun_ids]` table in `config.toml`),
+the gun's model key, or the exact game weapon hash. A model key shared by more
+than one variant is never guessed: the mod keeps the recipe fallback. Each gun
+change logs once `sound clip: matched <game name> -> <gun id>`, or
+`sound clip: no gun match for "<game name>", using recipes`. A hand-written
+`gun = "<id>"` line in `config.toml` still works as an override.
+
+Startup logs the summary: 48 guns have an attachment clip, 11 have no clip and
+use recipes, and any gun-name matches that failed. The shipped `config.toml`
+maps all 59 list names to their gun ids in `[gun_ids]`, so clips work even
+before runtime matching runs.
 
 The recipe fallback ships two base WAVs and builds every attachment case from
 them:

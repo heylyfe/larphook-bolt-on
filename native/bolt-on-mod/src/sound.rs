@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::model_key::model_key64;
+
 /// Peak ceiling for every generated sound, in dBFS.
 pub const PEAK_CEILING_DB: f32 = -1.0;
 /// End fade for every generated sound, in seconds.
@@ -96,6 +98,219 @@ fn gun_id_for_name(name: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, gun_name)| *gun_name == name)
         .map(|(gun_id, _)| *gun_id)
+}
+
+/// Gun id -> the gun's root model name in the game (GTA VI weapon data).
+/// Several variants share one root model; those are kept and never guessed
+/// from the model key alone.
+pub const GUN_MODEL_NAMES: &[(&str, &str)] = &[
+    ("scorpio-nipper-38", "w_pi_scorpio_01"),
+    ("girardi-es9", "w_pi_girardi_01"),
+    ("klose-k17", "w_pi_klose_01"),
+    ("duke-1922", "w_pi_duke_01"),
+    ("klose-k17-mcd", "w_pi_klose_01"),
+    ("schlamm-drx", "w_pi_schlamm_01"),
+    ("fairview-kalinga-50", "w_pi_fairview_01"),
+    ("girardi-es18", "w_pi_girardi_01"),
+    ("arras-flasher", "w_lr_flaregun_01"),
+    ("wortham-wcr1", "w_rv_wortham_01"),
+    ("hawk-little-38", "w_rv_hawklittle_01"),
+    ("duke-mustang-357", "w_rv_duke_01"),
+    ("scorpio-akulus", "w_rv_scorpio_01"),
+    ("hawk-little-morgan", "w_rv_hawklittle_02"),
+    ("wortham-w-10", "w_smg_wortham_01"),
+    ("zhang-wu-type-9", "w_smg_zhangwu_01"),
+    ("deever-tech-dsg", "w_smg_deever_01"),
+    ("adb-pd-90", "w_smg_adb_01"),
+    ("bzi-vatra", "w_smg_bzi_01"),
+    ("schlamm-dw-9", "w_smg_schlamm_01"),
+    ("vom-feuer-vf5", "w_smg_vomfeuer_01"),
+    ("vom-feuer-vf5c", "w_smg_vomfeuer_01"),
+    ("duke-556", "w_ar_duke_01"),
+    ("kozlov-kz-59", "w_ar_kozlov_01"),
+    ("hawk-little-mediator", "w_tr_hawklittle_01"),
+    ("wortham-w-14", "w_tr_wortham_02"),
+    ("hillinger-m306", "w_tr_hillinger_01"),
+    ("adb-fra", "w_ar_adb_01"),
+    ("hillinger-heathen", "w_ar_hillinger_01"),
+    ("hillinger-m306-tmr", "w_tr_hillinger_01"),
+    ("kozlov-hind", "w_ar_kozlov_01"),
+    ("vom-feuer-vf-g1", "w_ar_vomfeuer_01"),
+    ("wortham-w-22", "w_tr_wortham_01"),
+    ("fortune-son-moreland-850", "w_sg_fortune_01"),
+    ("fortune-son-gorse-425", "w_sg_fortune_01"),
+    ("shrewsbury-drifter", "w_sg_shrewsbury_01"),
+    ("shrewsbury-hobo", "w_sg_shrewsbury_01"),
+    ("girardi-az1200", "w_sg_girardi_01"),
+    ("girardi-super400", "w_sg_girardi_01"),
+    ("girardi-verro", "w_sg_girardi_01"),
+    ("goodwin-comshot-12", "w_sg_goodwin_01"),
+    ("kozlov-kvga-12", "w_sg_kozlov_01"),
+    ("mason-keen-longshot", "w_sg_masonkeen_01"),
+    ("mason-keen-shortstraw", "w_sg_masonkeen_01"),
+    ("fortune-son-laird-350", "w_sr_fortune_01"),
+    ("fairview-ff-50", "w_sr_fairview_02"),
+    ("fairview-ff-sr", "w_sr_fairview_01"),
+    ("shrewsbury-sm-69", "w_sr_shrewsbury_01"),
+    ("shrewsbury-sms-01", "w_sr_shrewsbury_01"),
+    ("adb-m350", "w_mg_adb_01"),
+    ("goodwin-lmg-6", "w_mg_goodwin_01"),
+    ("arras-bullhead", "w_lr_speargun"),
+    ("deever-tech-glr40", "w_lr_deever_01"),
+    ("hauners-h-at", "w_lr_hauners_01"),
+    ("hillinger-boomer", "w_lr_hillinger_01"),
+    ("coil-shocker", "w_pi_shocker"),
+];
+
+/// Gun id -> the game's weapon hash (`WEAPONSPEC_*` hash). Exact matches only.
+pub const GUN_WEAPON_HASHES: &[(&str, u32)] = &[
+    ("scorpio-nipper-38", 0xA0F6D6A7),
+    ("girardi-es9", 0x362C337E),
+    ("klose-k17", 0x5875B5DC),
+    ("duke-1922", 0x63701876),
+    ("klose-k17-mcd", 0x58A6DAA2),
+    ("schlamm-drx", 0x9FCAD864),
+    ("fairview-kalinga-50", 0x29EB8AE0),
+    ("girardi-es18", 0xB46F4EFE),
+    ("arras-flasher", 0xCECD88AB),
+    ("generic-pistol", 0x7F0243FE),
+    ("wortham-wcr1", 0x40C2BFB8),
+    ("hawk-little-38", 0xB0942FB7),
+    ("duke-mustang-357", 0x63900E61),
+    ("scorpio-akulus", 0xA96D4140),
+    ("hawk-little-morgan", 0x796A1F2A),
+    ("wortham-w-10", 0x241C85A2),
+    ("zhang-wu-type-9", 0x817F229B),
+    ("deever-tech-dsg", 0x3B209582),
+    ("adb-pd-90", 0x78F78BAD),
+    ("bzi-vatra", 0x5EA6E528),
+    ("schlamm-dw-9", 0x42A2194A),
+    ("vom-feuer-vf5", 0x9B877501),
+    ("vom-feuer-vf5c", 0xEDDA1BF8),
+    ("duke-556", 0x298D4E30),
+    ("kozlov-kz-59", 0x5DD5E66D),
+    ("hawk-little-mediator", 0xE685E32F),
+    ("wortham-w-14", 0x77080F3E),
+    ("hillinger-m306", 0xACBF3E81),
+    ("adb-fra", 0xD20C3144),
+    ("generic-assault-rifle", 0xA13BCF8E),
+    ("hillinger-heathen", 0x1CDD313E),
+    ("hillinger-m306-tmr", 0xCF339C0D),
+    ("kozlov-hind", 0x01B42DD9),
+    ("vom-feuer-vf-g1", 0xB371B958),
+    ("wortham-w-22", 0x5694B416),
+    ("fortune-son-moreland-850", 0xF238661C),
+    ("fortune-son-gorse-425", 0x73C0E6BD),
+    ("shrewsbury-drifter", 0x3A7F4DE1),
+    ("shrewsbury-hobo", 0xF6A49C8C),
+    ("girardi-az1200", 0x2E40179C),
+    ("girardi-super400", 0xA4C51AAE),
+    ("girardi-verro", 0x218CBD7D),
+    ("goodwin-comshot-12", 0x8A47693C),
+    ("kozlov-kvga-12", 0x62315124),
+    ("mason-keen-longshot", 0x6EE185AC),
+    ("mason-keen-shortstraw", 0xDD26FA33),
+    ("generic-shotgun", 0xE33BF980),
+    ("fortune-son-laird-350", 0x13A8DC79),
+    ("fairview-ff-50", 0xF6F083A9),
+    ("fairview-ff-sr", 0x2F824957),
+    ("shrewsbury-sm-69", 0x3DB03763),
+    ("shrewsbury-sms-01", 0xC4E9D4ED),
+    ("adb-m350", 0xD1882243),
+    ("goodwin-lmg-6", 0xF2FB85F4),
+    ("arras-bullhead", 0x9C7767FE),
+    ("deever-tech-glr40", 0x7115D13A),
+    ("hauners-h-at", 0x1FEF3CBD),
+    ("hillinger-boomer", 0x9A605B86),
+    ("coil-shocker", 0xF591E1D5),
+];
+
+fn normalize_gun_name(name: &str) -> &str {
+    name.trim().trim_end_matches('*')
+}
+
+/// Match a game display name to one of the 59 gun ids, ignoring ASCII case
+/// and the placeholder `*` on the three generic list names.
+pub fn gun_id_for_game_name(name: &str) -> Option<&'static str> {
+    let wanted = normalize_gun_name(name);
+    if wanted.is_empty() {
+        return None;
+    }
+    GUN_CLIP_NAMES
+        .iter()
+        .find(|(_, gun_name)| normalize_gun_name(gun_name).eq_ignore_ascii_case(wanted))
+        .map(|(gun_id, _)| *gun_id)
+}
+
+pub fn gun_id_for_weapon_hash(hash: u32) -> Option<&'static str> {
+    GUN_WEAPON_HASHES
+        .iter()
+        .find(|(_, candidate)| *candidate == hash)
+        .map(|(gun_id, _)| *gun_id)
+}
+
+fn gun_ids_for_model_key(key: u64) -> Vec<&'static str> {
+    let mut ids: Vec<&'static str> = Vec::new();
+    for (gun_id, model) in GUN_MODEL_NAMES {
+        if model_key64(model) == key && !ids.contains(gun_id) {
+            ids.push(*gun_id);
+        }
+    }
+    for (gun_id, name) in GUN_CLIP_NAMES {
+        if (model_key64(name) == key || model_key64(gun_id) == key) && !ids.contains(gun_id) {
+            ids.push(*gun_id);
+        }
+    }
+    ids
+}
+
+/// Match a model key only when exactly one gun owns it. Shared model keys
+/// return `None` so the mod never guesses the wrong variant.
+pub fn gun_id_for_model_key(key: u64) -> Option<&'static str> {
+    let ids = gun_ids_for_model_key(key);
+    if ids.len() == 1 {
+        Some(ids[0])
+    } else {
+        None
+    }
+}
+
+/// Match the held gun from the best exact signal: config `[gun_ids]`, game
+/// display name, exact weapon hash, or a unique model key. Ambiguous signals
+/// return `None` and leave the recipe fallback in place.
+pub fn match_gun_identity(
+    game_name: Option<&str>,
+    model_key: Option<u64>,
+    weapon_id: Option<u32>,
+    config_gun_ids: &BTreeMap<String, String>,
+) -> Option<String> {
+    if let Some(name) = game_name {
+        let trimmed = name.trim();
+        let wanted = normalize_gun_name(trimmed);
+        if !wanted.is_empty() {
+            for (config_name, gun_id) in config_gun_ids {
+                if normalize_gun_name(config_name).eq_ignore_ascii_case(wanted)
+                    && gun_name_for_id(gun_id).is_some()
+                {
+                    return Some(gun_id.clone());
+                }
+            }
+            if let Some(gun_id) = gun_id_for_game_name(trimmed) {
+                return Some(gun_id.to_string());
+            }
+        }
+    }
+    if let Some(hash) = weapon_id {
+        if let Some(gun_id) = gun_id_for_weapon_hash(hash) {
+            return Some(gun_id.to_string());
+        }
+    }
+    if let Some(key) = model_key {
+        if let Some(gun_id) = gun_id_for_model_key(key) {
+            return Some(gun_id.to_string());
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1524,6 +1739,15 @@ impl SoundBank {
 
     pub fn clip_variant_count(&self) -> usize {
         self.clips.variants.values().map(|map| map.len()).sum()
+    }
+
+    /// How many of the 59 guns have at least one attachment variant clip.
+    pub fn clip_variant_gun_count(&self) -> usize {
+        self.clips
+            .variants
+            .values()
+            .filter(|map| !map.is_empty())
+            .count()
     }
 
     /// Pick the recorded variant for a gun id and attachment suffix. Missing

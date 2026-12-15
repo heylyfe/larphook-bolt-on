@@ -203,6 +203,7 @@ struct FakeHost {
     sound_error: Option<i32>,
     model_error: Option<i32>,
     gun_key: Option<u64>,
+    gun_name: Option<String>,
     gun_names: Option<Vec<String>>,
     named_models: Option<Vec<NamedModel>>,
     part_bounds: BTreeMap<u64, GunBounds>,
@@ -342,6 +343,10 @@ impl Host for FakeHost {
 
     fn gun_pose(&mut self, slot: &str) -> Result<GunPose, AttachError> {
         self.pose_for_slot(slot)
+    }
+
+    fn gun_name(&mut self, _weapon_id: u32) -> Option<String> {
+        self.gun_name.clone()
     }
 
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
@@ -1399,12 +1404,165 @@ fn runtime_missing_clip_falls_back_to_recipe_without_crashing() {
 }
 
 #[test]
+fn runtime_matched_gun_uses_clip_without_config_gun_line() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("auto-match");
+    make_package(temp.path());
+    write_valid_wav(
+        &temp
+            .path()
+            .join("assets/attachment_sounds/Duke 556_suppressor.wav"),
+    );
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    host.events.push_back(EVENT_SHOT);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+
+    assert_eq!(host.sounds.len(), 2, "sounds: {:?}", host.sounds);
+    for (path, channel, _) in &host.sounds {
+        assert_eq!(*channel, SoundChannel::Shot);
+        assert!(
+            path.ends_with("assets/attachment_sounds/Duke 556_suppressor.wav"),
+            "{}",
+            path.display()
+        );
+    }
+    let log = host.log_text();
+    assert!(
+        log.contains("sound clip: matched Duke 556 -> duke-556"),
+        "{log}"
+    );
+    assert_eq!(
+        log.lines()
+            .filter(|line| *line == "sound clip: matched Duke 556 -> duke-556")
+            .count(),
+        1,
+        "the match is logged once per gun change: {log}"
+    );
+}
+
+#[test]
+fn runtime_unmatched_gun_uses_recipes_and_logs() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("auto-unmatched");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Mystery Gun".to_string());
+    host.gun_key = Some(0xDEAD_BEEF_CAFE_1234);
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+
+    assert_eq!(host.sounds.len(), 2, "sounds: {:?}", host.sounds);
+    assert!(
+        host.sounds[0]
+            .0
+            .ends_with("assets/sounds/generated/suppressed.wav"),
+        "{}",
+        host.sounds[0].0.display()
+    );
+    assert!(
+        host.sounds[1]
+            .0
+            .ends_with("assets/sounds/generated/reload-extended.wav"),
+        "{}",
+        host.sounds[1].0.display()
+    );
+    let log = host.log_text();
+    assert!(
+        log.contains("sound clip: no gun match for \"Mystery Gun\", using recipes"),
+        "{log}"
+    );
+    assert!(
+        !log.contains("sound clip: matched"),
+        "an unknown gun must not be guessed: {log}"
+    );
+}
+
+#[test]
+fn runtime_matched_stock_gun_still_plays_nothing() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("auto-stock");
+    make_package(temp.path());
+    for config in [
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\ncharm = \"charm.paracord\"\n",
+    ] {
+        fs::write(temp.path().join("config.toml"), config).unwrap();
+        let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+        host.gun_name = Some("Duke 556".to_string());
+        host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+        host.events.push_back(EVENT_SHOT);
+        host.events.push_back(EVENT_RELOAD);
+        let mut runtime = runtime_for(temp.path(), &mut host);
+        runtime.tick(&mut host);
+        runtime.tick(&mut host);
+        assert!(
+            host.sounds.is_empty(),
+            "a matched stock or cosmetic-only gun played mod sounds: {:?}",
+            host.sounds
+        );
+        assert!(
+            host.log_text().contains("sound clip: matched Duke 556 -> duke-556"),
+            "{}",
+            host.log_text()
+        );
+    }
+}
+
+#[test]
+fn runtime_ambiguous_model_key_is_not_guessed() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("auto-ambiguous");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = None;
+    host.gun_key = Some(model_key::model_key64("w_ar_kozlov_01"));
+    host.events.push_back(EVENT_SHOT);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1, "sounds: {:?}", host.sounds);
+    assert!(
+        host.sounds[0]
+            .0
+            .ends_with("assets/sounds/generated/suppressed.wav"),
+        "{}",
+        host.sounds[0].0.display()
+    );
+    let log = host.log_text();
+    assert!(log.contains("using recipes"), "{log}");
+    assert!(!log.contains("sound clip: matched"), "{log}");
+}
+
+#[test]
 fn sound_clips_are_indexed_lazily_and_cached_once() {
     let root = repo_root();
     let bank = SoundBank::load(&root, None);
     assert_eq!(bank.clip_shot_count(), 54, "warnings: {:?}", bank.warnings);
     assert_eq!(bank.clip_reload_count(), 53);
     assert_eq!(bank.clip_variant_count(), 428);
+    assert_eq!(bank.clip_variant_gun_count(), 48);
     let lines = bank.clip_log_lines();
     assert_eq!(lines.len(), 59);
     assert!(

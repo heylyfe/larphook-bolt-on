@@ -223,6 +223,8 @@ pub struct LoadoutConfig {
     pub items: BTreeMap<String, String>,
     /// Every gun name in the `[guns]` table, in file order, with its slots.
     pub guns: Vec<GunEntry>,
+    /// Optional game display name -> gun id map from `[gun_ids]`.
+    pub gun_ids: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -333,6 +335,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         Items,
         GunSlots,
         Guns,
+        GunIds,
         Other,
     }
     let mut section = Section::Top;
@@ -343,6 +346,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     let mut class_slots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut raw_guns: Vec<(String, String)> = Vec::new();
     let mut seen_guns = std::collections::BTreeSet::new();
+    let mut gun_ids: BTreeMap<String, String> = BTreeMap::new();
 
     for (line_no, raw) in text.lines().enumerate() {
         let line = strip_comment(raw).trim();
@@ -355,6 +359,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                 "items" => Section::Items,
                 "gun_slots" => Section::GunSlots,
                 "guns" => Section::Guns,
+                "gun_ids" => Section::GunIds,
                 _ => Section::Other,
             };
             continue;
@@ -408,6 +413,17 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                 }
                 raw_guns.push((name, parse_quoted(value)?));
             }
+            Section::GunIds => {
+                let name = parse_key(key)?;
+                if gun_ids.contains_key(&name) {
+                    return Err(format!("config: duplicate gun id name `{name}`"));
+                }
+                let id = parse_quoted(value)?;
+                if crate::sound::gun_name_for_id(&id).is_none() {
+                    return Err(format!("config: unknown gun id `{id}` for `{name}`"));
+                }
+                gun_ids.insert(name, id);
+            }
             Section::Other => {}
         }
     }
@@ -451,6 +467,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         rounds,
         items,
         guns,
+        gun_ids,
     })
 }
 

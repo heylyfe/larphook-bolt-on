@@ -2,9 +2,10 @@
 # There is no UI yet, so this is how you use the planner in game.
 #
 # family: pistol, smg, rifle, sniper, lmg or shotgun.
-# gun: optional, a gun id from assets/guns/guns.json, e.g. gun = "duke-556".
-#      When set, the parts are checked against that gun's class, not only
-#      the family.
+# gun: optional override, a gun id from assets/guns/guns.json, e.g.
+#      gun = "duke-556". When omitted, the plugin detects the held gun at
+#      runtime. When set, the parts are checked against that gun's class,
+#      not only the family.
 # rounds: the gun's magazine size, so the log can show the round count.
 # items: one entry per slot. A slot you leave out stays at the stock part.
 #        The full list is in docs/ATTACHMENTS_MOD.md.
@@ -112,3 +113,67 @@ stun = ["charm", "paint"]
 "Hillinger Boomer" = "launcher"
 # Stun gun
 "Coil Shocker" = "stun"
+
+# [gun_ids] maps each gun's game display name to the gun id from
+# assets/guns/guns.json. The runtime uses it first when matching the held gun;
+# the gun's model key and exact game weapon hash work as fallbacks.
+[gun_ids]
+"Scorpio Nipper .38" = "scorpio-nipper-38"
+"Girardi ES9" = "girardi-es9"
+"Klose K17" = "klose-k17"
+"Duke 1922" = "duke-1922"
+"Klose K17 MCD" = "klose-k17-mcd"
+"Schlamm DRX" = "schlamm-drx"
+"Fairview Kalinga .50" = "fairview-kalinga-50"
+"Girardi ES18" = "girardi-es18"
+"Arras Flasher" = "arras-flasher"
+"Pistol*" = "generic-pistol"
+"Wortham WCR1" = "wortham-wcr1"
+"Hawk & Little .38" = "hawk-little-38"
+"Duke Mustang .357" = "duke-mustang-357"
+"Scorpio Akulus" = "scorpio-akulus"
+"Hawk & Little Morgan" = "hawk-little-morgan"
+"Wortham W-10" = "wortham-w-10"
+"Zhang Wu Type 9" = "zhang-wu-type-9"
+"Deever Tech DSG" = "deever-tech-dsg"
+"AdB PD-90" = "adb-pd-90"
+"BZI Vatra" = "bzi-vatra"
+"Schlamm DW-9" = "schlamm-dw-9"
+"Vom Feuer VF5" = "vom-feuer-vf5"
+"Vom Feuer VF5C" = "vom-feuer-vf5c"
+"Duke 556" = "duke-556"
+"Kozlov KZ-59" = "kozlov-kz-59"
+"Hawk & Little Mediator" = "hawk-little-mediator"
+"Wortham W-14" = "wortham-w-14"
+"Hillinger M306" = "hillinger-m306"
+"AdB FRA" = "adb-fra"
+"Assault Rifle*" = "generic-assault-rifle"
+"Hillinger Heathen" = "hillinger-heathen"
+"Hillinger M306 TMR" = "hillinger-m306-tmr"
+"Kozlov Hind" = "kozlov-hind"
+"Vom Feuer VF-G1" = "vom-feuer-vf-g1"
+"Wortham W-22" = "wortham-w-22"
+"Fortune & Son Moreland 850" = "fortune-son-moreland-850"
+"Fortune & Son Gorse 425" = "fortune-son-gorse-425"
+"Shrewsbury Drifter" = "shrewsbury-drifter"
+"Shrewsbury Hobo" = "shrewsbury-hobo"
+"Girardi AZ1200" = "girardi-az1200"
+"Girardi Super400" = "girardi-super400"
+"Girardi Verro" = "girardi-verro"
+"Goodwin Comshot 12" = "goodwin-comshot-12"
+"Kozlov KVGA-12" = "kozlov-kvga-12"
+"Mason & Keen Longshot" = "mason-keen-longshot"
+"Mason & Keen Shortstraw" = "mason-keen-shortstraw"
+"Shotgun*" = "generic-shotgun"
+"Fortune & Son Laird 350" = "fortune-son-laird-350"
+"Fairview FF-50" = "fairview-ff-50"
+"Fairview FF-SR" = "fairview-ff-sr"
+"Shrewsbury SM-69" = "shrewsbury-sm-69"
+"Shrewsbury SMS-01" = "shrewsbury-sms-01"
+"AdB M350" = "adb-m350"
+"Goodwin LMG 6" = "goodwin-lmg-6"
+"Arras Bullhead" = "arras-bullhead"
+"Deever Tech GLR40" = "deever-tech-glr40"
+"Hauners H-AT" = "hauners-h-at"
+"Hillinger Boomer" = "hillinger-boomer"
+"Coil Shocker" = "coil-shocker"

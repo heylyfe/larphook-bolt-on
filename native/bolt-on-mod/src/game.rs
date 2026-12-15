@@ -33,6 +33,7 @@ use crate::model_key::{self, NamedModel};
 use crate::ref16::{self, Ref16Error, Ref16Layout};
 use crate::sdk;
 use crate::shape::GunBounds;
+use crate::sound::{gun_id_for_weapon_hash, gun_name_for_id, GUN_CLIP_NAMES};
 use crate::weapon::{WeaponState, WEAPON_EQUIPPED};
 
 const RVA_PLAYER_PED: usize = 0x0AB5_6E38;
@@ -46,6 +47,9 @@ const DEFAULT_INTERIOR: u32 = 0xFFFC_FFFF;
 const RVA_STR_REQ_TAG: usize = 0x0AAE_B6EC;
 
 const RVA_GET_CUR_WPN_ENT: usize = 0x0213_CE40;
+/// GTA VI entity -> CBaseModelInfo* at +0x20, model key64 at +0x60.
+const ENTITY_MODEL_INFO_OFF: usize = 0x20;
+const MODEL_INFO_KEY64_OFF: usize = 0x60;
 const ENTRY_GET_CUR_WPN_ENT: &[u8] = &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xD2, 0x48];
 const RVA_ENTITY_TO_REF16: usize = 0x002A_6520;
 const ENTRY_ENTITY_TO_REF16: &[u8] = &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38];
@@ -240,6 +244,24 @@ impl GameHost {
         }
     }
 
+    /// Resolve the current weapon entity from `GetCurWpnEnt` and the derived
+    /// `EntityRef16` inverse. Both the pose path and the gun model key path
+    /// use the same checked call.
+    fn current_weapon_entity(&mut self) -> Result<usize, AttachError> {
+        let ped = self.local_player_ped().ok_or(AttachError::Code(1))?;
+        let get_wpn =
+            self.verified_call("GetCurWpnEnt", RVA_GET_CUR_WPN_ENT, ENTRY_GET_CUR_WPN_ENT)?;
+        let mut ref16 = [0u64; 2];
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let get_wpn_fn: extern "win64" fn(*mut [u64; 2], usize, u32) =
+            unsafe { std::mem::transmute(get_wpn) };
+        get_wpn_fn(&mut ref16, ped, 0);
+        if ref16[0] == 0 && ref16[1] == 0 {
+            return Err(AttachError::Code(1));
+        }
+        self.resolve_ref16(ref16)
+    }
+
     fn lookup_model_key(
         &self,
         key: u64,
@@ -400,6 +422,15 @@ fn read_usize(address: usize) -> Option<usize> {
     let mut bytes = [0u8; std::mem::size_of::<usize>()];
     if read_game_bytes(address, &mut bytes) {
         Some(usize::from_le_bytes(bytes))
+    } else {
+        None
+    }
+}
+
+fn read_u64(address: usize) -> Option<u64> {
+    let mut bytes = [0u8; 8];
+    if read_game_bytes(address, &mut bytes) {
+        Some(u64::from_le_bytes(bytes))
     } else {
         None
     }
@@ -569,18 +600,7 @@ impl Host for GameHost {
     }
 
     fn gun_pose(&mut self, slot: &str) -> Result<GunPose, AttachError> {
-        let ped = self.local_player_ped().ok_or(AttachError::Code(1))?;
-        let get_wpn =
-            self.verified_call("GetCurWpnEnt", RVA_GET_CUR_WPN_ENT, ENTRY_GET_CUR_WPN_ENT)?;
-        let mut ref16 = [0u64; 2];
-        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
-        let get_wpn_fn: extern "win64" fn(*mut [u64; 2], usize, u32) =
-            unsafe { std::mem::transmute(get_wpn) };
-        get_wpn_fn(&mut ref16, ped, 0);
-        if ref16[0] == 0 && ref16[1] == 0 {
-            return Err(AttachError::Code(1));
-        }
-        let gun = self.resolve_ref16(ref16)?;
+        let gun = self.current_weapon_entity()?;
         let mut raw = [0u8; 64];
         let matrix_at = gun.checked_add(0x40).ok_or(AttachError::Code(2))?;
         if !read_game_bytes(matrix_at, &mut raw) {
@@ -639,7 +659,40 @@ impl Host for GameHost {
         Ok(pose)
     }
 
+    fn gun_name(&mut self, weapon_id: u32) -> Option<String> {
+        gun_id_for_weapon_hash(weapon_id)
+            .and_then(gun_name_for_id)
+            .map(str::to_string)
+    }
+
+    fn gun_names(&mut self) -> Option<Vec<String>> {
+        Some(
+            GUN_CLIP_NAMES
+                .iter()
+                .map(|(_, name)| (*name).to_string())
+                .collect(),
+        )
+    }
+
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
+        if let Ok(entity) = self.current_weapon_entity() {
+            if let Some(info) = entity
+                .checked_add(ENTITY_MODEL_INFO_OFF)
+                .and_then(read_usize)
+            {
+                if info >= 0x1_0000 {
+                    if let Some(key) = info
+                        .checked_add(MODEL_INFO_KEY64_OFF)
+                        .and_then(read_u64)
+                    {
+                        if key != 0 {
+                            self.note_equipped_model_key(key);
+                            return Some(key);
+                        }
+                    }
+                }
+            }
+        }
         let key = hooks::last_model_lookup().map(|(key, _)| key)?;
         self.note_equipped_model_key(key);
         Some(key)

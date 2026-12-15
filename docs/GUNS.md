@@ -94,9 +94,11 @@ by their names. Any of these can be moved by editing `guns.json`.
   plugin instead builds attachment variants from one base shot with Rust
   filters. There is no shot event in the legacy loader, so `BoltOn.fire` still
   records the request and nothing is heard.
-- The mod has no way to know which gun the player holds. It plans a config
-  loadout against `gun = "<id>"` when the config names one, and against the
-  family otherwise.
+- The plugin matches the held gun at runtime to one of the 59 ids using the
+  current weapon entity from `GetCurWpnEnt`, the gun's model key, exact game
+  weapon hash or display name. A hand-written `gun = "<id>"` line still works
+  as an override. Shared model keys are never guessed; the mod falls back to
+  recipes instead.
 
 ## Changing the registry
 

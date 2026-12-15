@@ -21,7 +21,10 @@ use crate::model_key::{self, NamedModel};
 use crate::sets;
 use crate::settings;
 use crate::shape;
-use crate::sound::{reload_spec_for_items, shot_spec_for_items, SoundBank};
+use crate::sound::{
+    gun_name_for_id, match_gun_identity, reload_spec_for_items, shot_spec_for_items, SoundBank,
+    GUN_CLIP_NAMES,
+};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
 };
@@ -62,6 +65,8 @@ pub struct Runtime {
     attach_logged: BTreeSet<String>,
     attach_missing: BTreeSet<&'static str>,
     attach_warned: BTreeSet<String>,
+    resolved_gun_id: Option<String>,
+    gun_identity_seen: Option<(u32, Option<String>, Option<u64>)>,
     matrix_logged: bool,
     handle_pool_logged: bool,
     handle_off_logged: bool,
@@ -124,12 +129,15 @@ fn log_attachment_coverage(
     missing
 }
 
-fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) {
+fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) -> usize {
     if guns.is_empty() {
-        return;
+        return 0;
     }
-    let game_names = host.gun_names().unwrap_or_default();
+    let game_names = host.gun_names();
+    let had_names = game_names.is_some();
+    let game_names = game_names.unwrap_or_default();
     let (matched, unmatched) = match_gun_names(guns, &game_names);
+    let unmatched_count = unmatched.len();
     for name in unmatched {
         host.log(LogLevel::Warn, &format!("gun unmatched: {name}"));
     }
@@ -137,6 +145,11 @@ fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) {
         LogLevel::Info,
         &format!("guns: {matched} of {} matched", guns.len()),
     );
+    if had_names {
+        unmatched_count
+    } else {
+        0
+    }
 }
 
 impl Runtime {
@@ -188,9 +201,22 @@ impl Runtime {
                 None
             }
         };
+        let mut gun_names_unmatched = 0usize;
         if let Some(loaded) = &loadout {
-            log_gun_matches(host, &loaded.config.guns);
+            gun_names_unmatched = log_gun_matches(host, &loaded.config.guns);
         }
+        let (resolved_gun_id, gun_id_unmatched) = match loadout.as_ref() {
+            Some(loaded) => (
+                loaded.config.gun.clone(),
+                loaded
+                    .config
+                    .gun_ids
+                    .values()
+                    .filter(|id| gun_name_for_id(id).is_none())
+                    .count(),
+            ),
+            None => (None, 0),
+        };
 
         let sounds = match root.as_deref() {
             Some(root_path) => {
@@ -214,6 +240,15 @@ impl Runtime {
                 for line in bank.clip_log_lines() {
                     host.log(LogLevel::Info, &line);
                 }
+                let with_clip = bank.clip_variant_gun_count();
+                let without_clip = GUN_CLIP_NAMES.len().saturating_sub(with_clip);
+                host.log(
+                    LogLevel::Info,
+                    &format!(
+                        "sound clips: {with_clip} guns have a clip, {without_clip} have no clip and use recipes, {} had no match",
+                        gun_names_unmatched + gun_id_unmatched
+                    ),
+                );
                 Some(bank)
             }
             None => {
@@ -294,6 +329,8 @@ impl Runtime {
             sounds,
             attachment_models,
             attachment_table,
+            resolved_gun_id,
+            gun_identity_seen: None,
             active,
             needs_apply: active,
             baselines: BTreeMap::new(),
@@ -363,6 +400,15 @@ impl Runtime {
 
         if host.has_event_hook() {
             let events = host.poll_events();
+            if events & EVENT_WEAPON_CHANGED != 0 {
+                self.needs_apply = true;
+                self.swapped = None;
+                self.gun_identity_seen = None;
+                self.free_all_parts(host);
+            }
+            if self.needs_apply || self.gun_identity_seen.is_none() {
+                self.resolve_gun(host);
+            }
             if settings::sounds() {
                 if events & EVENT_SHOT != 0 {
                     self.play_shot(host);
@@ -371,11 +417,8 @@ impl Runtime {
                     self.play_reload(host);
                 }
             }
-            if events & EVENT_WEAPON_CHANGED != 0 {
-                self.needs_apply = true;
-                self.swapped = None;
-                self.free_all_parts(host);
-            }
+        } else if self.needs_apply || self.gun_identity_seen.is_none() {
+            self.resolve_gun(host);
         }
 
         if self.active && self.needs_apply {
@@ -525,8 +568,11 @@ impl Runtime {
                     host.log(LogLevel::Info, &reload_line(&loaded));
                 }
                 host.log(LogLevel::Info, &loadout_line(&loaded));
+                self.resolved_gun_id = loaded.config.gun.clone();
+                self.gun_identity_seen = None;
                 self.loadout = Some(loaded);
                 self.swapped = None;
+                self.resolve_gun(host);
                 if self.active {
                     self.needs_apply = true;
                     if host.has_weapon_hook() {
@@ -1094,12 +1140,86 @@ impl Runtime {
         }
     }
 
+    /// Resolve the held gun once per gun change. A config `gun = "<id>"` line
+    /// wins as an override; otherwise the game name, exact hash or a unique
+    /// model key chooses the gun id. No match leaves the recipe fallback on.
+    fn resolve_gun(&mut self, host: &mut dyn Host) {
+        if !host.has_weapon_hook() {
+            return;
+        }
+        let Some(loaded) = self.loadout.clone() else {
+            return;
+        };
+        let state = match host.weapon_read() {
+            Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
+            _ => {
+                self.resolved_gun_id = loaded.config.gun.clone();
+                return;
+            }
+        };
+        let weapon_id = state.weapon_id;
+        if let Some(override_id) = loaded.config.gun.clone() {
+            self.resolved_gun_id = Some(override_id);
+            self.gun_identity_seen = Some((weapon_id, None, None));
+            return;
+        }
+        let mut game_name = host.gun_name(weapon_id);
+        if game_name.is_none() {
+            // A host that exposes only one current name through the legacy
+            // gun_names list still gets name matching; full game lists are
+            // the catalogue and are not treated as the held gun.
+            if let Some(names) = host.gun_names() {
+                if names.len() == 1 && !names[0].trim().is_empty() {
+                    game_name = Some(names[0].clone());
+                }
+            }
+        }
+        let model_key = host.gun_model_key(weapon_id);
+        let identity = (weapon_id, game_name.clone(), model_key);
+        if self.gun_identity_seen.as_ref() == Some(&identity) {
+            return;
+        }
+        self.gun_identity_seen = Some(identity);
+        match match_gun_identity(
+            game_name.as_deref(),
+            model_key,
+            Some(weapon_id),
+            &loaded.config.gun_ids,
+        ) {
+            Some(gun_id) => {
+                let display = game_name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        gun_name_for_id(&gun_id)
+                            .unwrap_or(gun_id.as_str())
+                            .to_string()
+                    });
+                host.log(
+                    LogLevel::Info,
+                    &format!("sound clip: matched {display} -> {gun_id}"),
+                );
+                self.resolved_gun_id = Some(gun_id);
+            }
+            None => {
+                let display = game_name
+                    .filter(|name| !name.trim().is_empty())
+                    .or_else(|| model_key.map(|key| format!("0x{key:016X}")))
+                    .unwrap_or_else(|| format!("weapon {weapon_id}"));
+                host.log(
+                    LogLevel::Info,
+                    &format!(
+                        "sound clip: no gun match for \"{display}\", using recipes"
+                    ),
+                );
+                self.resolved_gun_id = None;
+            }
+        }
+    }
+
     /// The fitted items for the equipped weapon, after the same family fit
     /// filter that the apply path uses. No attachments means no mod sound.
-    fn fitted_sound_items(
-        &self,
-        host: &mut dyn Host,
-    ) -> Option<(BTreeMap<String, String>, Option<String>)> {
+    fn fitted_sound_items(&self, host: &mut dyn Host) -> Option<BTreeMap<String, String>> {
         if !self.active {
             return None;
         }
@@ -1111,14 +1231,14 @@ impl Runtime {
         if items.is_empty() {
             return None;
         }
-        Some((items, loaded.config.gun.clone()))
+        Some(items)
     }
 
     fn play_shot(&mut self, host: &mut dyn Host) {
         if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
-        let Some((items, gun_id)) = self.fitted_sound_items(host) else {
+        let Some(items) = self.fitted_sound_items(host) else {
             return;
         };
         let Some(spec) = shot_spec_for_items(&items) else {
@@ -1129,7 +1249,7 @@ impl Runtime {
         let Some(sounds) = self.sounds.as_ref() else {
             return;
         };
-        let clip = gun_id.as_deref().and_then(|id| {
+        let clip = self.resolved_gun_id.as_deref().and_then(|id| {
             spec.clip_variant
                 .and_then(|name| sounds.clip_variant(id, name))
         });
@@ -1170,7 +1290,7 @@ impl Runtime {
         if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
-        let Some((items, gun_id)) = self.fitted_sound_items(host) else {
+        let Some(items) = self.fitted_sound_items(host) else {
             return;
         };
         let Some(spec) = reload_spec_for_items(&items) else {
@@ -1181,7 +1301,7 @@ impl Runtime {
         let Some(sounds) = self.sounds.as_ref() else {
             return;
         };
-        let clip = gun_id.as_deref().and_then(|id| {
+        let clip = self.resolved_gun_id.as_deref().and_then(|id| {
             spec.clip_variant
                 .and_then(|name| sounds.clip_variant(id, name))
         });

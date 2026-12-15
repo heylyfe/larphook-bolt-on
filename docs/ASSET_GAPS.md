@@ -56,14 +56,16 @@ works on its own without the game.
   not installed or packed.
 - **Shot and reload WAVs.** A gun with no fitted sound-changing part plays no
   mod sound. With a fitted muzzle, barrel, ammo or magazine part, the plugin
-  picks the recorded variant clip under `assets\attachment_sounds\` by gun id
-  (from `config.toml`) and part, or falls back to the recipe WAVs built from
-  the two base files with the Rust filter table. Startup scans clip names only;
-  WAV bytes load lazily and cache on first play. `SideArmSounds` and
-  `PistolReloads` override recipe fallbacks when present. Playback uses Windows
-  `winmm` `PlaySoundW`. Shot uses the placed `InitWpnRef` hook; reload uses the
-  left-mouse-independent `R` key edge fallback because no verified reload
-  function exists yet.
+  matches the held gun at runtime from `GetCurWpnEnt` (display name/`[gun_ids]`,
+  exact weapon hash or unique model key; `gun = "<id>"` overrides) and picks
+  the recorded variant clip under `assets\attachment_sounds\`, or falls back
+  to the recipe WAVs built from the two base files with the Rust filter table.
+  Shared model keys are never guessed. Startup logs the clip summary and scans
+  clip names only; WAV bytes load lazily and cache on first play.
+  `SideArmSounds` and `PistolReloads` override recipe fallbacks when present.
+  Playback uses Windows `winmm` `PlaySoundW`. Shot uses the placed `InitWpnRef`
+  hook; reload uses the left-mouse-independent `R` key edge fallback because no
+  verified reload function exists yet.
 - **The HTML editor works from disk.** `tools/bolt-on-gui/bolt-on-3d.html`
   and `tools/bolt-on-gui/bolt-on-editor.html` open from `file://` and export
   `config.toml` for `Larp\mods\BoltOn\config.toml`.

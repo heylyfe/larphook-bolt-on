@@ -100,8 +100,15 @@ pub trait Host {
     fn gun_pose(&mut self, _slot: &str) -> Result<GunPose, AttachError> {
         Err(AttachError::Missing("GetCurWpnEnt"))
     }
-    /// The gun's own model key, used only for a code-shape fallback when a
-    /// part has no game model.
+    /// Display name of the currently held gun when the game exposes one.
+    /// The default is `None`; the runtime then tries the model key and the
+    /// exact weapon hash instead.
+    fn gun_name(&mut self, _weapon_id: u32) -> Option<String> {
+        None
+    }
+    /// The gun's own model key from the current weapon entity (`GetCurWpnEnt`)
+    /// when available, also used for a code-shape fallback when a part has no
+    /// game model.
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
         None
     }
