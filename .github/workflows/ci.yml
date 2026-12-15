@@ -87,7 +87,16 @@ jobs:
       - name: Mod tests
         run: cargo test
       - name: Build Bolt-On BBC-mods plugin DLL with PowerShell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod
+        shell: powershell
+        run: |
+          $log = & powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod 2>&1 | Out-String
+          Write-Output $log
+          if ($LASTEXITCODE -ne 0) {
+            $flat = ($log -replace "\r?\n", " | ")
+            if ($flat.Length -gt 3000) { $flat = $flat.Substring(0, 3000) }
+            Write-Output ("::error::" + $flat)
+            exit $LASTEXITCODE
+          }
       - name: BBC-mods plugin tests with PowerShell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-mod.ps1
       - name: Balance check
