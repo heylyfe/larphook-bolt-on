@@ -17,64 +17,71 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   loaded by BBC-mods right before the title starts. If `bbc_mods.dll` is
   missing, it writes one line to `logs\bolt-on.log` and stays idle.
 - **Mod Settings tab.** Pause menu > Mod Settings has a `Bolt-On` tab with
-  three switches and one choice: Attachments, Shot and reload sounds, Keybinds,
-  and Attachment set (Config file / Stock / Quiet rifle / Long-range rifle).
-  BBC-mods saves the switches in `mods.ini`; the set choice starts on Config
-  file each launch. Changes apply at once.
+  seven switches: Attachments, Shot and reload sounds, Keybinds, and one switch
+  per attachment set (Config file, Stock, Quiet rifle, Long-range rifle). The
+  set switches are mutually exclusive; all seven are saved in `mods.ini`, so
+  the active set survives a restart. Changes apply at once.
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
-  selected starter set), checks the same 9 slots, 59 parts, conflicts and gun
-  families as the HTML editor, and writes the plan to the log. Every gun
-  family accepts the same parts in each slot that the editor allows.
+  selected set), checks the same 9 slots, 59 parts, conflicts and gun families
+  as the HTML editor, and writes the plan to the log. Every gun family accepts
+  the same parts in each slot that the editor allows.
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
   F1 (log the current plan and keys), F2 (toggle attachments on/off) and F3
   (reread the config, keybind file and sounds). The defaults do not clash with
   the game's controls or BBC-mods First Person (F4) and Custom Radio (F6).
+- **Checked hooks, in order.** At startup the plugin checks the bytes for the
+  weapon-stat writer, weapon spec lookup, shot event and model lookup hooks.
+  It decodes complete instructions from each call site, relocates short and
+  near branches, and freezes other threads while writing each patch. Each
+  placed hook logs one plain line; a byte mismatch or scan failure logs why in
+  plain words and leaves the game running.
+- **Part fit from the model's own nodes.** The gun model has `attach:<slot>`
+  mounts with a translation and scale: freshly built GLBs carry these nodes,
+  and the shipped GLBs use the sibling `index.json` mount table. The plugin
+  reads the model's own node for each slot, places each fitted part there and
+  skips a part whose node is missing with a plain log line.
 - **Shot and reload WAVs.** The plugin loads and checks the twelve layered
   shot WAVs and any `SideArmSounds` / `PistolReloads` folders, then plays a
   matching file through Windows audio (`winmm`). It picks the shot case from
-  the fitted muzzle and barrel. The trigger is the Windows left-mouse / R key
-  edge fallback until a verified game shot/reload hook exists.
+  the fitted muzzle and barrel. Shot uses the placed `InitWpnRef` hook when
+  present; reload uses the safe `R` key edge fallback because no verified
+  reload function exists yet.
 - **Plain logging.** Every step logs to `logs\bbc-mods.log` and
-  `logs\bolt-on.log`. A missing or mismatched game function logs one line and
-  places no patch.
+  `logs\bolt-on.log`.
 - **The HTML editor is separate.** `tools\bolt-on-gui\bolt-on-3d.html` and
   `tools\bolt-on-gui\bolt-on-editor.html` still open straight from disk and
   need no game. Export `config.toml` from the editor into
   `mods\BoltOn\config.toml`.
 
-## What stays off on stock LarpCity
+## What still waits on game offsets
 
-These features need game functions or offsets that BBC-mods does not verify
-yet. The plugin checks byte patterns first and will not guess an offset. When
-a function is unverified it logs a plain warning, places no patch and leaves
-the game running:
+The hooks place, read the equipped weapon id and raise the shot event. Two
+pieces still have no verified game data, and Bolt-On does not guess:
 
-- **Attachment slots and weapon stats in memory.** The editor, planner and
-  set choice work, and a fake-host test proves the read/write/restore path, but
-  the game's attachment-slot table and twelve stat fields have no verified
-  offsets. The Mod Settings attachment switches still log and plan; no weapon
-  memory changes on stock.
-- **GLB gun model swap.** The three Bolt-On `.glb` models are checked and
-  selected by gun family, but stock LarpCity/BBC-mods only streams the game's
-  own model keys. There is no verified hook that loads an external GLB, so the
-  model swap logs as off and does nothing.
-- **Game shot/reload event hooks.** The WAV playback uses the Windows
-  input-edge fallback on stock. A true shot/reload event needs a verified game
-  hook.
+- **Attachment slots and weapon stats in memory.** The editor, planner, set
+  switches and fake-host read/write/restore path work, and the weapon hook
+  places and logs the equipped weapon. But `CWeaponInfo` has no verified
+  offsets for the nine attachment slots or the twelve stat fields, so the
+  plugin logs `weapon read has no valid slots or stats; weapon write skipped`
+  and changes no weapon memory on stock.
+- **External GLB rendering.** The model lookup hook places and the GLB header
+  and `attach:<slot>` nodes are checked, but the game has no verified loader
+  for an external `.glb` file. The host logs that limit once and keeps running.
 
-`docs\BBC-MODS.md` lists the exact functions, offsets and byte checks for each
-of these.
+`docs\BBC-MODS.md` lists the exact functions, offsets, byte checks and node
+contract.
 
 ## What is untested
 
 - No game was booted in this repository, and no game files were read.
 - Real in-game behavior of the plugin inside LarpCity is untested: Mod
-  Settings registration through a live `bbc_mods.dll`, the Win32
-  `GetAsyncKeyState` keybinds, the `PlaySoundW` audio output and whether the
-  input-edge fallback lines up with real shots and reloads.
-- The seven BBC-mods build 1.0.2.1 function patterns are copied from BBC-mods'
-  source table and tested against a fake image. They were not checked against
-  a real game image here.
+  Settings registration through a live `bbc_mods.dll`, live detour placement
+  and thread freezing in the real process, the Win32 `GetAsyncKeyState`
+  keybinds, the `PlaySoundW` audio output and whether the input-edge fallback
+  lines up with real shots and reloads.
+- The build 1.0.2.1 function patterns are copied from BBC-mods' source table
+  and tested against a fake image. They were not checked against a real game
+  image here.
 - The legacy LarpHook package remains in the repo and its own tests, but the
   new plugin does not use LarpHook.
 

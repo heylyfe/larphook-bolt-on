@@ -4,13 +4,16 @@ Checked on 15 December 2026. No game was started and no game file was changed.
 
 **Short status:** BBC-mods loads `BoltOn.dll` as a drop-in plugin on stock
 LarpCity v1.2.2 through v1.3.x. The plugin registers a "Bolt-On" tab in the
-pause-menu Mod Settings screen, reads the plain keybind file, plans loadouts
-with the same 59 parts, 9 slots, fit rules and conflicts as the editor, loads
-the twelve shot WAVs and any `SideArmSounds` / `PistolReloads` files, and
-checks game function bytes before any hook. Attachment slot/stat writes and
-GLB model swaps stay off with a plain log line until the game functions listed
-in `docs/BBC-MODS.md` are verified. The HTML loadout editor still works on its
-own without the game.
+pause-menu Mod Settings screen with seven switches (all saved in `mods.ini`,
+including one per attachment set), reads the plain keybind file, plans
+loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
+editor, loads the twelve shot WAVs and any `SideArmSounds` / `PistolReloads`
+files, checks game function bytes and places the verified detours with branch
+relocation and other threads frozen, and reads each gun model's own
+`attach:<slot>` position and scale. The weapon hook places and reads the
+equipped id; the `CWeaponInfo` slot/stat offsets and an external GLB loader
+are still unverified, so those writes stay off with a plain log line. The HTML
+loadout editor still works on its own without the game.
 
 ## What works today
 
@@ -19,26 +22,35 @@ own without the game.
   `<Larp>\mods\*.dll` and `<Larp>\bin\mods\*.dll` for plugins exporting
   `bbc_mod_init(base, tls_index)`. Bolt-On installs to
   `<Larp>\bin\mods\BoltOn.dll`.
-- **Mod Settings.** Through `bbc_sdk_register_switch` and
-  `bbc_sdk_register_choice`, Bolt-On registers one `Bolt-On` tab with
-  Attachments, Shot and reload sounds, Keybinds and Attachment set. BBC-mods
-  saves the three switches in `mods.ini` and applies changes live; the set
-  choice is live for the session.
+- **Mod Settings.** Through `bbc_sdk_register_switch`, Bolt-On registers one
+  `Bolt-On` tab with Attachments, Shot and reload sounds, Keybinds, and four
+  mutually exclusive attachment-set switches (Config file, Stock, Quiet rifle,
+  Long-range rifle). BBC-mods saves all seven switches in `mods.ini` and
+  applies changes live, so the active set survives a restart.
 - **Loadout planner and fit rules.** `config.toml` and the Stock, Quiet rifle
   and Long-range rifle sets use the same catalogue and numbers as `main.lua`
   and the browser editor. Every compatible gun family accepts the same parts
   per slot in the tests.
 - **Keybinds.** `mods\BoltOn\bolt-on-keys.ini` defaults to F1 (log plan),
-  F2 (toggle) and F3 (reload). Win32 `GetAsyncKeyState` reads the keys.
+  F2 (toggle) and F3 (reread). Win32 `GetAsyncKeyState` reads the keys.
+- **Checked detours, in order.** `WeaponStatWriter` on `SetCurrentPedWeapon`,
+  `WeaponSpecLookup` on `FindWeaponSpec`, `ShotEvent` on `InitWpnRef` and
+  `GunModelSwap` on `LookupModelByKey` are checked, decoded to a clean
+  instruction boundary, branch-relocated with iced-x86 and patched while other
+  threads are frozen. Each placed hook logs one plain line; a scan failure
+  logs its plain reason and leaves the game running.
+- **Part fit from model nodes.** `tools/bolt-on-models/build_guns.py` writes
+  an `attach:<slot>` node (translation and scale) into every rebuilt gun GLB
+  and the same mounts into `index.json`. The plugin reads the model's own
+  node, falls back to `index.json` for older GLBs without embedded nodes,
+  places fitted parts at their nodes and skips a part with a log line when its
+  node is missing.
 - **Shot and reload WAVs.** The plugin validates 16-bit PCM WAV headers,
   selects the shot case from the fitted muzzle and barrel, prefers
   `SideArmSounds` and `PistolReloads` when present, and plays with Windows
-  `winmm` `PlaySoundW`. On stock, the trigger is a left-mouse / R key edge
-  fallback until a verified game event hook exists.
-- **Pattern checks.** The seven game functions verified in BBC-mods' build
-  1.0.2.1 table are checked against the mapped image before use. A mismatch
-  logs `Bolt-On: game bytes do not match ...; no patch placed, game runs
-  unchanged` and changes nothing.
+  `winmm` `PlaySoundW`. Shot uses the placed `InitWpnRef` hook; reload uses the
+  left-mouse-independent `R` key edge fallback because no verified reload
+  function exists yet.
 - **The HTML editor works from disk.** `tools/bolt-on-gui/bolt-on-3d.html`
   and `tools/bolt-on-gui/bolt-on-editor.html` open from `file://` and export
   `config.toml` for `Larp\mods\BoltOn\config.toml`.
@@ -48,19 +60,21 @@ own without the game.
 1. **Attachment slot and weapon stat offsets.** BBC-mods verifies some
    `CWeaponInfo` fields (flags and Weapon Wheel tags) but not the nine
    attachment slots or the twelve stat fields. Bolt-On does not guess offsets;
-   it logs that `WeaponSlotRead`, `WeaponSlotWrite` and `WeaponStatWrite` are
-   unverified and leaves the game untouched.
-2. **GLB gun model swap hook.** BBC-mods' model helpers stream the game's own
-   model keys, not external `.glb` files. Bolt-On checks the three models and
-   selects one by gun family, but leaves `GunModelSwap` off and logs why.
-3. **Game shot/reload event hooks.** The WAV playback currently uses the
-   Windows input-edge fallback; a true shot/reload event needs a verified game
-   function.
+   it logs `weapon read has no valid slots or stats; weapon write skipped` and
+   leaves the game untouched.
+2. **External GLB loader.** BBC-mods' model helpers stream the game's own model
+   keys, not external `.glb` files. The `GunModelSwap` hook places and the GLB
+   header and `attach:<slot>` nodes are checked, but there is no verified game
+   loader for Bolt-On's GLB models yet; the host logs that limit once.
+3. **Reload event hook.** No verified reload function exists in the BBC-mods
+   1.0.2.1 table. `ReloadEvent` logs its scan reason and reload sound keeps
+   the `R` key edge fallback.
 4. **Real in-game test.** No game was booted in this repository. Live Mod
-   Settings, keybinds, audio output and the input-edge fallback are untested in
-   the real game.
+   Settings, live detour placement and thread freezing, keybinds, audio output
+   and the input-edge fallback are untested in the real game.
 5. **Cosmetic parts have no effect.** `charm.brass-olive`, `charm.spent-case`,
-   `paint.olive` and `paint.worn` change no stat, and no model hook draws them.
+   `paint.olive` and `paint.worn` change no stat, and no model loader draws
+   them yet.
 
 ## Legacy LarpHook package
 
