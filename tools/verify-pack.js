@@ -195,6 +195,9 @@ function verify(file, root) {
       errors.push("duplicate name (Windows is case-insensitive): " + entry.name);
     }
     seen.set(lower, entry.name);
+    if (entry.name.startsWith("assets/models/guns/")) {
+      errors.push("gun-model bank must not be shipped: " + entry.name);
+    }
     if (!expected.has(entry.name)) {
       errors.push("unexpected entry: " + entry.name);
       continue;

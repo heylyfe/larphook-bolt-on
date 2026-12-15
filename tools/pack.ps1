@@ -116,6 +116,11 @@ public static class BoltOnPack
             {
                 continue;
             }
+            // The old gun-model bank is an optional local override, not a package file.
+            if ((prefix + "/" + name).StartsWith("assets/models/guns/"))
+            {
+                continue;
+            }
             files.Add(prefix + "/" + name);
         }
     }
