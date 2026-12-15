@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::shape::GunBounds;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GlbInfo {
     pub file_len: usize,
@@ -39,14 +41,24 @@ impl AttachmentNode {
     }
 }
 
-/// One fitted part placed at a gun model attachment node.
+/// A gun model read from an optional GLB override or the game host.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PartPlacement {
-    pub slot: String,
-    pub item: String,
-    pub translation: [f32; 3],
-    pub rotation: [f32; 4],
-    pub scale: [f32; 3],
+pub struct GunModel {
+    pub bounds: GunBounds,
+    pub nodes: BTreeMap<String, AttachmentNode>,
+}
+
+/// Read the gun model's bounding box and `attach:<slot>` nodes from a GLB.
+pub fn model_info(path: &Path) -> Result<GunModel, String> {
+    let data = fs::read(path).map_err(|error| format!("read failed: {error}"))?;
+    let info = validate_glb_bytes(&data)?;
+    let json_bytes = &data[20..20 + info.json_len as usize];
+    let nodes = parse_attachment_nodes(json_bytes)?;
+    let bounds = parse_bounds(json_bytes)?;
+    if !bounds.is_sane() {
+        return Err("GLB has no valid POSITION bounds".to_string());
+    }
+    Ok(GunModel { bounds, nodes })
 }
 
 /// Check a binary glTF 2.0 file before it is offered to a model hook.
@@ -452,6 +464,95 @@ fn parse_mounts(json: &mut Json<'_>) -> Result<Mounts, String> {
     Ok(out)
 }
 
+fn parse_bounds(json_bytes: &[u8]) -> Result<GunBounds, String> {
+    let mut json = Json::new(json_bytes);
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    if !json.take(b'{') {
+        return Err("GLB JSON is not an object".to_string());
+    }
+    loop {
+        if json.take(b'}') {
+            break;
+        }
+        let Some(key) = json.string() else {
+            return Err("GLB JSON has a bad key".to_string());
+        };
+        if !json.take(b':') {
+            return Err("GLB JSON is missing ':'".to_string());
+        }
+        if key == "accessors" {
+            if !json.take(b'[') {
+                return Err("GLB accessors is not an array".to_string());
+            }
+            loop {
+                if json.take(b']') {
+                    break;
+                }
+                if json.peek() != Some(b'{') {
+                    if !json.skip_value() {
+                        return Err("GLB accessor is not an object".to_string());
+                    }
+                } else {
+                    json.at += 1;
+                    let mut low: Option<[f32; 3]> = None;
+                    let mut high: Option<[f32; 3]> = None;
+                    loop {
+                        if json.take(b'}') {
+                            break;
+                        }
+                        let Some(field) = json.string() else {
+                            return Err("GLB accessor has a bad field".to_string());
+                        };
+                        if !json.take(b':') {
+                            return Err("GLB accessor is missing ':'".to_string());
+                        }
+                        match field.as_str() {
+                            "min" => low = json.array::<3>(),
+                            "max" => high = json.array::<3>(),
+                            _ => {
+                                if !json.skip_value() {
+                                    return Err("GLB accessor has a bad value".to_string());
+                                }
+                            }
+                        }
+                        if json.take(b',') {
+                            continue;
+                        }
+                        if json.take(b'}') {
+                            break;
+                        }
+                        return Err("GLB accessor fields are malformed".to_string());
+                    }
+                    if let (Some(low), Some(high)) = (low, high) {
+                        for axis in 0..3 {
+                            min[axis] = min[axis].min(low[axis]);
+                            max[axis] = max[axis].max(high[axis]);
+                        }
+                    }
+                }
+                if json.take(b',') {
+                    continue;
+                }
+                if json.take(b']') {
+                    break;
+                }
+                return Err("GLB accessors array is malformed".to_string());
+            }
+        } else if !json.skip_value() {
+            return Err(format!("GLB JSON bad value for `{key}`"));
+        }
+        if json.take(b',') {
+            continue;
+        }
+        if json.take(b'}') {
+            break;
+        }
+        return Err("GLB JSON top level is malformed".to_string());
+    }
+    Ok(GunBounds { min, max })
+}
+
 fn parse_attachment_nodes(json_bytes: &[u8]) -> Result<BTreeMap<String, AttachmentNode>, String> {
     let mut json = Json::new(json_bytes);
     let mut out = BTreeMap::new();
@@ -566,22 +667,32 @@ fn parse_attachment_nodes(json_bytes: &[u8]) -> Result<BTreeMap<String, Attachme
 pub fn placements_for_items(
     nodes: &BTreeMap<String, AttachmentNode>,
     items: &BTreeMap<String, String>,
-) -> (Vec<PartPlacement>, Vec<String>) {
-    let mut placements = Vec::new();
-    let mut missing = Vec::new();
-    for (slot, item) in items {
-        match nodes.get(slot) {
-            Some(node) if node.is_sane() => placements.push(PartPlacement {
-                slot: slot.clone(),
-                item: item.clone(),
-                translation: node.translation,
-                rotation: node.rotation,
-                scale: node.scale,
-            }),
-            _ => missing.push(format!("{slot}={item}")),
+) -> (Vec<crate::shape::PartPlacement>, Vec<String>) {
+    let mut bounds_min = [f32::INFINITY; 3];
+    let mut bounds_max = [f32::NEG_INFINITY; 3];
+    for node in nodes.values() {
+        for axis in 0..3 {
+            bounds_min[axis] = bounds_min[axis].min(node.translation[axis]);
+            bounds_max[axis] = bounds_max[axis].max(node.translation[axis]);
         }
     }
-    (placements, missing)
+    for axis in 0..3 {
+        if !bounds_min[axis].is_finite() || bounds_max[axis] <= bounds_min[axis] {
+            bounds_min[axis] = -0.5;
+            bounds_max[axis] = 0.5;
+        }
+    }
+    let bounds = GunBounds {
+        min: bounds_min,
+        max: bounds_max,
+    };
+    crate::shape::place_parts(&bounds, nodes, items)
+}
+
+/// The optional override path. Default installs do not ship gun GLBs.
+pub fn override_model_path(root: &Path, family: &str) -> Option<PathBuf> {
+    let path = model_path(root, family)?;
+    path.is_file().then_some(path)
 }
 
 /// Pick the Bolt-On stand-in model for a gun family. Same mapping as the editor.
@@ -625,21 +736,23 @@ mod tests {
     }
 
     #[test]
-    fn reads_node_position_scale_and_skips_missing_slots() {
-        let json = r#"{"asset":{"version":"2.0"},"nodes":[{"mesh":0,"name":"body:upper"},{"name":"attach:muzzle","translation":[0.442,0.006,0.0],"scale":[1.0,1.0,1.0]},{"name":"attach:optic","translation":[0.01,0.0305,0.0],"scale":[0.5,0.5,0.5]}]}"#;
+    fn reads_node_position_scale_and_bounds_from_glb() {
+        let json = r#"{"asset":{"version":"2.0"},"nodes":[{"mesh":0,"name":"body:upper"},{"name":"attach:muzzle","translation":[0.442,0.006,0.0],"scale":[1.0,1.0,1.0]},{"name":"attach:optic","translation":[0.01,0.0305,0.0],"scale":[0.5,0.5,0.5]}],"accessors":[{"min":[-0.15,-0.062,-0.023],"max":[0.462,0.045,0.023]}]}"#;
         let nodes = parse_attachment_nodes(&glb_with_json(json)[20..]).unwrap();
         assert_eq!(nodes.len(), 2);
         assert_eq!(nodes["muzzle"].translation, [0.442, 0.006, 0.0]);
         assert_eq!(nodes["optic"].scale, [0.5, 0.5, 0.5]);
         assert!(!nodes.contains_key("magazine"));
+        let bounds = parse_bounds(&glb_with_json(json)[20..]).unwrap();
+        assert!(bounds.is_sane());
+        assert_eq!(bounds.length(), 0.612);
 
         let mut items = BTreeMap::new();
         items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
         items.insert("magazine".to_string(), "magazine.extended".to_string());
         let (placements, missing) = placements_for_items(&nodes, &items);
-        assert_eq!(placements.len(), 1);
-        assert_eq!(placements[0].slot, "muzzle");
-        assert_eq!(placements[0].translation, [0.442, 0.006, 0.0]);
-        assert_eq!(missing, vec!["magazine=magazine.extended"]);
+        assert_eq!(placements.len(), 2);
+        assert!(placements.iter().any(|p| p.slot == "muzzle"));
+        assert_eq!(missing.len(), 1);
     }
 }
