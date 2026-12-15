@@ -78,7 +78,7 @@ BBC-mods saves all eight switches in `<Larp>\mods.ini` and applies them live.
 | `bolt_on.sounds` | switch | 1 | Play shot and reload WAVs |
 | `bolt_on.keybinds` | switch | 1 | Use `bolt-on-keys.ini` |
 | `bolt_on.set_config` | switch | 1 | Active set: `config.toml` |
-| `bolt_on.set_stock` | switch | 1 | Active set: Stock |
+| `bolt_on.set_stock` | switch | 0 | Active set: Stock |
 | `bolt_on.set_quiet` | switch | 0 | Active set: Quiet rifle |
 | `bolt_on.set_long_range` | switch | 0 | Active set: Long-range rifle |
 
@@ -224,10 +224,10 @@ unequip and part change, `stand_in_model`, the fault switch and missing calls.
 
 ### 3. Reload event
 
-The shot event is placed on `InitWpnRef` (and `ShotEvent` below), and no
-verified reload function exists in the BBC-mods 1.0.2.1 table. The `ReloadEvent`
-hook logs its scan reason and the WAV playback keeps the safe Win32 `R` key
-edge fallback.
+The shot event hook is placed on `InitWpnRef`. No verified reload function
+exists in the BBC-mods 1.0.2.1 table, so `ReloadEvent` logs its scan reason and
+the WAV playback keeps the safe Win32 `R` key edge fallback. Shot playback uses
+the placed hook when present.
 
 ## Build and test with PowerShell
 
@@ -250,4 +250,4 @@ tests the PowerShell installer in a temporary fake LarpCity folder. No game is
 started.
 
 `tools\install-mod.ps1` copies the DLL to `<Larp>\bin\mods\BoltOn.dll` and
-`tools\install-mod.ps1` copies the data files to `<Larp>\mods\BoltOn\`.
+the data files to `<Larp>\mods\BoltOn\`.

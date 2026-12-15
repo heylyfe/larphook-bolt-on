@@ -13,16 +13,18 @@ The plugin registers a **Bolt-On** tab in BBC-mods' in-game pause-menu Mod
 Settings screen with attachments on/off, shot and reload sounds on/off,
 keybinds on/off and one switch per attachment set (Config file, Stock, Quiet
 rifle, Long-range rifle), all saved in `mods.ini`. It reads
-`bolt-on-keys.ini` (F1/F2/F3 defaults), checks game function bytes and
-relocates short/near branches before placing each detour with other threads
-frozen, plays the mod's WAVs through Windows audio, and fits small code shapes
-to the real gun box read from the last `LookupModelByKey` result. On the real
-host there are no verified `attach:<slot>` nodes, so each part falls back to
-the box edge and logs it; an optional GLB can still supply nodes. The weapon
-hook places and reads the equipped id; the `CWeaponInfo` slot/stat offsets and
-a native shape renderer are still unverified, so those writes stay off with a
-plain log line (see [`docs/BBC-MODS.md`](docs/BBC-MODS.md) and
-[`docs/NATIVE-GAPS.md`](docs/NATIVE-GAPS.md)).
+`bolt-on-keys.ini` (F1/F2/F3 defaults plus optional `stand_in_model`), checks
+game function bytes and relocates short/near branches before placing each
+detour with other threads frozen, plays the mod's WAVs through Windows audio,
+and fits small code shapes to the real gun box read from the last
+`LookupModelByKey` result. It spawns one `CObject` per fitted part with the
+checked BBC-mods `CObj*` calls and moves it with `SetEntityMatrixFast`; the
+fault switch **Spawn attachment objects** frees the objects. The live path
+still stops at `GetCurWpnEnt`: BBC-mods has no verified `EntityRef16 ->
+CEntity*` resolver, so the host logs `attach: missing EntityRef16ToEntity`
+once. The weapon hook places and reads the equipped id; the `CWeaponInfo`
+slot/stat offsets are still unverified (see [`docs/BBC-MODS.md`](docs/BBC-MODS.md)
+and [`docs/NATIVE-GAPS.md`](docs/NATIVE-GAPS.md)).
 
 The HTML attachment screen works on its own without the game. The legacy
 LarpHook package (`main.lua`, `mod.toml`, `.larpmod`) and its tests remain;
@@ -40,7 +42,7 @@ missing.
 | `main.lua` | The whole mod: catalogue, fit rules, planner, storage, apply and revert |
 | `mod.toml` | The manifest the loader reads |
 | `config.toml` | The shipped rifle loadout |
-| `bolt-on-keys.ini` | Default plugin keybinds (F1 open/editor log, F2 toggle, F3 reload) |
+| `bolt-on-keys.ini` | Default plugin keybinds (F1 open/editor log, F2 toggle, F3 reload) and optional `stand_in_model` |
 | `native/bolt-on-mod/` | BBC-mods plugin DLL: `bbc_mod_init`, Mod Settings, pattern-checked hooks, loadout, WAV and model logic, tests |
 | `docs/BBC-MODS.md` | BBC-mods plugin contract: exact drop paths, Mod Settings keys, game byte checks and needed game functions/offsets |
 | `docs/NATIVE-GAPS.md` | What RhaiHook and BBC-mods actually provide for gun geometry, draw/attach, reload and fire; what is still missing |
@@ -92,10 +94,10 @@ DLL yourself.
    twelve-shot bank. Add `-Force` to replace existing files. It changes no
    game file.
 5. Start LarpCity through BBC-mods. In the pause menu open **Mod Settings >
-   Bolt-On**. The tab has Attachments, Shot and reload sounds, Keybinds and
-   one switch per attachment set (Config file, Stock, Quiet rifle, Long-range
-   rifle). All seven switches persist in `Larp\mods.ini`, so the active set
-   survives a restart.
+   Bolt-On**. The tab has Attachments, Spawn attachment objects, Shot and
+   reload sounds, Keybinds and one switch per attachment set (Config file,
+   Stock, Quiet rifle, Long-range rifle). All eight switches persist in
+   `Larp\mods.ini`, so the active set survives a restart.
 6. Logs: `Larp\logs\bbc-mods.log` and `Larp\logs\bolt-on.log`. Look for
    `Bolt-On plugin`, the loadout plan line and one `hook placed` or `scan
    failed` line per hook. A scan failure logs why in plain words and no patch
@@ -122,7 +124,8 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   three starter sets, checks the same 59 items, 9 slots, conflicts and gun
   families as the editor, and plans the same stats as the browser editor.
 - **Keybinds.** `bolt-on-keys.ini` defaults to F1/F2/F3 and does not clash with
-  the game or BBC-mods defaults. Key input uses Win32 `GetAsyncKeyState`.
+  the game or BBC-mods defaults. It also carries optional `stand_in_model`.
+  Key input uses Win32 `GetAsyncKeyState`.
 - **Sounds.** The plugin loads one base shot and one base reload, builds each
   attachment variant with the Rust filter table, and plays through Windows
   `winmm`. `SideArmSounds` / `PistolReloads` folders still override when
@@ -137,11 +140,16 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   `LookupModelByKey` result. On the real host there are no verified
   `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
   An optional GLB can still supply nodes. The old GLBs are an override only.
-- **Not yet on stock:** attachment slot/stat writes and a native shape
-  renderer. The game's `CWeaponInfo` slot and stat offsets and a native
-  draw/attach call for the fitted shapes are not verified in BBC-mods; the
-  plugin logs that limit and leaves the game running. Reload sound uses the
-  R-key edge fallback until a verified reload function exists.
+- **Spawned part objects.** One `CObject` is created per fitted part with the
+  checked BBC-mods `CObj*` calls, using the gun's own model key or the one
+  `stand_in_model` key. It follows the gun with `SetEntityMatrixFast`, and is
+  freed with `QueueDestroyObject` when a part changes, the switch goes off or
+  the gun is unequipped. Fake-host tests cover this path.
+- **Not yet on stock:** attachment slot/stat writes and the live gun entity
+  resolver. BBC-mods has no verified `EntityRef16 -> CEntity*` call for the
+  `GetCurWpnEnt` result, so the host logs
+  `attach: missing EntityRef16ToEntity` and keeps running. Reload sound uses
+  the R-key edge fallback until a verified reload function exists.
 - **Untested in the real game:** live `bbc_mods.dll` Mod Settings, live detour
   placement and thread freezing, real key and audio output, and whether the
   input-edge sound fallback matches real shots and reloads. `docs\INGAME.md`
