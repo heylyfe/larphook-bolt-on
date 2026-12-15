@@ -40,6 +40,7 @@ load.
 | `assets/models/guns/` | Three stand-in rifles and their mount table, drawn by the attachment screen |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | What works in game today and what the loader and game still do not provide |
+| `docs/INGAME.md` | What LarpCity v1.3.1 lets a mod DLL do, with source references, and the smallest change needed for attachments |
 | `docs/SOUNDS.md` | Every muzzle and barrel part, the sound it picks and why |
 | `tools/pack.ps1` | Windows PowerShell build of the package; needs no bash, Node or zip tool |
 | `tools/pack.js` | The package builder for Linux, macOS, CI and releases; builds the same contents |
@@ -118,6 +119,10 @@ started.
 - **Not yet:** the game gives LarpHook no verified weapon read/write path, so
   `BoltOn.apply` returns `UNSUPPORTED` and no gun stat changes in game.
   `docs/ASSET_GAPS.md` lists the gaps.
+- LarpCity v1.3.1's own `mods\` loader reads only top-level `.dll` and `.asi`
+  files with `LoadLibraryW`. It reads no Bolt-On data, config, asset or Lua
+  files and gives mods no callback, export or global. `docs/INGAME.md` has the
+  source list and the smallest change the game needs for attachments.
 
 ## Build it yourself
 
@@ -303,8 +308,8 @@ to the release.
 - The "Customize" prompt is registered and its callback works, but no player
   sees it. `BoltOn.fire` asks for a sound, but no player hears it. No model is
   drawn and no gun stat changes. These wait for game hooks: a draw hook, an
-  audio hook and a verified weapon read/write path. `docs/ASSET_GAPS.md` has the
-  details.
+  audio hook and a verified weapon read/write path. `docs/ASSET_GAPS.md` and
+  `docs/INGAME.md` have the details.
 - The loadout editor is a browser page opened from disk, not an in-game menu;
   LarpHook has no input or overlay hook. You export `config.toml` from the page
   and install it by hand (or run `tools/install.ps1`).

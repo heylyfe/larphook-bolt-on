@@ -8,14 +8,20 @@ was started.
 plans `config.toml` and logs the result. LarpCity gives the loader no draw hook,
 no audio hook and no verified weapon read/write path, so no player sees a
 prompt or model, hears a shot, or gets changed gun stats yet. The mod does not
-pretend otherwise: `BoltOn.apply` returns `UNSUPPORTED`.
+pretend otherwise: `BoltOn.apply` returns `UNSUPPORTED`. On the LarpCity side,
+the only mod input is a native `.dll` or `.asi` loaded with `LoadLibraryW`;
+LarpCity reads no Bolt-On data, config, asset or Lua files and exposes no mod
+callback, export or global. `docs/INGAME.md` lists the source checks and the
+smallest game change needed for attachments.
 
 ## What works today
 
-- **LarpCity loads LarpHook.** LarpCity loads `.dll` and `.asi` files from
-  `Larp\mods\` at startup with `LoadLibraryW` (it also checks `Larp\bin\mods`
-  and `%LOCALAPPDATA%\larp\mods`). Set `LARP_NO_MODS=1` to turn mods off. Mods
-  load only on the `run --execute` path, which the normal launcher uses.
+- **LarpCity loads LarpHook.** LarpCity loads top-level `.dll` and `.asi`
+  files from `Larp\mods\` at startup with `LoadLibraryW` (it also checks
+  `Larp\bin\mods` and `%LOCALAPPDATA%\larp\mods`). Set `LARP_NO_MODS=1` to
+  turn mods off. Mods load only on the `run --execute` path, which the normal
+  launcher uses. The loader reads no config, data, asset or script files from a
+  mod folder, does not recurse into subfolders, and calls no mod export.
 - **LarpHook installs the package.** Packages live in
   `Larp\mods\LarpHook\packages\<mod-id>`; Bolt-On's id is `larp.bolt-on`.
   The archive must hold `mod.toml` at its root with safe Windows entry names,
@@ -49,9 +55,10 @@ pretend otherwise: `BoltOn.apply` returns `UNSUPPORTED`.
 3. **No verified weapon read/write path.** LarpHook has no weapon stat API.
    The game's `ttdb_weapons.ttpf` and `weapon_liveries.ttpf` are RDS5/ETPF
    texture stores, not stat tables. The `.rpf` archives are the likely place
-   for weapon data, but no entry name or schema is verified. Phase B stays
-   blocked, and `BoltOn.apply` returns `UNSUPPORTED` rather than guess offsets
-   or write game files.
+   for weapon data, but no entry name or schema is verified. LarpCity v1.3.1
+   itself has no mod data or asset override and no weapon hook (`docs/INGAME.md`).
+   Phase B stays blocked, and `BoltOn.apply` returns `UNSUPPORTED` rather than
+   guess offsets or write game files.
 4. **No in-game input or overlay.** A player cannot open the attachment screen
    inside LarpCity. Use the browser page and copy its exported `config.toml`
    into `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`.
