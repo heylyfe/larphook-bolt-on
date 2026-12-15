@@ -22,7 +22,8 @@ own without the game.
 - **Mod Settings.** Through `bbc_sdk_register_switch` and
   `bbc_sdk_register_choice`, Bolt-On registers one `Bolt-On` tab with
   Attachments, Shot and reload sounds, Keybinds and Attachment set. BBC-mods
-  saves them in `mods.ini` and applies changes live.
+  saves the three switches in `mods.ini` and applies changes live; the set
+  choice is live for the session.
 - **Loadout planner and fit rules.** `config.toml` and the Stock, Quiet rifle
   and Long-range rifle sets use the same catalogue and numbers as `main.lua`
   and the browser editor. Every compatible gun family accepts the same parts
