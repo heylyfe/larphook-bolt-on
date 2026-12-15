@@ -35,17 +35,16 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   near branches, and freezes other threads while writing each patch. Each
   placed hook logs one plain line; a byte mismatch or scan failure logs why in
   plain words and leaves the game running.
-- **Part fit from the model's own nodes.** The gun model has `attach:<slot>`
-  mounts with a translation and scale: freshly built GLBs carry these nodes,
-  and the shipped GLBs use the sibling `index.json` mount table. The plugin
-  reads the model's own node for each slot, places each fitted part there and
-  skips a part whose node is missing with a plain log line.
-- **Shot and reload WAVs.** The plugin loads and checks the twelve layered
-  shot WAVs and any `SideArmSounds` / `PistolReloads` folders, then plays a
-  matching file through Windows audio (`winmm`). It picks the shot case from
-  the fitted muzzle and barrel. Shot uses the placed `InitWpnRef` hook when
-  present; reload uses the safe `R` key edge fallback because no verified
-  reload function exists yet.
+- **Part fit from the gun's own box and nodes.** Each fitted part is a small
+  code shape (tube, box, ring, stick or block) sized from the gun's bounding
+  box and placed at its `attach:<slot>` node. A missing node uses the box edge
+  and logs the fallback. The old GLBs are an optional override only.
+- **Shot and reload WAVs.** The plugin loads one base shot and one base reload,
+  builds each attachment variant with the Rust filter table, and plays through
+  Windows audio (`winmm`). `SideArmSounds` / `PistolReloads` folders override
+  when present. Shot uses the placed `InitWpnRef` hook when present; reload
+  uses the safe `R` key edge fallback because no verified reload function
+  exists yet.
 - **Plain logging.** Every step logs to `logs\bbc-mods.log` and
   `logs\bolt-on.log`.
 - **The HTML editor is separate.** `tools\bolt-on-gui\bolt-on-3d.html` and
@@ -64,9 +63,10 @@ pieces still have no verified game data, and Bolt-On does not guess:
   offsets for the nine attachment slots or the twelve stat fields, so the
   plugin logs `weapon read has no valid slots or stats; weapon write skipped`
   and changes no weapon memory on stock.
-- **External GLB rendering.** The model lookup hook places and the GLB header
-  and `attach:<slot>` nodes are checked, but the game has no verified loader
-  for an external `.glb` file. The host logs that limit once and keeps running.
+- **Shape rendering.** The model lookup hook places and the plugin fits code
+  shapes to the gun box and nodes, but the game has no verified renderer for
+  those shapes yet. The host logs that limit once and keeps running. An old
+  GLB can still be supplied as an optional override.
 
 `docs\BBC-MODS.md` lists the exact functions, offsets, byte checks and node
 contract.
@@ -88,6 +88,7 @@ contract.
 ## Editor and package
 
 The HTML loadout editor works on its own and still builds the same pages
-(`tools\bolt-on-gui\build.js`, `build-3d.js`). The existing `.larpmod` package
-and `tools\pack.ps1` are unchanged. The Lua `BoltOn.apply` still returns
-`UNSUPPORTED`; the native plugin is the separate BBC-mods path.
+(`tools\bolt-on-gui\build.js`, `build-3d.js`). The `.larpmod` builders now leave
+the old `assets/models/guns/` bank out of the package; it is an optional local
+override. The Lua `BoltOn.apply` still returns `UNSUPPORTED`; the native plugin
+is the separate BBC-mods path.

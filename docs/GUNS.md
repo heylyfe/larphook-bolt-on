@@ -89,9 +89,11 @@ by their names. Any of these can be moved by editing `guns.json`.
 
 - A share code does not carry the gun yet. A pasted build fits its parts to the
   gun family, and the guide says so. A saved build keeps its gun.
-- The mod plays the same twelve shot files for every gun; the per-gun shot is
-  made only in the editor (`docs/SOUNDS.md`). There is no shot event in the
-  loader, so `BoltOn.fire` still records the request and nothing is heard.
+- The legacy Lua mod plays the same twelve shot files for every gun; the
+  per-gun shot is made only in the editor (`docs/SOUNDS.md`). The BBC-mods
+  plugin instead builds attachment variants from one base shot with Rust
+  filters. There is no shot event in the legacy loader, so `BoltOn.fire` still
+  records the request and nothing is heard.
 - The mod has no way to know which gun the player holds. It plans a config
   loadout against `gun = "<id>"` when the config names one, and against the
   family otherwise.

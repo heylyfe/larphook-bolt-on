@@ -23,9 +23,9 @@ missing.
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
 | Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3 |
-| Shot WAVs | `<Larp>\mods\BoltOn\assets\sounds\` | Twelve `shot.*.wav` files and `index.json` |
-| Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace layered shots / play on reload |
-| Gun models | `<Larp>\mods\BoltOn\assets\models\guns\` | `carbine.glb`, `rifle.glb`, `marksman.glb` and `index.json` (attachment mounts) |
+| Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; the plugin builds the variants |
+| Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace the generated shot / base reload |
+| Optional gun models | `<Larp>\mods\BoltOn\assets\models\guns\` | Not installed by default; a user may drop in `carbine.glb`, `rifle.glb`, `marksman.glb` and `index.json` as an override |
 | Mod settings | `<Larp>\mods.ini` | BBC-mods saves all seven Bolt-On switches here, including one switch per attachment set |
 | Logs | `<Larp>\logs\bbc-mods.log` and `<Larp>\logs\bolt-on.log` | Plugin lines and a copy of the Bolt-On lines |
 
@@ -145,27 +145,27 @@ Bolt-On: reload event scan failed: no verified reload function exists in the BBC
 
 No patch is placed on a mismatch or scan failure, and the game keeps running.
 
-## Attachment nodes on the gun model
+## Attachment shapes on the gun model
 
-The gun model owns one mount per attachment slot (`muzzle`, `barrel`, `optic`,
-`underbarrel`, `magazine`, `stock`, `ammo`, `charm`, `paint`). Each mount has
-its own `translation` and `scale` in the gun's model space.
-`tools/bolt-on-models/build_guns.py` writes `attach:<slot>` nodes into each
-rebuilt gun GLB and writes the same offsets and scale into
-`assets/models/guns/index.json`.
+The plugin no longer ships a per-gun model bank. Each fitted part is one of
+five small code shapes: a tube (suppressor, barrel), a box (brake, optic), a
+ring (flash hider, charm), a stick (grip, stock) or a block (magazine). The
+shape is sized from the gun's own bounding box and placed at its
+`attach:<slot>` node (`muzzle`, `barrel`, `optic`, `underbarrel`, `magazine`,
+`stock`, `ammo`, `charm`, `paint`). The mounting face touches the node, so the
+same code shape fits a small pistol and a long rifle with no gap or float.
 
-At runtime the plugin reads the `attach:<slot>` nodes from the gun GLB's JSON
-chunk. For an older shipped GLB without embedded nodes it falls back to the
-sibling `index.json` mount table. It places each fitted part at that node's
-translation and scale and passes the placements to the model hook. If a slot's
-node is missing, that part is skipped and logged:
+If the gun has no `attach:<slot>` node, the plugin computes the place from the
+bounding-box edge and logs the fallback:
 
 ```text
-model: rifle.glb has no attachment node for magazine=magazine.extended; part skipped
+model: no attach node for magazine=magazine.extended; placed from the rifle bounding box edge
 ```
 
-A node with a zero or non-finite scale is treated as missing. This keeps parts
-on the gun's own mount points instead of a guessed offset.
+A node with a zero or non-finite scale is treated as missing. The old GLBs in
+`assets/models/guns/` are not installed or packed; a user may drop one in as an
+optional override. The plugin reads its bounding box and nodes with the same
+code path.
 
 ## Game offsets that are still needed
 
@@ -197,14 +197,14 @@ offsets are added to BBC-mods' table and checked by Bolt-On, the weapon hook
 reads the equipped id but logs `weapon read has no valid slots or stats; weapon
 write skipped`. Attachments stay planned only on stock.
 
-### 2. External GLB model loader
+### 2. Shape renderer
 
 BBC-mods' model helpers (`LookupModelByKey`, `ModelReqRequest`,
 `ModelReqHasLoaded`, `StrReqModel`) stream the game's own model keys, not
 external `.glb` files. The `GunModelSwap` hook is placed and logs plain lines,
-and the GLB header and attachment nodes are checked, but no verified game
-loader accepts an external GLB yet. The host logs that limit once and keeps
-running.
+and the plugin fits code shapes to the gun box and nodes, but no verified game
+renderer draws those shapes yet. The host logs that limit once and keeps
+running. An old GLB can still be supplied as an optional override.
 
 ### 3. Reload event
 
@@ -227,10 +227,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root 
 and writes `dist\BoltOn.dll` plus `dist\bolt-on-keys.ini`.
 `tools\test-mod.ps1` checks the generated catalogue, runs the Rust tests
 (plugin entry, Mod Settings switches, fake-image scans with a short/near
-branch and an incomplete instruction, GLB nodes and a missing node, keybinds,
-sounds, fake host), builds the DLL, checks the real `bbc_mod_init` export with
-a small C# loader, and tests the PowerShell installer in a temporary fake
-LarpCity folder. No game is started.
+branch and an incomplete instruction, code shapes on two gun boxes, a missing
+node fallback, the base WAVs and every filter row, keybinds, fake host), builds
+the DLL, checks the real `bbc_mod_init` export with a small C# loader, and
+tests the PowerShell installer in a temporary fake LarpCity folder. No game is
+started.
 
 `tools\install-mod.ps1` copies the DLL to `<Larp>\bin\mods\BoltOn.dll` and
 the data files to `<Larp>\mods\BoltOn\`.
