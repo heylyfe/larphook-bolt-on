@@ -4,7 +4,6 @@
 //! the runtime against a fake host.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,15 +13,20 @@ use bolt_on_mod::config::{
     build_write_state, family_allows, filter_for_family, item_by_id, load_keybinds, parse_and_plan,
     parse_config, parse_keybinds, parse_vk, plan_for_items, DEFAULT_KEYS,
 };
-use bolt_on_mod::glb::{model_for_family, model_path, validate_glb};
+use bolt_on_mod::detour::DetourPlan;
+use bolt_on_mod::glb::{
+    attachment_nodes, model_for_family, model_path, placements_for_items, validate_glb,
+    PartPlacement,
+};
 use bolt_on_mod::hooks::{
     verify_and_install, HookSpec, VerifyReport, FEATURE_ATTACHMENTS, FEATURE_MODEL,
+    FEATURE_SOUND_EVENTS,
 };
 use bolt_on_mod::host::{
     Host, LogLevel, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED, UNSUPPORTED,
 };
 use bolt_on_mod::pattern::{Pattern, SliceImage};
-use bolt_on_mod::sdk::{CValuesFn, PluginApi};
+use bolt_on_mod::sdk::PluginApi;
 use bolt_on_mod::sets::{load_set, SET_NAMES};
 use bolt_on_mod::settings;
 use bolt_on_mod::sound::{shot_case, validate_wav, SoundBank};
@@ -115,6 +119,11 @@ fn make_package(root: &Path) {
         )
         .unwrap();
     }
+    fs::copy(
+        repo_root().join("assets/models/guns/index.json"),
+        root.join("assets/models/guns/index.json"),
+    )
+    .unwrap();
     fs::copy(repo_root().join("config.toml"), root.join("config.toml")).unwrap();
 }
 
@@ -126,7 +135,7 @@ struct FakeHost {
     writes: Vec<WeaponState>,
     restores: Vec<u32>,
     sounds: Vec<(PathBuf, SoundChannel, f32)>,
-    models: Vec<(u32, PathBuf)>,
+    models: Vec<(u32, PathBuf, Vec<PartPlacement>)>,
     events: VecDeque<u32>,
     keys: BTreeMap<u32, bool>,
     has_weapon: bool,
@@ -217,11 +226,17 @@ impl Host for FakeHost {
         Ok(())
     }
 
-    fn model_swap(&mut self, weapon_id: u32, glb: &Path) -> Result<(), i32> {
+    fn model_swap(
+        &mut self,
+        weapon_id: u32,
+        glb: &Path,
+        placements: &[PartPlacement],
+    ) -> Result<(), i32> {
         if let Some(code) = self.model_error {
             return Err(code);
         }
-        self.models.push((weapon_id, glb.to_path_buf()));
+        self.models
+            .push((weapon_id, glb.to_path_buf(), placements.to_vec()));
         Ok(())
     }
 
@@ -251,22 +266,11 @@ struct SwitchRec {
     set: extern "C" fn(bool),
 }
 
-struct ChoiceRec {
-    group: String,
-    key: String,
-    label: String,
-    help: String,
-    values: CValuesFn,
-    get: extern "C" fn() -> usize,
-    set: extern "C" fn(usize),
-}
-
 #[derive(Default)]
 struct FakeApi {
     logs: Vec<String>,
     switches: Vec<SwitchRec>,
-    choices: Vec<ChoiceRec>,
-    detours: Vec<usize>,
+    detours: Vec<(usize, usize)>,
     fail_detour: bool,
 }
 
@@ -294,32 +298,10 @@ impl PluginApi for FakeApi {
         });
     }
 
-    fn register_choice(
-        &mut self,
-        group: &str,
-        key: &str,
-        label: &str,
-        help: &str,
-        values: CValuesFn,
-        get: extern "C" fn() -> usize,
-        set: extern "C" fn(usize),
-    ) {
-        self.choices.push(ChoiceRec {
-            group: group.to_string(),
-            key: key.to_string(),
-            label: label.to_string(),
-            help: help.to_string(),
-            values,
-            get,
-            set,
-        });
-    }
-
     fn detour(
         &mut self,
         target: usize,
-        _entry: &[u8],
-        _rip_rel: &[usize],
+        plan: &DetourPlan,
         _hook: usize,
         original_out: &mut usize,
     ) -> Result<(), String> {
@@ -327,22 +309,11 @@ impl PluginApi for FakeApi {
             return Err("test failure".to_string());
         }
         *original_out = target + 0x100;
-        self.detours.push(target);
+        self.detours.push((target, plan.entry_len));
         Ok(())
     }
 }
 
-extern "C" fn collect_value(ctx: *mut c_void, ptr: *const u8, len: usize) {
-    if ctx.is_null() || ptr.is_null() {
-        return;
-    }
-    // SAFETY: ctx points to a Vec<String> in the test.
-    let out = unsafe { &mut *(ctx as *mut Vec<String>) };
-    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        out.push(text.to_string());
-    }
-}
 
 #[test]
 fn plugin_entry_is_safe_without_bbc_mods() {
@@ -357,14 +328,18 @@ fn mod_settings_registers_bolt_on_tab() {
     let _guard = lock_settings();
     let mut api = FakeApi::default();
     settings::register(&mut api);
-    assert_eq!(api.switches.len(), 3);
+    assert_eq!(api.switches.len(), 7);
     let keys: Vec<&str> = api.switches.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(
         keys,
         vec![
             settings::KEY_ATTACHMENTS,
             settings::KEY_SOUNDS,
-            settings::KEY_KEYBINDS
+            settings::KEY_KEYBINDS,
+            settings::KEY_SET_CONFIG,
+            settings::KEY_SET_STOCK,
+            settings::KEY_SET_QUIET,
+            settings::KEY_SET_LONG_RANGE
         ]
     );
     for entry in &api.switches {
@@ -372,31 +347,33 @@ fn mod_settings_registers_bolt_on_tab() {
         assert!(!entry.label.is_empty());
         assert!(!entry.help.is_empty());
     }
-    assert_eq!(api.choices.len(), 1);
-    let choice = &api.choices[0];
-    assert_eq!(choice.group, "Bolt-On");
-    assert_eq!(choice.key, settings::KEY_SET);
-    assert_eq!(choice.label, "Attachment set");
-    assert!(!choice.help.is_empty());
-    let mut values: Vec<String> = Vec::new();
-    (choice.values)(
-        (&mut values as *mut Vec<String>).cast::<c_void>(),
-        collect_value,
-    );
-    assert_eq!(values, SET_NAMES.to_vec());
 
     // The callbacks drive Bolt-On's live state.
     (api.switches[0].set)(false);
     assert!(!settings::attachments());
     assert!(!(api.switches[0].get)());
-    assert!(!api.switches[0].help.is_empty());
     (api.switches[1].set)(false);
     assert!(!settings::sounds());
     (api.switches[2].set)(false);
     assert!(!settings::keybinds());
-    (choice.set)(2);
+
+    // One switch per attachment set, mutually exclusive, saved by BBC-mods.
+    assert!((api.switches[3].get)());
+    (api.switches[5].set)(true);
     assert_eq!(settings::set_index(), 2);
-    assert_eq!((choice.get)(), 2);
+    assert!(!(api.switches[3].get)());
+    assert!(!(api.switches[4].get)());
+    assert!((api.switches[5].get)());
+    assert!(!(api.switches[6].get)());
+    (api.switches[6].set)(true);
+    assert_eq!(settings::set_index(), 3);
+    assert!((api.switches[6].get)());
+    assert!(!(api.switches[5].get)());
+    // Turning the active set switch off keeps one set active.
+    (api.switches[6].set)(false);
+    assert_eq!(settings::set_index(), 3);
+    assert!((api.switches[6].get)());
+    assert_eq!(SET_NAMES.len(), 4);
 }
 
 #[test]
@@ -404,30 +381,30 @@ fn byte_patterns_are_checked_against_a_fake_image_before_patch() {
     let specs = &[
         HookSpec {
             name: "FakeWeapon",
+            label: "fake weapon",
             feature: FEATURE_ATTACHMENTS,
             rva: 0x20,
             pattern: "48 8B 05 01 02 03 04 48 85 C0",
             verified: true,
             note: "",
-            rip_rel: &[],
         },
         HookSpec {
             name: "FakeModel",
+            label: "fake model",
             feature: FEATURE_MODEL,
             rva: 0x80,
             pattern: "55 48 89 E5 48 83 EC 20",
             verified: true,
             note: "",
-            rip_rel: &[],
         },
         HookSpec {
             name: "FakeLater",
+            label: "fake later",
             feature: FEATURE_MODEL,
             rva: 0,
             pattern: "",
             verified: false,
             note: "needs a verified game function",
-            rip_rel: &[],
         },
     ];
     let mut image = vec![0xCCu8; 0x100];
@@ -444,12 +421,9 @@ fn byte_patterns_are_checked_against_a_fake_image_before_patch() {
     );
     assert_eq!(report.verified, vec!["FakeWeapon", "FakeModel"]);
     assert_eq!(report.patched, vec!["FakeWeapon", "FakeModel"]);
-    assert_eq!(
-        api.detours,
-        vec![0x1_4000_0020, 0x1_4000_0080]
-    );
+    assert_eq!(api.detours, vec![(0x1_4000_0020, 10), (0x1_4000_0080, 8)]);
     assert!(report.unverified.contains(&"FakeLater"));
-    assert!(api.logs.join("\n").contains("FakeLater"));
+    assert!(api.logs.join("\n").contains("fake later"));
 
     // Corrupt one target: it must log plainly and place no patch.
     image[0x81] = 0x90;
@@ -464,10 +438,59 @@ fn byte_patterns_are_checked_against_a_fake_image_before_patch() {
     );
     assert_eq!(report.verified, vec!["FakeWeapon"]);
     assert!(report.mismatched.contains(&"FakeModel".to_string()));
-    assert_eq!(api.detours, vec![0x1_4000_0020]);
+    assert_eq!(api.detours, vec![(0x1_4000_0020, 10)]);
     let log = api.logs.join("\n");
-    assert!(log.contains("game bytes do not match for FakeModel"), "{log}");
+    assert!(log.contains("fake model scan failed"), "{log}");
+    assert!(log.contains("game bytes do not match"), "{log}");
     assert!(log.contains("no patch placed"), "{log}");
+}
+
+#[test]
+fn fake_image_branch_and_incomplete_instruction_are_handled() {
+    let specs = &[
+        HookSpec {
+            name: "FakeBranch",
+            label: "fake branch hook",
+            feature: FEATURE_SOUND_EVENTS,
+            rva: 0x40,
+            pattern: "56 57 55 53 48 85 C9 74 4B 44",
+            verified: true,
+            note: "",
+        },
+        HookSpec {
+            name: "FakeIncomplete",
+            label: "fake incomplete hook",
+            feature: FEATURE_ATTACHMENTS,
+            rva: 0x100,
+            pattern: "41 57 41 56 56 57 55 53 48 83",
+            verified: true,
+            note: "",
+        },
+    ];
+    let mut image = vec![0x90u8; 0x200];
+    // Branch inside the scanned window: four pushes, test, short je, then a
+    // 6-byte instruction whose first byte completes the 10-byte pattern.
+    image[0x40..0x50].copy_from_slice(&[
+        0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44, 0x8B, 0x1D, 0, 0, 0, 0,
+    ]);
+    // Pattern ends mid `sub rsp, ...`; the scanner must take all 12 bytes.
+    image[0x100..0x10C].copy_from_slice(&[
+        0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28,
+    ]);
+    let fake = SliceImage { bytes: &image };
+    let mut api = FakeApi::default();
+    let report = verify_and_install(
+        &mut api,
+        &fake,
+        0x1_4000_0000,
+        specs,
+        &[0x1_5000_0000, 0x1_5000_1000],
+    );
+    assert_eq!(report.patched, vec!["FakeBranch", "FakeIncomplete"]);
+    assert_eq!(api.detours.len(), 2);
+    assert!(api.detours[0].1 >= 12, "branch window was extended: {:?}", api.detours);
+    assert_eq!(api.detours[1].1, 12);
+    assert!(api.logs.join("\n").contains("1 branch(es) relocated"));
 }
 
 #[test]
@@ -719,6 +742,14 @@ fn runtime_applies_loadout_through_fake_host() {
     assert_eq!(host.models[0].0, 7);
     assert!(host.models[0].1.ends_with("assets/models/guns/rifle.glb"));
     assert!(host.models[0].1.is_absolute());
+    assert!(!host.models[0].2.is_empty());
+    let muzzle = host.models[0]
+        .2
+        .iter()
+        .find(|placement| placement.slot == "muzzle")
+        .unwrap();
+    assert_eq!(muzzle.translation, [0.608, 0.006, 0.0]);
+    assert_eq!(muzzle.scale, [1.0, 1.0, 1.0]);
 
     // F2 toggles off and restores, once per press. F2 is DEFAULT_KEYS[1].
     let toggle = DEFAULT_KEYS[1];
@@ -1026,9 +1057,69 @@ fn glb_validation_and_model_paths() {
     assert_eq!(model_for_family("unknown"), None);
     assert!(model_path(&root, "rifle").unwrap().ends_with("assets/models/guns/rifle.glb"));
 
+    for name in ["carbine", "rifle", "marksman"] {
+        let path = root.join("assets/models/guns").join(format!("{name}.glb"));
+        let nodes = attachment_nodes(&path).unwrap();
+        assert_eq!(nodes.len(), 9, "{name} attachment nodes");
+        for slot in ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"] {
+            let node = nodes.get(slot).unwrap_or_else(|| panic!("{name} missing {slot}"));
+            assert!(node.is_sane());
+            assert!(node.scale.iter().all(|v| (*v - 1.0).abs() < 1e-6));
+        }
+        let mut items = BTreeMap::new();
+        items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
+        let (placements, missing) = placements_for_items(&nodes, &items);
+        assert_eq!(placements.len(), 1);
+        assert!(missing.is_empty());
+    }
+
     let temp = TempRoot::new("badglb");
     fs::write(temp.path().join("bad.glb"), b"not a glb").unwrap();
     assert!(validate_glb(&temp.path().join("bad.glb")).is_err());
+}
+
+/// Minimal GLB with only the named attachment nodes, for the missing-node test.
+fn write_node_only_glb(path: &Path, nodes_json: &str) {
+    let json = format!(
+        "{{\"asset\":{{\"version\":\"2.0\"}},\"nodes\":[{nodes_json}]}}"
+    );
+    let mut text = json.into_bytes();
+    while text.len() % 4 != 0 {
+        text.push(b' ');
+    }
+    let total = 12 + 8 + text.len();
+    let mut out = Vec::new();
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&(total as u32).to_le_bytes());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(&0x4E4F_534Au32.to_le_bytes());
+    out.extend_from_slice(&text);
+    fs::write(path, out).unwrap();
+}
+
+#[test]
+fn runtime_missing_attachment_node_skips_part_and_logs() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("missing-node");
+    make_package(temp.path());
+    // Keep only the muzzle node in rifle.glb; every other fitted part has no node.
+    write_node_only_glb(
+        &temp.path().join("assets/models/guns/rifle.glb"),
+        r#"{"name":"attach:muzzle","translation":[0.608,0.006,0.0],"scale":[1.0,1.0,1.0]}"#,
+    );
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.models.len(), 1);
+    let placements = &host.models[0].2;
+    assert_eq!(placements.len(), 1);
+    assert_eq!(placements[0].slot, "muzzle");
+    assert_eq!(placements[0].translation, [0.608, 0.006, 0.0]);
+    let log = host.log_text();
+    assert!(log.contains("has no attachment node for"), "{log}");
+    assert!(log.contains("part skipped"), "{log}");
+    assert!(log.contains("muzzle"), "{log}");
 }
 
 #[test]
@@ -1064,7 +1155,14 @@ fn hook_report_requires_every_feature_hook() {
     }
     assert!(!report.feature_ready(FEATURE_ATTACHMENTS));
     assert!(!report.feature_ready(FEATURE_MODEL));
+    assert!(!report.feature_ready(FEATURE_SOUND_EVENTS));
     assert!(report.any_unverified());
+    report.patched = vec!["GunModelSwap"];
+    assert!(report.feature_ready(FEATURE_MODEL));
+    assert!(!report.feature_ready(FEATURE_ATTACHMENTS));
+    report.patched.push("ShotEvent");
+    // ReloadEvent has no verified hook, so the shot hook is enough for the event feature.
+    assert!(report.feature_ready(FEATURE_SOUND_EVENTS));
     let pattern = Pattern::parse("48 8B 05").unwrap();
     assert_eq!(pattern.exact_bytes(), Some(vec![0x48, 0x8B, 0x05]));
 }
