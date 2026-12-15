@@ -62,7 +62,9 @@ its detours with its own checked iced-x86 planner and patch, not with
 `bbc_sdk_detour`.
 
 Credit: BBC-mods by fxceless. The Bolt-On plugin and this contract are
-GPL-3.0-or-later.
+GPL-3.0-or-later. Native names and the guarded-call method come from RhaiHook
+by itimoreo (<https://github.com/itimoreo/rhaihook>, GPL-3.0-or-later);
+`docs/NATIVE-GAPS.md` records which names exist and which do not.
 
 ## Mod Settings tab
 
@@ -110,7 +112,7 @@ They are turned on in this order, with one plain log line each:
 | 2 | `WeaponSpecLookup` (`FindWeaponSpec`) | `+0x011F_FE60` | `48 83 EC 28 E8 27 19 E8 FE 48` | Records the last weapon spec pointer |
 | 3 | `ShotEvent` (`InitWpnRef`) | `+0x050E_1440` | `56 57 48 83 EC 28 C5 F8 57 C0` | Raises the shot event bit after the original call |
 | 4 | `ReloadEvent` | none | none | No verified reload function exists; logs the scan reason, keeps the R-key fallback |
-| 5 | `GunModelSwap` (`LookupModelByKey`) | `+0x000B_F810` | `56 57 55 53 48 85 C9 74 4B 44` | Holds the placed model lookup hook and counts model lookups |
+| 5 | `GunModelSwap` (`LookupModelByKey`) | `+0x000B_F810` | `56 57 55 53 48 85 C9 74 4B 44` | Captures the last model info and reads its real `m_bbMin` / `m_bbMax` box |
 
 Before a detour is placed:
 
@@ -150,10 +152,13 @@ No patch is placed on a mismatch or scan failure, and the game keeps running.
 The plugin no longer ships a per-gun model bank. Each fitted part is one of
 five small code shapes: a tube (suppressor, barrel), a box (brake, optic), a
 ring (flash hider, charm), a stick (grip, stock) or a block (magazine). The
-shape is sized from the gun's own bounding box and placed at its
-`attach:<slot>` node (`muzzle`, `barrel`, `optic`, `underbarrel`, `magazine`,
-`stock`, `ammo`, `charm`, `paint`). The mounting face touches the node, so the
-same code shape fits a small pistol and a long rifle with no gap or float.
+shape is sized from the gun's real bounding box, read from the last
+`LookupModelByKey` result (`CBaseModelInfo +0x30` / `+0x40`). It is placed at
+its `attach:<slot>` node (`muzzle`, `barrel`, `optic`, `underbarrel`,
+`magazine`, `stock`, `ammo`, `charm`, `paint`) when an optional GLB supplies
+one. On the real host the node map is empty, so every part uses the box edge.
+The mounting face touches the node or edge, so the same code shape fits a
+small pistol and a long rifle with no gap or float.
 
 If the gun has no `attach:<slot>` node, the plugin computes the place from the
 bounding-box edge and logs the fallback:
@@ -197,14 +202,17 @@ offsets are added to BBC-mods' table and checked by Bolt-On, the weapon hook
 reads the equipped id but logs `weapon read has no valid slots or stats; weapon
 write skipped`. Attachments stay planned only on stock.
 
-### 2. Shape renderer
+### 2. Shape renderer and gun nodes
 
 BBC-mods' model helpers (`LookupModelByKey`, `ModelReqRequest`,
 `ModelReqHasLoaded`, `StrReqModel`) stream the game's own model keys, not
-external `.glb` files. The `GunModelSwap` hook is placed and logs plain lines,
-and the plugin fits code shapes to the gun box and nodes, but no verified game
-renderer draws those shapes yet. The host logs that limit once and keeps
-running. An old GLB can still be supplied as an optional override.
+external `.glb` files. The `GunModelSwap` hook is placed, and the plugin now
+reads the real gun box from the last `LookupModelByKey` result. It still has no
+verified gun `attach:<slot>` nodes and no verified native draw/attach call, so
+it fits the code shapes to the box and logs
+`native missing: ATTACH_ENTITY_TO_ENTITY`; nothing is drawn yet. An old GLB
+can still be supplied as an optional override. `docs/NATIVE-GAPS.md` lists the
+BBC-mods functions and the missing pieces.
 
 ### 3. Reload event
 

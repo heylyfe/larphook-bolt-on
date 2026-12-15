@@ -10,10 +10,11 @@ loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
 editor, loads one base shot and one base reload and builds the attachment
 variants with Rust filters, checks game function bytes and places the verified
 detours with branch relocation and other threads frozen, and fits small code
-shapes to each gun's own bounding box and `attach:<slot>` nodes. The weapon
-hook places and reads the equipped id; the `CWeaponInfo` slot/stat offsets and
-a shape renderer are still unverified, so those writes stay off with a plain
-log line. The HTML loadout editor still works on its own without the game.
+shapes to the real gun box read from the last `LookupModelByKey` result. The
+weapon hook places and reads the equipped id; the `CWeaponInfo` slot/stat
+offsets, the gun's `attach:<slot>` nodes and a native shape renderer are still
+unverified, so those writes stay off with a plain log line. The HTML loadout
+editor still works on its own without the game.
 
 ## What works today
 
@@ -39,11 +40,12 @@ log line. The HTML loadout editor still works on its own without the game.
   instruction boundary, branch-relocated with iced-x86 and patched while other
   threads are frozen. Each placed hook logs one plain line; a scan failure
   logs its plain reason and leaves the game running.
-- **Part fit from the gun's box and nodes.** Each fitted part is one of five
-  code shapes (tube, box, ring, stick, block) sized from the gun's bounding
-  box and placed at its `attach:<slot>` node. A missing node uses the box edge
-  and logs the fallback. The old GLBs are an optional override and are not
-  installed or packed.
+- **Part fit from the gun's real box.** Each fitted part is one of five code
+  shapes (tube, box, ring, stick, block) sized from the real gun box read from
+  the last `LookupModelByKey` result. On the real host there are no verified
+  `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
+  An optional GLB can still supply nodes. The old GLBs are an override and are
+  not installed or packed.
 - **Shot and reload WAVs.** The plugin validates 16-bit PCM WAV headers, reads
   the two base files, applies the Rust filter table and writes one plain WAV
   per attachment case. `SideArmSounds` and `PistolReloads` override when
@@ -61,11 +63,13 @@ log line. The HTML loadout editor still works on its own without the game.
    attachment slots or the twelve stat fields. Bolt-On does not guess offsets;
    it logs `weapon read has no valid slots or stats; weapon write skipped` and
    leaves the game untouched.
-2. **Shape renderer.** BBC-mods' model helpers stream the game's own model
-   keys, not external `.glb` files. The `GunModelSwap` hook places and the
-   plugin fits code shapes to the gun box and nodes, but there is no verified
-   game renderer for those shapes yet; the host logs that limit once. An old
-   GLB can still be supplied as an optional override.
+2. **Shape renderer and gun nodes.** BBC-mods' model helpers stream the game's
+   own model keys, not external `.glb` files. The `GunModelSwap` hook places
+   and the plugin reads the real gun box, but there is no verified native
+   draw/attach call for the fitted shapes and no verified gun
+   `attach:<slot>` nodes. The host logs `native missing:
+   ATTACH_ENTITY_TO_ENTITY` once. An old GLB can still be supplied as an
+   optional override. `docs/NATIVE-GAPS.md` lists the exact gaps.
 3. **Reload event hook.** No verified reload function exists in the BBC-mods
    1.0.2.1 table. `ReloadEvent` logs its scan reason and reload sound keeps
    the `R` key edge fallback.

@@ -35,10 +35,11 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   near branches, and freezes other threads while writing each patch. Each
   placed hook logs one plain line; a byte mismatch or scan failure logs why in
   plain words and leaves the game running.
-- **Part fit from the gun's own box and nodes.** Each fitted part is a small
-  code shape (tube, box, ring, stick or block) sized from the gun's bounding
-  box and placed at its `attach:<slot>` node. A missing node uses the box edge
-  and logs the fallback. The old GLBs are an optional override only.
+- **Part fit from the gun's real box.** Each fitted part is a small code shape
+  (tube, box, ring, stick or block) sized from the real gun box read from the
+  last `LookupModelByKey` result. On the real host there are no verified
+  `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
+  An optional GLB can still supply nodes. The old GLBs are an override only.
 - **Shot and reload WAVs.** The plugin loads one base shot and one base reload,
   builds each attachment variant with the Rust filter table, and plays through
   Windows audio (`winmm`). `SideArmSounds` / `PistolReloads` folders override
@@ -63,10 +64,11 @@ pieces still have no verified game data, and Bolt-On does not guess:
   offsets for the nine attachment slots or the twelve stat fields, so the
   plugin logs `weapon read has no valid slots or stats; weapon write skipped`
   and changes no weapon memory on stock.
-- **Shape rendering.** The model lookup hook places and the plugin fits code
-  shapes to the gun box and nodes, but the game has no verified renderer for
-  those shapes yet. The host logs that limit once and keeps running. An old
-  GLB can still be supplied as an optional override.
+- **Shape rendering.** The model lookup hook places and the plugin reads the
+  real gun box, but the game has no verified native draw/attach call for the
+  fitted shapes. The host logs `native missing: ATTACH_ENTITY_TO_ENTITY` once
+  and keeps running. An old GLB can still be supplied as an optional override.
+  `docs/NATIVE-GAPS.md` lists the exact RhaiHook names and BBC-mods functions.
 
 `docs\BBC-MODS.md` lists the exact functions, offsets, byte checks and node
 contract.

@@ -16,18 +16,22 @@ rifle, Long-range rifle), all saved in `mods.ini`. It reads
 `bolt-on-keys.ini` (F1/F2/F3 defaults), checks game function bytes and
 relocates short/near branches before placing each detour with other threads
 frozen, plays the mod's WAVs through Windows audio, and fits small code shapes
-to the gun's own bounding box and `attach:<slot>` nodes. A missing node falls
-back to the box edge and logs it. The weapon hook places and reads the
-equipped id; the `CWeaponInfo` slot/stat offsets and a shape renderer are
-still unverified, so those writes stay off with a plain log line (see
-[`docs/BBC-MODS.md`](docs/BBC-MODS.md)).
+to the real gun box read from the last `LookupModelByKey` result. On the real
+host there are no verified `attach:<slot>` nodes, so each part falls back to
+the box edge and logs it; an optional GLB can still supply nodes. The weapon
+hook places and reads the equipped id; the `CWeaponInfo` slot/stat offsets and
+a native shape renderer are still unverified, so those writes stay off with a
+plain log line (see [`docs/BBC-MODS.md`](docs/BBC-MODS.md) and
+[`docs/NATIVE-GAPS.md`](docs/NATIVE-GAPS.md)).
 
 The HTML attachment screen works on its own without the game. The legacy
 LarpHook package (`main.lua`, `mod.toml`, `.larpmod`) and its tests remain;
 `BoltOn.apply` in Lua is still `UNSUPPORTED`.
 
-Credit: BBC-mods by fxceless. The Bolt-On plugin is
-GPL-3.0-or-later (see `native/bolt-on-mod/LICENSE`).
+Credit: BBC-mods by fxceless and RhaiHook by itimoreo. The Bolt-On plugin is
+GPL-3.0-or-later (see `native/bolt-on-mod/LICENSE`). `docs/NATIVE-GAPS.md`
+records which native names RhaiHook actually ships and which are still
+missing.
 
 ## What is here
 
@@ -39,6 +43,7 @@ GPL-3.0-or-later (see `native/bolt-on-mod/LICENSE`).
 | `bolt-on-keys.ini` | Default plugin keybinds (F1 open/editor log, F2 toggle, F3 reload) |
 | `native/bolt-on-mod/` | BBC-mods plugin DLL: `bbc_mod_init`, Mod Settings, pattern-checked hooks, loadout, WAV and model logic, tests |
 | `docs/BBC-MODS.md` | BBC-mods plugin contract: exact drop paths, Mod Settings keys, game byte checks and needed game functions/offsets |
+| `docs/NATIVE-GAPS.md` | What RhaiHook and BBC-mods actually provide for gun geometry, draw/attach, reload and fire; what is still missing |
 | `tools/build-mod.ps1` | PowerShell build of `dist\BoltOn.dll` and `dist\bolt-on-keys.ini` |
 | `tools/install-mod.ps1` | PowerShell install into `Larp\bin\mods\BoltOn.dll` and `Larp\mods\BoltOn\` |
 | `tools/test-mod.ps1` | PowerShell-only plugin tests, real DLL export check and fake-folder install check |
@@ -128,14 +133,15 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   frozen. Each placed hook logs one plain line; a scan failure logs why and
   leaves the game running.
 - **Model fit.** Each fitted part is a small code shape (tube, box, ring,
-  stick or block) sized from the gun's bounding box and placed at its
-  `attach:<slot>` node. A missing node uses the box edge and logs the fallback.
-  The old GLBs are an optional override only.
-- **Not yet on stock:** attachment slot/stat writes and a shape renderer. The
-  game's `CWeaponInfo` slot and stat offsets and a renderer for the fitted
-  shapes are not verified in BBC-mods; the plugin logs that limit and leaves
-  the game running. Reload sound uses the R-key edge fallback until a verified
-  reload function exists.
+  stick or block) sized from the real gun box read from the last
+  `LookupModelByKey` result. On the real host there are no verified
+  `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
+  An optional GLB can still supply nodes. The old GLBs are an override only.
+- **Not yet on stock:** attachment slot/stat writes and a native shape
+  renderer. The game's `CWeaponInfo` slot and stat offsets and a native
+  draw/attach call for the fitted shapes are not verified in BBC-mods; the
+  plugin logs that limit and leaves the game running. Reload sound uses the
+  R-key edge fallback until a verified reload function exists.
 - **Untested in the real game:** live `bbc_mods.dll` Mod Settings, live detour
   placement and thread freezing, real key and audio output, and whether the
   input-edge sound fallback matches real shots and reloads. `docs\INGAME.md`
@@ -299,8 +305,9 @@ to the release.
   needed `CWeaponInfo` offsets and hooks are listed in `docs\BBC-MODS.md` and
   are not verified on stock LarpCity. It still plans and logs loadouts and the
   editor still works.
-- The plugin fits code shapes to the gun box and nodes, but no verified game
-  renderer draws them yet. The old GLBs remain an optional override.
+- The plugin fits code shapes to the real gun box, but no verified native
+  draw/attach call draws them yet. The old GLBs remain an optional override.
+  `docs/NATIVE-GAPS.md` lists the missing names and functions.
 - No game was booted in this repository; all game-side behavior beyond the
   fake-image checks is untested. Other game builds were not tested.
 - The loadout editor is a browser page opened from disk, not an in-game menu.

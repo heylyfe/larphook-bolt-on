@@ -9,19 +9,23 @@
 //!
 //! The host reads the equipped weapon hash through the verified
 //! `CPedWeaponManager` chain (`base+0x0AB56E38`, `ped + 0x10B8`, `+0x368`). Shot
-//! events and model lookups come from the hooks. The CWeaponInfo slot/stat
-//! layout and an external GLB loader still have no verified offsets, so stat
-//! writes and GLB rendering stay skipped with one plain log line and the game
-//! keeps running.
+//! events and model lookups come from the hooks. The real gun box comes from
+//! the last `LookupModelByKey` result (`CBaseModelInfo +0x30` / `+0x40`). The
+//! CWeaponInfo slot/stat layout and a native shape renderer still have no
+//! verified offsets, so stat writes and drawing stay skipped with one plain
+//! log line and the game keeps running.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::audio;
+use crate::glb::GunModel;
 use crate::hooks::{self, FEATURE_ATTACHMENTS, FEATURE_MODEL, FEATURE_SOUND_EVENTS, VerifyReport};
 use crate::host::{
     platform_key_down, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
     UNSUPPORTED,
 };
+use crate::shape::GunBounds;
 use crate::sdk;
 use crate::weapon::{WeaponState, WEAPON_EQUIPPED};
 
@@ -40,6 +44,7 @@ pub struct GameHost {
     last_lmb: bool,
     last_reload_key: bool,
     model_note_logged: bool,
+    missing_natives: BTreeSet<&'static str>,
 }
 
 impl GameHost {
@@ -52,12 +57,20 @@ impl GameHost {
             last_lmb: false,
             last_reload_key: false,
             model_note_logged: false,
+            missing_natives: BTreeSet::new(),
+        }
+    }
+
+    /// One plain line per native that was looked for and is not in the game.
+    fn note_missing_native(&mut self, name: &'static str) {
+        if self.missing_natives.insert(name) {
+            self.log(LogLevel::Warn, &format!("native missing: {name}"));
         }
     }
 }
 
 #[cfg(windows)]
-fn read_game_bytes(address: usize, out: &mut [u8]) -> bool {
+pub(crate) fn read_game_bytes(address: usize, out: &mut [u8]) -> bool {
     if address < 0x1_0000 || out.is_empty() {
         return false;
     }
@@ -84,6 +97,11 @@ fn read_game_bytes(address: usize, out: &mut [u8]) -> bool {
         )
     };
     ok != 0 && read == out.len()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn read_game_bytes(_address: usize, _out: &mut [u8]) -> bool {
+    false
 }
 
 #[cfg(windows)]
@@ -184,10 +202,42 @@ impl Host for GameHost {
         audio::play_wav(path)
     }
 
+    fn gun_model(&mut self, weapon_id: u32) -> Option<GunModel> {
+        if !self.model_functions_verified {
+            return None;
+        }
+        let Some((key, info)) = hooks::last_model_lookup() else {
+            self.note_missing_native("GET_ENTITY_MODEL");
+            return None;
+        };
+        let Some((min, max)) = hooks::model_bounds_from_last_lookup() else {
+            self.note_missing_native("GET_MODEL_DIMENSIONS");
+            return None;
+        };
+        let bounds = GunBounds { min, max };
+        self.log(
+            LogLevel::Info,
+            &format!(
+                "game model: weapon {weapon_id} box {:.3} x {:.3} x {:.3} m from LookupModelByKey key=0x{key:016X} model_info=0x{info:X}",
+                bounds.length(),
+                bounds.height(),
+                bounds.width()
+            ),
+        );
+        // The model lookup gives the real box. It gives no attachment nodes;
+        // the runtime places each part from the box edge and logs that fallback.
+        self.note_missing_native("GET_ENTITY_BONE_COORDS");
+        Some(GunModel {
+            bounds,
+            nodes: BTreeMap::new(),
+        })
+    }
+
     fn model_swap(&mut self, weapon_id: u32, model: &ModelSwap) -> Result<(), i32> {
         if !self.model_functions_verified {
             return Err(UNSUPPORTED);
         }
+        self.note_missing_native("ATTACH_ENTITY_TO_ENTITY");
         if !self.model_note_logged {
             self.model_note_logged = true;
             let source = model
@@ -196,12 +246,11 @@ impl Host for GameHost {
                 .map(|path| path.display().to_string())
                 .unwrap_or_else(|| "game gun box".to_string());
             let line = format!(
-                "model swap hook placed, but the game has no verified shape renderer yet; fitted {} code shape(s) for weapon {weapon_id} from {source} (model lookups seen: {})",
+                "model swap hook placed, but no verified native attach/draw call exists; fitted {} code shape(s) for weapon {weapon_id} from {source} (model lookups seen: {})",
                 model.placements.len(),
                 hooks::model_lookup_count()
             );
-            sdk::forward_log(LogLevel::Warn, &line);
-            crate::append_log(&line);
+            self.log(LogLevel::Warn, &line);
         }
         Ok(())
     }
@@ -221,6 +270,7 @@ impl Host for GameHost {
         if cfg!(windows) {
             let reload = platform_key_down(0x52);
             if reload && !self.last_reload_key {
+                self.note_missing_native("MAKE_PED_RELOAD");
                 events |= EVENT_RELOAD;
             }
             self.last_reload_key = reload;
