@@ -42,9 +42,14 @@ try {
         $cargoArgs = @("build", "--manifest-path", $manifest)
     }
 
-    & cargo @cargoArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "cargo build failed with exit code $LASTEXITCODE"
+    $cargoOutput = & cargo @cargoArgs 2>&1
+    $cargoCode = $LASTEXITCODE
+    foreach ($line in $cargoOutput) {
+        Write-Output $line
+    }
+    if ($cargoCode -ne 0) {
+        $tail = ($cargoOutput | Select-Object -Last 12) -join " | "
+        throw "cargo build failed with exit code $cargoCode : $tail"
     }
 
     $targetDir = $env:CARGO_TARGET_DIR
@@ -75,6 +80,8 @@ try {
     Write-Output "built $dllOut"
     Write-Output "built $keysOut"
 } catch {
-    [Console]::Error.WriteLine("build-mod.ps1: " + $_.Exception.Message)
+    $message = "build-mod.ps1: " + $_.Exception.Message
+    [Console]::Error.WriteLine($message)
+    Write-Output ("::error::" + ($message -replace "`r?`n", " | "))
     exit 1
 }
