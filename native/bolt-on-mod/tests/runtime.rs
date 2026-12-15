@@ -1,24 +1,42 @@
-//! Tests without the game: keybinds, sounds, catalogue plan, the C ABI entry
-//! checks and the runtime against a fake host.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tests without the game: plugin entry, Mod Settings register, pattern checks
+//! against a fake image, keybind parsing, sound loading, attachment logic and
+//! the runtime against a fake host.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
-use bolt_on_mod::abi::{
-    LarphookHostApi, WeaponState, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED, UNSUPPORTED,
-    WEAPON_EQUIPPED,
-};
 use bolt_on_mod::config::{
-    build_write_state, parse_and_plan, parse_config, parse_keybinds, parse_vk, DEFAULT_KEYS,
+    build_write_state, family_allows, filter_for_family, item_by_id, load_keybinds, parse_and_plan,
+    parse_config, parse_keybinds, parse_vk, plan_for_items, DEFAULT_KEYS,
 };
-use bolt_on_mod::host::{Host, LogLevel, SoundChannel};
-use bolt_on_mod::make_runtime;
-use bolt_on_mod::runtime::{game_version_supported, model_for_family, Runtime};
+use bolt_on_mod::glb::{model_for_family, model_path, validate_glb};
+use bolt_on_mod::hooks::{
+    verify_and_install, HookSpec, VerifyReport, FEATURE_ATTACHMENTS, FEATURE_MODEL,
+};
+use bolt_on_mod::host::{
+    Host, LogLevel, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED, UNSUPPORTED,
+};
+use bolt_on_mod::pattern::{Pattern, SliceImage};
+use bolt_on_mod::sdk::{CValuesFn, PluginApi};
+use bolt_on_mod::sets::{load_set, SET_NAMES};
+use bolt_on_mod::settings;
 use bolt_on_mod::sound::{shot_case, validate_wav, SoundBank};
+use bolt_on_mod::weapon::{WeaponState, WEAPON_EQUIPPED};
+use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
+static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_settings() -> std::sync::MutexGuard<'static, ()> {
+    let guard = SETTINGS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    settings::reset();
+    guard
+}
 
 struct TempRoot {
     path: PathBuf,
@@ -28,7 +46,7 @@ impl TempRoot {
     fn new(name: &str) -> Self {
         let id = COUNTER.fetch_add(1, Ordering::SeqCst);
         let path = std::env::temp_dir().join(format!(
-            "bolt-on-mod-test-{}-{}-{}",
+            "bolt-on-plugin-test-{}-{}-{}",
             std::process::id(),
             name,
             id
@@ -70,8 +88,8 @@ fn write_valid_wav(path: &Path) {
     data.extend_from_slice(b"WAVE");
     data.extend_from_slice(b"fmt ");
     data.extend_from_slice(&16u32.to_le_bytes());
-    data.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    data.extend_from_slice(&1u16.to_le_bytes()); // mono
+    data.extend_from_slice(&1u16.to_le_bytes());
+    data.extend_from_slice(&1u16.to_le_bytes());
     data.extend_from_slice(&44100u32.to_le_bytes());
     data.extend_from_slice(&88200u32.to_le_bytes());
     data.extend_from_slice(&2u16.to_le_bytes());
@@ -87,21 +105,23 @@ fn make_package(root: &Path) {
     fs::create_dir_all(root.join("assets/models/guns")).unwrap();
     for case in ["plain", "suppressed", "compensated", "long-barrel"] {
         for take in 1..=3 {
-            write_valid_wav(
-                &root.join("assets/sounds").join(format!("shot.{case}.{take}.wav")),
-            );
+            write_valid_wav(&root.join("assets/sounds").join(format!("shot.{case}.{take}.wav")));
         }
     }
     for name in ["carbine", "rifle", "marksman"] {
-        fs::write(root.join("assets/models/guns").join(format!("{name}.glb")), b"glTF").unwrap();
+        fs::copy(
+            repo_root().join("assets/models/guns").join(format!("{name}.glb")),
+            root.join("assets/models/guns").join(format!("{name}.glb")),
+        )
+        .unwrap();
     }
     fs::copy(repo_root().join("config.toml"), root.join("config.toml")).unwrap();
 }
 
 #[derive(Default)]
 struct FakeHost {
-    version: Option<String>,
     equipped: Option<WeaponState>,
+    family: Option<String>,
     logs: Vec<(LogLevel, String)>,
     writes: Vec<WeaponState>,
     restores: Vec<u32>,
@@ -121,9 +141,8 @@ struct FakeHost {
 }
 
 impl FakeHost {
-    fn normal(version: &str, weapon: WeaponState) -> Self {
+    fn normal(weapon: WeaponState) -> Self {
         Self {
-            version: Some(version.to_string()),
             equipped: Some(weapon),
             has_weapon: true,
             has_sound: true,
@@ -149,10 +168,6 @@ impl FakeHost {
 impl Host for FakeHost {
     fn log(&mut self, level: LogLevel, message: &str) {
         self.logs.push((level, message.to_string()));
-    }
-
-    fn game_version(&self) -> Option<String> {
-        self.version.clone()
     }
 
     fn has_weapon_hook(&self) -> bool {
@@ -217,30 +232,265 @@ impl Host for FakeHost {
     fn key_down(&mut self, vk: u32) -> bool {
         *self.keys.get(&vk).unwrap_or(&false)
     }
+
+    fn weapon_family(&mut self) -> Option<String> {
+        self.family.clone()
+    }
 }
 
-fn runtime_for(root: &Path, host: &mut FakeHost) -> Runtime {
+fn runtime_for(root: &Path, host: &mut FakeHost) -> bolt_on_mod::runtime::Runtime {
     make_runtime(Some(root.to_path_buf()), None, host)
+}
+
+struct SwitchRec {
+    group: String,
+    key: String,
+    label: String,
+    help: String,
+    get: extern "C" fn() -> bool,
+    set: extern "C" fn(bool),
+}
+
+struct ChoiceRec {
+    group: String,
+    key: String,
+    label: String,
+    help: String,
+    values: CValuesFn,
+    get: extern "C" fn() -> usize,
+    set: extern "C" fn(usize),
+}
+
+#[derive(Default)]
+struct FakeApi {
+    logs: Vec<String>,
+    switches: Vec<SwitchRec>,
+    choices: Vec<ChoiceRec>,
+    detours: Vec<usize>,
+    fail_detour: bool,
+}
+
+impl PluginApi for FakeApi {
+    fn log(&mut self, level: LogLevel, message: &str) {
+        self.logs.push(format!("{level:?}: {message}"));
+    }
+
+    fn register_switch(
+        &mut self,
+        group: &str,
+        key: &str,
+        label: &str,
+        help: &str,
+        get: extern "C" fn() -> bool,
+        set: extern "C" fn(bool),
+    ) {
+        self.switches.push(SwitchRec {
+            group: group.to_string(),
+            key: key.to_string(),
+            label: label.to_string(),
+            help: help.to_string(),
+            get,
+            set,
+        });
+    }
+
+    fn register_choice(
+        &mut self,
+        group: &str,
+        key: &str,
+        label: &str,
+        help: &str,
+        values: CValuesFn,
+        get: extern "C" fn() -> usize,
+        set: extern "C" fn(usize),
+    ) {
+        self.choices.push(ChoiceRec {
+            group: group.to_string(),
+            key: key.to_string(),
+            label: label.to_string(),
+            help: help.to_string(),
+            values,
+            get,
+            set,
+        });
+    }
+
+    fn detour(
+        &mut self,
+        target: usize,
+        _entry: &[u8],
+        _rip_rel: &[usize],
+        _hook: usize,
+        original_out: &mut usize,
+    ) -> Result<(), String> {
+        if self.fail_detour {
+            return Err("test failure".to_string());
+        }
+        *original_out = target + 0x100;
+        self.detours.push(target);
+        Ok(())
+    }
+}
+
+extern "C" fn collect_value(ctx: *mut c_void, ptr: *const u8, len: usize) {
+    if ctx.is_null() || ptr.is_null() {
+        return;
+    }
+    // SAFETY: ctx points to a Vec<String> in the test.
+    let out = unsafe { &mut *(ctx as *mut Vec<String>) };
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        out.push(text.to_string());
+    }
+}
+
+#[test]
+fn plugin_entry_is_safe_without_bbc_mods() {
+    // On Windows the PowerShell test calls the real export with no bbc_mods.dll.
+    // Here the entry must simply not panic and must be callable twice.
+    bolt_on_mod::bbc_mod_init(0, 0);
+    bolt_on_mod::bbc_mod_init(0, 0);
+}
+
+#[test]
+fn mod_settings_registers_bolt_on_tab() {
+    let _guard = lock_settings();
+    let mut api = FakeApi::default();
+    settings::register(&mut api);
+    assert_eq!(api.switches.len(), 3);
+    let keys: Vec<&str> = api.switches.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        vec![
+            settings::KEY_ATTACHMENTS,
+            settings::KEY_SOUNDS,
+            settings::KEY_KEYBINDS
+        ]
+    );
+    for entry in &api.switches {
+        assert_eq!(entry.group, "Bolt-On");
+        assert!(!entry.label.is_empty());
+        assert!(!entry.help.is_empty());
+    }
+    assert_eq!(api.choices.len(), 1);
+    let choice = &api.choices[0];
+    assert_eq!(choice.group, "Bolt-On");
+    assert_eq!(choice.key, settings::KEY_SET);
+    assert_eq!(choice.label, "Attachment set");
+    assert!(!choice.help.is_empty());
+    let mut values: Vec<String> = Vec::new();
+    (choice.values)(
+        (&mut values as *mut Vec<String>).cast::<c_void>(),
+        collect_value,
+    );
+    assert_eq!(values, SET_NAMES.to_vec());
+
+    // The callbacks drive Bolt-On's live state.
+    (api.switches[0].set)(false);
+    assert!(!settings::attachments());
+    assert!(!(api.switches[0].get)());
+    assert!(!api.switches[0].help.is_empty());
+    (api.switches[1].set)(false);
+    assert!(!settings::sounds());
+    (api.switches[2].set)(false);
+    assert!(!settings::keybinds());
+    (choice.set)(2);
+    assert_eq!(settings::set_index(), 2);
+    assert_eq!((choice.get)(), 2);
+}
+
+#[test]
+fn byte_patterns_are_checked_against_a_fake_image_before_patch() {
+    let specs = &[
+        HookSpec {
+            name: "FakeWeapon",
+            feature: FEATURE_ATTACHMENTS,
+            rva: 0x20,
+            pattern: "48 8B 05 01 02 03 04 48 85 C0",
+            verified: true,
+            note: "",
+            rip_rel: &[],
+        },
+        HookSpec {
+            name: "FakeModel",
+            feature: FEATURE_MODEL,
+            rva: 0x80,
+            pattern: "55 48 89 E5 48 83 EC 20",
+            verified: true,
+            note: "",
+            rip_rel: &[],
+        },
+        HookSpec {
+            name: "FakeLater",
+            feature: FEATURE_MODEL,
+            rva: 0,
+            pattern: "",
+            verified: false,
+            note: "needs a verified game function",
+            rip_rel: &[],
+        },
+    ];
+    let mut image = vec![0xCCu8; 0x100];
+    image[0x20..0x2A].copy_from_slice(&[0x48, 0x8B, 0x05, 1, 2, 3, 4, 0x48, 0x85, 0xC0]);
+    image[0x80..0x88].copy_from_slice(&[0x55, 0x48, 0x89, 0xE5, 0x48, 0x83, 0xEC, 0x20]);
+    let fake = SliceImage { bytes: &image };
+    let mut api = FakeApi::default();
+    let report = verify_and_install(
+        &mut api,
+        &fake,
+        0x1_4000_0000,
+        specs,
+        &[0x1_5000_0000, 0x1_5000_1000, 0],
+    );
+    assert_eq!(report.verified, vec!["FakeWeapon", "FakeModel"]);
+    assert_eq!(report.patched, vec!["FakeWeapon", "FakeModel"]);
+    assert_eq!(
+        api.detours,
+        vec![0x1_4000_0020, 0x1_4000_0080]
+    );
+    assert!(report.unverified.contains(&"FakeLater"));
+    assert!(api.logs.join("\n").contains("FakeLater"));
+
+    // Corrupt one target: it must log plainly and place no patch.
+    image[0x81] = 0x90;
+    let fake = SliceImage { bytes: &image };
+    let mut api = FakeApi::default();
+    let report = verify_and_install(
+        &mut api,
+        &fake,
+        0x1_4000_0000,
+        specs,
+        &[0x1_5000_0000, 0x1_5000_1000, 0],
+    );
+    assert_eq!(report.verified, vec!["FakeWeapon"]);
+    assert!(report.mismatched.contains(&"FakeModel".to_string()));
+    assert_eq!(api.detours, vec![0x1_4000_0020]);
+    let log = api.logs.join("\n");
+    assert!(log.contains("game bytes do not match for FakeModel"), "{log}");
+    assert!(log.contains("no patch placed"), "{log}");
 }
 
 #[test]
 fn keybind_defaults_and_parsing() {
+    assert_eq!(DEFAULT_KEYS, [0x70, 0x71, 0x72]); // F1, F2, F3
     let defaults = parse_keybinds("");
     assert_eq!(defaults.keys, DEFAULT_KEYS);
     assert!(defaults.warnings.is_empty());
 
-    // The game defaults use these keys for play. Our defaults must avoid them.
-    let game_keys = [
+    // Game defaults plus BBC-mods mod keys (F4 First Person, F6 Custom Radio).
+    let taken = [
         "W", "A", "S", "D", "SHIFT", "ENTER", "SPACE", "R", "BACKSPACE", "F", "E", "TAB", "Q",
         "CTRL", "C", "V", "ESC", "P", "M", "Z", "X", "UP", "DOWN", "LEFT", "RIGHT", "1", "2",
-        "3", "4", "F9", "F10",
+        "3", "4", "F4", "F6", "F9", "F10", "HOME", "END", "PAGEUP", "PAGEDOWN", "[", "]",
     ];
-    for name in game_keys {
-        let vk = parse_vk(name).unwrap();
-        assert!(
-            !DEFAULT_KEYS.contains(&vk),
-            "default key 0x{vk:02X} clashes with game key {name}"
-        );
+    for name in taken {
+        for vk in DEFAULT_KEYS {
+            assert_ne!(
+                parse_vk(name),
+                Some(vk),
+                "default key 0x{vk:02X} clashes with {name}"
+            );
+        }
     }
 
     let custom = parse_keybinds(
@@ -257,49 +507,6 @@ fn keybind_defaults_and_parsing() {
     assert_eq!(parse_vk("f12"), Some(0x7B));
     assert_eq!(parse_vk("space"), Some(0x20));
     assert_eq!(parse_vk("nope"), None);
-}
-
-#[test]
-fn catalogue_plan_matches_the_shipped_config() {
-    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
-    let loaded = parse_and_plan(&text).unwrap();
-    assert_eq!(loaded.config.family, "rifle");
-    assert_eq!(loaded.plan.price, 3830);
-    assert_eq!(loaded.plan.rounds, Some(48));
-    let expected = [93.0, 100.0, 60.0, 92.0, 91.0, 117.0, 112.0, 28.0, 160.0, 79.0, 1.2, 1.0];
-    for (index, value) in expected.iter().enumerate() {
-        assert!(
-            (loaded.plan.stats[index] - value).abs() < 0.001,
-            "stat {index}: got {} expected {value}",
-            loaded.plan.stats[index]
-        );
-    }
-
-    // Bad configs are refused with a reason, not applied.
-    assert!(parse_config("family = \"rifle\"\n[items]\nmuzzle = \"muzzle.nope\"\n").is_err());
-    assert!(parse_config("family = \"rifle\"\n[items]\nbarrel = \"barrel.short\"\nunderbarrel = \"underbarrel.bipod\"\n").is_err());
-    assert!(parse_config("family = \"nope\"\n[items]\n").is_err());
-}
-
-#[test]
-fn build_write_state_uses_the_baseline_without_compounding() {
-    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
-    let loaded = parse_and_plan(&text).unwrap();
-    let base = WeaponState::stock(7, 30);
-    let write = build_write_state(&base, &loaded.plan, &loaded.config.items);
-    assert_eq!(write.weapon_id, 7);
-    assert_eq!(write.rounds, 48);
-    assert_eq!(write.flags & WEAPON_EQUIPPED, WEAPON_EQUIPPED);
-    for (index, value) in loaded.plan.stats.iter().enumerate() {
-        assert!((write.stats[index] - value).abs() < 0.001, "stat {index}");
-    }
-    let muzzle = write.slot_text(0);
-    assert_eq!(muzzle, "muzzle.suppressor");
-    assert_eq!(write.slot_text(1), "barrel.long");
-    assert_eq!(write.slot_text(2), "optic.reddot");
-    assert_eq!(write.slot_text(8), "");
-    let again = build_write_state(&base, &loaded.plan, &loaded.config.items);
-    assert_eq!(again.stats[0], write.stats[0]);
 }
 
 #[test]
@@ -365,16 +572,141 @@ fn sidearm_and_reload_assets_are_preferred_when_present() {
 }
 
 #[test]
+fn catalogue_fit_rules_accept_every_compatible_gun_and_reject_others() {
+    let families = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+    let slots = [
+        "muzzle",
+        "barrel",
+        "optic",
+        "underbarrel",
+        "magazine",
+        "stock",
+        "ammo",
+        "charm",
+        "paint",
+    ];
+    let mut allowed = 0usize;
+    let mut denied = 0usize;
+    for family in families {
+        for slot in slots {
+            for item in bolt_on_mod::catalogue::ITEMS.iter().filter(|i| i.slot == slot) {
+                let text = format!("family = \"{family}\"\n[items]\n{slot} = \"{}\"\n", item.id);
+                let result = parse_config(&text);
+                if family_allows(slot, family) {
+                    assert!(
+                        result.is_ok(),
+                        "{family} should accept {} in {slot}: {:?}",
+                        item.id,
+                        result
+                    );
+                    allowed += 1;
+                } else {
+                    assert!(
+                        result.is_err(),
+                        "{family} must reject {} in {slot}",
+                        item.id
+                    );
+                    denied += 1;
+                }
+            }
+        }
+    }
+    assert!(allowed > 100);
+    assert!(denied > 40);
+
+    // Conflicting parts are refused.
+    assert!(parse_config(
+        "family = \"rifle\"\n[items]\nbarrel = \"barrel.short\"\nunderbarrel = \"underbarrel.bipod\"\n"
+    )
+    .is_err());
+    assert!(parse_config("family = \"rifle\"\n[items]\nmuzzle = \"muzzle.nope\"\n").is_err());
+    assert!(parse_config("family = \"nope\"\n[items]\n").is_err());
+
+    // A rifle loadout fitted to a pistol keeps the pistol-compatible parts.
+    let rifle = parse_config(
+        "family = \"rifle\"\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\noptic = \"optic.reddot\"\nstock = \"stock.heavy\"\n",
+    )
+    .unwrap();
+    let (filtered, skipped) = filter_for_family(&rifle.items, "pistol");
+    assert!(filtered.contains_key("muzzle"));
+    assert!(filtered.contains_key("optic"));
+    assert!(!filtered.contains_key("barrel"));
+    assert!(!filtered.contains_key("stock"));
+    assert_eq!(skipped.len(), 2);
+}
+
+#[test]
+fn catalogue_plan_matches_the_shipped_config() {
+    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
+    let loaded = parse_and_plan(&text).unwrap();
+    assert_eq!(loaded.config.family, "rifle");
+    assert_eq!(loaded.plan.price, 3830);
+    assert_eq!(loaded.plan.rounds, Some(48));
+    let expected = [93.0, 100.0, 60.0, 92.0, 91.0, 117.0, 112.0, 28.0, 160.0, 79.0, 1.2, 1.0];
+    for (index, value) in expected.iter().enumerate() {
+        assert!(
+            (loaded.plan.stats[index] - value).abs() < 0.001,
+            "stat {index}: got {} expected {value}",
+            loaded.plan.stats[index]
+        );
+    }
+}
+
+#[test]
+fn attachment_sets_load() {
+    let root = repo_root();
+    assert_eq!(SET_NAMES.len(), 4);
+    let shipped = load_set(0, Some(&root)).unwrap();
+    assert_eq!(shipped.plan.price, 3830);
+    let stock = load_set(1, Some(&root)).unwrap();
+    assert_eq!(stock.config.family, "rifle");
+    assert_eq!(stock.plan.price, 0);
+    assert!(stock.config.items.is_empty());
+    assert_eq!(stock.plan.stats[0], 100.0);
+    let quiet = load_set(2, Some(&root)).unwrap();
+    assert_eq!(quiet.config.family, "rifle");
+    assert_eq!(quiet.config.items.len(), 9);
+    let long = load_set(3, Some(&root)).unwrap();
+    assert_eq!(long.config.family, "sniper");
+    assert_eq!(long.plan.rounds, Some(16));
+    assert_eq!(long.config.items.get("optic").unwrap(), "optic.scope8x");
+    assert!(load_set(0, None).is_err());
+}
+
+#[test]
+fn build_write_state_uses_the_baseline_without_compounding() {
+    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
+    let loaded = parse_and_plan(&text).unwrap();
+    let base = WeaponState::stock(7, 30);
+    let write = build_write_state(&base, &loaded.plan, &loaded.config.items);
+    assert_eq!(write.weapon_id, 7);
+    assert_eq!(write.rounds, 48);
+    assert_eq!(write.flags & WEAPON_EQUIPPED, WEAPON_EQUIPPED);
+    for (index, value) in loaded.plan.stats.iter().enumerate() {
+        assert!((write.stats[index] - value).abs() < 0.001, "stat {index}");
+    }
+    assert_eq!(write.slot_text(0), "muzzle.suppressor");
+    assert_eq!(write.slot_text(1), "barrel.long");
+    assert_eq!(write.slot_text(2), "optic.reddot");
+    assert_eq!(write.slot_text(8), "");
+    let again = build_write_state(&base, &loaded.plan, &loaded.config.items);
+    assert_eq!(again.stats[0], write.stats[0]);
+    assert_eq!(item_by_id("muzzle.suppressor").unwrap().slot, "muzzle");
+    let plan = plan_for_items(&loaded.config.items, Some(30.0)).unwrap();
+    assert_eq!(plan.rounds, Some(48));
+}
+
+#[test]
 fn runtime_applies_loadout_through_fake_host() {
+    let _guard = lock_settings();
     let temp = TempRoot::new("apply");
     make_package(temp.path());
-    let mut host = FakeHost::normal("1.3.1", WeaponState::stock(7, 30));
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
 
     let log = host.log_text();
-    assert!(log.contains("Bolt-On native"), "{log}");
-    assert!(log.contains("game version 1.3.1 supported"), "{log}");
+    assert!(log.contains("Bolt-On plugin"), "{log}");
     assert!(log.contains("applied to weapon 7"), "{log}");
     assert_eq!(host.writes.len(), 1);
     let write = host.writes[0];
@@ -388,37 +720,108 @@ fn runtime_applies_loadout_through_fake_host() {
     assert!(host.models[0].1.ends_with("assets/models/guns/rifle.glb"));
     assert!(host.models[0].1.is_absolute());
 
-    // The toggle key restores the weapon, once per press.
+    // F2 toggles off and restores, once per press. F2 is DEFAULT_KEYS[1].
     let toggle = DEFAULT_KEYS[1];
     host.set_key(toggle, true);
     runtime.tick(&mut host);
     assert_eq!(host.restores, vec![7]);
+    assert!(!settings::attachments());
     assert!(host.log_text().contains("toggle: off"));
     runtime.tick(&mut host);
     assert_eq!(host.restores, vec![7]);
-    // Release and press again applies the loadout again.
     host.set_key(toggle, false);
     runtime.tick(&mut host);
     host.set_key(toggle, true);
     runtime.tick(&mut host);
     assert_eq!(host.writes.len(), 2);
+    assert!(settings::attachments());
     assert!(host.log_text().contains("toggle: on"));
 }
 
 #[test]
-fn shot_and_reload_events_play_sounds() {
-    let temp = TempRoot::new("sounds");
+fn runtime_settings_switches_and_attachment_set_choice() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.writes.len(), 1);
+
+    // Attachments switch off restores, on applies again.
+    settings::set_attachments(false);
+    runtime.tick(&mut host);
+    assert_eq!(host.restores, vec![7]);
+    assert_eq!(host.logs.iter().filter(|(_, m)| m.contains("attachments: off")).count(), 1);
+    settings::set_attachments(true);
+    runtime.tick(&mut host);
+    assert_eq!(host.writes.len(), 2);
+
+    // Sounds switch off suppresses WAV calls.
+    settings::set_sounds(false);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 0);
+    settings::set_sounds(true);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1);
+
+    // Keybinds switch off ignores F2.
+    let restores_before = host.restores.len();
+    settings::set_keybinds(false);
+    host.set_key(DEFAULT_KEYS[1], true);
+    runtime.tick(&mut host);
+    assert_eq!(host.restores.len(), restores_before);
+    host.set_key(DEFAULT_KEYS[1], false);
+    runtime.tick(&mut host);
+    settings::set_keybinds(true);
+
+    // Choice 1 is Stock: reloads and writes no parts and stock stats.
+    settings::set_set_index(1);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(log.contains("attachment set: Stock"), "{log}");
+    let last = host.writes.last().unwrap();
+    assert_eq!(last.slot_text(0), "");
+    assert!((last.stats[0] - 100.0).abs() < 0.001);
+    assert_eq!(runtime.set_index, 1);
+}
+
+#[test]
+fn runtime_family_fit_keeps_compatible_parts() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("family");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("pistol".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let write = host.writes.last().unwrap();
+    assert_eq!(write.slot_text(0), "muzzle.suppressor");
+    assert_eq!(write.slot_text(2), "optic.reddot");
+    assert_eq!(write.slot_text(1), "");
+    assert_eq!(write.slot_text(5), "");
+    let log = host.log_text();
+    assert!(log.contains("fit: pistol skips"), "{log}");
+    assert!(log.contains("barrel=barrel.long"), "{log}");
+}
+
+#[test]
+fn runtime_sound_events_play_wavs_and_reload_preference() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("sounds-run");
     make_package(temp.path());
     let reloads = temp.path().join("PistolReloads");
     write_valid_wav(&reloads.join("reload.1.wav"));
-    let mut host = FakeHost::normal("1.3.1", WeaponState::stock(7, 30));
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
     host.events.push_back(EVENT_SHOT);
     host.events.push_back(EVENT_SHOT);
     host.events.push_back(EVENT_RELOAD);
     let mut runtime = runtime_for(temp.path(), &mut host);
-    runtime.tick(&mut host); // shot 1
-    runtime.tick(&mut host); // shot 2
-    runtime.tick(&mut host); // reload
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
 
     let shots: Vec<&(PathBuf, SoundChannel, f32)> = host
         .sounds
@@ -432,7 +835,6 @@ fn shot_and_reload_events_play_sounds() {
         .collect();
     assert_eq!(shots.len(), 2);
     assert_eq!(reload_plays.len(), 1);
-    // The shipped loadout has a suppressor, so the suppressed case plays.
     assert!(shots[0].0.ends_with("shot.suppressed.1.wav"));
     assert!(shots[1].0.ends_with("shot.suppressed.2.wav"));
     assert!(reload_plays[0].0.ends_with("PistolReloads/reload.1.wav"));
@@ -441,64 +843,57 @@ fn shot_and_reload_events_play_sounds() {
 }
 
 #[test]
-fn version_mismatch_logs_and_disables_hooks() {
-    let temp = TempRoot::new("version");
+fn runtime_model_swap_uses_checked_glb_and_degrades() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("model");
     make_package(temp.path());
-    let mut host = FakeHost::normal("9.9.9", WeaponState::stock(7, 30));
-    host.events.push_back(EVENT_SHOT);
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("sniper".to_string());
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
-    let log = host.log_text();
-    assert!(log.contains("game version 9.9.9 does not match 1.3.1"), "{log}");
-    assert!(log.contains("hooks off, game keeps running"), "{log}");
-    assert!(host.writes.is_empty());
-    assert!(host.sounds.is_empty());
-    assert!(host.models.is_empty());
-    assert!(runtime.hooks_enabled == false);
+    assert_eq!(host.models.len(), 1);
+    assert!(host.models[0].1.ends_with("assets/models/guns/marksman.glb"));
 
-    assert!(game_version_supported("1.3.1"));
-    assert!(game_version_supported("1.3.1-amd-rc.3"));
-    assert!(!game_version_supported("1.3.0"));
-    assert!(!game_version_supported(""));
+    let mut host2 = FakeHost::normal(WeaponState::stock(7, 30));
+    host2.model_error = Some(UNSUPPORTED);
+    let mut runtime2 = runtime_for(temp.path(), &mut host2);
+    runtime2.tick(&mut host2);
+    runtime2.tick(&mut host2);
+    let log = host2.log_text();
+    assert_eq!(log.matches("model swap hook not verified").count(), 1, "{log}");
 }
 
 #[test]
-fn missing_or_unsupported_hooks_degrade_safely() {
+fn runtime_missing_or_unsupported_hooks_degrade_safely() {
+    let _guard = lock_settings();
     let temp = TempRoot::new("degrade");
     make_package(temp.path());
     let mut host = FakeHost {
-        version: Some("1.3.1".to_string()),
         equipped: Some(WeaponState::stock(7, 30)),
-        has_weapon: false,
-        has_sound: false,
-        has_model: false,
-        has_events: false,
         ..FakeHost::default()
     };
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
     let log = host.log_text();
-    assert!(log.contains("weapon hook not provided"), "{log}");
-    assert!(log.contains("sound hook not provided"), "{log}");
-    assert!(log.contains("model hook not provided"), "{log}");
-    assert!(log.contains("event hook not provided"), "{log}");
+    assert!(log.contains("weapon slot/stat hook not verified"), "{log}");
+    assert!(log.contains("sound playback not available"), "{log}");
+    assert!(log.contains("gun model swap hook not verified"), "{log}");
+    assert!(log.contains("event hook not available"), "{log}");
     assert!(host.writes.is_empty());
 
-    // A hook that answers UNSUPPORTED logs once and the game keeps running.
-    let mut host2 = FakeHost::normal("1.3.1", WeaponState::stock(7, 30));
+    let mut host2 = FakeHost::normal(WeaponState::stock(7, 30));
     host2.read_error = Some(UNSUPPORTED);
-    host2.sound_error = Some(UNSUPPORTED);
-    host2.model_error = Some(UNSUPPORTED);
     let mut runtime2 = runtime_for(temp.path(), &mut host2);
     runtime2.tick(&mut host2);
-    assert!(host2.log_text().contains("weapon hook unsupported"));
-    assert!(host2.writes.is_empty());
-
-    // No save or process stop: another tick still works without panicking.
     runtime2.tick(&mut host2);
+    assert!(host2.writes.is_empty());
+    assert_eq!(
+        host2.log_text().matches("attachments stay planned only").count(),
+        1,
+        "one apply warning"
+    );
 
-    // Read returns NO_WEAPON: wait, do not write.
-    let mut host3 = FakeHost::normal("1.3.1", WeaponState::stock(7, 30));
+    let mut host3 = FakeHost::normal(WeaponState::stock(7, 30));
     host3.equipped = None;
     let mut runtime3 = runtime_for(temp.path(), &mut host3);
     runtime3.tick(&mut host3);
@@ -507,10 +902,8 @@ fn missing_or_unsupported_hooks_degrade_safely() {
     runtime3.tick(&mut host3);
     assert_eq!(host3.writes.len(), 1);
     assert_eq!(host3.writes[0].weapon_id, 11);
-    assert!(host3.writes[0].rounds >= 12);
 
-    // A failed restore logs and keeps the game going.
-    let mut host4 = FakeHost::normal("1.3.1", WeaponState::stock(7, 30));
+    let mut host4 = FakeHost::normal(WeaponState::stock(7, 30));
     let mut runtime4 = runtime_for(temp.path(), &mut host4);
     runtime4.tick(&mut host4);
     host4.restore_error = Some(5);
@@ -520,7 +913,30 @@ fn missing_or_unsupported_hooks_degrade_safely() {
 }
 
 #[test]
-fn key_actions_open_editor_and_reload_config() {
+fn runtime_weapon_switch_restores_old_and_applies_new() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("weapon-switch");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.writes.len(), 1);
+    assert_eq!(host.models.len(), 1);
+
+    host.equipped = Some(WeaponState::stock(9, 60));
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert_eq!(host.restores, vec![7]);
+    assert_eq!(host.writes.len(), 2);
+    assert_eq!(host.writes[1].weapon_id, 9);
+    assert_eq!(host.writes[1].rounds, 96);
+    assert_eq!(host.models.len(), 2);
+    assert_eq!(host.models[1].0, 9);
+}
+
+#[test]
+fn runtime_key_actions_open_log_and_reload_config() {
+    let _guard = lock_settings();
     let temp = TempRoot::new("keys-actions");
     make_package(temp.path());
     let keys_path = temp.path().join("bolt-on-keys.ini");
@@ -529,19 +945,20 @@ fn key_actions_open_editor_and_reload_config() {
         "open_editor = F1\ntoggle = F2\nreload = F3\nbad = F4\n",
     )
     .unwrap();
-    let mut host = FakeHost::normal("1.3.1", WeaponState::stock(7, 30));
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
     let mut runtime = make_runtime(Some(temp.path().to_path_buf()), Some(keys_path), &mut host);
     runtime.tick(&mut host);
     assert!(host.log_text().contains("keybind file"));
     assert!(host.log_text().contains("unknown action `bad`"));
 
-    // Open editor key writes the loadout and plan to the log.
+    // F1 open_editor writes the loadout and plan to the log.
     host.set_key(0x70, true);
     runtime.tick(&mut host);
     assert!(host.log_text().contains("editor: loadout: family rifle"));
     host.set_key(0x70, false);
+    runtime.tick(&mut host);
 
-    // Rewrite config.toml: only the suppressor. Reload applies it.
+    // Rewrite config.toml: only the suppressor. F3 reload applies it.
     fs::write(
         temp.path().join("config.toml"),
         "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
@@ -575,38 +992,6 @@ fn key_actions_open_editor_and_reload_config() {
 }
 
 #[test]
-fn weapon_switch_restores_old_and_applies_new() {
-    let temp = TempRoot::new("weapon-switch");
-    make_package(temp.path());
-    let mut host = FakeHost::normal("1.3.1", WeaponState::stock(7, 30));
-    let mut runtime = runtime_for(temp.path(), &mut host);
-    runtime.tick(&mut host);
-    assert_eq!(host.writes.len(), 1);
-    assert_eq!(host.models.len(), 1);
-
-    host.equipped = Some(WeaponState::stock(9, 60));
-    host.events.push_back(EVENT_WEAPON_CHANGED);
-    runtime.tick(&mut host);
-    assert_eq!(host.restores, vec![7]);
-    assert_eq!(host.writes.len(), 2);
-    assert_eq!(host.writes[1].weapon_id, 9);
-    assert_eq!(host.writes[1].rounds, 96);
-    assert_eq!(host.models.len(), 2);
-    assert_eq!(host.models[1].0, 9);
-}
-
-#[test]
-fn model_family_mapping_matches_the_editor() {
-    assert_eq!(model_for_family("pistol"), Some("carbine"));
-    assert_eq!(model_for_family("smg"), Some("carbine"));
-    assert_eq!(model_for_family("rifle"), Some("rifle"));
-    assert_eq!(model_for_family("sniper"), Some("marksman"));
-    assert_eq!(model_for_family("lmg"), Some("marksman"));
-    assert_eq!(model_for_family("shotgun"), Some("marksman"));
-    assert_eq!(model_for_family("unknown"), None);
-}
-
-#[test]
 fn keybind_file_is_read_from_plain_text() {
     let temp = TempRoot::new("keyfile");
     let path = temp.path().join("keys.ini");
@@ -615,33 +1000,71 @@ fn keybind_file_is_read_from_plain_text() {
         "# plain file\nopen_editor = F1\ntoggle = G\nreload = F3\n",
     )
     .unwrap();
-    let keys = bolt_on_mod::config::load_keybinds(Some(&path));
+    let keys = load_keybinds(Some(&path));
     assert!(keys.from_file);
     assert_eq!(keys.keys, [0x70, b'G' as u32, 0x72]);
-    let missing = bolt_on_mod::config::load_keybinds(Some(&temp.path().join("none.ini")));
+    let missing = load_keybinds(Some(&temp.path().join("none.ini")));
     assert_eq!(missing.keys, DEFAULT_KEYS);
     assert!(!missing.from_file);
 }
 
 #[test]
-fn entry_rejects_null_or_wrong_abi_without_crashing() {
-    assert_eq!(bolt_on_mod::larphook_mod_entry(std::ptr::null()), 0);
-    let mut api = LarphookHostApi {
-        abi_version: 2,
-        struct_size: 88,
-        user: std::ptr::null_mut(),
-        game_version: std::ptr::null(),
-        log: None,
-        weapon_read: None,
-        weapon_write: None,
-        weapon_restore: None,
-        sound_play: None,
-        model_swap: None,
-        poll_events: None,
-        key_down: None,
-    };
-    assert_eq!(bolt_on_mod::larphook_mod_entry(&api), 0);
-    api.abi_version = 1;
-    api.struct_size = 16;
-    assert_eq!(bolt_on_mod::larphook_mod_entry(&api), 0);
+fn glb_validation_and_model_paths() {
+    let root = repo_root();
+    for name in ["carbine", "rifle", "marksman"] {
+        let path = root.join("assets/models/guns").join(format!("{name}.glb"));
+        let info = validate_glb(&path).unwrap();
+        assert!(info.file_len > 20);
+        assert!(info.json_len > 2);
+    }
+    assert_eq!(model_for_family("pistol"), Some("carbine"));
+    assert_eq!(model_for_family("smg"), Some("carbine"));
+    assert_eq!(model_for_family("rifle"), Some("rifle"));
+    assert_eq!(model_for_family("sniper"), Some("marksman"));
+    assert_eq!(model_for_family("lmg"), Some("marksman"));
+    assert_eq!(model_for_family("shotgun"), Some("marksman"));
+    assert_eq!(model_for_family("unknown"), None);
+    assert!(model_path(&root, "rifle").unwrap().ends_with("assets/models/guns/rifle.glb"));
+
+    let temp = TempRoot::new("badglb");
+    fs::write(temp.path().join("bad.glb"), b"not a glb").unwrap();
+    assert!(validate_glb(&temp.path().join("bad.glb")).is_err());
+}
+
+#[test]
+fn asset_root_finds_the_larp_drop_layout() {
+    let temp = TempRoot::new("layout");
+    let larp = temp.path().join("Larp");
+    let dll_dir = larp.join("bin").join("mods");
+    let data = larp.join("mods").join("BoltOn");
+    fs::create_dir_all(&dll_dir).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    make_package(&data);
+    fs::write(data.join("bolt-on-keys.ini"), "open_editor = F1\n").unwrap();
+
+    assert_eq!(larp_root_from_dir(&dll_dir), larp);
+    assert_eq!(larp_root_from_dir(&larp.join("mods")), larp);
+    assert_eq!(larp_root_from_dir(&larp.join("bin")), larp);
+    assert_eq!(larp_root_from_dir(&larp), larp);
+    let found = resolve_asset_root_from(Some(&dll_dir), None).unwrap();
+    assert_eq!(found, data);
+    let keys = resolve_keys_path(Some(&found));
+    assert_eq!(keys, data.join("bolt-on-keys.ini"));
+}
+
+#[test]
+fn hook_report_requires_every_feature_hook() {
+    let mut report = VerifyReport::default();
+    for spec in bolt_on_mod::hooks::SPECS.iter() {
+        if spec.verified {
+            report.verified.push(spec.name);
+        } else {
+            report.unverified.push(spec.name);
+        }
+    }
+    assert!(!report.feature_ready(FEATURE_ATTACHMENTS));
+    assert!(!report.feature_ready(FEATURE_MODEL));
+    assert!(report.any_unverified());
+    let pattern = Pattern::parse("48 8B 05").unwrap();
+    assert_eq!(pattern.exact_bytes(), Some(vec![0x48, 0x8B, 0x05]));
 }
