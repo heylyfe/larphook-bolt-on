@@ -1,39 +1,27 @@
-//! The mod runtime: applies the loadout through the launcher weapon hooks,
-//! plays shot and reload sounds, swaps the model and handles keybind actions.
-//! Every missing hook or failed call is logged and skipped; the game keeps
-//! running.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The mod runtime: applies the loadout through the game hooks, plays shot
+//! and reload sounds, swaps the model and handles keybind actions. Every
+//! missing hook or failed call is logged and skipped; the game keeps running.
+//! The Mod Settings switches and choice control this runtime live.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::abi::{
-    EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED, NO_WEAPON, STAT_NAMES, UNSUPPORTED,
-    WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
-};
 use crate::config::{
-    build_write_state, load_keybinds, parse_and_plan, KeyBinds, LoadedLoadout, ACTION_OPEN_EDITOR,
-    ACTION_RELOAD, ACTION_TOGGLE,
+    build_write_state, filter_for_family, items_text, load_keybinds, plan_for_items, KeyBinds,
+    LoadedLoadout, ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_TOGGLE,
 };
-use crate::host::{Host, LogLevel, SoundChannel};
+use crate::glb;
+use crate::host::{
+    Host, LogLevel, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED, NO_WEAPON,
+    UNSUPPORTED,
+};
+use crate::settings;
+use crate::sets;
 use crate::sound::{shot_case, SoundBank};
-
-pub const SUPPORTED_GAME_VERSION: &str = "1.3.1";
-
-pub fn game_version_supported(version: &str) -> bool {
-    let v = version.trim();
-    v == SUPPORTED_GAME_VERSION
-        || v.starts_with("1.3.1-")
-        || v.starts_with("1.3.1.")
-}
-
-pub fn model_for_family(family: &str) -> Option<&'static str> {
-    match family {
-        "pistol" | "smg" => Some("carbine"),
-        "rifle" => Some("rifle"),
-        "sniper" | "lmg" | "shotgun" => Some("marksman"),
-        _ => None,
-    }
-}
+use crate::weapon::{
+    WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
+};
 
 pub struct Runtime {
     pub root: Option<PathBuf>,
@@ -41,14 +29,15 @@ pub struct Runtime {
     pub keys: KeyBinds,
     pub loadout: Option<LoadedLoadout>,
     pub sounds: Option<SoundBank>,
-    pub hooks_enabled: bool,
     pub active: bool,
     pub needs_apply: bool,
-    pub baselines: BTreeMap<u32, crate::abi::WeaponState>,
+    pub baselines: BTreeMap<u32, WeaponState>,
     pub applied: BTreeSet<u32>,
     pub swapped: Option<(u32, PathBuf)>,
     pub shot_variant: usize,
     pub reload_variant: usize,
+    pub set_index: usize,
+    family_warned: BTreeSet<String>,
     model_unsupported: bool,
     model_warned: bool,
     sound_unsupported: bool,
@@ -64,36 +53,10 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "Bolt-On native {} registered (ABI {})",
-                env!("CARGO_PKG_VERSION"),
-                crate::abi::ABI_VERSION
+                "Bolt-On plugin {} (BBC-mods tab Bolt-On, GPL-3.0-or-later; credit BBC-mods)",
+                env!("CARGO_PKG_VERSION")
             ),
         );
-
-        let version = host.game_version();
-        let supported = version
-            .as_deref()
-            .map(game_version_supported)
-            .unwrap_or(false);
-        let hooks_enabled = supported;
-        if supported {
-            host.log(
-                LogLevel::Info,
-                &format!(
-                    "game version {} supported; hooks on",
-                    version.as_deref().unwrap_or_default()
-                ),
-            );
-        } else {
-            let detail = match version.as_deref() {
-                Some(v) => format!("game version {v} does not match {SUPPORTED_GAME_VERSION}"),
-                None => "game version not provided".to_string(),
-            };
-            host.log(
-                LogLevel::Warn,
-                &format!("{detail}; hooks off, game keeps running"),
-            );
-        }
 
         let keys = load_keybinds(keys_path.as_deref());
         for warning in &keys.warnings {
@@ -114,90 +77,85 @@ impl Runtime {
             ),
         );
 
-        let mut loadout = None;
-        let mut sounds = None;
-        if let Some(root_path) = root.as_deref() {
-            let config_path = root_path.join("config.toml");
-            match std::fs::read_to_string(&config_path) {
-                Ok(text) => match parse_and_plan(&text) {
-                    Ok(loaded) => {
-                        host.log(LogLevel::Info, &loadout_line(&loaded));
-                        loadout = Some(loaded);
-                    }
-                    Err(why) => host.log(
-                        LogLevel::Error,
-                        &format!("config.toml: {why}; no loadout applied"),
+        let set_index = settings::set_index();
+        let loadout = match sets::load_set(set_index, root.as_deref()) {
+            Ok(loaded) => {
+                host.log(LogLevel::Info, &loadout_line(&loaded));
+                Some(loaded)
+            }
+            Err(why) => {
+                host.log(
+                    LogLevel::Error,
+                    &format!("loadout set `{}`: {why}; no loadout applied", sets::SET_NAMES[set_index]),
+                );
+                None
+            }
+        };
+
+        let sounds = match root.as_deref() {
+            Some(root_path) => {
+                let bank = SoundBank::load(root_path, None);
+                for warning in &bank.warnings {
+                    host.log(LogLevel::Warn, &format!("sound: {warning}"));
+                }
+                host.log(
+                    LogLevel::Info,
+                    &format!(
+                        "sounds: {} layered shot files, {} SideArmSounds files, {} reload files",
+                        bank.shot_file_count(),
+                        bank.sidearm.len(),
+                        bank.reloads.len()
                     ),
-                },
-                Err(error) => host.log(
+                );
+                Some(bank)
+            }
+            None => {
+                host.log(
                     LogLevel::Warn,
-                    &format!("config.toml not read ({}): {error}", config_path.display()),
-                ),
+                    "asset root not found; loadout, sounds and models are off",
+                );
+                None
             }
-            let bank = SoundBank::load(root_path, None);
-            for warning in &bank.warnings {
-                host.log(LogLevel::Warn, &format!("sound: {warning}"));
-            }
-            host.log(
-                LogLevel::Info,
-                &format!(
-                    "sounds: {} layered shot files, {} SideArmSounds files, {} reload files",
-                    bank.shot_file_count(),
-                    bank.sidearm.len(),
-                    bank.reloads.len()
-                ),
-            );
-            sounds = Some(bank);
-        } else {
+        };
+
+        if !host.has_weapon_hook() {
             host.log(
                 LogLevel::Warn,
-                "asset root not found; loadout, sounds and models are off",
+                "weapon slot/stat hook not verified; attachments stay planned only, game keeps running",
+            );
+        }
+        if !host.has_sound_hook() {
+            host.log(LogLevel::Warn, "sound playback not available; shot and reload sounds off");
+        }
+        if !host.has_model_hook() {
+            host.log(
+                LogLevel::Warn,
+                "gun model swap hook not verified; model swap off, game keeps running",
+            );
+        }
+        if !host.has_event_hook() {
+            host.log(
+                LogLevel::Warn,
+                "event hook not available; shot and reload sounds will not trigger",
             );
         }
 
-        if hooks_enabled {
-            if !host.has_weapon_hook() {
-                host.log(
-                    LogLevel::Warn,
-                    "weapon hook not provided; weapon changes off",
-                );
-            }
-            if !host.has_sound_hook() {
-                host.log(LogLevel::Warn, "sound hook not provided; sounds off");
-            }
-            if !host.has_model_hook() {
-                host.log(LogLevel::Warn, "model hook not provided; model swap off");
-            }
-            if !host.has_event_hook() {
-                host.log(
-                    LogLevel::Warn,
-                    "event hook not provided; shot and reload sounds off",
-                );
-            }
-            if let Some(loaded) = loadout.as_ref() {
-                if loaded.config.gun.is_some() {
-                    host.log(
-                        LogLevel::Info,
-                        "config gun id is not checked by the native mod; slot and family rules apply",
-                    );
-                }
-            }
-        }
-
+        let active = settings::attachments();
         Runtime {
             root,
             keys_path,
             keys,
             loadout,
             sounds,
-            hooks_enabled,
-            active: true,
-            needs_apply: true,
+            active,
+            needs_apply: active,
             baselines: BTreeMap::new(),
             applied: BTreeSet::new(),
             swapped: None,
             shot_variant: 0,
             reload_variant: 0,
+            set_index,
+            family_warned: BTreeSet::new(),
             model_unsupported: false,
             model_warned: false,
             sound_unsupported: false,
@@ -211,21 +169,53 @@ impl Runtime {
 
     /// One runtime step. Call repeatedly from the worker thread.
     pub fn tick(&mut self, host: &mut dyn Host) {
-        if self.hooks_enabled && host.has_event_hook() {
-            let events = host.poll_events();
-            if events & EVENT_SHOT != 0 {
-                self.play_shot(host);
+        let attachments_on = settings::attachments();
+        if attachments_on != self.active {
+            self.active = attachments_on;
+            if !self.active {
+                let ids: Vec<u32> = self.applied.iter().copied().collect();
+                for weapon_id in &ids {
+                    self.restore_weapon(host, *weapon_id);
+                }
+                host.log(
+                    LogLevel::Info,
+                    &format!("attachments: off; restored {} weapon(s)", ids.len()),
+                );
+            } else {
+                self.needs_apply = true;
+                host.log(LogLevel::Info, "attachments: on");
             }
-            if events & EVENT_RELOAD != 0 {
-                self.play_reload(host);
+        }
+
+        let set_index = settings::set_index();
+        if set_index != self.set_index {
+            self.set_index = set_index;
+            self.reload_loadout(host, true);
+        }
+
+        if settings::keybinds() {
+            self.handle_keys(host);
+        } else {
+            self.key_prev = [false; 3];
+        }
+
+        if host.has_event_hook() {
+            let events = host.poll_events();
+            if settings::sounds() {
+                if events & EVENT_SHOT != 0 {
+                    self.play_shot(host);
+                }
+                if events & EVENT_RELOAD != 0 {
+                    self.play_reload(host);
+                }
             }
             if events & EVENT_WEAPON_CHANGED != 0 {
                 self.needs_apply = true;
                 self.swapped = None;
             }
         }
-        self.handle_keys(host);
-        if self.hooks_enabled && self.active && self.needs_apply {
+
+        if self.active && self.needs_apply {
             self.apply_weapon(host);
         }
     }
@@ -274,9 +264,10 @@ impl Runtime {
     fn toggle(&mut self, host: &mut dyn Host) {
         if self.active {
             self.active = false;
+            settings::set_attachments(false);
             let ids: Vec<u32> = self.applied.iter().copied().collect();
-            for wid in &ids {
-                self.restore_weapon(host, *wid);
+            for weapon_id in &ids {
+                self.restore_weapon(host, *weapon_id);
             }
             host.log(
                 LogLevel::Info,
@@ -284,9 +275,10 @@ impl Runtime {
             );
         } else {
             self.active = true;
+            settings::set_attachments(true);
             self.needs_apply = true;
             host.log(LogLevel::Info, "toggle: on");
-            if self.hooks_enabled {
+            if host.has_weapon_hook() {
                 self.apply_weapon(host);
             }
         }
@@ -305,33 +297,6 @@ impl Runtime {
             ),
         );
         if let Some(root) = self.root.clone() {
-            let config_path = root.join("config.toml");
-            match std::fs::read_to_string(&config_path) {
-                Ok(text) => match parse_and_plan(&text) {
-                    Ok(loaded) => {
-                        host.log(LogLevel::Info, &reload_line(&loaded));
-                        host.log(LogLevel::Info, &loadout_line(&loaded));
-                        self.loadout = Some(loaded);
-                        if self.active {
-                            self.needs_apply = true;
-                            if self.hooks_enabled {
-                                self.apply_weapon(host);
-                            }
-                        }
-                    }
-                    Err(why) => host.log(
-                        LogLevel::Error,
-                        &format!("reload: {why}; keeping previous loadout"),
-                    ),
-                },
-                Err(error) => host.log(
-                    LogLevel::Error,
-                    &format!(
-                        "reload: cannot read {}: {error}; keeping previous loadout",
-                        config_path.display()
-                    ),
-                ),
-            }
             let bank = SoundBank::load(&root, None);
             for warning in &bank.warnings {
                 host.log(LogLevel::Warn, &format!("sound: {warning}"));
@@ -346,6 +311,42 @@ impl Runtime {
                 ),
             );
             self.sounds = Some(bank);
+        }
+        self.reload_loadout(host, false);
+    }
+
+    fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
+        match sets::load_set(self.set_index, self.root.as_deref()) {
+            Ok(loaded) => {
+                if from_set {
+                    host.log(
+                        LogLevel::Info,
+                        &format!(
+                            "attachment set: {} ({})",
+                            sets::SET_NAMES[self.set_index],
+                            loaded.config.items_text()
+                        ),
+                    );
+                } else {
+                    host.log(LogLevel::Info, &reload_line(&loaded));
+                }
+                host.log(LogLevel::Info, &loadout_line(&loaded));
+                self.loadout = Some(loaded);
+                self.swapped = None;
+                if self.active {
+                    self.needs_apply = true;
+                    if host.has_weapon_hook() {
+                        self.apply_weapon(host);
+                    }
+                }
+            }
+            Err(why) => host.log(
+                LogLevel::Error,
+                &format!(
+                    "loadout set `{}`: {why}; keeping previous loadout",
+                    sets::SET_NAMES[self.set_index]
+                ),
+            ),
         }
     }
 
@@ -364,7 +365,7 @@ impl Runtime {
             Err(UNSUPPORTED) => {
                 host.log(
                     LogLevel::Warn,
-                    "weapon hook unsupported; weapon changes off, game keeps running",
+                    "weapon slot/stat hook not verified; attachments stay planned only, game keeps running",
                 );
                 self.needs_apply = false;
                 return;
@@ -408,12 +409,33 @@ impl Runtime {
         for old in other_ids {
             self.restore_weapon(host, old);
         }
+        let family = host
+            .weapon_family()
+            .unwrap_or_else(|| loaded.config.family.clone());
+        let (items, skipped) = filter_for_family(&loaded.config.items, &family);
+        if !skipped.is_empty() && self.family_warned.insert(family.clone()) {
+            host.log(
+                LogLevel::Info,
+                &format!("fit: {family} skips {}", skipped.join(", ")),
+            );
+        }
+        let plan = match plan_for_items(&items, loaded.config.rounds) {
+            Ok(plan) => plan,
+            Err(why) => {
+                host.log(
+                    LogLevel::Error,
+                    &format!("loadout plan failed: {why}; weapon write skipped"),
+                );
+                self.needs_apply = false;
+                return;
+            }
+        };
         let base = self
             .baselines
             .entry(weapon_id)
             .or_insert_with(|| state)
             .clone();
-        let write = build_write_state(&base, &loaded.plan, &loaded.config.items);
+        let write = build_write_state(&base, &plan, &items);
         match host.weapon_write(&write) {
             Ok(()) => {
                 self.applied.insert(weapon_id);
@@ -423,11 +445,11 @@ impl Runtime {
                     LogLevel::Info,
                     &format!(
                         "applied to weapon {weapon_id}: {} (rounds {})",
-                        loaded.config.items_text(),
+                        items_text(&items),
                         write.rounds
                     ),
                 );
-                self.swap_model(host, weapon_id, &loaded.config.family);
+                self.swap_model(host, weapon_id, &family);
             }
             Err(code) => {
                 if !self.write_warned {
@@ -474,23 +496,28 @@ impl Runtime {
         if !host.has_model_hook() || self.model_unsupported {
             return;
         }
-        let Some(glb_name) = model_for_family(family) else {
-            return;
-        };
         let Some(root) = self.root.as_ref() else {
             return;
         };
-        let path = root
-            .join("assets")
-            .join("models")
-            .join("guns")
-            .join(format!("{glb_name}.glb"));
+        let Some(path) = glb::model_path(root, family) else {
+            return;
+        };
         if !path.is_file() {
             if !self.model_warned {
                 self.model_warned = true;
                 host.log(
                     LogLevel::Warn,
                     &format!("model file not found: {}; model swap skipped", path.display()),
+                );
+            }
+            return;
+        }
+        if let Err(why) = glb::validate_glb(&path) {
+            if !self.model_warned {
+                self.model_warned = true;
+                host.log(
+                    LogLevel::Warn,
+                    &format!("{}: {why}; model swap skipped", path.display()),
                 );
             }
             return;
@@ -508,7 +535,7 @@ impl Runtime {
             Ok(()) => {
                 host.log(
                     LogLevel::Info,
-                    &format!("model swapped to {} for weapon {weapon_id}", absolute.display()),
+                    &format!("model swap: weapon {weapon_id} -> {}", absolute.display()),
                 );
                 self.swapped = Some((weapon_id, absolute));
             }
@@ -516,7 +543,7 @@ impl Runtime {
                 self.model_unsupported = true;
                 host.log(
                     LogLevel::Warn,
-                    "model hook unsupported; model swap off, game keeps running",
+                    "gun model swap hook not verified; model swap off, game keeps running",
                 );
             }
             Err(code) => {
@@ -532,34 +559,35 @@ impl Runtime {
     }
 
     fn play_shot(&mut self, host: &mut dyn Host) {
-        if !host.has_sound_hook() || self.sound_unsupported {
+        if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
+        let Some(loaded) = self.loadout.as_ref() else {
+            return;
+        };
+        let case_id = shot_case(&loaded.config.items);
+        let variant = self.shot_variant + 1;
         let Some(sounds) = self.sounds.as_ref() else {
             return;
         };
-        let empty = BTreeMap::new();
-        let items = self
-            .loadout
-            .as_ref()
-            .map(|loaded| &loaded.config.items)
-            .unwrap_or(&empty);
-        let case_id = shot_case(items);
-        self.shot_variant += 1;
-        let Some(path) = sounds.shot_path(case_id, self.shot_variant) else {
+        let Some(path) = sounds.shot_path(case_id, variant) else {
             return;
         };
+        self.shot_variant = variant;
         let absolute = std::path::absolute(&path).unwrap_or(path);
         match host.sound_play(&absolute, SoundChannel::Shot, 1.0) {
             Ok(()) => host.log(
                 LogLevel::Debug,
-                &format!("shot sound {case_id}: {}", absolute.display()),
+                &format!(
+                    "shot sound {case_id}: {}",
+                    absolute.display()
+                ),
             ),
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;
                 host.log(
                     LogLevel::Warn,
-                    "sound hook unsupported; sounds off, game keeps running",
+                    "sound playback unsupported; sounds off, game keeps running",
                 );
             }
             Err(code) => {
@@ -575,16 +603,17 @@ impl Runtime {
     }
 
     fn play_reload(&mut self, host: &mut dyn Host) {
-        if !host.has_sound_hook() || self.sound_unsupported {
+        if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
         let Some(sounds) = self.sounds.as_ref() else {
             return;
         };
-        self.reload_variant += 1;
-        let Some(path) = sounds.reload_path(self.reload_variant) else {
+        let variant = self.reload_variant + 1;
+        let Some(path) = sounds.reload_path(variant) else {
             return;
         };
+        self.reload_variant = variant;
         let absolute = std::path::absolute(&path).unwrap_or(path);
         match host.sound_play(&absolute, SoundChannel::Reload, 1.0) {
             Ok(()) => host.log(
@@ -595,7 +624,7 @@ impl Runtime {
                 self.sound_unsupported = true;
                 host.log(
                     LogLevel::Warn,
-                    "sound hook unsupported; sounds off, game keeps running",
+                    "sound playback unsupported; sounds off, game keeps running",
                 );
             }
             Err(code) => {
