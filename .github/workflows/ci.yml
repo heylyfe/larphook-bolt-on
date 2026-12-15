@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   checks:
@@ -87,23 +87,7 @@ jobs:
       - name: Mod tests
         run: cargo test
       - name: Build Bolt-On BBC-mods plugin DLL with PowerShell
-        shell: powershell
-        run: |
-          $log = & powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod 2>&1 | Out-String
-          Write-Output $log
-          if ($LASTEXITCODE -ne 0) {
-            $flat = ($log -replace "\r?\n", " | ")
-            if ($flat.Length -gt 3000) { $flat = $flat.Substring(0, 3000) }
-            Write-Output ("::error::" + $flat)
-            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($log))
-            Set-Content -LiteralPath "ci-build-log.txt" -Value $b64 -Encoding Ascii
-            git config user.name "ci"
-            git config user.email "ci@example.invalid"
-            git add ci-build-log.txt
-            git commit -m "Record Windows build log [skip ci]"
-            git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:main
-            exit $LASTEXITCODE
-          }
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod
       - name: BBC-mods plugin tests with PowerShell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-mod.ps1
       - name: Balance check

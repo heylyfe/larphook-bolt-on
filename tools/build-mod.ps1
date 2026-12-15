@@ -12,7 +12,7 @@
 param(
     [Parameter(Position = 0)]
     [string]$OutDir,
-    [switch]$Debug
+    [switch]$DebugBuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,7 +37,7 @@ try {
 
     $profile = "release"
     $cargoArgs = @("build", "--manifest-path", $manifest, "--release")
-    if ($Debug) {
+    if ($DebugBuild) {
         $profile = "debug"
         $cargoArgs = @("build", "--manifest-path", $manifest)
     }
