@@ -7,14 +7,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::attach;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, plan_for_items, KeyBinds,
     LoadedLoadout, ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_TOGGLE,
 };
 use crate::glb::{self, GunModel};
 use crate::host::{
-    Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED,
-    NO_WEAPON, UNSUPPORTED,
+    AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
+    EVENT_WEAPON_CHANGED, NO_WEAPON, UNSUPPORTED,
 };
 use crate::sets;
 use crate::settings;
@@ -23,6 +24,12 @@ use crate::sound::{shot_case, SoundBank};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
 };
+
+#[derive(Clone, Debug)]
+struct SpawnedPart {
+    item: String,
+    object: usize,
+}
 
 pub struct Runtime {
     pub root: Option<PathBuf>,
@@ -47,6 +54,13 @@ pub struct Runtime {
     write_warned: bool,
     read_warned: bool,
     stats_warned: bool,
+    parts: BTreeMap<String, SpawnedPart>,
+    attach_logged: BTreeSet<String>,
+    attach_missing: BTreeSet<&'static str>,
+    attach_warned: BTreeSet<String>,
+    matrix_logged: bool,
+    spawn_parts_on: bool,
+    attach_disabled: bool,
     key_prev: [bool; 3],
 }
 
@@ -67,7 +81,7 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X})",
+                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, stand_in_model {})",
                 if keys.from_file {
                     "keybind file"
                 } else {
@@ -75,7 +89,10 @@ impl Runtime {
                 },
                 keys.keys[ACTION_OPEN_EDITOR],
                 keys.keys[ACTION_TOGGLE],
-                keys.keys[ACTION_RELOAD]
+                keys.keys[ACTION_RELOAD],
+                keys.stand_in_model
+                    .map(|key| format!("0x{key:016X}"))
+                    .unwrap_or_else(|| "gun".to_string())
             ),
         );
 
@@ -150,6 +167,13 @@ impl Runtime {
 
         let active = settings::attachments();
         Runtime {
+            parts: BTreeMap::new(),
+            attach_logged: BTreeSet::new(),
+            attach_missing: BTreeSet::new(),
+            attach_warned: BTreeSet::new(),
+            matrix_logged: false,
+            spawn_parts_on: settings::spawn_parts(),
+            attach_disabled: false,
             root,
             keys_path,
             keys,
@@ -186,6 +210,7 @@ impl Runtime {
                 for weapon_id in &ids {
                     self.restore_weapon(host, *weapon_id);
                 }
+                self.free_all_parts(host);
                 host.log(
                     LogLevel::Info,
                     &format!("attachments: off; restored {} weapon(s)", ids.len()),
@@ -193,6 +218,19 @@ impl Runtime {
             } else {
                 self.needs_apply = true;
                 host.log(LogLevel::Info, "attachments: on");
+            }
+        }
+
+        let spawn_parts_on = settings::spawn_parts();
+        if spawn_parts_on != self.spawn_parts_on {
+            self.spawn_parts_on = spawn_parts_on;
+            if spawn_parts_on {
+                self.attach_disabled = false;
+                self.needs_apply = true;
+                host.log(LogLevel::Info, "attach: on");
+            } else {
+                self.free_all_parts(host);
+                host.log(LogLevel::Info, "attach: off");
             }
         }
 
@@ -221,11 +259,18 @@ impl Runtime {
             if events & EVENT_WEAPON_CHANGED != 0 {
                 self.needs_apply = true;
                 self.swapped = None;
+                self.free_all_parts(host);
             }
         }
 
         if self.active && self.needs_apply {
             self.apply_weapon(host);
+        }
+        if settings::spawn_parts() {
+            if let Some((weapon_id, plan)) = self.swapped.clone() {
+                self.sync_parts(host, weapon_id, &plan.placements);
+            }
+            self.follow_parts(host);
         }
     }
 
@@ -274,6 +319,7 @@ impl Runtime {
         if self.active {
             self.active = false;
             settings::set_attachments(false);
+            self.free_all_parts(host);
             let ids: Vec<u32> = self.applied.iter().copied().collect();
             for weapon_id in &ids {
                 self.restore_weapon(host, *weapon_id);
@@ -370,7 +416,10 @@ impl Runtime {
         };
         let state = match host.weapon_read() {
             Ok(Some(state)) => state,
-            Ok(None) => return,
+            Ok(None) => {
+                self.free_all_parts(host);
+                return;
+            }
             Err(UNSUPPORTED) => {
                 host.log(
                     LogLevel::Warn,
@@ -393,6 +442,7 @@ impl Runtime {
             }
         };
         if state.flags & WEAPON_EQUIPPED == 0 || state.weapon_id == 0 {
+            self.free_all_parts(host);
             return;
         }
         let stats_ready = state.flags & (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID)
@@ -405,6 +455,14 @@ impl Runtime {
             self.stats_warned = true;
         }
         let weapon_id = state.weapon_id;
+        if self
+            .swapped
+            .as_ref()
+            .map(|(id, _)| *id != weapon_id)
+            .unwrap_or(false)
+        {
+            self.free_all_parts(host);
+        }
         let other_ids: Vec<u32> = self
             .applied
             .iter()
@@ -589,6 +647,7 @@ impl Runtime {
                             .unwrap_or_default()
                     ),
                 );
+                self.sync_parts(host, weapon_id, &plan.placements);
                 self.swapped = Some((weapon_id, plan));
             }
             Err(UNSUPPORTED) => {
@@ -607,6 +666,166 @@ impl Runtime {
                     );
                 }
             }
+        }
+    }
+
+    fn note_attach_missing(&mut self, host: &mut dyn Host, call: &'static str) {
+        if self.attach_missing.insert(call) {
+            host.log(LogLevel::Warn, &format!("attach: missing {call}"));
+        }
+    }
+
+    fn note_attach_error(&mut self, host: &mut dyn Host, slot: &str, error: AttachError) {
+        match error {
+            AttachError::Missing(call) => {
+                self.note_attach_missing(host, call);
+                self.attach_disabled = true;
+            }
+            AttachError::Code(code) => {
+                let key = format!("{slot}:{code}");
+                if self.attach_warned.insert(key) {
+                    host.log(
+                        LogLevel::Warn,
+                        &format!("attach: {slot} failed (code {code}); game keeps running"),
+                    );
+                }
+            }
+        }
+    }
+
+    fn note_matrix(&mut self, host: &mut dyn Host, pose: &GunPose) -> bool {
+        let ok = attach::pose_is_sane(pose);
+        if !self.matrix_logged {
+            self.matrix_logged = true;
+            host.log(
+                if ok {
+                    LogLevel::Info
+                } else {
+                    LogLevel::Warn
+                },
+                &format!("attach: matrix {}", if ok { "ok" } else { "odd" }),
+            );
+        }
+        ok
+    }
+
+    fn sync_parts(&mut self, host: &mut dyn Host, weapon_id: u32, placements: &[shape::PartPlacement]) {
+        if !settings::spawn_parts() || self.attach_disabled {
+            return;
+        }
+        let desired: BTreeMap<String, String> = placements
+            .iter()
+            .map(|part| (part.slot.clone(), part.item.clone()))
+            .collect();
+        let unwanted: Vec<String> = self
+            .parts
+            .iter()
+            .filter(|(slot, part)| {
+                desired
+                    .get(*slot)
+                    .map(|item| *item != part.item)
+                    .unwrap_or(true)
+            })
+            .map(|(slot, _)| slot.clone())
+            .collect();
+        for slot in unwanted {
+            self.free_part(host, &slot);
+        }
+        let Some(model_key) = self
+            .keys
+            .stand_in_model
+            .or_else(|| host.gun_model_key(weapon_id))
+        else {
+            if self.attach_warned.insert("model-key".to_string()) {
+                host.log(
+                    LogLevel::Warn,
+                    "attach: no stand-in model key available; part objects skipped",
+                );
+            }
+            return;
+        };
+        for placement in placements {
+            if self.attach_disabled {
+                break;
+            }
+            if self.parts.contains_key(&placement.slot) {
+                continue;
+            }
+            let pose = match host.gun_pose(&placement.slot) {
+                Ok(pose) => pose,
+                Err(error) => {
+                    self.note_attach_error(host, &placement.slot, error);
+                    continue;
+                }
+            };
+            if !self.note_matrix(host, &pose) {
+                continue;
+            }
+            match host.attach_spawn(&placement.slot, model_key, &pose) {
+                Ok(object) => {
+                    self.parts.insert(
+                        placement.slot.clone(),
+                        SpawnedPart {
+                            item: placement.item.clone(),
+                            object,
+                        },
+                    );
+                    let log_key = format!("{}:{model_key}", placement.slot);
+                    if self.attach_logged.insert(log_key) {
+                        host.log(
+                            LogLevel::Info,
+                            &format!(
+                                "attach: spawned {} model 0x{model_key:016X}",
+                                placement.slot
+                            ),
+                        );
+                    }
+                }
+                Err(error) => self.note_attach_error(host, &placement.slot, error),
+            }
+        }
+    }
+
+    fn follow_parts(&mut self, host: &mut dyn Host) {
+        if self.attach_disabled || self.parts.is_empty() {
+            return;
+        }
+        let slots: Vec<String> = self.parts.keys().cloned().collect();
+        for slot in slots {
+            if self.attach_disabled {
+                break;
+            }
+            let Some(part) = self.parts.get(&slot).cloned() else {
+                continue;
+            };
+            match host.gun_pose(&slot) {
+                Ok(pose) => {
+                    if !self.note_matrix(host, &pose) {
+                        continue;
+                    }
+                    if let Err(error) = host.attach_update(part.object, &pose) {
+                        self.note_attach_error(host, &slot, error);
+                    }
+                }
+                Err(error) => self.note_attach_error(host, &slot, error),
+            }
+        }
+    }
+
+    fn free_part(&mut self, host: &mut dyn Host, slot: &str) {
+        let Some(part) = self.parts.remove(slot) else {
+            return;
+        };
+        match host.attach_free(part.object) {
+            Ok(()) => host.log(LogLevel::Debug, &format!("attach: freed {slot}")),
+            Err(error) => self.note_attach_error(host, slot, error),
+        }
+    }
+
+    fn free_all_parts(&mut self, host: &mut dyn Host) {
+        let slots: Vec<String> = self.parts.keys().cloned().collect();
+        for slot in slots {
+            self.free_part(host, &slot);
         }
     }
 

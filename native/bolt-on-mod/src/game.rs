@@ -10,31 +10,65 @@
 //! The host reads the equipped weapon hash through the verified
 //! `CPedWeaponManager` chain (`base+0x0AB56E38`, `ped + 0x10B8`, `+0x368`). Shot
 //! events and model lookups come from the hooks. The real gun box comes from
-//! the last `LookupModelByKey` result (`CBaseModelInfo +0x30` / `+0x40`). The
-//! CWeaponInfo slot/stat layout and a native shape renderer still have no
-//! verified offsets, so stat writes and drawing stay skipped with one plain
-//! log line and the game keeps running.
+//! the last `LookupModelByKey` result (`CBaseModelInfo +0x30` / `+0x40`).
+//! Attachment parts are spawned as `CObject`s with BBC-mods' checked calls and
+//! moved with `SetEntityMatrixFast` every frame. The one missing BBC-mods call
+//! is the 16-byte `EntityRef16` to `CEntity*` resolver; when it is missing the
+//! host logs `attach: missing EntityRef16ToEntity` once and keeps running.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::attach;
 use crate::audio;
 use crate::glb::GunModel;
 use crate::hooks::{self, FEATURE_ATTACHMENTS, FEATURE_MODEL, FEATURE_SOUND_EVENTS, VerifyReport};
 use crate::host::{
-    platform_key_down, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
-    UNSUPPORTED,
+    platform_key_down, AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel,
+    EVENT_RELOAD, EVENT_SHOT, UNSUPPORTED,
 };
 use crate::shape::GunBounds;
 use crate::sdk;
 use crate::weapon::{WeaponState, WEAPON_EQUIPPED};
 
-#[cfg(windows)]
 const RVA_PLAYER_PED: usize = 0x0AB5_6E38;
 #[cfg(windows)]
 const PED_WEAPON_MGR_OFF: usize = 0x10B8;
 #[cfg(windows)]
 const WEAPON_MGR_SELECTED_HASH_OFF: usize = 0x368;
+
+const NO_MODEL: u32 = 0x003F_FFFF;
+const DEFAULT_INTERIOR: u32 = 0xFFFC_FFFF;
+const RVA_STR_REQ_TAG: usize = 0x0AAE_B6EC;
+
+const RVA_GET_CUR_WPN_ENT: usize = 0x0213_CE40;
+const ENTRY_GET_CUR_WPN_ENT: &[u8] = &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xD2, 0x48];
+const RVA_GET_ENTITY_SKELETON: usize = 0x04E2_58A0;
+const ENTRY_GET_ENTITY_SKELETON: &[u8] = &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8, 0x43, 0x00, 0x00];
+const RVA_GET_BONE_IDX_FROM_TAG: usize = 0x0007_46E0;
+const ENTRY_GET_BONE_IDX_FROM_TAG: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53];
+const RVA_GET_ENTITY_BONE_POS: usize = 0x00AA_A700;
+const ENTRY_GET_ENTITY_BONE_POS: &[u8] = &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x58, 0x4C, 0x89, 0xC6];
+const RVA_SET_ENTITY_MATRIX_FAST: usize = 0x0011_D0A0;
+const ENTRY_SET_ENTITY_MATRIX_FAST: &[u8] = &[0xC5, 0xFC, 0x10, 0x02, 0xC5, 0xFC, 0x10, 0x4A, 0x20, 0xC5];
+const RVA_LOOKUP_MODEL_BY_KEY: usize = 0x000B_F810;
+const ENTRY_LOOKUP_MODEL_BY_KEY: &[u8] = &[0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44];
+const RVA_COBJ_DATA_INIT: usize = 0x0068_DE80;
+const ENTRY_COBJ_DATA_INIT: &[u8] = &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xC5, 0xFA, 0x10];
+const RVA_COBJ_CREATE_SYNC: usize = 0x00BE_1DF0;
+const ENTRY_COBJ_CREATE_SYNC: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81];
+const RVA_COBJ_ADD_WORLD_SYNC: usize = 0x00BA_2920;
+const ENTRY_COBJ_ADD_WORLD_SYNC: &[u8] = &[0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x50];
+const RVA_GAMEWORLD_ADD: usize = 0x0509_C0B0;
+const ENTRY_GAMEWORLD_ADD: &[u8] = &[0x48, 0x83, 0xEC, 0x58, 0x31, 0xC0, 0x44, 0x88];
+const RVA_QUEUE_DESTROY_OBJECT: usize = 0x009E_A7E0;
+const ENTRY_QUEUE_DESTROY_OBJECT: &[u8] = &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0x8B, 0x89];
+const RVA_MODEL_REQ_REQUEST: usize = 0x016F_74F0;
+const ENTRY_MODEL_REQ_REQUEST: &[u8] = &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x60, 0x48, 0x89, 0xD3];
+const RVA_MODEL_REQ_HAS_LOADED: usize = 0x0207_8B00;
+const ENTRY_MODEL_REQ_HAS_LOADED: &[u8] = &[0x0F, 0xB6, 0x41, 0x14, 0x83, 0xF8, 0x01, 0x75, 0x09, 0x48];
+const RVA_STR_REQ_MODEL: usize = 0x007A_0F90;
+const ENTRY_STR_REQ_MODEL: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57];
 
 pub struct GameHost {
     pub base: usize,
@@ -45,6 +79,11 @@ pub struct GameHost {
     last_reload_key: bool,
     model_note_logged: bool,
     missing_natives: BTreeSet<&'static str>,
+    model_stream_key: u64,
+    model_stream_stage1: bool,
+    model_stream_ityp: [u8; 0x20],
+    model_stream_drawable: u32,
+    model_stream_drawable_requested: bool,
 }
 
 impl GameHost {
@@ -58,7 +97,153 @@ impl GameHost {
             last_reload_key: false,
             model_note_logged: false,
             missing_natives: BTreeSet::new(),
+            model_stream_key: 0,
+            model_stream_stage1: false,
+            model_stream_ityp: [0u8; 0x20],
+            model_stream_drawable: 0,
+            model_stream_drawable_requested: false,
         }
+    }
+
+    /// Check a BBC-mods call entry before using its RVA. A mismatch is the
+    /// same as a missing call and never reaches an unsafe call.
+    fn verified_call(
+        &self,
+        name: &'static str,
+        rva: usize,
+        entry: &[u8],
+    ) -> Result<usize, AttachError> {
+        if self.base == 0 {
+            return Err(AttachError::Missing(name));
+        }
+        let Some(address) = self.base.checked_add(rva) else {
+            return Err(AttachError::Missing(name));
+        };
+        let mut bytes = vec![0u8; entry.len()];
+        if !read_game_bytes(address, &mut bytes) || bytes != entry {
+            return Err(AttachError::Missing(name));
+        }
+        Ok(address)
+    }
+
+    fn local_player_ped(&self) -> Option<usize> {
+        let (ped, _) = hooks::selected_weapon();
+        if ped >= 0x1_0000 {
+            return Some(ped);
+        }
+        let ped = read_usize(self.base.checked_add(RVA_PLAYER_PED)?)?;
+        (ped >= 0x1_0000).then_some(ped)
+    }
+
+    fn entity_interior(&self, entity: usize) -> u32 {
+        if entity < 0x1_0000 {
+            return DEFAULT_INTERIOR;
+        }
+        match read_u32(entity.wrapping_add(0xA0)) {
+            Some(0) | None => DEFAULT_INTERIOR,
+            Some(location) => location,
+        }
+    }
+
+    /// BBC-mods has no verified `EntityRef16 -> CEntity*` call. Keep this
+    /// function as the single place that returns `None` until one exists.
+    fn resolve_ref16(&self, _ref16: [u64; 2]) -> Option<usize> {
+        None
+    }
+
+    fn lookup_model_key(
+        &self,
+        key: u64,
+        allow_non_resident: bool,
+    ) -> Result<Option<(u32, usize)>, AttachError> {
+        let address = self.verified_call(
+            "LookupModelByKey",
+            RVA_LOOKUP_MODEL_BY_KEY,
+            ENTRY_LOOKUP_MODEL_BY_KEY,
+        )?;
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let f: extern "win64" fn(u64, *mut u32, u8) -> usize =
+            unsafe { std::mem::transmute(address) };
+        let mut idx = NO_MODEL;
+        let info = f(key, &mut idx, u8::from(allow_non_resident));
+        let idx = idx & NO_MODEL;
+        Ok((info >= 0x1_0000 && idx != NO_MODEL).then_some((idx, info)))
+    }
+
+    /// Request the two streaming stages used by BBC-mods' chainsaw object
+    /// spawn. The caller retries creation on the next worker tick.
+    fn request_model_stream(&mut self, key: u64) -> Result<(), AttachError> {
+        if self.model_stream_key != key {
+            self.model_stream_key = key;
+            self.model_stream_stage1 = false;
+            self.model_stream_ityp = [0u8; 0x20];
+            self.model_stream_drawable = 0;
+            self.model_stream_drawable_requested = false;
+        }
+        let req_address = self.verified_call(
+            "ModelReqRequest",
+            RVA_MODEL_REQ_REQUEST,
+            ENTRY_MODEL_REQ_REQUEST,
+        )?;
+        if !self.model_stream_stage1 {
+            // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+            unsafe {
+                std::ptr::write_unaligned(
+                    self.model_stream_ityp.as_mut_ptr().add(0x08) as *mut u16,
+                    1u16,
+                );
+            }
+            let f: extern "win64" fn(*mut u8, u64) -> u8 =
+                unsafe { std::mem::transmute(req_address) };
+            let _ = f(self.model_stream_ityp.as_mut_ptr(), key);
+            self.model_stream_stage1 = true;
+        }
+        let Some((model_idx, _)) = self.lookup_model_key(key, true)? else {
+            return Ok(());
+        };
+        if !self.model_stream_drawable_requested {
+            let str_address = self.verified_call(
+                "StrReqModel",
+                RVA_STR_REQ_MODEL,
+                ENTRY_STR_REQ_MODEL,
+            )?;
+            let zero_u32 = 0u32;
+            let zero_u128 = [0u8; 16];
+            // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+            let f: extern "win64" fn(
+                *mut u32,
+                *const u32,
+                usize,
+                *const u32,
+                u8,
+                u8,
+                u8,
+                *const [u8; 16],
+            ) = unsafe { std::mem::transmute(str_address) };
+            f(
+                &mut self.model_stream_drawable,
+                &model_idx,
+                self.base.wrapping_add(RVA_STR_REQ_TAG),
+                &zero_u32,
+                0x16,
+                1,
+                0,
+                &zero_u128,
+            );
+            self.model_stream_drawable_requested = true;
+        }
+        Ok(())
+    }
+
+    fn model_stream_ready(&self) -> Result<bool, AttachError> {
+        let address = self.verified_call(
+            "ModelReqHasLoaded",
+            RVA_MODEL_REQ_HAS_LOADED,
+            ENTRY_MODEL_REQ_HAS_LOADED,
+        )?;
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let f: extern "win64" fn(*const u8) -> u8 = unsafe { std::mem::transmute(address) };
+        Ok(f(self.model_stream_ityp.as_ptr()) != 0 && (self.model_stream_drawable & 0x8000) != 0)
     }
 
     /// One plain line per native that was looked for and is not in the game.
@@ -104,7 +289,6 @@ pub(crate) fn read_game_bytes(_address: usize, _out: &mut [u8]) -> bool {
     false
 }
 
-#[cfg(windows)]
 fn read_u32(address: usize) -> Option<u32> {
     let mut bytes = [0u8; 4];
     if read_game_bytes(address, &mut bytes) {
@@ -114,7 +298,6 @@ fn read_u32(address: usize) -> Option<u32> {
     }
 }
 
-#[cfg(windows)]
 fn read_usize(address: usize) -> Option<usize> {
     let mut bytes = [0u8; std::mem::size_of::<usize>()];
     if read_game_bytes(address, &mut bytes) {
@@ -237,7 +420,6 @@ impl Host for GameHost {
         if !self.model_functions_verified {
             return Err(UNSUPPORTED);
         }
-        self.note_missing_native("ATTACH_ENTITY_TO_ENTITY");
         if !self.model_note_logged {
             self.model_note_logged = true;
             let source = model
@@ -246,11 +428,11 @@ impl Host for GameHost {
                 .map(|path| path.display().to_string())
                 .unwrap_or_else(|| "game gun box".to_string());
             let line = format!(
-                "model swap hook placed, but no verified native attach/draw call exists; fitted {} code shape(s) for weapon {weapon_id} from {source} (model lookups seen: {})",
+                "fitted {} code shape(s) for weapon {weapon_id} from {source}; spawn path creates one CObject per part (model lookups seen: {})",
                 model.placements.len(),
                 hooks::model_lookup_count()
             );
-            self.log(LogLevel::Warn, &line);
+            self.log(LogLevel::Info, &line);
         }
         Ok(())
     }
@@ -280,5 +462,215 @@ impl Host for GameHost {
 
     fn key_down(&mut self, vk: u32) -> bool {
         platform_key_down(vk)
+    }
+
+    fn gun_pose(&mut self, slot: &str) -> Result<GunPose, AttachError> {
+        let ped = self.local_player_ped().ok_or(AttachError::Code(1))?;
+        let get_wpn = self.verified_call(
+            "GetCurWpnEnt",
+            RVA_GET_CUR_WPN_ENT,
+            ENTRY_GET_CUR_WPN_ENT,
+        )?;
+        let mut ref16 = [0u64; 2];
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let get_wpn_fn: extern "win64" fn(*mut [u64; 2], usize, u32) =
+            unsafe { std::mem::transmute(get_wpn) };
+        get_wpn_fn(&mut ref16, ped, 0);
+        if ref16[0] == 0 && ref16[1] == 0 {
+            return Err(AttachError::Code(1));
+        }
+        let Some(gun) = self.resolve_ref16(ref16) else {
+            return Err(AttachError::Missing("EntityRef16ToEntity"));
+        };
+        let mut raw = [0u8; 64];
+        let matrix_at = gun.checked_add(0x40).ok_or(AttachError::Code(2))?;
+        if !read_game_bytes(matrix_at, &mut raw) {
+            return Err(AttachError::Code(2));
+        }
+        let mut columns = [[0.0f32; 4]; 4];
+        for (column, values) in columns.iter_mut().enumerate() {
+            for (row, value) in values.iter_mut().enumerate() {
+                let at = (column * 4 + row) * 4;
+                *value = f32::from_le_bytes(raw[at..at + 4].try_into().unwrap());
+            }
+        }
+        let mut pose = attach::pose_from_columns(columns).ok_or(AttachError::Code(3))?;
+        let skeleton_call = self.verified_call(
+            "GetEntitySkeleton",
+            RVA_GET_ENTITY_SKELETON,
+            ENTRY_GET_ENTITY_SKELETON,
+        )?;
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let skeleton_fn: extern "win64" fn(usize) -> usize =
+            unsafe { std::mem::transmute(skeleton_call) };
+        let skeleton = skeleton_fn(gun);
+        if skeleton < 0x1_0000 {
+            return Err(AttachError::Code(4));
+        }
+        let tag = attach::joaat32(&format!("attach:{slot}"));
+        let bone_idx_call = self.verified_call(
+            "GetBoneIdxFromTag",
+            RVA_GET_BONE_IDX_FROM_TAG,
+            ENTRY_GET_BONE_IDX_FROM_TAG,
+        )?;
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let bone_idx_fn: extern "win64" fn(usize, u32, *mut i32) -> u8 =
+            unsafe { std::mem::transmute(bone_idx_call) };
+        let mut bone_idx = -1i32;
+        if bone_idx_fn(skeleton, tag, &mut bone_idx) == 0 || bone_idx < 0 {
+            return Err(AttachError::Code(5));
+        }
+        let bone_pos_call = self.verified_call(
+            "GetEntityBonePos",
+            RVA_GET_ENTITY_BONE_POS,
+            ENTRY_GET_ENTITY_BONE_POS,
+        )?;
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let bone_pos_fn: extern "win64" fn(usize, u32, *mut [f32; 4]) -> u8 =
+            unsafe { std::mem::transmute(bone_pos_call) };
+        #[repr(align(16))]
+        struct Aligned4([f32; 4]);
+        let mut bone = Aligned4([0.0; 4]);
+        if bone_pos_fn(gun, tag, &mut bone.0) == 0
+            || !bone.0[..3].iter().all(|value| value.is_finite())
+        {
+            return Err(AttachError::Code(6));
+        }
+        pose.position = [bone.0[0], bone.0[1], bone.0[2]];
+        Ok(pose)
+    }
+
+    fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
+        hooks::last_model_lookup().map(|(key, _)| key)
+    }
+
+    fn attach_spawn(
+        &mut self,
+        _slot: &str,
+        model_key: u64,
+        pose: &GunPose,
+    ) -> Result<usize, AttachError> {
+        if model_key == 0 {
+            return Err(AttachError::Code(3));
+        }
+        if !attach::pose_is_sane(pose) {
+            return Err(AttachError::Code(2));
+        }
+        let model_idx = if let Some((model_idx, _)) = self.lookup_model_key(model_key, false)? {
+            model_idx
+        } else {
+            self.request_model_stream(model_key)?;
+            let Some((model_idx, _)) = self.lookup_model_key(model_key, true)? else {
+                return Err(AttachError::Code(4));
+            };
+            if self.model_stream_key == model_key && !self.model_stream_ready()? {
+                return Err(AttachError::Code(4));
+            }
+            model_idx
+        };
+        let init_call = self.verified_call(
+            "CObjDataInit",
+            RVA_COBJ_DATA_INIT,
+            ENTRY_COBJ_DATA_INIT,
+        )?;
+        let create_call = self.verified_call(
+            "CObjCreateSync",
+            RVA_COBJ_CREATE_SYNC,
+            ENTRY_COBJ_CREATE_SYNC,
+        )?;
+        let add_world_call = self.verified_call(
+            "CObjAddWorldSync",
+            RVA_COBJ_ADD_WORLD_SYNC,
+            ENTRY_COBJ_ADD_WORLD_SYNC,
+        )?;
+        let gameworld_add_call = self.verified_call(
+            "GameWorldAdd",
+            RVA_GAMEWORLD_ADD,
+            ENTRY_GAMEWORLD_ADD,
+        )?;
+        #[repr(C, align(16))]
+        struct CObjCreateData([u8; 0xA0]);
+        let mut data = CObjCreateData([0u8; 0xA0]);
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table and the
+        // data layout is copied from BBC-mods' checked CObject spawn.
+        unsafe {
+            let init_fn: extern "win64" fn(*mut u8, u32, u32) -> *mut u8 =
+                std::mem::transmute(init_call);
+            let create_fn: extern "win64" fn(*const u8, u8) -> usize =
+                std::mem::transmute(create_call);
+            let add_world_fn: extern "win64" fn(usize, *const u8) =
+                std::mem::transmute(add_world_call);
+            let gameworld_add_fn: extern "win64" fn(usize, u32, u8, u8) =
+                std::mem::transmute(gameworld_add_call);
+            let dp = data.0.as_mut_ptr();
+            init_fn(dp, model_idx, 4);
+            std::ptr::write_unaligned(
+                dp.add(0x00) as *mut [f32; 4],
+                [pose.right[0], pose.right[1], pose.right[2], 0.0],
+            );
+            std::ptr::write_unaligned(
+                dp.add(0x10) as *mut [f32; 4],
+                [pose.forward[0], pose.forward[1], pose.forward[2], 0.0],
+            );
+            std::ptr::write_unaligned(
+                dp.add(0x20) as *mut [f32; 4],
+                [pose.up[0], pose.up[1], pose.up[2], 0.0],
+            );
+            std::ptr::write_unaligned(
+                dp.add(0x30) as *mut [f32; 4],
+                [pose.position[0], pose.position[1], pose.position[2], 0.0],
+            );
+            std::ptr::write_unaligned(dp.add(0x40) as *mut u8, 2u8);
+            std::ptr::write_unaligned(dp.add(0x50) as *mut u64, model_key);
+            std::ptr::write_unaligned(dp.add(0x68) as *mut f32, 1.0f32);
+            let cobj = create_fn(dp, 1);
+            if cobj < 0x1_0000 {
+                return Err(AttachError::Code(5));
+            }
+            add_world_fn(cobj, dp);
+            let interior = self
+                .local_player_ped()
+                .map(|ped| self.entity_interior(ped))
+                .unwrap_or(DEFAULT_INTERIOR);
+            gameworld_add_fn(cobj, interior, 0, 0);
+            Ok(cobj)
+        }
+    }
+
+    fn attach_update(&mut self, object: usize, pose: &GunPose) -> Result<(), AttachError> {
+        if object < 0x1_0000 {
+            return Err(AttachError::Code(1));
+        }
+        if !attach::pose_is_sane(pose) {
+            return Err(AttachError::Code(2));
+        }
+        let address = self.verified_call(
+            "SetEntityMatrixFast",
+            RVA_SET_ENTITY_MATRIX_FAST,
+            ENTRY_SET_ENTITY_MATRIX_FAST,
+        )?;
+        let matrix = attach::matrix_from_bone(pose);
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let f: extern "win64" fn(usize, *const attach::EntityMatrix, u8, u8, u8) =
+            unsafe { std::mem::transmute(address) };
+        f(object, &matrix, 1, 0, 0);
+        Ok(())
+    }
+
+    fn attach_free(&mut self, object: usize) -> Result<(), AttachError> {
+        if object < 0x1_0000 {
+            return Err(AttachError::Code(1));
+        }
+        let address = self.verified_call(
+            "QueueDestroyObject",
+            RVA_QUEUE_DESTROY_OBJECT,
+            ENTRY_QUEUE_DESTROY_OBJECT,
+        )?;
+        // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
+        let f: extern "win64" fn(usize) -> u8 = unsafe { std::mem::transmute(address) };
+        if f(object) == 0 {
+            return Err(AttachError::Code(6));
+        }
+        Ok(())
     }
 }
