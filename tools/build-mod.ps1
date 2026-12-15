@@ -42,8 +42,11 @@ try {
         $cargoArgs = @("build", "--manifest-path", $manifest)
     }
 
-    $cargoOutput = & cargo @cargoArgs 2>&1
+    $oldPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $cargoOutput = & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" }
     $cargoCode = $LASTEXITCODE
+    $ErrorActionPreference = $oldPreference
     foreach ($line in $cargoOutput) {
         Write-Output $line
     }
@@ -82,6 +85,7 @@ try {
 } catch {
     $message = "build-mod.ps1: " + $_.Exception.Message
     [Console]::Error.WriteLine($message)
-    Write-Output ("::error::" + ($message -replace "`r?`n", " | "))
+    $flat = $message -replace "\r?\n", " | "
+    Write-Output ("::error::" + $flat)
     exit 1
 }
