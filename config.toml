@@ -1,5 +1,7 @@
 # Bolt-On reads this file at load and logs the planned stats.
-# There is no UI yet, so this is how you use the planner in game.
+# Edit it by hand or open the in-game editor: pause menu > Mod Settings >
+# Bolt-On > Open attachment editor (or press F1). Picks in the editor are
+# written back to this file.
 #
 # family: pistol, smg, rifle, sniper, lmg or shotgun.
 # gun: optional override, a gun id from assets/guns/guns.json, e.g.

@@ -17,19 +17,39 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   loaded by BBC-mods right before the title starts. If `bbc_mods.dll` is
   missing, it writes one line to `logs\bolt-on.log` and stays idle.
 - **Mod Settings tab.** Pause menu > Mod Settings has a `Bolt-On` tab with
-  eight switches: Attachments, Spawn attachment objects, Shot and reload
-  sounds, Keybinds, and one switch per attachment set (Config file, Stock, Quiet
-  rifle, Long-range rifle). The set switches are mutually exclusive; all eight
-  are saved in `mods.ini`, so the active set survives a restart. Changes apply
-  at once. **Spawn attachment objects** is the one switch that turns the
-  object path off and frees its objects if it faults.
+  nine switches: Open attachment editor, Attachments, Spawn attachment objects,
+  Shot and reload sounds, Keybinds, and one switch per attachment set (Config
+  file, Stock, Quiet rifle, Long-range rifle). The set switches are mutually
+  exclusive; the eight state switches are saved in `mods.ini`, so the active
+  set survives a restart. Changes apply at once. **Spawn attachment objects**
+  is the one switch that turns the object path off and frees its objects if it
+  faults.
+- **Attachment editor in game.** Pause menu > Mod Settings > **Bolt-On**, then
+  turn on **Open attachment editor** (or press **F1** with keybinds on). A dark
+  panel opens over the game with the held gun large in the centre in side
+  view, four slot cards on the left and five on the right: Muzzle, Barrel,
+  Optic, Underbarrel, Magazine, Stock, Ammo, Charm and Paint. Click a slot,
+  then click a part in the bottom picker; the part appears on the gun at its
+  slot point and the stat line and price update at once. The choice is written
+  back to `mods\BoltOn\config.toml` and the config set is made active, so it
+  survives a restart. The editor uses the same
+  `config-attachment-models.toml` / auto-match binding and the same flush fit
+  code as the runtime; a part with no game model shows its code shape name.
+  The game renderer is not reachable from Mod Settings, so the gun side view
+  is drawn from the real gun model box from `LookupModelByKey` (the header and
+  log say so; a missing model box says so instead of inventing one), and
+  fitted parts are drawn in their real fitted bounds. Close the panel with
+  **Esc** or the **Close** button. The panel is a topmost Windows GDI window
+  owned by the plugin; if an exclusive-fullscreen mode hides it, use the
+  game's borderless/windowed mode and open it again.
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
   selected set), checks the same 9 slots, 60 parts, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts
   the same parts in each slot that the editor allows.
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
-  F1 (log the current plan and keys), F2 (toggle attachments on/off) and F3
-  (reread the config, keybind file, attachment model table and sounds).
+  F1 (open the attachment editor and log the current plan and keys), F2
+  (toggle attachments on/off) and F3 (reread the config, keybind file,
+  attachment model table and sounds).
   `stand_in_model` is one optional 64-bit fallback model key for parts with no
   game model; leave it empty to use the gun's own model key. The part-to-game
   model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
@@ -108,8 +128,9 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `logs\bolt-on.log`.
 - **The HTML editor is separate.** `tools\bolt-on-gui\bolt-on-3d.html` and
   `tools\bolt-on-gui\bolt-on-editor.html` still open straight from disk and
-  need no game. Export `config.toml` from the editor into
-  `mods\BoltOn\config.toml`.
+  need no game. Export `config.toml` from that editor into
+  `mods\BoltOn\config.toml`. The in-game editor above writes `config.toml`
+  itself and needs no browser.
 
 ## What still waits on game offsets
 

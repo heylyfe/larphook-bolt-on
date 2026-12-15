@@ -615,3 +615,98 @@ pub fn build_write_state(
     }
     out
 }
+
+/// Stock parts are the default for a slot; `config.toml` leaves them out.
+pub fn is_stock_item(item: &str) -> bool {
+    item.ends_with(".none") || item.ends_with(".standard") || item.ends_with(".irons")
+}
+
+/// Replace only the `[items]` entries in an existing `config.toml` text. All
+/// other sections, comments and key order stay as they are. Stock parts are
+/// left out, matching the editor's `config.toml` export.
+pub fn render_config_items(
+    existing: &str,
+    items: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let newline = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let had_trailing_newline = existing.ends_with('\n');
+    let mut lines: Vec<String> = existing
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line).to_string())
+        .collect();
+    while lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    let mut item_lines = Vec::new();
+    for slot in SLOTS {
+        let Some(id) = items.get(slot) else {
+            continue;
+        };
+        let item = item_by_id(id).ok_or_else(|| format!("config: no item `{id}`"))?;
+        if item.slot != slot {
+            return Err(format!("config: `{id}` is not a {slot}"));
+        }
+        if is_stock_item(id) {
+            continue;
+        }
+        if id.contains('"') || id.contains('\\') {
+            return Err(format!("config: item id `{id}` has an unsupported character"));
+        }
+        item_lines.push(format!("{slot} = \"{id}\""));
+    }
+    let header = lines.iter().position(|line| line.trim() == "[items]");
+    let mut out: Vec<String> = Vec::new();
+    if let Some(start) = header {
+        let end = lines[start + 1..]
+            .iter()
+            .position(|line| {
+                let trimmed = line.trim();
+                trimmed.starts_with('[') && trimmed.ends_with(']')
+            })
+            .map(|offset| start + 1 + offset)
+            .unwrap_or(lines.len());
+        out.extend(lines[..=start].iter().cloned());
+        for line in &lines[start + 1..end] {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with('#') || trimmed.starts_with(';') {
+                out.push(line.clone());
+            }
+        }
+        out.extend(item_lines.clone());
+        if end < lines.len() {
+            if !out.last().is_some_and(|line| line.is_empty()) {
+                out.push(String::new());
+            }
+            out.extend(lines[end..].iter().cloned());
+        }
+    } else if !item_lines.is_empty() {
+        out = lines.clone();
+        if !out.is_empty() && !out.last().is_some_and(|line| line.is_empty()) {
+            out.push(String::new());
+        }
+        out.push("[items]".to_string());
+        out.extend(item_lines.clone());
+    } else {
+        out = lines.clone();
+    }
+    let mut rendered = out.join(newline);
+    if had_trailing_newline || !rendered.is_empty() {
+        rendered.push_str(newline);
+    }
+    // Validate the whole file so a bad edit is never written to disk.
+    parse_config(&rendered).map_err(|why| format!("config.toml would be invalid: {why}"))?;
+    Ok(rendered)
+}
+
+/// Write the selected items back into `config.toml`, keeping every other
+/// section in the file.
+pub fn save_items_to_config(
+    path: &Path,
+    items: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let existing = std::fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let rendered = render_config_items(&existing, items)?;
+    std::fs::write(path, rendered)
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))
+}

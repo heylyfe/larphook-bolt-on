@@ -10,9 +10,17 @@ something back. Fit rules match the HTML loadout editor: every compatible gun
 family accepts the same parts per slot, and the two conflicts stay refused.
 
 The plugin registers a **Bolt-On** tab in BBC-mods' in-game pause-menu Mod
-Settings screen with attachments on/off, shot and reload sounds on/off,
-keybinds on/off and one switch per attachment set (Config file, Stock, Quiet
-rifle, Long-range rifle), all saved in `mods.ini`. It reads
+Settings screen with an **Open attachment editor** switch, attachments
+on/off, shot and reload sounds on/off, keybinds on/off and one switch per
+attachment set (Config file, Stock, Quiet rifle, Long-range rifle), all saved
+in `mods.ini` except the momentary editor switch. The in-game editor opens
+from that tab: the held gun is shown large in the centre in side view,
+surrounded by the nine slot cards, and picking a part shows it on the gun,
+updates the stat line and price, and writes `config.toml` so it survives a
+restart. It uses the runtime's own part-to-model binding and flush fit; the
+game renderer is not reachable from Mod Settings, so the side view is drawn
+from the real gun model box from `LookupModelByKey` and says so in the panel
+and log. It reads
 `bolt-on-keys.ini` (F1/F2/F3 defaults plus optional `stand_in_model`), checks
 game function bytes and relocates short/near branches before placing each
 detour with other threads frozen, plays the mod's WAVs through Windows audio,
@@ -99,10 +107,15 @@ DLL yourself.
    twelve-shot bank. Add `-Force` to replace existing files. It changes no
    game file.
 5. Start LarpCity through BBC-mods. In the pause menu open **Mod Settings >
-   Bolt-On**. The tab has Attachments, Spawn attachment objects, Shot and
-   reload sounds, Keybinds and one switch per attachment set (Config file,
-   Stock, Quiet rifle, Long-range rifle). All eight switches persist in
-   `Larp\mods.ini`, so the active set survives a restart.
+   Bolt-On**. The tab has **Open attachment editor**, Attachments, Spawn
+   attachment objects, Shot and reload sounds, Keybinds and one switch per
+   attachment set (Config file, Stock, Quiet rifle, Long-range rifle). Turn on
+   **Open attachment editor** (or press F1 with keybinds on) to open the dark
+   editor panel over the game: the held gun is large in the centre in side
+   view, the nine slot cards sit on the left and right, and picking a part in
+   the bottom picker updates the gun, stat line and price and writes
+   `Larp\mods\BoltOn\config.toml`. Esc closes the panel. The state switches
+   persist in `Larp\mods.ini`, so the active set survives a restart.
 6. Logs: `Larp\logs\bbc-mods.log` and `Larp\logs\bolt-on.log`. Look for
    `Bolt-On plugin`, the loadout plan line and one `hook placed` or `scan
    failed` line per hook. A scan failure logs why in plain words and no patch
@@ -128,6 +141,16 @@ Checked on 15 December 2026. No game was started and no game file was changed.
 - **Loadout, fit rules and sets.** The plugin parses `config.toml` and the
   three starter sets, checks the same 59 items, 9 slots, conflicts and gun
   families as the editor, and plans the same stats as the browser editor.
+- **In-game attachment editor.** Open it from **Mod Settings > Bolt-On > Open
+  attachment editor** (or F1). A dark topmost GDI panel shows the held gun in
+  the centre in side view from the real box from `LookupModelByKey`, with the
+  nine slot cards around it (four left, five right) and a part picker under
+  the stat line and price. Picking a part writes `config.toml` and reloads the
+  config set at once; the same model table/auto-match binding and fit code as
+  the runtime are used, so preview and spawned part agree. The panel cannot
+  reach the game renderer from Mod Settings, so it states in the header and
+  log that the side view is drawn from the gun box; with no gun box it says
+  so and draws no placeholder.
 - **Keybinds.** `bolt-on-keys.ini` defaults to F1/F2/F3 and does not clash with
   the game or BBC-mods defaults. It also carries optional `stand_in_model`.
   Key input uses Win32 `GetAsyncKeyState`.
@@ -341,7 +364,9 @@ to the release.
   `docs/NATIVE-GAPS.md` lists the missing names and functions.
 - No game was booted in this repository; all game-side behavior beyond the
   fake-image checks is untested. Other game builds were not tested.
-- The loadout editor is a browser page opened from disk, not an in-game menu.
+- The in-game editor panel is a Windows GDI window owned by the plugin and
+  has not been run inside LarpCity here. The browser loadout editor remains a
+  separate offline page opened from disk.
 
 ## Checks
 

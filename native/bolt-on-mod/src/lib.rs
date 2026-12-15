@@ -21,6 +21,8 @@ pub mod audio;
 pub mod catalogue;
 pub mod config;
 pub mod detour;
+pub mod editor;
+pub mod editor_win;
 pub mod game;
 pub mod glb;
 pub mod hooks;

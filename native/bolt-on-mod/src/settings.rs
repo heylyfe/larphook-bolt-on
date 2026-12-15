@@ -10,6 +10,7 @@
 //! * `bolt_on.set_stock`      - active set: stock
 //! * `bolt_on.set_quiet`      - active set: Quiet rifle
 //! * `bolt_on.set_long_range` - active set: Long-range rifle
+//! * `bolt_on.open_editor`    - open the attachment editor (momentary)
 //!
 //! The four set switches are mutually exclusive: the last one switched on is
 //! the active set, so it survives a restart through `mods.ini`.
@@ -27,6 +28,7 @@ pub const KEY_SET_CONFIG: &str = "bolt_on.set_config";
 pub const KEY_SET_STOCK: &str = "bolt_on.set_stock";
 pub const KEY_SET_QUIET: &str = "bolt_on.set_quiet";
 pub const KEY_SET_LONG_RANGE: &str = "bolt_on.set_long_range";
+pub const KEY_OPEN_EDITOR: &str = "bolt_on.open_editor";
 pub const SET_SWITCH_KEYS: [&str; 4] = [
     KEY_SET_CONFIG,
     KEY_SET_STOCK,
@@ -45,6 +47,7 @@ static SPAWN_PARTS: AtomicBool = AtomicBool::new(true);
 static SOUNDS: AtomicBool = AtomicBool::new(true);
 static KEYBINDS: AtomicBool = AtomicBool::new(true);
 static SET_INDEX: AtomicUsize = AtomicUsize::new(0);
+static EDITOR_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub fn attachments() -> bool {
     ATTACHMENTS.load(Ordering::Acquire)
@@ -86,12 +89,19 @@ pub fn set_set_index(index: usize) {
     SET_INDEX.store(crate::sets::clamp_set(index), Ordering::Release);
 }
 
+/// Take a pending "open the attachment editor" request. The switch acts like
+/// a button: its getter always reads off, and one click queues one open.
+pub fn take_editor_request() -> bool {
+    EDITOR_REQUESTED.swap(false, Ordering::AcqRel)
+}
+
 pub fn reset() {
     ATTACHMENTS.store(true, Ordering::Release);
     SPAWN_PARTS.store(true, Ordering::Release);
     SOUNDS.store(true, Ordering::Release);
     KEYBINDS.store(true, Ordering::Release);
     SET_INDEX.store(0, Ordering::Release);
+    EDITOR_REQUESTED.store(false, Ordering::Release);
 }
 
 extern "C" fn get_attachments() -> bool {
@@ -124,6 +134,16 @@ extern "C" fn get_keybinds() -> bool {
 
 extern "C" fn set_keybinds_cb(on: bool) {
     set_keybinds(on);
+}
+
+extern "C" fn get_open_editor() -> bool {
+    false
+}
+
+extern "C" fn set_open_editor_cb(on: bool) {
+    if on {
+        EDITOR_REQUESTED.store(true, Ordering::Release);
+    }
 }
 
 macro_rules! set_switch {
@@ -212,5 +232,13 @@ pub fn register(api: &mut dyn PluginApi) {
         "Use the Long-range rifle loadout as the active attachment set.",
         get_set_long_range,
         set_set_long_range,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_OPEN_EDITOR,
+        "Open attachment editor",
+        "Open the Bolt-On attachment editor over the game. Pick a slot and a part; Esc closes it.",
+        get_open_editor,
+        set_open_editor_cb,
     );
 }

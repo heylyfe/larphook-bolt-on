@@ -14,6 +14,7 @@ use bolt_on_mod::config::{
     parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items, DEFAULT_KEYS,
 };
 use bolt_on_mod::detour::DetourPlan;
+use bolt_on_mod::editor::PreviewSource;
 use bolt_on_mod::glb::{
     attachment_nodes, model_for_family, model_path, placements_for_items, validate_glb,
     AttachmentNode, GunModel,
@@ -397,6 +398,73 @@ fn runtime_for(root: &Path, host: &mut FakeHost) -> bolt_on_mod::runtime::Runtim
     make_runtime(Some(root.to_path_buf()), None, host)
 }
 
+#[test]
+fn editor_session_matches_runtime_placements_and_held_gun_box() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("editor-session");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let model = test_gun_model();
+    host.gun_model = Some(model.clone());
+    let key = model_key::model_key64("w_at_pi_suppressor_01");
+    host.part_bounds.insert(
+        key,
+        GunBounds {
+            min: [-0.12, -0.03, -0.03],
+            max: [0.13, 0.03, 0.03],
+        },
+    );
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!host.models.is_empty());
+    let runtime_placements = host.models.last().unwrap().1.placements.clone();
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    assert_eq!(session.gun.source, PreviewSource::GameBounds);
+    assert_eq!(session.gun.bounds, Some(model.bounds));
+    assert_eq!(session.gun.family, "rifle");
+    assert_eq!(session.placements(), runtime_placements);
+    assert_eq!(
+        session.preview_parts()[0].model_name.as_deref(),
+        Some("w_at_pi_suppressor_01")
+    );
+    assert_eq!(session.preview_parts()[0].model_bounds, Some(host.part_bounds[&key]));
+    assert!(session.preview_parts()[0].uses_game_model());
+}
+
+#[test]
+fn editor_opens_from_bolt_on_mod_settings_and_logs_preview_source() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("editor-open");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut api = FakeApi::default();
+    settings::register(&mut api);
+    let open = api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_OPEN_EDITOR)
+        .unwrap();
+    assert!(!(open.get)());
+    (open.set)(true);
+    assert!(!(open.get)());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(log.contains("editor: gun"), "{log}");
+    assert!(
+        log.contains("game renderer is not reachable from Mod Settings"),
+        "{log}"
+    );
+    assert!(log.contains("LookupModelByKey"), "{log}");
+    bolt_on_mod::editor_win::close();
+    runtime.tick(&mut host);
+}
+
 struct SwitchRec {
     group: String,
     key: String,
@@ -468,7 +536,7 @@ fn mod_settings_registers_bolt_on_tab() {
     let _guard = lock_settings();
     let mut api = FakeApi::default();
     settings::register(&mut api);
-    assert_eq!(api.switches.len(), 8);
+    assert_eq!(api.switches.len(), 9);
     let keys: Vec<&str> = api.switches.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(
         keys,
@@ -480,7 +548,8 @@ fn mod_settings_registers_bolt_on_tab() {
             settings::KEY_SET_CONFIG,
             settings::KEY_SET_STOCK,
             settings::KEY_SET_QUIET,
-            settings::KEY_SET_LONG_RANGE
+            settings::KEY_SET_LONG_RANGE,
+            settings::KEY_OPEN_EDITOR
         ]
     );
     for entry in &api.switches {
@@ -518,6 +587,21 @@ fn mod_settings_registers_bolt_on_tab() {
     assert_eq!(settings::set_index(), 3);
     assert!((api.switches[7].get)());
     assert_eq!(SET_NAMES.len(), 4);
+
+    // Open editor is a momentary switch: click queues one open, reads off.
+    let open = api
+        .switches
+        .iter()
+        .find(|s| s.key == settings::KEY_OPEN_EDITOR)
+        .unwrap();
+    assert!(!(open.get)());
+    assert!(!settings::take_editor_request());
+    (open.set)(true);
+    assert!(!(open.get)());
+    assert!(settings::take_editor_request());
+    assert!(!settings::take_editor_request());
+    (open.set)(false);
+    assert!(!settings::take_editor_request());
 }
 
 #[test]
@@ -1762,7 +1846,11 @@ fn runtime_key_actions_open_log_and_reload_config() {
     host.set_key(0x70, true);
     runtime.tick(&mut host);
     assert!(host.log_text().contains("editor: loadout: family rifle"));
+    assert!(host.log_text().contains("editor: gun"));
+    assert!(host.log_text().contains("LookupModelByKey"));
     host.set_key(0x70, false);
+    runtime.tick(&mut host);
+    bolt_on_mod::editor_win::close();
     runtime.tick(&mut host);
 
     // Rewrite config.toml: only the suppressor. F3 reload applies it.

@@ -12,6 +12,8 @@ use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
     plan_for_items, KeyBinds, LoadedLoadout, ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_TOGGLE,
 };
+use crate::editor::{EditorGun, EditorSession, PreviewSource};
+use crate::editor_win;
 use crate::glb::{self, GunModel};
 use crate::host::{
     AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
@@ -354,6 +356,9 @@ impl Runtime {
 
     /// One runtime step. Call repeatedly from the worker thread.
     pub fn tick(&mut self, host: &mut dyn Host) {
+        if settings::take_editor_request() {
+            self.open_editor(host);
+        }
         let attachments_on = settings::attachments();
         if attachments_on != self.active {
             self.active = attachments_on;
@@ -396,6 +401,19 @@ impl Runtime {
             self.handle_keys(host);
         } else {
             self.key_prev = [false; 3];
+        }
+
+        let pump = editor_win::pump();
+        if let Some(changed) = pump.changed {
+            if self.set_index != 0 {
+                settings::set_set_index(0);
+                self.set_index = 0;
+            }
+            host.log(LogLevel::Info, &format!("editor: {changed}"));
+            self.reload_loadout(host, false);
+        }
+        if pump.closed {
+            host.log(LogLevel::Info, "editor: panel closed");
         }
 
         if host.has_event_hook() {
@@ -471,6 +489,140 @@ impl Runtime {
                 "editor: no valid config.toml loadout is loaded",
             ),
         }
+        match self.build_editor_session(host) {
+            Ok(session) => {
+                host.log(
+                    LogLevel::Info,
+                    &format!(
+                        "editor: gun {} · family {} · preview {}",
+                        session.gun.name,
+                        session.gun.family,
+                        session.gun.source.label()
+                    ),
+                );
+                match session.gun.source {
+                    PreviewSource::GameBounds => host.log(
+                        LogLevel::Info,
+                        "editor: game renderer is not reachable from Mod Settings; side preview drawn from real gun model bounds from LookupModelByKey",
+                    ),
+                    PreviewSource::OverrideGlb => host.log(
+                        LogLevel::Info,
+                        "editor: game renderer is not reachable from Mod Settings; side preview drawn from the optional gun GLB override",
+                    ),
+                    PreviewSource::Missing => host.log(
+                        LogLevel::Warn,
+                        "editor: no gun model box from the game yet; preview stays empty until LookupModelByKey sees the held gun",
+                    ),
+                }
+                match editor_win::open(session) {
+                    Ok(()) => host.log(
+                        LogLevel::Info,
+                        "editor: panel opened (side-view panel; pick a slot or part, Esc closes)",
+                    ),
+                    Err(why) => host.log(
+                        LogLevel::Info,
+                        &format!("editor: panel not opened: {why}"),
+                    ),
+                }
+            }
+            Err(why) => host.log(LogLevel::Warn, &format!("editor: {why}")),
+        }
+    }
+
+    /// Build the attachment editor state for the held gun. The editor always
+    /// edits `config.toml` (set 0) and resolves part models with the runtime's
+    /// own table and catalog, so editor and runtime agree.
+    pub fn build_editor_session(&mut self, host: &mut dyn Host) -> Result<EditorSession, String> {
+        let root = self
+            .root
+            .clone()
+            .ok_or_else(|| "asset root not found, so config.toml cannot be edited".to_string())?;
+        let loaded = sets::load_set(0, Some(&root))?;
+        let config_path = root.join("config.toml");
+        let family = loaded.config.family.clone();
+        let state = host.weapon_read().ok().flatten();
+        let weapon_id = state
+            .filter(|state| state.weapon_id != 0)
+            .map(|state| state.weapon_id)
+            .unwrap_or(0);
+        let gun_name = host
+            .gun_name(weapon_id)
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| {
+                loaded
+                    .config
+                    .gun
+                    .as_deref()
+                    .map(|id| {
+                        gun_name_for_id(id)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| id.to_string())
+                    })
+            })
+            .unwrap_or_else(|| "Held gun".to_string());
+        let model_key = host.gun_model_key(weapon_id);
+        let mut model: Option<GunModel> = None;
+        let mut source = PreviewSource::Missing;
+        let mut override_path = None;
+        if let Some(path) = glb::override_model_path(&root, &family) {
+            match glb::model_info(&path) {
+                Ok(info) => {
+                    model = Some(info);
+                    source = PreviewSource::OverrideGlb;
+                    override_path = Some(path);
+                }
+                Err(why) => host.log(
+                    LogLevel::Warn,
+                    &format!(
+                        "editor: {}: {why}; using the game gun box instead",
+                        path.display()
+                    ),
+                ),
+            }
+        }
+        if model.is_none() {
+            if let Some(game_model) = host.gun_model(weapon_id) {
+                model = Some(game_model);
+                source = PreviewSource::GameBounds;
+            }
+        }
+        let gun = EditorGun::new(
+            family,
+            gun_name,
+            model_key,
+            model,
+            source,
+            override_path,
+        );
+        let mut part_bounds = BTreeMap::new();
+        for item in crate::catalogue::ITEMS {
+            if crate::config::is_stock_item(item.id) {
+                continue;
+            }
+            if let Some(found) = model_key::resolve_attachment_model(
+                item.slot,
+                item.id,
+                &self.attachment_models,
+                &self.attachment_table,
+            ) {
+                if part_bounds.contains_key(&found.key) {
+                    continue;
+                }
+                if let Some(bounds) = host.part_model_bounds(found.key) {
+                    if bounds.is_sane() {
+                        part_bounds.insert(found.key, bounds);
+                    }
+                }
+            }
+        }
+        Ok(EditorSession::new(
+            loaded.config,
+            Some(config_path),
+            gun,
+            self.attachment_models.clone(),
+            self.attachment_table.clone(),
+            part_bounds,
+        ))
     }
 
     fn toggle(&mut self, host: &mut dyn Host) {

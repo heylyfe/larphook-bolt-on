@@ -4,8 +4,12 @@ Checked on 15 December 2026. No game was started and no game file was changed.
 
 **Short status:** BBC-mods loads `BoltOn.dll` as a drop-in plugin on stock
 LarpCity v1.2.2 through v1.3.x. The plugin registers a "Bolt-On" tab in the
-pause-menu Mod Settings screen with eight switches (all saved in `mods.ini`,
-including one per attachment set and the spawned-object fault switch), reads the plain keybind file, plans
+pause-menu Mod Settings screen with nine switches: Open attachment editor
+(momentary) plus eight state switches saved in `mods.ini` (including one per
+attachment set and the spawned-object fault switch). The in-game editor opens
+from that tab, shows the held gun in the centre in side view from the real gun
+box, fits parts with the runtime's own model binding and writes `config.toml`
+on each pick. It reads the plain keybind file, plans
 loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
 editor, loads one base shot and one base reload and builds the attachment
 variants with Rust filters, checks game function bytes and places the verified
@@ -30,18 +34,27 @@ works on its own without the game.
   `bbc_mod_init(base, tls_index)`. Bolt-On installs to
   `<Larp>\bin\mods\BoltOn.dll`.
 - **Mod Settings.** Through `bbc_sdk_register_switch`, Bolt-On registers one
-  `Bolt-On` tab with Attachments, Spawn attachment objects, Shot and reload
-  sounds, Keybinds, and four mutually exclusive attachment-set switches
-  (Config file, Stock, Quiet rifle, Long-range rifle). BBC-mods saves all
-  eight switches in `mods.ini` and applies changes live, so the active set
-  survives a restart.
+  `Bolt-On` tab with Open attachment editor (momentary), Attachments, Spawn
+  attachment objects, Shot and reload sounds, Keybinds, and four mutually
+  exclusive attachment-set switches (Config file, Stock, Quiet rifle,
+  Long-range rifle). BBC-mods saves the eight state switches in `mods.ini` and
+  applies changes live, so the active set survives a restart.
+- **Attachment editor.** Turn on **Open attachment editor** in the `Bolt-On`
+  tab (or press F1) to open a topmost dark panel owned by the plugin. The held
+  gun is drawn large in the centre in side view from the real box from
+  `LookupModelByKey`, with slot cards on the left and right and a part picker
+  below the stat line and price. Each pick shows the part in its fitted
+  bounds, updates the stats and price, and writes `config.toml` at once. The
+  game renderer is not reachable from Mod Settings, so the header and log say
+  the side view is drawn from the gun box; no placeholder gun is drawn when no
+  box is available.
 - **Loadout planner and fit rules.** `config.toml` and the Stock, Quiet rifle
   and Long-range rifle sets use the same catalogue and numbers as `main.lua`
   and the browser editor. Every compatible gun family accepts the same parts
   per slot in the tests.
-- **Keybinds.** `mods\BoltOn\bolt-on-keys.ini` defaults to F1 (log plan),
-  F2 (toggle) and F3 (reread), and has optional `stand_in_model`. Win32
-  `GetAsyncKeyState` reads the keys.
+- **Keybinds.** `mods\BoltOn\bolt-on-keys.ini` defaults to F1 (open editor
+  and log plan), F2 (toggle) and F3 (reread), and has optional `stand_in_model`.
+  Win32 `GetAsyncKeyState` reads the keys.
 - **Checked detours, in order.** `WeaponStatWriter` on `SetCurrentPedWeapon`,
   `WeaponSpecLookup` on `FindWeaponSpec`, `ShotEvent` on `InitWpnRef` and
   `GunModelSwap` on `LookupModelByKey` are checked, decoded to a clean

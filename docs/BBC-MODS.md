@@ -27,7 +27,7 @@ missing.
 | Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 428 attachment variants; indexed lazily by filename |
 | Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace generated shot / reload recipe fallbacks |
 | Optional gun models | `<Larp>\mods\BoltOn\assets\models\guns\` | Not installed by default; a user may drop in `carbine.glb`, `rifle.glb`, `marksman.glb` and `index.json` as an override |
-| Mod settings | `<Larp>\mods.ini` | BBC-mods saves all eight Bolt-On switches here, including one switch per attachment set |
+| Mod settings | `<Larp>\mods.ini` | BBC-mods saves the Bolt-On switches here, including one switch per attachment set; the editor open switch is momentary |
 | Logs | `<Larp>\logs\bbc-mods.log` and `<Larp>\logs\bolt-on.log` | Plugin lines and a copy of the Bolt-On lines |
 
 `BOLT_ON_ROOT` overrides the data folder, `BOLT_ON_KEYS` overrides
@@ -55,7 +55,7 @@ pub extern "C" fn bbc_mod_init(base: usize, tls_index: u32)
 | --- | --- |
 | `bbc_sdk_version() -> u32` | Must return 1 |
 | `bbc_sdk_log(ptr: *const u8, len: usize)` | Write a line to `logs\bbc-mods.log` |
-| `bbc_sdk_register_switch(group, key, label, help, get, set)` | Register the eight Bolt-On switches |
+| `bbc_sdk_register_switch(group, key, label, help, get, set)` | Register the nine Bolt-On switches |
 
 If `bbc_mods.dll` or its SDK is missing, the plugin writes one line to
 `logs\bolt-on.log` and stays idle. It never crashes the loader. Bolt-On places
@@ -70,7 +70,7 @@ by itimoreo (<https://github.com/itimoreo/rhaihook>, GPL-3.0-or-later);
 ## Mod Settings tab
 
 The plugin registers a `Bolt-On` tab in the pause-menu Mod Settings screen.
-BBC-mods saves all eight switches in `<Larp>\mods.ini` and applies them live.
+BBC-mods saves the state switches in `<Larp>\mods.ini` and applies them live.
 
 | `mods.ini` key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -82,11 +82,49 @@ BBC-mods saves all eight switches in `<Larp>\mods.ini` and applies them live.
 | `bolt_on.set_stock` | switch | 0 | Active set: Stock |
 | `bolt_on.set_quiet` | switch | 0 | Active set: Quiet rifle |
 | `bolt_on.set_long_range` | switch | 0 | Active set: Long-range rifle |
+| `bolt_on.open_editor` | momentary | 0 | Open the in-game attachment editor; reads back off and queues one open |
 
 The four set switches are mutually exclusive: switching one on selects that
 set and switches the other three off. Switching the active set switch off keeps
 that set active, so the active set always survives a restart through
 `mods.ini`.
+
+### How to open the attachment editor
+
+1. Pause the game and open **Mod Settings > Bolt-On**.
+2. Turn on **Open attachment editor**. The switch reads back off and asks the
+   plugin worker to open the panel; **F1** does the same when keybinds are on.
+3. The dark panel sits over the game. The held gun is drawn large in the
+   centre in side view, with four slot cards on the left (Muzzle, Barrel,
+   Optic, Underbarrel) and five on the right (Magazine, Stock, Ammo, Charm,
+   Paint). Click a slot card, then click a part card in the bottom picker.
+   Clicking a slot card can also be done with Tab/arrow keys; keys 1 to 9 pick
+   a slot.
+4. Each pick shows the part on the gun in its fitted bounds, updates the stat
+   strip and price, and writes `mods\BoltOn\config.toml` at once. The plugin
+   switches the active set to Config file and reloads the loadout, so the
+   choice survives a restart. Stock parts are left out of the file, as in the
+   browser editor.
+5. Close the panel with **Esc** or the **Close** button.
+
+Implementation notes:
+
+- The editor edits `config.toml` (set 0), not one of the starter sets.
+- It uses the runtime's own `model_key::resolve_attachment_model`,
+  `shape::place_parts` and `shape::fit_part_model`, so a part's preview model
+  and fit agree with the in-game spawn. A table row or auto-match real model
+  shows as `game model <name> 0x<key>`; otherwise the code shape name is shown.
+- The game's renderer has no draw callback in the BBC-mods SDK v1, so the
+  panel is a topmost dark Win32/GDI window owned by `BoltOn.dll` (no separate
+  app or website). The centre side view is drawn from the real gun box from
+  `LookupModelByKey` on the held gun; if no box is available the panel says so
+  and draws no placeholder gun. The panel header, preview footer and
+  `logs\bolt-on.log` state that the game renderer is not reachable from Mod
+  Settings and the side view comes from the gun box. An optional user gun GLB
+  override is used only when present, matching the runtime.
+- The panel loads `config.toml` and the held gun box when it opens; if the
+  panel cannot create its window (for example outside Windows or an exclusive
+  fullscreen mode) the plugin logs the reason and the game keeps running.
 
 Keybind file defaults:
 
@@ -100,9 +138,9 @@ stand_in_model =
 
 These do not clash with the game's controls or the BBC-mods defaults used by
 First Person (F4) and Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`).
-`open_editor` logs the current plan, `toggle` turns attachment application on
-or off, and `reload` rereads `config.toml`, the active set, the keybind file
-and the sound files.
+`open_editor` opens the attachment editor and logs the current plan, `toggle`
+turns attachment application on or off, and `reload` rereads `config.toml`,
+the active set, the keybind file and the sound files.
 
 ## Hooks and the scan
 
