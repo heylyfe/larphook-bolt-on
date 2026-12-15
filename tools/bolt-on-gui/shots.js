@@ -11,7 +11,7 @@
  *
  * Usage:
  *   node shots.js
- *   BOLT_ON_CHROME=/path/to/chrome node shots.js
+ *   $env:BOLT_ON_CHROME = "C:\Program Files\Google\Chrome\Application\chrome.exe"; node shots.js
  */
 
 "use strict";
@@ -19,6 +19,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const cdp = require("./cdp.js");
 
 const here = __dirname;
 const root = path.resolve(here, "..", "..");
@@ -34,33 +35,6 @@ const BUDGET = 400_000;
 
 const mod = LOGIC.make(catalogue);
 
-function findChrome() {
-  if (process.env.BOLT_ON_CHROME) {
-    return process.env.BOLT_ON_CHROME;
-  }
-  const names = [
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium"
-  ];
-  for (const name of names) {
-    if (name.startsWith("/")) {
-      if (fs.existsSync(name)) {
-        return name;
-      }
-      continue;
-    }
-    const found = spawnSync("which", [name], { encoding: "utf8" });
-    if (found.status === 0 && found.stdout.trim()) {
-      return found.stdout.trim();
-    }
-  }
-  return null;
-}
-
 function pngSize(buffer) {
   return {
     width: buffer.readUInt32BE(16),
@@ -74,7 +48,7 @@ if (!fs.existsSync(page)) {
   process.exit(1);
 }
 
-const chrome = findChrome();
+const chrome = cdp.findChrome();
 if (!chrome) {
   console.error(
     "no Chrome or Chromium found; set BOLT_ON_CHROME to the browser binary"
@@ -89,10 +63,8 @@ const shots = [];
 for (const build of starters.builds) {
   const file = build.id + ".png";
   const target = path.join(outDir, file);
-  const parts = page.split(path.sep).map((part, index) =>
-    index === 0 && /^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part));
   const url =
-    "file://" + (/^[a-zA-Z]:$/.test(parts[0]) ? "/" : "") + parts.join("/") +
+    cdp.fileUrl(page) +
     "?build=" +
     encodeURIComponent(build.id) +
     "&shot=1";

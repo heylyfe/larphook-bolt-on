@@ -39,46 +39,92 @@ load.
 | `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
 | `assets/models/guns/` | Three stand-in rifles and their mount table, drawn by the attachment screen |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
-| `docs/ASSET_GAPS.md` | Why the parts cannot show in the game yet, and the smallest loader change that unblocks it |
+| `docs/ASSET_GAPS.md` | What works in game today and what the loader and game still do not provide |
 | `docs/SOUNDS.md` | Every muzzle and barrel part, the sound it picks and why |
-| `tools/pack.sh` | Builds the package and prints its size and sha256 |
+| `tools/pack.ps1` | Windows PowerShell build of the package; needs no bash, Node or zip tool |
+| `tools/pack.js` | The package builder for Linux, macOS, CI and releases; builds the same contents |
+| `tools/pack.sh` | Thin Linux/macOS wrapper around `tools/pack.js` |
+| `tools/verify-pack.js` | Checks the package layout, names and every file against the sources |
+| `tools/install.ps1` | Installs a `.larpmod` into `Larp\mods\LarpHook\packages\larp.bolt-on` with PowerShell only |
 | `CHANGELOG.md` | What changed in each version |
 | `assets/sounds/` | Twelve shot sounds and `index.json`, made by `tools/make_sounds.py`; `BoltOn.fire` asks the loader for one |
 | `tools/bolt-on-gui` | The attachment screen: one 3D page and one plain page |
 | `tools/bolt-on-models` | The Blender builder for the parts, the rifle builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
 
-## Install
+## Install on Windows
 
-1. Download `larp.bolt-on-1.2.2.larpmod` from the
-   [v1.2.2 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.2).
-   To make the same file yourself, run `sh tools/pack.sh` (see "The package").
-2. Install LarpHook in LarpCity, so `Larp\mods\LarpHook.dll` exists.
-3. Install the package with the loader's CLI:
+A Windows player needs only PowerShell. You do not need bash, WSL, Git Bash,
+Node, Python or a zip tool to install the mod.
 
-   ```text
-   larphook-cli --root "C:\path\to\Larp" mods install larp.bolt-on-1.2.2.larpmod
+1. Get `larp.bolt-on-1.2.2.larpmod`: download it from the
+   [v1.2.2 release](https://github.com/heylyfe/larphook-bolt-on/releases/tag/v1.2.2),
+   or build it from this repo with the one PowerShell command in "The package".
+2. Install LarpCity (current stable v1.3.1) and LarpHook (current main, 0.5.0).
+   Put the LarpHook DLL at `Larp\mods\LarpHook.dll`. LarpCity loads `.dll` and
+   `.asi` files from `Larp\mods\` at startup (it also checks `Larp\bin\mods` and
+   `%LOCALAPPDATA%\larp\mods`). Do not set `LARP_NO_MODS=1`.
+3. Install the package with PowerShell. Run this from the repo folder, and
+   change `C:\Larp` to your LarpCity folder:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 -Package larp.bolt-on-1.2.2.larpmod -Root "C:\Larp"
    ```
 
-   Without the CLI, unzip the file into
-   `Larp\mods\LarpHook\packages\larp.bolt-on`.
-4. Start the game with `run --execute`. The log shows
+   The script extracts the package into
+   `Larp\mods\LarpHook\packages\larp.bolt-on` and checks every path first. If
+   that folder already exists it stops and keeps your files; add `-Force` to
+   replace it (that also replaces `config.toml`, so back it up first).
+
+   With the LarpHook CLI instead:
+
+   ```powershell
+   larphook-cli install larp.bolt-on-1.2.2.larpmod --root "C:\path\to\Larp" --yes
+   ```
+
+4. Start LarpCity the normal way. The launcher runs
+   `larp.exe run ... --execute`; LarpCity loads mods only in that mode, so if
+   you start `larp.exe` by hand include `--execute`. In
+   `Larp\mods\LarpHook\logs\larphook.log` look for
    `catalogue 59 items in 9 slots` and one line such as
    `model assets: 59 models, 1102716 bytes, 0 failed`.
-5. To remove it, delete the `larp.bolt-on` folder. It changes no save file.
+5. To remove it, run
+   `larphook-cli uninstall larp.bolt-on --root "C:\path\to\Larp"` or delete
+   the `Larp\mods\LarpHook\packages\larp.bolt-on` folder. It changes no save
+   file.
 
 The package holds `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
-`assets/sounds/`. It has no editor. It needs a loader with `Larp.Assets`
-(loader commit `c1c8fae` or later), and it asks for `"ui.prompts" = true` and
-`audio = true` in `mod.toml`. A loader without them refuses those two calls
-with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
+`assets/sounds/` at its root. It has no editor. `mod.toml` asks for
+`storage = true`, `assets = true`, `audio = true`, `"ui.prompts" = true`,
+`input = false`, `ui = false` and `network = false`, and accepts LarpHook
+`>=0.2.0, <1.0.0`. LarpHook 0.5.0 meets all of these. A loader without those
+capabilities refuses the calls with `PERMISSION_DENIED` or `UNSUPPORTED`, and
+the mod still loads and plans.
+
+## What works in game today
+
+Checked against LarpHook 0.5.0 and LarpCity v1.3.1 on 15 Dec 2026. No game was
+started.
+
+- LarpHook loads the package, builds the 59-part catalogue, plans `config.toml`
+  and logs the plan and the model summary. The mod reads all 59 models through
+  `Larp.Assets`.
+- The mod registers its `Customize` prompt through `Larp.UI.prompt` and asks
+  `Larp.Audio.play` for the shot sound that matches the fitted parts. A refused
+  permission or capability is not an error: the mod stays quiet and carries on.
+- **Not yet:** LarpCity gives LarpHook no draw hook and no audio hook. Its
+  prompt and audio backends only record the call, so no player sees the prompt,
+  hears a shot or sees a model. LarpHook has no model or render API.
+- **Not yet:** the game gives LarpHook no verified weapon read/write path, so
+  `BoltOn.apply` returns `UNSUPPORTED` and no gun stat changes in game.
+  `docs/ASSET_GAPS.md` lists the gaps.
 
 ## Build it yourself
 
 ### The attachment screen
 
 1. Open `tools/bolt-on-gui/bolt-on-3d.html` in a browser. It is one file of
-   693,459 bytes and needs no server. It opens straight from disk. The layout
+   661,949 bytes and needs no server. It opens straight from disk. The layout
    and the part list are there at once and a small line says the gun is being
    drawn; the gun follows, and the other rifles and the part pictures are read
    when they are first needed. `docs/LOADING.md` has the numbers.
@@ -102,7 +148,7 @@ with `PERMISSION_DENIED` or `UNSUPPORTED`, and the mod still loads and plans.
    `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
    finish on each part in a `[finishes]` table, which the mod ignores.
 
-`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 268,053 bytes,
+`tools/bolt-on-gui/bolt-on-editor.html` is the plain version, 306,188 bytes,
 with no 3D view. It fits every part from the slot list and keeps the same sheet,
 compare button and export.
 
@@ -110,7 +156,7 @@ compare button and export.
 mounts, how prices work, how to save a build and move it to another browser, how
 paints and finishes work, a gallery of the three starter builds and a row for
 every part with its picture, its price and what it changes. It is one file of
-445,470 bytes, with no script and no external link. `shots.js` draws the gallery
+405,217 bytes, with no script and no external link. `shots.js` draws the gallery
 pictures from the real attachment screen in a headless Chrome and writes them to
 `shots/guide/`, and `build-guide.js` puts the page together.
 
@@ -221,21 +267,32 @@ meshes, so the fit is geometric only.
 
 ### The package
 
-Run:
+On Windows, paste this one command in PowerShell at the repo root:
 
-```text
-sh tools/pack.sh
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1
 ```
 
-It writes `dist/larp.bolt-on-1.2.2.larpmod` and prints its size and sha256. The
-script copies `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
-`assets/sounds/` into a folder named `bolt-on`, zips that folder with fixed
-timestamps, and prints the hash of the result. Do not pack the repository root:
-it holds `target/` and `tools/`, and the archive is then too large.
+That is the one-step Windows build. It uses only PowerShell and .NET: no bash,
+no Node, no Python and no zip program. It writes
+`dist\larp.bolt-on-1.2.2.larpmod` and prints the file count, size and sha256.
 
-The workflow `.github/workflows/package.yml` runs the same script when a
-release is published and attaches the file to it, so the release always has a
-package to download.
+On Linux or macOS, or with Node installed on Windows:
+
+```text
+node tools/pack.js
+```
+
+`tools/pack.sh` is a thin Linux/macOS wrapper around the same Node builder. All three
+builders put `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
+`assets/sounds/` at the root of the zip, with sorted entries, forward-slash
+names and fixed 2026-01-01 timestamps. Do not pack the repository root: it holds
+`target/` and `tools/`, and the archive is then too large. With Node installed,
+`node tools/verify-pack.js` checks a built package against the sources.
+
+The workflow `.github/workflows/package.yml` runs the builder from `main` on
+the release tag's sources when a release is published, and attaches the file
+to the release.
 
 ## Known gaps
 
@@ -244,25 +301,46 @@ package to download.
   and nothing draws them, so they are catalogued and priced but do nothing yet.
   They are listed here instead of being hidden.
 - The "Customize" prompt is registered and its callback works, but no player
-  sees it. `BoltOn.fire` asks for a sound, but no player hears it. Both wait for
-  a game hook: a draw hook for the loader and an audio hook for the loader.
+  sees it. `BoltOn.fire` asks for a sound, but no player hears it. No model is
+  drawn and no gun stat changes. These wait for game hooks: a draw hook, an
+  audio hook and a verified weapon read/write path. `docs/ASSET_GAPS.md` has the
+  details.
+- The loadout editor is a browser page opened from disk, not an in-game menu;
+  LarpHook has no input or overlay hook. You export `config.toml` from the page
+  and install it by hand (or run `tools/install.ps1`).
+- Tested against LarpHook 0.5.0 and LarpCity v1.3.1. Other versions were not
+  tested, and no game was started in this repository.
 
 ## Checks
 
+Run these from the repo root in PowerShell on Windows, or in any shell on
+Linux. The browser tests skip with exit 0 when Chrome or Edge is not found.
+
 ```text
 cargo test
+py -3 tools/balance_check.py
 node tools/bolt-on-gui/verify.js
-node tools/bolt-on-gui/test-fit.js
 node tools/bolt-on-gui/test-logic.js
+node tools/bolt-on-gui/test-fit.js
+node tools/bolt-on-gui/test-parts.js
 node tools/bolt-on-gui/test-builds.js
 node tools/bolt-on-gui/test-viewer.js
+node tools/bolt-on-gui/test-models.js
 node tools/bolt-on-gui/test-icons.js
 node tools/bolt-on-gui/test-guide.js
+node tools/bolt-on-gui/test-load.js
 node tools/bolt-on-gui/test-touch.js
 node tools/bolt-on-gui/test-sounds.js
+node tools/bolt-on-gui/test-sound-bands.js
 node tools/bolt-on-gui/test-share.js
-node tools/bolt-on-gui/test-models.js
+node tools/pack.js
+node tools/verify-pack.js
 ```
+
+On Linux, use `python3 tools/balance_check.py`. On Windows without Python, the
+balance check is the only script that needs Python; the Cargo tests, editor
+tests and package build do not. The CI workflow runs the full suite on both
+`ubuntu-24.04` and `windows-latest` (Windows PowerShell, no bash).
 
 The tests need no game and no loader. `every_part_agrees_with_the_editor_and_the_models`
 compares all 59 items against the mod, the editor's catalogue and the model
@@ -303,7 +381,7 @@ copy of every model in the page against the file on disk: the same triangles, th
 same normals and colours, and a box that moves by 0.006 mm at most.
 `test-sound-bands.js` measures the twelve shot clips: the share of energy in
 four bands, the centroid and the decay to -20 dB, against the windows measured
-from two recordings of a real sidearm that Nate supplied. The page is 982,862
-bytes and the plain editor 627,101; `docs/LOADING.md` has what it held before,
+from two recordings of a real sidearm that Nate supplied. The page is 661,949
+bytes and the plain editor 306,188; `docs/LOADING.md` has what it held before,
 biggest part first, and what each cut cost, and `docs/SOUNDS.md` has the shape
 every shot clip is held to.

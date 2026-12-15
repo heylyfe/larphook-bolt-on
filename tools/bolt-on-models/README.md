@@ -5,23 +5,24 @@ them from primitives, exports a GLB per item, and renders proof images.
 
 ## Run
 
-```text
-"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" ^
-  --background --python tools/bolt-on-models/build_models.py
+In Windows PowerShell, paste this one line:
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/build_models.py
 ```
 
 The script is deterministic. It writes:
 
 | Path | What |
 |---|---|
-| `out/glb/<id>.glb` | one mesh per catalogue item, 47 files |
+| `out/glb/<id>.glb` | one mesh per catalogue item, 59 files |
 | `out/renders/<slot>.png` | contact sheet per slot, 1024x768 |
 | `out/renders/fit-<family>.png` | proxy gun with parts fitted, one per family |
-| `out/renders/on-gun/<id>.png` | each mounted part on a rifle, 39 files |
+| `out/renders/on-gun/<id>.png` | each mounted part on a rifle, 47 files |
 | `out/bolt-on.blend` | library scene, one row per slot |
 | `out/manifest.json` | item count, file sizes, fit table, failures |
 
-54 renders in total: 9 slot sheets, 6 family fits, 39 on-gun shots. Ammo and
+62 renders in total: 9 slot sheets, 6 family fits, 47 on-gun shots. Ammo and
 paint have no mount, so they appear only in their sheets.
 
 ## Conventions

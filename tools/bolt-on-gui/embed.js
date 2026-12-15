@@ -31,8 +31,10 @@ if (problems.length) {
   process.exit(1);
 }
 
+const lf = (text) => text.replace(/\r\n/g, "\n");
+
 function writeIfChanged(file, text) {
-  const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  const before = fs.existsSync(file) ? lf(fs.readFileSync(file, "utf8")) : null;
   if (before !== text) {
     fs.writeFileSync(file, text);
   }
@@ -59,7 +61,7 @@ function replaceBlock(html, start, end, block, what) {
   return html.slice(0, from) + block + html.slice(to + end.length);
 }
 
-let html = fs.readFileSync(indexPath, "utf8");
+let html = lf(fs.readFileSync(indexPath, "utf8"));
 html = replaceBlock(
   html,
   "<!-- CATALOGUE:START -->",
@@ -84,7 +86,7 @@ html = replaceBlock(
 );
 writeIfChanged(indexPath, html);
 
-const main = fs.readFileSync(guns.mainPath, "utf8");
+const main = lf(fs.readFileSync(guns.mainPath, "utf8"));
 writeIfChanged(guns.mainPath, guns.withBlock(main, guns.luaBlock(registry)));
 
 console.log(

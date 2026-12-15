@@ -1,86 +1,68 @@
-# Asset gaps: why the parts do not show in the game
+# Asset gaps: what works in game and what is still missing
 
-Checked against the loader source on 2026-12-11. No game was started.
+Checked on 2026-12-15 against the public LarpHook source and docs (main,
+version 0.5.0) and the public LarpCity source and docs (stable v1.3.1). No game
+was started.
 
-**Status:** `Larp.Assets` with `read` and `size` is merged into the loader
-`main` (commit `c1c8fae`), behind `assets = true`. `Larp.UI.prompt` and
-`Larp.Audio` are merged too, behind `"ui.prompts" = true` and `audio = true`:
-the mod registers one `Customize` prompt and asks for its shot sound through
-them. Both loader backends only record the call, because the game exposes no
-draw hook and no audio hook, so a player sees no prompt and hears no shot. The
-mod does not pretend to. The mod ships all 47 models in `assets/models/` with an
-index, reads them at start and logs one summary line. Drawing is still missing;
-the sections below record the gap and what is left.
+**Short status:** LarpHook 0.5.0 loads the Bolt-On package, reads its 59 models,
+plans `config.toml` and logs the result. LarpCity gives the loader no draw hook,
+no audio hook and no verified weapon read/write path, so no player sees a
+prompt or model, hears a shot, or gets changed gun stats yet. The mod does not
+pretend otherwise: `BoltOn.apply` returns `UNSUPPORTED`.
 
-## What works
+## What works today
 
-A mod can ship extra files. `larphook-cli mods pack` zips every file in the
-package folder (`pack_folder` in `crates/larphook-cli/src/main.rs`). The
-installer extracts every entry, with limits of 4096 files, 256 MiB in total and
-64 MiB per file (`ArchiveLimits` in `crates/larphook-packages/src/archive.rs`).
-`docs/MOD_AUTHOR_GUIDE.md` already shows an `assets/` folder in the package
-layout.
+- **LarpCity loads LarpHook.** LarpCity loads `.dll` and `.asi` files from
+  `Larp\mods\` at startup with `LoadLibraryW` (it also checks `Larp\bin\mods`
+  and `%LOCALAPPDATA%\larp\mods`). Set `LARP_NO_MODS=1` to turn mods off. Mods
+  load only on the `run --execute` path, which the normal launcher uses.
+- **LarpHook installs the package.** Packages live in
+  `Larp\mods\LarpHook\packages\<mod-id>`; Bolt-On's id is `larp.bolt-on`.
+  The archive must hold `mod.toml` at its root with safe Windows entry names,
+  with limits of 4096 files, 256 MiB total and 64 MiB per file. Bolt-On's
+  package has 82 files, root-level entries, fixed timestamps and forward-slash
+  names. `larphook-cli install <file> --root <Larp> --yes`,
+  `larphook-cli mods validate <path>` and `tools\install.ps1` all use this
+  layout.
+- **The mod reads its files.** `Larp.Assets` with `read` and `size` is merged
+  behind `assets = true`. Bolt-On reads `assets/models/index.json` and all 59
+  `.glb` files at start, then logs one summary line with the count, total bytes
+  and failures.
+- **The prompt and audio calls exist.** `Larp.UI.prompt` is behind
+  `"ui.prompts" = true` and `Larp.Audio` is behind `audio = true`. Bolt-On
+  registers one `Customize` prompt at 2.5 m and asks `Larp.Audio.play` for its
+  shot sound. Both backends only record the call: the prompt is never drawn and
+  no sound is played.
+- **The loadout editor works from disk.** `tools/bolt-on-gui/bolt-on-3d.html`
+  and `bolt-on-editor.html` are one-file pages that open from `file://` in a
+  browser. They export `config.toml`; they are not an in-game menu.
 
-Proof: a package with `assets/muzzle.suppressor.glb` (33,124 bytes) packs and
-installs, and the file lands at
-`packages/larp.bolt-on/assets/muzzle.suppressor.glb` with the same size.
+## What is missing (not yet)
 
-## What is missing
+1. **No draw or render hook.** `ui.overlay` and `world.entities` are game
+   capabilities that stay off until a game build is verified in
+   `compatibility.toml`. `docs/API_REFERENCE.md` has no model or mesh API.
+   Nothing in LarpHook can draw. So the `Customize` prompt, the models and the
+   cosmetic parts are not visible in LarpCity.
+2. **No audio hook.** `Larp.Audio` has only a null backend that records each
+   request. No shot sound is heard yet.
+3. **No verified weapon read/write path.** LarpHook has no weapon stat API.
+   The game's `ttdb_weapons.ttpf` and `weapon_liveries.ttpf` are RDS5/ETPF
+   texture stores, not stat tables. The `.rpf` archives are the likely place
+   for weapon data, but no entry name or schema is verified. Phase B stays
+   blocked, and `BoltOn.apply` returns `UNSUPPORTED` rather than guess offsets
+   or write game files.
+4. **No in-game input or overlay.** A player cannot open the attachment screen
+   inside LarpCity. Use the browser page and copy its exported `config.toml`
+   into `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`.
+5. **Cosmetic parts have no effect.** `charm.brass-olive`, `charm.spent-case`,
+   `paint.olive` and `paint.worn` change no stat, and nothing draws them.
 
-1. **Lua could not read a package file.** Fixed in the loader `main`
-   (`c1c8fae`); the text below is the state before that change. The sandbox removes `io`, `package`,
-   `debug`, `dofile`, `loadfile` and `require` (`Script::sandbox` in
-   `crates/larphook-lua/src/lib.rs`). The `Larp` table has `System`, `Log`,
-   `Events`, `Timer`, `Storage`, `Config`, `Diagnostics` and `OnUnload`
-   (`Script::install_api`, same file). None of them opens a file.
-   `Larp.Storage` writes to `mods/LarpHook/data/<id>/`, not to the package.
-2. **No model or mesh API.** `docs/API_REFERENCE.md` lists `Larp.UI`,
-   `Larp.World`, `Larp.Entity` and the rest as not implemented. There is no
-   `Larp.Model`, `Larp.Mesh` or `Larp.Assets`.
-3. **No render hook.** `ui.overlay` is a game capability
-   (`crates/larphook-core/src/capabilities.rs`) and stays off, because the game
-   build is not in `compatibility.toml`. Nothing in the loader can draw.
+## What would unblock each gap
 
-So the mod can ship the `.glb`, but no Lua call can open it, and nothing can
-draw it.
-
-## Smallest change that unblocks reading
-
-Add one read-only table, `Larp.Assets`, with `read(name)` and `size(name)`.
-
-1. `crates/larphook-packages/src/manifest.rs`: add `assets: bool` to
-   `Permissions` (default `false`), so a mod asks for it in `mod.toml`.
-2. `crates/larphook-lua/src/lib.rs`: pass the package root into `Script::new`
-   and `Script::install_api`, then add the `Assets` table. Use `safe_join` from
-   `crates/larphook-core/src/paths.rs` to resolve the name under the package
-   root, refuse anything outside it, and cap the read at the existing 64 MiB
-   file limit.
-3. `crates/larphook-runtime/src/lib.rs`: `ScriptHost::load` already has the
-   package `root` (the call at line 837), so pass it through.
-4. `crates/larphook-core/src/capabilities.rs`: add `names::ASSETS = "assets"`
-   to `FRAMEWORK_CAPABILITIES`, so `Larp.System.hasCapability("assets")` is
-   true.
-5. `docs/API_REFERENCE.md` and `docs/MOD_AUTHOR_GUIDE.md`: document the table
-   and the permission.
-
-With that, `main.lua` can do:
-
-```lua
-local bytes = Larp.Assets.read("assets/muzzle.suppressor.glb")
-Larp.Log.info("model bytes " .. #bytes)
-```
-
-and log the size and the glTF magic. That proves the file is reachable. It does
-not draw anything.
-
-## What still blocks showing the part in game
-
-- No render hook: the loader has no verified way to add a mesh to the scene.
-  `ui.overlay` and `world.entities` stay off until a build is verified in
-  `compatibility.toml`.
-- No weapon read/write path, so the mod cannot attach a part to a gun.
-- The game files are packed and encrypted, so the real gun meshes are not
-  available to match a part to.
-
-The next honest step is the `Larp.Assets` table above. Drawing needs a render
-hook, which is a separate, larger change.
+- **Prompt and models:** a verified draw hook and a model/mesh API in LarpHook
+  that LarpCity exposes; then turn on `ui.overlay` for a verified game build.
+- **Shot sound:** an audio hook in the game that LarpHook can call.
+- **Gun stats:** a verified weapon stat read/write path in LarpHook, tested
+  against the screen and with a restore journal (Phase B stages B0-B5 in
+  `docs/ATTACHMENTS_MOD.md`). Until then, the mod only plans and logs loadouts.

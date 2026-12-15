@@ -32,15 +32,22 @@ the viewer makes for mesh geometry. Nothing in the page is changed for the test.
 
 Repeat it with:
 
-```sh
+```text
 cd tools/bolt-on-gui
 node measure-load.js --runs 5 bolt-on-3d.html
-node measure-load.js --runs 5 --throttle 8 /path/to/older/bolt-on-3d.html
-node measure-load.js --runs 5 --throttle 4 /path/to/older/bolt-on-3d.html bolt-on-3d.html
+node measure-load.js --runs 5 --throttle 8 older/bolt-on-3d.html
+node measure-load.js --runs 5 --throttle 4 older/bolt-on-3d.html bolt-on-3d.html
 ```
 
-Set `BOLT_ON_CHROME` when Chrome is not on the path. `BOLT_ON_SAMPLES=1` prints
-every run, not just the median.
+Set `BOLT_ON_CHROME` when Chrome or Edge is not in a usual place:
+
+```powershell
+$env:BOLT_ON_CHROME = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+node measure-load.js --runs 5 bolt-on-3d.html
+```
+
+Set `$env:BOLT_ON_SAMPLES = "1"` in PowerShell (or `BOLT_ON_SAMPLES=1` on
+Linux) to print every run, not just the median.
 
 ## Before and after
 

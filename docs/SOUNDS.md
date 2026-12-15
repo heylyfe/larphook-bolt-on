@@ -100,7 +100,9 @@ sits inside the windows below, on that variant's pitch.
 
 ## The command
 
-```bash
+On Windows PowerShell (use `python3` instead of `py -3` on Linux):
+
+```text
 py -3 tools/make_sounds.py        # writes the twelve WAVs and index.json
 py -3 tools/measure_sounds.py     # the table below, from the files
 node tools/bolt-on-gui/test-sound-bands.js   # the check, and the same table

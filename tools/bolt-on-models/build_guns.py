@@ -1,7 +1,7 @@
 """Build the three stand-in rifles for the attachment screen.
 
 Run:
-  python3 tools/bolt-on-models/build_guns.py
+  py -3 tools/bolt-on-models/build_guns.py
 
 Outputs:
   assets/models/guns/<id>.glb   one rifle each: carbine, rifle, marksman
@@ -860,7 +860,7 @@ def main():
         "rifles": rifles,
     }
     path = os.path.join(OUT, "index.json")
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(index, handle, indent=2)
         handle.write("\n")
     index_size = os.path.getsize(path)

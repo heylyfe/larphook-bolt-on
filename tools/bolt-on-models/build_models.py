@@ -901,7 +901,7 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=blend)
     manifest["blend"] = os.path.getsize(blend)
     manifest["fits"] = FITS
-    with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8", newline="\n") as handle:
         json.dump(manifest, handle, indent=2, sort_keys=True)
 
     print("glb", len(manifest["glb"]))

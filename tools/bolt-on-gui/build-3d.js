@@ -14,7 +14,8 @@ const zlib = require("node:zlib");
 
 const here = __dirname;
 const root = path.resolve(here, "..", "..");
-const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
+const read = (name) =>
+  fs.readFileSync(path.join(here, name), "utf8").replace(/\r\n/g, "\n");
 // The page carries the code without comments or spare space. The source files
 // keep both.
 const shrink = require("./pack.js");
@@ -34,9 +35,9 @@ const smaller = (bytes) => {
   return small.length <= bytes.length ? small : bytes;
 };
 
-// A Windows checkout reads the file with CRLF endings; the joins below are
-// written with LF, and the built page ships LF like the sources in git.
-let html = read("index.html").replace(/\r\n/g, "\n");
+// A Windows checkout reads files with CRLF endings; read() normalizes them,
+// so the built page ships LF like the sources in git.
+let html = read("index.html");
 
 const block = /<!-- VIEW:START -->[\s\S]*?<!-- VIEW:END -->/;
 if (!block.test(html)) {

@@ -29,7 +29,7 @@ const registry = require("./guns.js").load();
 const here = __dirname;
 const root = path.join(here, "..", "..");
 const page = path.join(here, "bolt-on-3d.html");
-const shotDir = path.join(here, "..", "..", "..", "shots", "share");
+const shotDir = path.join(here, "..", "..", "shots", "share");
 
 const catalogue = JSON.parse(fs.readFileSync(path.join(here, "catalogue.json"), "utf8"));
 const mod = make(catalogue);

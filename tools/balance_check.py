@@ -1,6 +1,7 @@
 """Print every part with its slot, price and changes, and flag balance problems.
 
-    python3 tools/balance_check.py
+    py -3 tools/balance_check.py
+    python3 tools/balance_check.py    (Linux)
 
 Two flags:
 
@@ -22,8 +23,10 @@ for hip fire), so a plain-stat comparison would call it a loss.
 
 import json
 import collections
+import sys
+from pathlib import Path
 
-CATALOGUE = "tools/bolt-on-gui/catalogue.json"
+CATALOGUE = Path(__file__).resolve().parent / "bolt-on-gui" / "catalogue.json"
 
 HIGH = {"damage", "rate", "range", "capacity", "move", "pen"}
 LOW = {"recoil", "spread", "ads", "reload", "noise"}
@@ -54,7 +57,8 @@ def compare(one, two):
     return better_somewhere
 
 
-data = json.load(open(CATALOGUE))
+with CATALOGUE.open(encoding="utf-8") as handle:
+    data = json.load(handle)
 items = data["items"]
 slots = data["slots"]
 
@@ -114,3 +118,5 @@ for line in problems:
     print("  " + line)
 print()
 print("slots", {slot: sum(1 for item in items if item["slot"] == slot) for slot in slots})
+if problems:
+    sys.exit(1)

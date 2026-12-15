@@ -1,7 +1,7 @@
 """Build the twelve added attachment models for the attachment screen.
 
 Run:
-  python3 tools/bolt-on-models/build_parts.py
+  py -3 tools/bolt-on-models/build_parts.py
 
 Outputs:
   assets/models/<id>.glb   one model each, written over any earlier file

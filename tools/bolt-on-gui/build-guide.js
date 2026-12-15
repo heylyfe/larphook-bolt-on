@@ -21,7 +21,8 @@ const path = require("path");
 
 const here = __dirname;
 const root = path.resolve(here, "..", "..");
-const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
+const read = (name) =>
+  fs.readFileSync(path.join(here, name), "utf8").replace(/\r\n/g, "\n");
 
 const catalogue = JSON.parse(read("catalogue.json"));
 const icons = require("./icons.js").load();

@@ -5,7 +5,7 @@
  * takes. Run it on each build you want to compare, with the same flags:
  *
  *   node measure-load.js                       # bolt-on-3d.html, 5 runs
- *   node measure-load.js /tmp/before-3d.html   # another build, same conditions
+ *   node measure-load.js older/before-3d.html  # another build, same conditions
  *   node measure-load.js --runs 7 --throttle 4 file.html
  *
  * The numbers are milliseconds from the start of the page. The middle run is

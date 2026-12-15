@@ -6,6 +6,12 @@ Every number below is final and lives in the catalogue.
 Phase A1 is built in this repository and tested by the suite listed under
 Phases.
 
+Status on 2026-12-15: the package layout and `mod.toml` match LarpHook 0.5.0,
+and LarpCity v1.3.1 loads LarpHook from `Larp\mods\` at startup (normal
+`--execute` starts; `LARP_NO_MODS=1` turns mods off). In-game effects stay
+blocked as `docs/ASSET_GAPS.md` records: no draw hook, no audio hook and no
+verified weapon read/write path yet.
+
 ## What the game gives us
 
 - `data/ttdb/weapons/ttdb_weapons.ttpf` (1.4 GB) and `weapon_liveries.ttpf`
@@ -349,17 +355,34 @@ build that loses a close fight.
 
 ## Package layout
 
+The `.larpmod` zip has these files at its root (there is no wrapper folder):
+
 ```text
-bolt-on/
-  mod.toml
-  main.lua
-  config.toml
+main.lua
+mod.toml
+config.toml
+assets/models/<id>.glb
+assets/models/index.json
+assets/models/guns/...
+assets/sounds/<id>.wav
+assets/sounds/index.json
 ```
 
-The sandbox removes `io`, `require`, `dofile` and `package`, so a package is
-one Lua file with no imports. The catalogue, the rules and the planner all live
-in `main.lua`. Copy this repository folder to
-`Larp\mods\LarpHook\packages\bolt-on` to install it.
+The sandbox removes `io`, `require`, `dofile` and `package`, so the Lua code is
+one file with no imports. The catalogue, the rules and the planner all live in
+`main.lua`.
+
+Windows install with PowerShell only (change `C:\Larp` to your LarpCity
+folder; the file is installed into
+`Larp\mods\LarpHook\packages\larp.bolt-on`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 -Package larp.bolt-on-1.2.2.larpmod -Root "C:\Larp"
+```
+
+With the LarpHook CLI: `larphook-cli install larp.bolt-on-1.2.2.larpmod --root "C:\path\to\Larp" --yes`.
+Without either, extract the zip with Explorer into
+`Larp\mods\LarpHook\packages\larp.bolt-on`.
 
 `mod.toml`:
 
@@ -369,9 +392,9 @@ schema_version = 1
 [mod]
 id = "larp.bolt-on"
 name = "Bolt-On"
-version = "1.0.0"
-author = ""
-description = "Adds gun attachments: muzzle, barrel, optic, underbarrel, magazine, stock, ammo and cosmetic parts."
+version = "1.2.2"
+author = "LarpHook"
+description = "Gun attachments: muzzle, barrel, optic, underbarrel, magazine, stock, ammo and cosmetic parts."
 type = "lua"
 entry = "main.lua"
 
@@ -380,8 +403,11 @@ larphook = ">=0.2.0, <1.0.0"
 
 [permissions]
 storage = true
+assets = true
 input = false
 ui = false
+"ui.prompts" = true
+audio = true
 network = false
 ```
 
@@ -531,9 +557,9 @@ larphook-cli mods list --root C:\path\to\Larp
 command finds the folder by the id in `mod.toml`, so the folder name can differ
 from the id.
 
-Without the command line, rename the folder `packages\bolt-on` to
-`packages\.disabled-bolt-on`. To turn it back on, remove the `.disabled-`
-prefix. Do either one while the game is closed if you can.
+Without the command line, rename the folder `packages\larp.bolt-on` to
+`packages\.disabled-larp.bolt-on`. To turn it back on, remove the
+`.disabled-` prefix. Do either one while the game is closed if you can.
 
 A disabled mod does not run: the next start logs no `[larp.bolt-on]` lines. If
 the game is running, restart it as well; the loaded copy stays in memory until
@@ -644,7 +670,7 @@ mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
 turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
 mouse both work. The file is one page with the CSS, the scripts, the catalogue,
 the 59 part models, the three rifles and the picture sheet inside, so it opens
-from `file://` with no server. It is 693,459 bytes. Each model is stored as a
+from `file://` with no server. It is 661,949 bytes. Each model is stored as a
 packed block of its own, so the page reads one rifle and the fitted parts when
 it needs them, and the browser unpacks a block itself: no library and no second
 file. The layout and the part list are drawn before any model, a small line says
@@ -669,14 +695,14 @@ muzzle mount follows the fitted barrel. The view is a dark studio: a soft key
 light, a rim light, a gradient background and a soft shadow under the gun.
 
 `tools/bolt-on-gui/bolt-on-editor.html` is the plain one-file version, for a
-browser without WebGL or when one file must stay small. It is 268,053 bytes and
+browser without WebGL or when one file must stay small. It is 306,188 bytes and
 has no 3D view; every part still fits from the slot list.
 
 `tools/bolt-on-gui/guide.html` is the player guide: what Bolt-On is, that it is
 not usable in the game yet, how to open the screen, the nine mounts, how prices
 work, how to save a build and move it to another browser, how paints and
 finishes work, a gallery of the three starter builds and a row for every part
-with its picture, price and change. It is one file of 445,470 bytes, built by
+with its picture, price and change. It is one file of 405,217 bytes, built by
 `build-guide.js` from `guide.src.html`, with no script and no external link. The
 gallery pictures are not drawn by hand: `shots.js` opens the real screen in a
 headless Chrome once per starter build, at `?build=<id>&shot=1`, and writes the
@@ -821,7 +847,7 @@ fit rules. A drift fails the suite.
 | `every_catalogue_item_has_a_model_and_the_index_matches` | every item has a `.glb` and the index lists each id once |
 | `a_broken_index_logs_one_line_and_loads_no_models` | a cut-off index logs one line and the mod still starts |
 | `an_empty_index_logs_one_line_and_loads_no_models` | an empty index logs one line and the mod still starts |
-| `a_missing_or_refused_model_is_counted_and_the_rest_load` | a missing file and a refused name are counted; the other 45 load |
+| `a_missing_or_refused_model_is_counted_and_the_rest_load` | a missing file and a refused name are counted; the other 57 load |
 | `every_item_trades_off` | each non-default item has one field worse than 100 |
 | `fit_rules` | pistol refuses barrel and stock; scope8 fits rifle only |
 | `a_gun_refuses_what_its_class_cannot_take` | a launcher refuses a suppressor, a revolver refuses a magazine, each with the slot named; family calls answer as before |
@@ -860,8 +886,8 @@ fit rules. A drift fails the suite.
 files, the three variants of each case and `assets/sounds/index.json`.
 
 Run: `cargo test --test bolt_on`, then
-`larphook-cli mods validate bolt-on` before copying the folder to
-`Larp\mods\LarpHook\packages\`.
+`larphook-cli mods validate "C:\path\to\Larp\mods\LarpHook\packages\larp.bolt-on"`
+(or validate the built `.larpmod` file).
 
 ## Phase B investigation
 

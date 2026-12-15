@@ -36,7 +36,7 @@ def main():
             image.save(buffer, "JPEG", quality=QUALITY, optimize=True, progressive=True)
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         thumbs[name[:-4]] = "data:image/jpeg;base64," + encoded
-    with open(TARGET, "w", encoding="utf-8") as handle:
+    with open(TARGET, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(thumbs, handle, separators=(",", ":"), sort_keys=True)
     total = os.path.getsize(TARGET)
     print(f"{len(thumbs)} thumbs, {total} bytes ({total / 1024:.0f} KiB)")

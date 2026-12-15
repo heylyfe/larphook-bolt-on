@@ -16,7 +16,7 @@
 
 "use strict";
 
-const { spawn, spawnSync } = require("child_process");
+const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
@@ -24,29 +24,72 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 
-/// The same order as shots.js: the environment first, then the usual names.
+/// The environment first, then the usual Chrome locations and the PATH.
+/// Works on Windows, Linux and macOS without `which` or another shell tool.
 function findChrome() {
   if (process.env.BOLT_ON_CHROME) {
-    return process.env.BOLT_ON_CHROME;
+    return process.env.BOLT_ON_CHROME.replace(/^"(.*)"$/, "$1");
   }
-  const names = [
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium"
-  ];
-  for (const name of names) {
-    if (name.startsWith("/")) {
-      if (fs.existsSync(name)) {
-        return name;
+
+  const candidates = [];
+  const windows = process.platform === "win32";
+  if (windows) {
+    const roots = [
+      process.env.PROGRAMFILES,
+      process.env["PROGRAMFILES(X86)"],
+      process.env.LOCALAPPDATA
+    ].filter(Boolean);
+    const places = [
+      ["Google", "Chrome", "Application", "chrome.exe"],
+      ["Microsoft", "Edge", "Application", "msedge.exe"],
+      ["Chromium", "Application", "chrome.exe"]
+    ];
+    for (const root of roots) {
+      for (const place of places) {
+        candidates.push(path.join(root, ...place));
       }
+    }
+  } else {
+    candidates.push(
+      "/usr/bin/google-chrome",
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/local/bin/google-chrome"
+    );
+  }
+
+  const names = windows
+    ? ["chrome", "msedge", "chromium"]
+    : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
+  const extensions = windows
+    ? (process.env.PATHEXT || ".EXE;.CMD;.BAT;.COM")
+        .split(";")
+        .filter(Boolean)
+        .map((ext) => ext.toLowerCase())
+    : [""];
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+    if (!dir) {
       continue;
     }
-    const found = spawnSync("which", [name], { encoding: "utf8" });
-    if (found.status === 0 && found.stdout.trim()) {
-      return found.stdout.trim();
+    for (const name of names) {
+      for (const extension of extensions) {
+        candidates.push(path.join(dir, name + extension));
+      }
+    }
+  }
+
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        if (windows) {
+          return candidate;
+        }
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      }
+    } catch (error) {
+      // Not here: try the next place.
     }
   }
   return null;

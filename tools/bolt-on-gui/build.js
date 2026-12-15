@@ -8,7 +8,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const here = __dirname;
-const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
+const read = (name) =>
+  fs.readFileSync(path.join(here, name), "utf8").replace(/\r\n/g, "\n");
 // The page carries the code without comments or spare space. The source files
 // keep both.
 const pack = require("./pack.js");

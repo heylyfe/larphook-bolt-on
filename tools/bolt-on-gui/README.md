@@ -4,9 +4,9 @@ A loadout editor for the Bolt-On mod. It runs in a browser from `file://`, with
 no server, no build step and no network.
 
 **It is not an in-game menu.** LarpHook gives a mod no render hook and no input
-hook, so a mod cannot draw or click inside LarpCity. The game build is unknown
-to `compatibility.toml`, and the `ui.overlay` capability is off. This editor is
-the working substitute: it writes the same `config.toml` the mod reads.
+hook, `ui.overlay` is off, and `compatibility.toml` targets a test build. So a
+mod cannot draw or click inside LarpCity. This editor is the working substitute:
+it runs in a browser from disk and writes the same `config.toml` the mod reads.
 
 ## Use it
 
@@ -23,7 +23,7 @@ the working substitute: it writes the same `config.toml` the mod reads.
 4. Read the sheet. Green is a gain, red is a loss, and the last line is the net
    change against the stock gun.
 5. Press **Export config.toml** and put the file at
-   `Larp\mods\LarpHook\packages\bolt-on\config.toml`. The file carries the
+   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
    finish on each part in a `[finishes]` table, which the mod ignores.
 6. Start the game. The mod logs the plan and the change lines.
 
@@ -79,14 +79,15 @@ slot. **Copy summary** copies the same lines the mod logs.
 
 ## Checks
 
-```bash
+Run these from this folder in Windows PowerShell, or in any shell on Linux.
+
+```text
 node embed.js                    # after a catalogue or gun registry change
 node test-fit.js --write         # after a fit or registry change: writes fit-fixture.json
 node ../bolt-on-models/build_icons.js  # after a model change: redraws the pictures
 node build.js         # rebuild bolt-on-editor.html
 node build-3d.js      # rebuild bolt-on-3d.html with the models
-BOLT_ON_FULL=1 node build-3d.js   # the same page with the uncut models, for a picture comparison
-node shots.js         # redraw shots/guide/ from the real screen (needs Chrome)
+node shots.js         # redraw shots/guide/ from the real screen (needs Chrome or Edge)
 node build-guide.js   # rebuild guide.html
 cargo test --test bolt_on the_gui_catalogue_matches_the_mod
 node verify.js        # 59 items, prices, effects, tags, conflicts, no network
@@ -96,17 +97,37 @@ node test-builds.js   # save, load, rename, delete, text round trip, 16 broken t
 node test-viewer.js   # 59 models, 16,016 triangles; 3 rifles, 5,844 triangles, 291 KB
 node test-icons.js    # 59 rectangles, no two shared, under 200 KB, same bytes on a rebuild
 node test-guide.js    # the guide is under budget, has no external link, names every part
-node test-load.js     # opens the real page from file:// and works it (needs Chrome)
-node test-touch.js    # a finger on the page, and three screen sizes (needs Chrome)
-node test-sounds.js   # the derived shot, Fire, the gun list, the settings and the budget (needs Chrome)
-node test-share.js    # a build out as one code and back, and the code boxes (needs Chrome)
+node test-load.js     # opens the real page from file:// and works it (needs Chrome or Edge)
+node test-touch.js    # a finger on the page, and three screen sizes (needs Chrome or Edge)
+node test-sounds.js   # the derived shot, Fire, the gun list, the settings and the budget (needs Chrome or Edge)
+node test-share.js    # a build out as one code and back, and the code boxes (needs Chrome or Edge)
 node test-models.js   # the small models in the page draw what the files draw
 node test-sound-bands.js  # the twelve shot clips and 828 synthesised ones, by band share, centroid and decay
 node measure-load.js  # time to a usable screen, 5 runs, 4x slower processor
 ```
 
-`measure-load.js` needs a Chrome too; set `BOLT_ON_CHROME` to say which one.
-`docs/LOADING.md` has the numbers and what they mean.
+For the uncut full-model page in Windows PowerShell:
+
+```powershell
+$env:BOLT_ON_FULL = "1"
+node build-3d.js
+Remove-Item Env:BOLT_ON_FULL
+```
+
+On Linux or macOS, set the environment variable `BOLT_ON_FULL` to `1` for that
+one command instead.
+
+`cdp.js` finds Chrome, Edge or Chromium on Windows, Linux and macOS, including
+the usual install folders and `PATH`, without calling `which`. Set
+`BOLT_ON_CHROME` to choose a browser yourself:
+
+```powershell
+$env:BOLT_ON_CHROME = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+node test-load.js
+```
+
+`measure-load.js` needs a browser too. `docs/LOADING.md` has the numbers and
+what they mean.
 
 `verify.js` reads `main.lua` at the repo root and compares every `add(...)` call
 with `catalogue.json`. It also fails when `index.html` holds a stale copy of the
