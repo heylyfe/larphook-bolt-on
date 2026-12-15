@@ -33,12 +33,13 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   slot point and the stat line and price update at once. The choice is written
   back to `mods\BoltOn\config.toml` and the config set is made active, so it
   survives a restart. The editor uses the same
-  `config-attachment-models.toml` / auto-match binding and the same flush fit
-  code as the runtime; a part with no game model shows its code shape name.
+  `config-attachment-models.toml` / geometry fallback binding and the same
+  flush fit code as the runtime; every part is drawn from the stock game
+  model box that the game will spawn, not from the high-detail GLB files.
   The game renderer is not reachable from Mod Settings, so the gun side view
   is drawn from the real gun model box from `LookupModelByKey` (the header and
   log say so; a missing model box says so instead of inventing one), and
-  fitted parts are drawn in their real fitted bounds. Close the panel with
+  fitted parts are drawn in their real fitted stock-model bounds. Close the panel with
   **Esc** or the **Close** button. The panel is a topmost Windows GDI window
   owned by the plugin; if an exclusive-fullscreen mode hides it, use the
   game's borderless/windowed mode and open it again.
@@ -63,38 +64,44 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   placed hook logs one plain line; a byte mismatch or scan failure logs why in
   plain words and leaves the game running.
 - **Part fit uses the game's own models.** Each fitted part takes its game
-  model from `config-attachment-models.toml` (or closest name match by slot and
-  part name when the row is missing/`auto`). It is placed at the slot bone,
-  scaled from the model's own box and the real gun box read from the last
-  `LookupModelByKey` result, and rotated with the slot bone, so it meets the gun
-  with no gap or float. With no `attach:<slot>` node it uses the box edge and
-  logs the fallback. An optional GLB can still supply nodes; the old GLBs are
-  an override only.
+  model from `config-attachment-models.toml` (or the geometry fallback when a
+  row is missing/`auto`). It is placed at the slot bone, scaled from the
+  model's own box and the real gun box read from the last `LookupModelByKey`
+  result, and rotated with the slot bone, so it meets the gun with no gap or
+  float. With no `attach:<slot>` node it uses the box edge and logs the
+  fallback. The game engine has no path-based mesh loader; the high-detail
+  GLBs are only for the offline browser viewer/icons and are never used as
+  in-game fit bounds.
 - **Startup model coverage is logged part by part.** Every non-stock part in
   the 60-part list is resolved once at startup and again after an F3 reload.
-  A part with a real model logs
-  `part model: <slot> <item> -> <model> 0x<key>`; a part with no game model
-  logs `part <name>: no game model (code shape <kind>)` once. The summary is
-  `attachment coverage: 28 of 53 parts have a game model; 25 use code shape
-  fallback`. The model table is `auto` for the 25 parts with no shared mesh
-  found, so a real matching model will bind if the game exposes one.
-  - **Real game model (28 parts):** all 6 muzzle parts including `muzzle.choke`
-    (`w_at_sg_choke_01`); all 9 optic parts; `underbarrel.angled`,
-    `underbarrel.vertical` and `underbarrel.flashlight`; all 5 magazine parts;
-    and all 5 ammo parts (`ammo.ap`/`ammo.tracer` use `w_ammo_556mm_01`,
+  Every part logs one line
+  `part model: <slot> <item> -> <model> 0x<key> (<table|closest game geometry>)`;
+  the summary is `attachment coverage: 53 of 53 parts have a game model; 0 use
+  code shape fallback`. The game has no barrel, stock, bipod, laser, sling,
+  charm or paint attachment mesh, so those 25 parts bind the closest existing
+  game model geometry from the 76-name catalog:
+  - **Direct game model (28 parts):** all 6 muzzle parts (`muzzle.choke` uses
+    `w_at_sg_choke_01`), all 9 optic parts, `underbarrel.angled`,
+    `underbarrel.vertical`, `underbarrel.flashlight`, all 5 magazine parts and
+    all 5 ammo parts (`ammo.ap`/`ammo.tracer` use `w_ammo_556mm_01`,
     `ammo.hollow`/`ammo.subsonic` use `w_ammo_762mm_01`, `ammo.rubber` uses
-    `w_ammo_12g_01`). Choke and flashlight were already covered; no other
-    uncovered slot has a shared game model.
-  - **Still code-drawn fallback (25 parts):** all 5 barrel parts, all 5 stock
-    parts, `underbarrel.bipod`, `underbarrel.laser`, `underbarrel.sling`,
-    all 6 charm parts and all 6 paint parts. Searching the game catalog by
-    name pattern for `barrel`, `stock`, `mag`, `ammo`, `paint`/`skin`, `bipod`,
-    `laser`, `charm` and `sling` found no shared attachment mesh for these
-    patterns, so they keep their last-resort shape and are named in the log
-    instead of being bound to an invented key.
+    `w_ammo_12g_01`).
+  - **Closest game geometry (25 parts):** barrels borrow suppressor/muzzle
+    tubes (`w_at_sr_suppressor_01`, `w_at_pi_suppressor_01/02`,
+    `w_at_suppressor_01/02`); stocks borrow box/plate magazine, shell-saddle
+    and rail models (`w_at_ar_mag_02a/03a/03b`, `w_at_sg_shellsaddle_01`,
+    `w_at_optic_rail_01`); `underbarrel.bipod` uses `w_at_vertgrip_02`;
+    `underbarrel.laser` uses `w_at_pi_flashlight_01`; `underbarrel.sling`
+    uses `w_at_sg_choke_01`; charms borrow the matching cartridge, mag-pull
+    loop or flat follower/rail plate (`w_ammo_556mm_01`, `w_ammo_762mm_01`,
+    `w_ammo_12g_01`, `w_at_ar_magpull_01`, `w_at_sg_follower_01`,
+    `w_at_pi_railplate_01`); paint binds `w_at_railcover_01` (thin flat panel)
+    and is fitted/spawned like the rest. Edit any line in
+    `config-attachment-models.toml` to override it. A part with an empty row
+    still logs `part <name>: no game model (code shape <kind>)`.
 - **Spawned part objects.** One `CObject` is created per fitted part with the
-  checked BBC-mods `CObj*` calls using the part's game model key. Only an
-  unmatched fallback part uses the gun's own `LookupModelByKey` key or
+  checked BBC-mods `CObj*` calls using the part's game model key. Only a part
+  whose catalog/key is missing uses the gun's own `LookupModelByKey` key or
   `stand_in_model` in `bolt-on-keys.ini`. Each object is moved with
   `SetEntityMatrixFast` and freed with `QueueDestroyObject` when the part
   changes, the path is switched off or the gun is unequipped. The 16-byte
@@ -131,6 +138,37 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   need no game. Export `config.toml` from that editor into
   `mods\BoltOn\config.toml`. The in-game editor above writes `config.toml`
   itself and needs no browser.
+
+## Model loading findings (game 1.0.2.1)
+
+The installed game executable and RPF9 archives were not present on this
+machine during this change, so these addresses and byte patterns are the
+verified BBC-mods 1.0.2.1 tables (`mods/chainsaw/src/rva.rs`,
+`mods/intimacy/src/rva.rs`) and the earlier read-only notes in this repository.
+No game file was edited.
+
+| Routine | RVA | Entry bytes (first 10) | What it does |
+|---|---|---|---|
+| `LookupModelByKey` | `0x000B_F810` | `56 57 55 53 48 85 C9 74 4B 44` | 64-bit model key to model table index and `CBaseModelInfo*` (`allow_non_resident` boolean). |
+| `CModelRequest::Request` | `0x016F_74F0` | `56 57 53 48 83 EC 60 48 89 D3` | Stage 1: mounts the model's `.ityp` package by 64-bit key. |
+| `CModelRequest::HasLoaded` | `0x0207_8B00` | `0F B6 41 14 83 F8 01 75 09 48` | Stage 1 readiness. |
+| `strModelRequest::Request` | `0x007A_0F90` | `41 57 41 56 41 55 41 54 56 57` | Stage 2: streams a `model_idx`'s cooked `.zft` drawable and textures. It takes a model index, not a path. |
+| `strModelRequest::IsRequested` | `0x0530_80E0` | `0F B7 01 A9 FF 3F 00 00 0F 85` | Stage 2 request state. |
+| `CModelInfo::HasLoaded` | `0x04F1_6110` | `41 57 41 56 41 55 41 54` | Resident check for a model index. |
+| `CObjDataInit` | `0x0068_DE80` | `56 57 53 48 83 EC 20 C5 FA 10` | Initializes a `CObject` for a model index. |
+| `CObjCreateSync` | `0x00BE_1DF0` | `41 57 41 56 56 57 55 53 48 81` | Creates the object from a resident model index. |
+| `GameWorldAdd` | `0x0509_C0B0` | `48 83 EC 58 31 C0 44 88` | Adds the object to the world. |
+| `SetEntityMatrixFast` | `0x0011_D0A0` | `C5 FC 10 02 C5 FC 10 4A 20 C5` | Moves an object. |
+
+`CBaseModelInfo` bounds are at `+0x30` (bbMin) and `+0x40` (bbMax); the key is
+at `+0x60`. The BBC-mods `xinput1_4.dll` loader only forwards XInput, patches
+the launcher IAT and jumps to the title entry `0x056A_1EC8`; `bbc_mods.dll`
+loads mod DLLs and settings. Neither loader has any model, mesh, texture,
+archive or path-based asset routine. No BBC-mods mod loads a custom mesh:
+all model use goes through existing 64-bit keys into the cooked model table.
+The RPF9 archives have no verified reader or writer. Therefore an external
+GLB cannot be rendered by the stock engine without editing a game file, which
+this mod does not do.
 
 ## What still waits on game offsets
 

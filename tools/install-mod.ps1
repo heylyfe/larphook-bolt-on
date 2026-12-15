@@ -13,13 +13,15 @@
 #   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
 #   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips
 #   <Larp>\mods\BoltOn\assets\attachment_sounds\*.wav  428 recorded variants
-#   <Larp>\mods\BoltOn\assets\models\<id>.glb  part models (47 high-detail GLBs + index.json)
+#   <Larp>\mods\BoltOn\assets\models\<id>.glb  offline viewer part GLBs (47 high-detail + 6 paint + index.json)
 #
-# The plugin uses the high-detail Sketchfab GLBs in assets\models\<id>.glb (one
-# file per modelled part, with code shapes only as a fallback) and builds
-# filtered sound variants at runtime. It does not install a gun-model bank or
-# the old twelve-shot bank. A user may still drop an old GLB into
-# assets\models\guns as an optional override.
+# The plugin resolves every part to one of the 76 existing game model keys
+# (direct model or closest geometry fallback) and fits that stock model box in
+# game and in the editor. It builds filtered sound variants at runtime. The
+# GLBs in assets\models are used by the offline browser viewer/icons and the
+# Lua asset report, not for in-game mesh injection. It does not install a
+# gun-model bank or the old twelve-shot bank. A user may still drop an old GLB
+# into assets\models\guns as an optional override.
 #
 # It does not change any game file. The launcher root is the folder that holds
 # bin\larp.exe; BBC-mods puts xinput1_4.dll and bbc_mods.dll in <Larp>\bin.

@@ -64,19 +64,21 @@ works on its own without the game.
   instruction boundary, branch-relocated with iced-x86 and patched while other
   threads are frozen. Each placed hook logs one plain line; a scan failure
   logs its plain reason and leaves the game running.
-- **Part fit from the gun's real box.** Each of the 47 modelled parts loads
-  its high-detail Sketchfab GLB from `assets/models/<id>.glb` and is fitted
-  flush to the real gun box read from the last `LookupModelByKey` result:
-  centred on the slot anchor, scaled to the gun's barrel/receiver/rail box and
-  rotated per slot so muzzles point forward and optics sit on top. Bounds that
-  cannot make a sensible scale log a warning and use the code shape. The five
-  code shapes (tube, box, ring, stick, block) are only the fallback for a
-  missing or invalid GLB; the six paint items remain code shapes. On the real
-  host there are no verified `attach:<slot>` nodes, so every part uses the box
-  edge and logs it. `docs/ASSET-CREDITS.md` lists authors and licences,
-  including the CC-BY-SA `underbarrel.angled` model. An optional old GLB can
-  still supply nodes; the old rifle GLBs are an override and are not installed
-  or packed.
+- **Part fit from the gun's real box.** Every non-stock part resolves to one
+  of the 76 real game model names from `config-attachment-models.toml`: 28
+  direct attachment models and 25 closest-geometry fallbacks for barrel,
+  stock, bipod, laser, sling, charm and paint. Each is fitted flush to the
+  real gun model box and gun box from the last `LookupModelByKey` result:
+  centred on the slot anchor, scaled uniformly and rotated per slot so muzzles
+  point forward and optics sit on top. The in-game editor draws the same
+  fitted stock-model bounds. The 47 high-detail Sketchfab GLBs and six paint
+  swatches stay for the offline browser viewer, icons and asset report; they
+  are not used in game. On the real host there are no verified `attach:<slot>`
+  nodes, so every part uses the box edge and logs it. An empty model-table row
+  returns to the code shape. `docs/ASSET-CREDITS.md` lists authors and
+  licences, including the CC-BY-SA `underbarrel.angled` model. An optional old
+  gun GLB can still supply nodes; the old rifle GLBs are an override and are
+  not installed or packed.
 - **Shot and reload WAVs.** A gun with no fitted sound-changing part plays no
   mod sound. With a fitted muzzle, barrel, ammo or magazine part, the plugin
   matches the held gun at runtime from `GetCurWpnEnt` (display name/`[gun_ids]`,
@@ -108,9 +110,9 @@ works on its own without the game.
    are still no verified `attach:<slot>` bone tags, so fitted parts use the gun
    box edge fallback. Spawned `CObject`s use the numeric game model key from
    `config-attachment-models.toml` (or `stand_in_model`), because no verified
-   BBC-mods call injects an arbitrary GLB mesh; the editor preview and fit use
-   the high-detail GLB bounds, so the live spawned mesh can differ from the
-   preview. An old GLB can still be supplied as an optional override.
+   BBC-mods call injects an arbitrary GLB mesh. The editor preview and fit use
+   that same game model box, so the preview matches the spawned stock shape.
+   An old gun GLB can still be supplied as an optional override.
    `docs/NATIVE-GAPS.md` lists the exact gaps.
 3. **Reload event hook.** No verified reload function exists in the BBC-mods
    1.0.2.1 table. `ReloadEvent` logs its scan reason and reload sound keeps
@@ -118,9 +120,9 @@ works on its own without the game.
 4. **Real in-game test.** No game was booted in this repository. Live Mod
    Settings, live detour placement and thread freezing, keybinds, audio output
    and the input-edge fallback are untested in the real game.
-5. **Cosmetic parts have no effect.** `charm.brass-olive`, `charm.spent-case`,
-   `paint.olive` and `paint.worn` change no stat, and there is still no
-   per-part model key mapping yet.
+5. **Cosmetic parts have no stat effect.** `charm.brass-olive`,
+   `charm.spent-case`, `paint.olive` and `paint.worn` change no stat; they now
+   bind a closest game geometry key and are spawned/fitted like other parts.
 
 ## Legacy LarpHook package
 

@@ -209,6 +209,105 @@ pub const GAME_MODEL_NAMES: &[&str] = &[
     "w_ammo_762mm_01",
 ];
 
+/// Geometry fallback for every non-stock part: the closest existing game
+/// model key among the 76 names in `GAME_MODEL_NAMES`. Chosen by shape class
+/// and proportions (tube, box, stick, ring, block) from the part's own shape
+/// and the catalog model's geometry, because the game has no barrel, stock,
+/// bipod, laser, sling, charm or paint attachment models. The shipped
+/// `config-attachment-models.toml` has the same mapping so Nate can edit any
+/// line; this table keeps a missing or `auto` row working out of the box.
+pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
+    // Muzzle: direct game models.
+    ("muzzle.suppressor", "w_at_pi_suppressor_01"),
+    ("muzzle.oilcan", "w_at_pi_suppressor_02"),
+    ("muzzle.compensator", "w_at_pi_muzzle_01"),
+    ("muzzle.brake", "w_at_ar_muzzle_01"),
+    ("muzzle.flashhider", "w_at_ar_muzzle_02"),
+    ("muzzle.choke", "w_at_sg_choke_01"),
+    // Barrel: long/short/heavy/light/match tubes borrow the closest suppressor
+    // or muzzle tube by length and girth.
+    ("barrel.long", "w_at_sr_suppressor_01"),
+    ("barrel.short", "w_at_pi_suppressor_01"),
+    ("barrel.heavy", "w_at_suppressor_02"),
+    ("barrel.light", "w_at_pi_suppressor_02"),
+    ("barrel.match", "w_at_suppressor_01"),
+    // Optics: direct game models.
+    ("optic.reddot", "w_at_optic_dot_01"),
+    ("optic.holo", "w_at_optic_holo_01"),
+    ("optic.prism2x", "w_at_optic_scope_01"),
+    ("optic.scope4x", "w_at_optic_scope_01"),
+    ("optic.scope8x", "w_at_optic_scope_02"),
+    ("optic.thermal", "w_at_optic_scope_03"),
+    ("optic.nightvision", "w_at_optic_scope_04"),
+    ("optic.canted", "w_at_optic_dot_02"),
+    ("optic.micro", "w_at_optic_dot_03"),
+    // Underbarrel: vertical/angled/flashlight are direct. Bipod borrows the
+    // second vertical grip stick, laser the compact pistol light box, sling
+    // the small ring-shaped shotgun choke.
+    ("underbarrel.angled", "w_at_angledgrip_01"),
+    ("underbarrel.vertical", "w_at_vertgrip_01"),
+    ("underbarrel.bipod", "w_at_vertgrip_02"),
+    ("underbarrel.laser", "w_at_pi_flashlight_01"),
+    ("underbarrel.flashlight", "w_at_flashlight_torch_01"),
+    ("underbarrel.sling", "w_at_sg_choke_01"),
+    // Magazines: direct game models.
+    ("magazine.extended", "w_at_ar_mag_01a"),
+    ("magazine.drum", "w_at_ar_mag_02a"),
+    ("magazine.quickdraw", "w_at_ar_mag_03a"),
+    ("magazine.taped", "w_at_ar_mag_01b"),
+    ("magazine.belt", "w_at_ar_mag_02b"),
+    // Stock: the game has no stock model. Use the closest long block/plate
+    // shapes: boxy and slim magazines, the shotgun shell saddle and the
+    // skeletonised optic rail.
+    ("stock.heavy", "w_at_ar_mag_02a"),
+    ("stock.light", "w_at_ar_mag_03b"),
+    ("stock.folding", "w_at_ar_mag_03a"),
+    ("stock.riser", "w_at_sg_shellsaddle_01"),
+    ("stock.skeleton", "w_at_optic_rail_01"),
+    // Ammo: direct game models.
+    ("ammo.ap", "w_ammo_556mm_01"),
+    ("ammo.hollow", "w_ammo_762mm_01"),
+    ("ammo.tracer", "w_ammo_556mm_01"),
+    ("ammo.rubber", "w_ammo_12g_01"),
+    ("ammo.subsonic", "w_ammo_762mm_01"),
+    // Charm: small hanging shapes. Cartridge charms borrow the matching
+    // ammo model; paracord the small mag pull loop; dogtag, medal and shell
+    // the small flat follower/rail plate and 12g cartridge.
+    ("charm.brass-olive", "w_ammo_556mm_01"),
+    ("charm.spent-case", "w_ammo_762mm_01"),
+    ("charm.paracord", "w_at_ar_magpull_01"),
+    ("charm.dogtag", "w_at_sg_follower_01"),
+    ("charm.medal", "w_at_pi_railplate_01"),
+    ("charm.shell", "w_ammo_12g_01"),
+    // Paint: finish only, never spawned as an object. The flat rail cover is
+    // the closest thin panel geometry in the 76-name catalog for the binding
+    // and log line.
+    ("paint.olive", "w_at_railcover_01"),
+    ("paint.worn", "w_at_railcover_01"),
+    ("paint.ranger", "w_at_railcover_01"),
+    ("paint.desert", "w_at_railcover_01"),
+    ("paint.night", "w_at_railcover_01"),
+    ("paint.rust", "w_at_railcover_01"),
+];
+
+/// How a part model binding was chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelChoiceSource {
+    /// A real row in `config-attachment-models.toml`.
+    Table,
+    /// The closest existing game geometry fallback for this part.
+    GeometryFallback,
+    /// A slot/name match from the live catalog.
+    NameMatch,
+}
+
+/// A resolved part model plus where it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelChoice {
+    pub model: NamedModel,
+    pub source: ModelChoiceSource,
+}
+
 /// A plain file next to `config.toml` that maps each part id to one game
 /// model name or 64-bit key. Edit one line and press F3 or restart.
 pub const ATTACHMENT_MODELS_FILE: &str = "config-attachment-models.toml";
@@ -225,6 +324,14 @@ pub fn model_is_attachment_like(name: &str) -> bool {
 /// engine model key separately when it spawns the part object.
 pub fn local_part_key(item: &str) -> u64 {
     model_key64(&format!("bolt-on/assets/models/{item}.glb"))
+}
+
+/// The geometry fallback model name for one part id, if the part has one.
+pub fn geometry_fallback_name(item: &str) -> Option<&'static str> {
+    GEOMETRY_FALLBACK_MODELS
+        .iter()
+        .find(|(part, _)| *part == item)
+        .map(|(_, name)| *name)
 }
 
 /// All model keys the host exposes with a name.
@@ -464,30 +571,62 @@ fn parse_hex_key(text: &str) -> Option<u64> {
     u64::from_str_radix(hex, 16).ok()
 }
 
-/// Resolve one part to a game model. An explicit row wins; an empty row means
-/// no game model; an `auto` row or a missing row uses closest name matching.
-pub fn resolve_attachment_model(
+/// Resolve one part to a game model and say how it was chosen. An explicit
+/// row wins; an empty row means no game model; an `auto` row or a missing row
+/// uses the geometry fallback from the 76-name catalog, then name matching.
+pub fn resolve_attachment_model_choice(
     slot: &str,
     item: &str,
     models: &[NamedModel],
     table: &BTreeMap<String, String>,
-) -> Option<NamedModel> {
+) -> Option<ModelChoice> {
     if let Some(choice) = table.get(item) {
         let choice = choice.trim();
         if choice.is_empty() {
             return None;
         }
         if !choice.eq_ignore_ascii_case("auto") {
-            if let Some(key) = parse_hex_key(choice) {
-                return models.iter().find(|model| model.key == key).cloned();
-            }
-            return models
-                .iter()
-                .find(|model| model.name.eq_ignore_ascii_case(choice))
-                .cloned();
+            let model = if let Some(key) = parse_hex_key(choice) {
+                models.iter().find(|model| model.key == key).cloned()
+            } else {
+                models
+                    .iter()
+                    .find(|model| model.name.eq_ignore_ascii_case(choice))
+                    .cloned()
+            };
+            return model.map(|model| ModelChoice {
+                model,
+                source: ModelChoiceSource::Table,
+            });
         }
     }
-    match_attachment_model(slot, item, models)
+    if let Some(name) = geometry_fallback_name(item) {
+        if let Some(model) = models
+            .iter()
+            .find(|model| model.name.eq_ignore_ascii_case(name))
+        {
+            return Some(ModelChoice {
+                model: model.clone(),
+                source: ModelChoiceSource::GeometryFallback,
+            });
+        }
+    }
+    match_attachment_model(slot, item, models).map(|model| ModelChoice {
+        model,
+        source: ModelChoiceSource::NameMatch,
+    })
+}
+
+/// Resolve one part to a game model. An explicit row wins; an empty row means
+/// no game model; an `auto` row or a missing row uses the geometry fallback
+/// from the 76-name catalog, then name matching.
+pub fn resolve_attachment_model(
+    slot: &str,
+    item: &str,
+    models: &[NamedModel],
+    table: &BTreeMap<String, String>,
+) -> Option<NamedModel> {
+    resolve_attachment_model_choice(slot, item, models, table).map(|choice| choice.model)
 }
 
 #[cfg(test)]
@@ -659,8 +798,70 @@ mod tests {
             resolve_attachment_model("muzzle", "muzzle.oilcan", &models, &table)
                 .unwrap()
                 .name,
-            "w_at_pi_suppressor_01"
+            "w_at_pi_suppressor_02"
         );
         assert!(resolve_attachment_model("charm", "charm.paracord", &models, &table).is_none());
+    }
+
+    #[test]
+    fn geometry_fallbacks_cover_every_non_stock_part_from_the_76_names() {
+        let catalog = game_model_catalog();
+        assert_eq!(catalog.len(), 76);
+        assert_eq!(catalog.iter().map(|model| &model.name).collect::<std::collections::BTreeSet<_>>().len(), 76);
+        let mut mapped = std::collections::BTreeSet::new();
+        for (item, name) in GEOMETRY_FALLBACK_MODELS {
+            assert!(mapped.insert(*item), "duplicate fallback for {item}");
+            assert!(
+                GAME_MODEL_NAMES.contains(name),
+                "{item}: fallback {name} is not one of the 76 game models"
+            );
+        }
+        let empty = BTreeMap::new();
+        for item in crate::catalogue::ITEMS {
+            if crate::config::is_stock_item(item.id) {
+                continue;
+            }
+            let choice = resolve_attachment_model_choice(item.slot, item.id, &catalog, &empty)
+                .unwrap_or_else(|| panic!("{} has no geometry fallback", item.id));
+            assert_eq!(
+                choice.source,
+                ModelChoiceSource::GeometryFallback,
+                "{}",
+                item.id
+            );
+            assert!(choice.model.key != 0, "{}: zero key", item.id);
+            assert!(
+                catalog.iter().any(|model| model.key == choice.model.key),
+                "{}: key not in catalog",
+                item.id
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_table_maps_every_non_stock_part_to_a_real_game_model() {
+        let catalog = game_model_catalog();
+        let (table, warnings) =
+            parse_attachment_model_table(include_str!("../../../config-attachment-models.toml"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        for item in crate::catalogue::ITEMS {
+            if crate::config::is_stock_item(item.id) {
+                continue;
+            }
+            assert!(
+                table.contains_key(item.id),
+                "{} missing from config-attachment-models.toml",
+                item.id
+            );
+            let choice = resolve_attachment_model_choice(item.slot, item.id, &catalog, &table)
+                .unwrap_or_else(|| panic!("{} did not resolve", item.id));
+            assert_eq!(choice.source, ModelChoiceSource::Table, "{}", item.id);
+            assert!(
+                GAME_MODEL_NAMES.contains(&choice.model.name.as_str()),
+                "{}: {} is not a game model",
+                item.id,
+                choice.model.name
+            );
+        }
     }
 }

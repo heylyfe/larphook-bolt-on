@@ -426,35 +426,65 @@ fn startup_logs_every_part_model_or_missing_part_once() {
         "{log}"
     );
     assert!(
-        log.contains("attachment coverage: 28 of 53 parts have a game model; 25 use code shape fallback"),
+        log.contains("attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"),
         "{log}"
     );
-    assert_eq!(
-        log.matches("part charm.paracord: no game model").count(),
-        1,
-        "{log}"
-    );
-    assert_eq!(
-        log.matches("part barrel.long: no game model").count(),
-        1,
-        "{log}"
-    );
-    assert_eq!(
-        log.matches("part underbarrel.laser: no game model").count(),
-        1,
-        "{log}"
-    );
-    assert_eq!(
-        log.matches("part paint.olive: no game model").count(),
-        1,
-        "{log}"
-    );
+    for (slot, item, model_name) in [
+        ("barrel", "barrel.long", "w_at_sr_suppressor_01"),
+        ("underbarrel", "underbarrel.laser", "w_at_pi_flashlight_01"),
+        ("charm", "charm.paracord", "w_at_ar_magpull_01"),
+        ("paint", "paint.olive", "w_at_railcover_01"),
+    ] {
+        assert!(
+            log.contains(&format!(
+                "part model: {slot} {item} -> {model_name} 0x{:016X}",
+                model_key::model_key64(model_name)
+            )),
+            "{log}"
+        );
+    }
+    assert!(!log.contains(": no game model"), "{log}");
     assert_eq!(
         host.spawn("ammo").1,
         model_key::model_key64("w_ammo_762mm_01")
     );
-    assert_eq!(host.spawn("barrel").1, host.gun_key.unwrap());
-    assert_eq!(host.spawn("paint").1, host.gun_key.unwrap());
+    assert_eq!(
+        host.spawn("barrel").1,
+        model_key::model_key64("w_at_sr_suppressor_01")
+    );
+    assert_eq!(
+        host.spawn("underbarrel").1,
+        model_key::model_key64("w_at_pi_flashlight_01")
+    );
+    assert_eq!(
+        host.spawn("charm").1,
+        model_key::model_key64("w_at_ar_magpull_01")
+    );
+    assert_eq!(
+        host.spawn("paint").1,
+        model_key::model_key64("w_at_railcover_01")
+    );
+}
+
+#[test]
+fn stock_gun_with_no_attachments_spawns_nothing_and_keeps_its_state() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("stock-gun");
+    make_package(temp.path(), true);
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(small_gun_box());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.models.len(), 1);
+    assert!(host.models[0].placements.is_empty());
+    assert!(host.spawned_parts.is_empty());
+    let stock = WeaponState::stock(7, 30);
+    assert_eq!(host.writes.last().copied(), Some(stock));
 }
 
 #[test]

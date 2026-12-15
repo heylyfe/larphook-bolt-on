@@ -15,7 +15,7 @@ use bolt_on_mod::glb::{
     GunModel,
 };
 use bolt_on_mod::model_key::{self, load_attachment_model_table, local_part_key, model_key64};
-use bolt_on_mod::shape::{self, GunBounds, ShapeKind};
+use bolt_on_mod::shape::{self, GunBounds};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -212,22 +212,59 @@ fn every_mapped_part_resolves_to_a_valid_shipped_glb() {
 }
 
 #[test]
-fn missing_or_corrupt_part_file_falls_back_to_the_code_shape() {
-    let temp = TempDir::new("fallback");
+fn every_shipped_part_resolves_to_a_renderable_game_model() {
+    let catalog = model_key::game_model_catalog();
+    assert_eq!(catalog.len(), 76);
+    let (table, warnings) = load_attachment_model_table(Some(&repo_root()));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(table.len(), 53);
+    for item in bolt_on_mod::catalogue::ITEMS {
+        if bolt_on_mod::config::is_stock_item(item.id) {
+            continue;
+        }
+        assert!(
+            table.contains_key(item.id),
+            "{}: no row in config-attachment-models.toml",
+            item.id
+        );
+        for source in [table.clone(), BTreeMap::new()] {
+            let choice = model_key::resolve_attachment_model_choice(
+                item.slot,
+                item.id,
+                &catalog,
+                &source,
+            )
+            .unwrap_or_else(|| panic!("{}: no game model", item.id));
+            assert!(
+                catalog.iter().any(|model| model.key == choice.model.key),
+                "{}: {} is not in the 76-name catalog",
+                item.id,
+                choice.model.name
+            );
+            assert!(choice.model.key != 0, "{}: zero key", item.id);
+        }
+    }
+}
+
+#[test]
+fn shipped_part_glbs_never_override_the_game_model_preview() {
+    let temp = TempDir::new("glb-ignored");
     copy_part(&temp, "muzzle.suppressor");
-    // underbarrel.vertical has an explicit game-model row too. With part GLBs
-    // installed, its missing file must still fall back to the code shape.
+    fs::write(
+        temp.path().join("assets/models/charm.paracord.glb"),
+        b"not a glb file at all",
+    )
+    .unwrap();
+    let game_box = GunBounds {
+        min: [-0.12, -0.03, -0.03],
+        max: [0.13, 0.03, 0.03],
+    };
     let mut part_bounds = BTreeMap::new();
-    part_bounds.insert(
-        model_key64("w_at_vertgrip_01"),
-        GunBounds {
-            min: [-0.12, -0.03, -0.03],
-            max: [0.13, 0.03, 0.03],
-        },
-    );
+    part_bounds.insert(model_key64("w_at_pi_suppressor_01"), game_box);
+    part_bounds.insert(model_key64("w_at_ar_magpull_01"), game_box);
     let mut session = session_for(
         &temp,
-        "muzzle = \"muzzle.suppressor\"\nunderbarrel = \"underbarrel.vertical\"\ncharm = \"charm.paracord\"\n",
+        "muzzle = \"muzzle.suppressor\"\ncharm = \"charm.paracord\"\n",
         part_bounds,
     );
     let placements = session.placements();
@@ -235,49 +272,41 @@ fn missing_or_corrupt_part_file_falls_back_to_the_code_shape() {
         .iter()
         .find(|part| part.slot == "muzzle")
         .unwrap();
-    assert_eq!(
-        muzzle.model_name.as_deref(),
-        Some("assets/models/muzzle.suppressor.glb")
+    assert_eq!(muzzle.model_name.as_deref(), Some("w_at_pi_suppressor_01"));
+    assert_eq!(muzzle.model_key, Some(model_key64("w_at_pi_suppressor_01")));
+    assert_ne!(
+        muzzle.model_key,
+        Some(local_part_key("muzzle.suppressor"))
     );
-    assert_eq!(muzzle.model_key, Some(local_part_key("muzzle.suppressor")));
-    assert!(muzzle.scale[0] > 0.0);
-
-    let grip = placements
-        .iter()
-        .find(|part| part.slot == "underbarrel")
-        .unwrap();
-    assert!(grip.model_name.is_none(), "{grip:?}");
-    assert!(grip.model_key.is_none(), "{grip:?}");
-    assert_eq!(grip.kind, ShapeKind::Stick);
-
     let charm = placements
         .iter()
         .find(|part| part.slot == "charm")
         .unwrap();
-    assert!(charm.model_name.is_none(), "{charm:?}");
-    assert_eq!(charm.kind, ShapeKind::Ring);
+    assert_eq!(charm.model_name.as_deref(), Some("w_at_ar_magpull_01"));
+    assert_eq!(charm.model_key, Some(model_key64("w_at_ar_magpull_01")));
 
-    session.select_slot_name("underbarrel");
-    session.pick_item("underbarrel.vertical").unwrap();
+    session.select_slot_name("charm");
     let detail = session.selected_detail();
-    assert!(detail.contains("code shape stick"), "{detail}");
-    assert!(detail.contains("model file missing"), "{detail}");
+    assert!(
+        detail.contains("game model w_at_ar_magpull_01"),
+        "{detail}"
+    );
+    assert!(!detail.contains("GLB"), "{detail}");
+    let preview = session.preview_parts();
+    let charm_preview = preview.iter().find(|part| part.slot == "charm").unwrap();
+    assert_eq!(
+        charm_preview.model_bounds,
+        Some(game_box),
+        "preview uses LookupModelByKey bounds, not the GLB file"
+    );
+    assert!(charm_preview.uses_game_model());
+    let contact = shape::model_contact_local(charm, &game_box);
+    assert!(contact.iter().all(|v| v.abs() < 1e-4), "{contact:?}");
 
-    // A corrupt file also fails closed to the code shape.
-    let bad = TempDir::new("corrupt");
-    copy_part(&bad, "muzzle.suppressor");
-    fs::write(
-        bad.path().join("assets/models/charm.dogtag.glb"),
-        b"not a glb file at all",
-    )
-    .unwrap();
-    let err = load_part_model_bounds(&bad.path().to_path_buf(), "charm.dogtag").unwrap_err();
+    // A corrupt GLB is still reported by the asset validator, but it does not
+    // break the game model preview.
+    let err = load_part_model_bounds(&temp.path().to_path_buf(), "charm.paracord").unwrap_err();
     assert!(err.contains("not a binary glTF"), "{err}");
-    let bad_session = session_for(&bad, "charm = \"charm.dogtag\"\n", BTreeMap::new());
-    let parts = bad_session.preview_parts();
-    assert_eq!(parts.len(), 1);
-    assert_eq!(parts[0].kind, ShapeKind::Ring);
-    assert!(!parts[0].uses_game_model());
 }
 
 #[test]
@@ -469,15 +498,29 @@ fn slot_rotation_composes_with_the_slot_bone() {
 }
 
 #[test]
-fn editor_preview_uses_the_same_fitted_bounds_as_the_runtime() {
+fn editor_preview_uses_the_same_game_fitted_bounds_as_the_runtime() {
     let temp = TempDir::new("editor");
+    // High-detail GLBs may sit in the install for the offline viewer; the game
+    // editor must still preview the fitted stock game models rather than GLB bounds.
     copy_part(&temp, "muzzle.suppressor");
     copy_part(&temp, "stock.light");
     copy_part(&temp, "optic.scope8x");
+    let game_box = GunBounds {
+        min: [-0.12, -0.03, -0.03],
+        max: [0.13, 0.03, 0.03],
+    };
+    let mut part_bounds = BTreeMap::new();
+    for key in [
+        model_key64("w_at_pi_suppressor_01"),
+        model_key64("w_at_ar_mag_03b"),
+        model_key64("w_at_optic_scope_02"),
+    ] {
+        part_bounds.insert(key, game_box);
+    }
     let session = session_for(
         &temp,
         "muzzle = \"muzzle.suppressor\"\nstock = \"stock.light\"\noptic = \"optic.scope8x\"\n",
-        BTreeMap::new(),
+        part_bounds,
     );
     let placements = session.placements();
     let parts = session.preview_parts();
@@ -489,7 +532,7 @@ fn editor_preview_uses_the_same_fitted_bounds_as_the_runtime() {
             placement
                 .model_name
                 .as_deref()
-                .is_some_and(|name| name.starts_with("assets/models/")),
+                .is_some_and(|name| name.starts_with("w_") && !name.starts_with("w_test_")),
             "{placement:?}"
         );
         let part = parts
@@ -497,7 +540,8 @@ fn editor_preview_uses_the_same_fitted_bounds_as_the_runtime() {
             .find(|part| part.slot == placement.slot)
             .unwrap();
         assert!(part.uses_game_model(), "{part:?}");
-        let bounds = load_part_model_bounds(&temp.path().to_path_buf(), &placement.item).unwrap();
+        assert_eq!(part.model_bounds, Some(game_box), "{}", placement.slot);
+        let bounds = game_box;
         let rotated = shape::rotated_bounds(&bounds, placement.rotation);
         let origin = [
             placement.anchor[0] + placement.local_origin[0],

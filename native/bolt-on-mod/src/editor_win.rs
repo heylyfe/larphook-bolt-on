@@ -563,18 +563,6 @@ mod windows_impl {
         }
     }
 
-    fn slot_color(slot: &str) -> COLORREF {
-        match slot {
-            "paint.olive" => rgb(104, 112, 86),
-            "paint.worn" => rgb(108, 102, 92),
-            "paint.ranger" => rgb(84, 102, 88),
-            "paint.desert" => rgb(150, 136, 108),
-            "paint.night" => rgb(74, 84, 102),
-            "paint.rust" => rgb(124, 86, 68),
-            _ => COLOR_PART,
-        }
-    }
-
     struct Projection {
         scale: f32,
         origin_x: f32,
@@ -857,31 +845,10 @@ mod windows_impl {
             );
         }
         let selected_slot = session.selected_slot();
-        // Paint tint on the gun body when a paint part is fitted.
-        if let Some(paint) = session
-            .preview_parts()
-            .iter()
-            .find(|part| part.slot == "paint")
-        {
-            let tint = slot_color(&paint.item);
-            let tint_rect = Rect::new(
-                px(0.21),
-                py(0.69),
-                (px(0.56) - px(0.21)).abs(),
-                (py(0.29) - py(0.69)).abs(),
-            );
-            unsafe {
-                fill_round(hdc, tint_rect, tint, 2);
-                if selected_slot == "paint" {
-                    stroke_rect(hdc, tint_rect, COLOR_BORDER_SELECTED, 1);
-                }
-            }
-        }
         // Fitted parts, drawn at their runtime placements inside the panel.
+        // Paint is included: the game shows its bound stock model shape, so
+        // the editor draws that same fitted shape rather than a tinted body.
         for part in session.preview_parts() {
-            if part.slot == "paint" {
-                continue;
-            }
             let rect = projection.rect(part.min, part.max);
             let selected = part.slot == selected_slot;
             let fill = if selected {

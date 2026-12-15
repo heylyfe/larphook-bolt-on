@@ -9,7 +9,7 @@
 //! the part spawned in game agree. Picking a part writes `config.toml` at once.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::catalogue::{Item, CONFLICTS, ITEMS, SLOTS};
 use crate::config::{
@@ -174,25 +174,6 @@ impl EditorSession {
         config
             .items
             .retain(|_, id| !config::is_stock_item(id) && item_by_id(id).is_some());
-        let mut part_bounds = part_bounds;
-        if let Some(root) = config_path.as_deref().and_then(Path::parent) {
-            if crate::glb::part_models_present(root) {
-                for item in crate::catalogue::ITEMS {
-                    if config::is_stock_item(item.id) {
-                        continue;
-                    }
-                    let key = model_key::local_part_key(item.id);
-                    if part_bounds.contains_key(&key) {
-                        continue;
-                    }
-                    if let Ok(bounds) = crate::glb::load_part_model_bounds(root, item.id) {
-                        if bounds.is_sane() {
-                            part_bounds.insert(key, bounds);
-                        }
-                    }
-                }
-            }
-        }
         Self {
             config_path,
             config,
@@ -380,36 +361,7 @@ impl EditorSession {
             return Vec::new();
         };
         let (mut placements, _) = shape::place_parts(&bounds, &self.gun.nodes, &self.config.items);
-        let root = self.config_path.as_deref().and_then(Path::parent);
-        let local_active = root.is_some_and(crate::glb::part_models_present);
         for placement in &mut placements {
-            let local_key = model_key::local_part_key(&placement.item);
-            let local_box = self
-                .part_bounds
-                .get(&local_key)
-                .copied()
-                .filter(|part| part.is_sane());
-            if local_active || local_box.is_some() {
-                if let Some(part) = local_box {
-                    let label = format!("assets/models/{}.glb", placement.item);
-                    if shape::fit_part_model_checked(
-                        placement,
-                        &bounds,
-                        &part,
-                        label,
-                        local_key,
-                    )
-                    .is_ok()
-                    {
-                        continue;
-                    }
-                }
-                // Active install with a missing or invalid GLB: keep the code
-                // shape for this part instead of inventing a game model.
-                placement.model_name = None;
-                placement.model_key = None;
-                continue;
-            }
             let resolved = model_key::resolve_attachment_model(
                 &placement.slot,
                 &placement.item,
@@ -473,25 +425,6 @@ impl EditorSession {
         };
         if config::is_stock_item(id) {
             return format!("{} · stock", pretty_item_name(id));
-        }
-        let local_key = model_key::local_part_key(id);
-        let root = self.config_path.as_deref().and_then(Path::parent);
-        let local_active = root.is_some_and(crate::glb::part_models_present);
-        let local_box = self.part_bounds.get(&local_key).copied();
-        if local_active || local_box.is_some() {
-            return if local_box.is_some_and(|bounds| bounds.is_sane()) {
-                format!(
-                    "{} · high-detail GLB assets/models/{id}.glb 0x{local_key:016X}",
-                    pretty_item_name(id)
-                )
-            } else {
-                let kind = shape::shape_for_item(id, slot).kind;
-                format!(
-                    "{} · code shape {} (model file missing)",
-                    pretty_item_name(id),
-                    kind.name()
-                )
-            };
         }
         match model_key::resolve_attachment_model(slot, id, &self.models, &self.table) {
             Some(found) => format!(

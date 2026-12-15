@@ -1702,8 +1702,16 @@ fn runtime_model_swap_fits_code_shapes_and_degrades() {
     assert!(host.models[0].1.override_glb.is_none());
     assert_eq!(host.models[0].1.placements.len(), 7);
     let log = host.log_text();
-    assert!(log.contains("fitted 4 game model(s) and 3 code shape fallback(s)"), "{log}");
-    assert!(log.contains("part stock.heavy: no game model"), "{log}");
+    assert!(log.contains("fitted 7 game model(s) and 0 code shape fallback(s)"), "{log}");
+    assert!(!log.contains(": no game model"), "{log}");
+    assert!(
+        host.models[0]
+            .1
+            .placements
+            .iter()
+            .all(|part| part.model_key.is_some()),
+        "all fitted parts bind a game model key"
+    );
 
     let mut host2 = FakeHost::normal(WeaponState::stock(7, 30));
     host2.model_error = Some(UNSUPPORTED);
@@ -1715,7 +1723,7 @@ fn runtime_model_swap_fits_code_shapes_and_degrades() {
 }
 
 #[test]
-fn runtime_loads_local_part_glbs_and_falls_back_when_one_is_missing() {
+fn runtime_uses_game_models_even_when_part_glbs_are_present() {
     let _guard = lock_settings();
     settings::set_spawn_parts(true);
     let temp = TempRoot::new("local-part-glbs");
@@ -1746,13 +1754,10 @@ fn runtime_loads_local_part_glbs_and_falls_back_when_one_is_missing() {
         .iter()
         .find(|part| part.slot == "muzzle")
         .unwrap();
-    assert_eq!(
-        muzzle.model_name.as_deref(),
-        Some("assets/models/muzzle.suppressor.glb")
-    );
+    assert_eq!(muzzle.model_name.as_deref(), Some("w_at_pi_suppressor_01"));
     assert_eq!(
         muzzle.model_key,
-        Some(model_key::local_part_key("muzzle.suppressor"))
+        Some(model_key::model_key64("w_at_pi_suppressor_01"))
     );
     assert!(muzzle.scale.iter().all(|value| *value > 0.0));
 
@@ -1761,31 +1766,35 @@ fn runtime_loads_local_part_glbs_and_falls_back_when_one_is_missing() {
         .iter()
         .find(|part| part.slot == "charm")
         .unwrap();
-    assert!(charm.model_name.is_none(), "{charm:?}");
-    assert_eq!(charm.kind, bolt_on_mod::shape::ShapeKind::Ring);
+    assert_eq!(charm.model_name.as_deref(), Some("w_at_ar_magpull_01"));
+    assert_eq!(
+        charm.model_key,
+        Some(model_key::model_key64("w_at_ar_magpull_01"))
+    );
 
     let log = host.log_text();
     assert!(
-        log.contains(
-            "part model: muzzle muzzle.suppressor -> assets/models/muzzle.suppressor.glb (high-detail GLB)"
-        ),
+        log.contains("part model: muzzle muzzle.suppressor -> w_at_pi_suppressor_01 0x70E99EEAABEE0EC2"),
         "{log}"
     );
     assert!(
-        log.contains(
-            "attachment coverage: 2 of 53 parts have a high-detail GLB model; 51 use code shape fallback"
-        ),
+        log.contains("attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"),
         "{log}"
     );
-    assert!(
-        log.contains("part charm.paracord: model file missing:") && log.contains("using code shape ring"),
-        "{log}"
-    );
+    assert!(!log.contains("high-detail GLB"), "{log}");
     assert!(
         host.spawned_parts
             .iter()
             .any(|(slot, key, _, _)| slot == "muzzle"
                 && *key == model_key::model_key64("w_at_pi_suppressor_01")),
+        "spawned: {:?}",
+        host.spawned_parts
+    );
+    assert!(
+        host.spawned_parts
+            .iter()
+            .any(|(slot, key, _, _)| slot == "charm"
+                && *key == model_key::model_key64("w_at_ar_magpull_01")),
         "spawned: {:?}",
         host.spawned_parts
     );
@@ -2108,7 +2117,11 @@ fn runtime_attachment_parts_follow_a_moving_gun() {
     };
     assert_eq!(spawn_key("muzzle"), muzzle_key);
     assert_eq!(spawn_key("optic"), model_key::model_key64("w_at_optic_dot_01"));
-    assert_eq!(spawn_key("stock"), gun_key);
+    assert_eq!(
+        spawn_key("stock"),
+        model_key::model_key64("w_at_ar_mag_02a"),
+        "stock geometry fallback"
+    );
     let log = host.log_text();
     assert!(
         log.contains(&format!(
@@ -2204,6 +2217,12 @@ fn runtime_attachment_uses_stand_in_model_and_missing_call_keeps_running() {
     )
     .unwrap();
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    // Keep only the muzzle model in the catalog so the stock part exercises
+    // the unmatched stand_in_model path while muzzle still uses its game key.
+    host.named_models = Some(vec![NamedModel {
+        name: "w_at_pi_suppressor_01".to_string(),
+        key: model_key::model_key64("w_at_pi_suppressor_01"),
+    }]);
     let mut runtime = make_runtime(Some(temp.path().to_path_buf()), Some(keys_path), &mut host);
     runtime.tick(&mut host);
     let stand_in = 0xCBDE_FCAE_0147_919Bu64;

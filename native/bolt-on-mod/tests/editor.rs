@@ -303,8 +303,23 @@ fn binding_uses_the_runtime_model_table_and_code_shape_fallback() {
     );
     assert!(session.selected_detail().contains("game model w_at_vertgrip_01"));
 
-    // No game model -> code shape, named plainly, no invented model.
+    // A part with no direct game name binds to the closest game geometry.
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    assert!(session.select_slot_name("charm"));
+    session.pick_item("charm.paracord").unwrap();
+    let detail = session.selected_detail();
+    assert!(
+        detail.contains("game model w_at_ar_magpull_01"),
+        "{detail}"
+    );
+    let part = session.preview_parts().remove(0);
+    assert!(part.uses_game_model());
+    assert_eq!(part.model_name.as_deref(), Some("w_at_ar_magpull_01"));
+    assert_eq!(part.model_key, Some(model_key64("w_at_ar_magpull_01")));
+
+    // An empty table row still means no game model -> code shape, named plainly.
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    session.table.insert("charm.paracord".to_string(), String::new());
     assert!(session.select_slot_name("charm"));
     session.pick_item("charm.paracord").unwrap();
     let detail = session.selected_detail();

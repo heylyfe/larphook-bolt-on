@@ -3,10 +3,12 @@
 # (or 0x key) from the startup log. Edit one line and press F3 in game (or
 # restart) to reload this file without rebuilding Bolt-On.
 #
-# "auto" uses the closest name match for that slot and part.
-# "" means no game model; the runtime logs it and uses the code-shape fallback.
-# Every non-empty value is a real base model name from the game catalog. The
-# startup log prints the hash for each bound part and each missing part.
+# Every part maps to one of the 76 real game model names. The game has no
+# barrel, stock, bipod, laser, sling, charm or paint attachment mesh, so those
+# rows use the closest existing game model geometry (tube, block, ring or
+# small plate) and keep the same flush fit code.
+# "auto" uses that closest geometry fallback; "" means no model (code shape).
+# The startup log prints one line per part with the model name and 64-bit key.
 [models]
 "muzzle.suppressor" = "w_at_pi_suppressor_01"
 "muzzle.oilcan" = "w_at_pi_suppressor_02"
@@ -15,11 +17,11 @@
 "muzzle.flashhider" = "w_at_ar_muzzle_02"
 "muzzle.choke" = "w_at_sg_choke_01"
 
-"barrel.long" = "auto"
-"barrel.short" = "auto"
-"barrel.heavy" = "auto"
-"barrel.light" = "auto"
-"barrel.match" = "auto"
+"barrel.long" = "w_at_sr_suppressor_01"
+"barrel.short" = "w_at_pi_suppressor_01"
+"barrel.heavy" = "w_at_suppressor_02"
+"barrel.light" = "w_at_pi_suppressor_02"
+"barrel.match" = "w_at_suppressor_01"
 
 "optic.reddot" = "w_at_optic_dot_01"
 "optic.holo" = "w_at_optic_holo_01"
@@ -33,10 +35,10 @@
 
 "underbarrel.angled" = "w_at_angledgrip_01"
 "underbarrel.vertical" = "w_at_vertgrip_01"
-"underbarrel.bipod" = "auto"
-"underbarrel.laser" = "auto"
+"underbarrel.bipod" = "w_at_vertgrip_02"
+"underbarrel.laser" = "w_at_pi_flashlight_01"
 "underbarrel.flashlight" = "w_at_flashlight_torch_01"
-"underbarrel.sling" = "auto"
+"underbarrel.sling" = "w_at_sg_choke_01"
 
 "magazine.extended" = "w_at_ar_mag_01a"
 "magazine.drum" = "w_at_ar_mag_02a"
@@ -44,11 +46,11 @@
 "magazine.taped" = "w_at_ar_mag_01b"
 "magazine.belt" = "w_at_ar_mag_02b"
 
-"stock.heavy" = "auto"
-"stock.light" = "auto"
-"stock.folding" = "auto"
-"stock.riser" = "auto"
-"stock.skeleton" = "auto"
+"stock.heavy" = "w_at_ar_mag_02a"
+"stock.light" = "w_at_ar_mag_03b"
+"stock.folding" = "w_at_ar_mag_03a"
+"stock.riser" = "w_at_sg_shellsaddle_01"
+"stock.skeleton" = "w_at_optic_rail_01"
 
 "ammo.ap" = "w_ammo_556mm_01"
 "ammo.hollow" = "w_ammo_762mm_01"
@@ -56,16 +58,16 @@
 "ammo.rubber" = "w_ammo_12g_01"
 "ammo.subsonic" = "w_ammo_762mm_01"
 
-"charm.brass-olive" = "auto"
-"charm.spent-case" = "auto"
-"charm.paracord" = "auto"
-"charm.dogtag" = "auto"
-"charm.medal" = "auto"
-"charm.shell" = "auto"
+"charm.brass-olive" = "w_ammo_556mm_01"
+"charm.spent-case" = "w_ammo_762mm_01"
+"charm.paracord" = "w_at_ar_magpull_01"
+"charm.dogtag" = "w_at_sg_follower_01"
+"charm.medal" = "w_at_pi_railplate_01"
+"charm.shell" = "w_ammo_12g_01"
 
-"paint.olive" = "auto"
-"paint.worn" = "auto"
-"paint.ranger" = "auto"
-"paint.desert" = "auto"
-"paint.night" = "auto"
-"paint.rust" = "auto"
+"paint.olive" = "w_at_railcover_01"
+"paint.worn" = "w_at_railcover_01"
+"paint.ranger" = "w_at_railcover_01"
+"paint.desert" = "w_at_railcover_01"
+"paint.night" = "w_at_railcover_01"
+"paint.rust" = "w_at_railcover_01"
