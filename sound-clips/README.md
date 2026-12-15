@@ -1,10 +1,15 @@
 # Gun sound clips — reports and recipes
 
-This folder holds the paperwork for the gun sound work. The WAV clips
-themselves are **not** in this repo: they are sounds taken from Nate's own
-game videos, and the project rule is no game sounds in either repo. The
-clips live on the owner PC in `Documents\gun-sound-clips\` (54 shot clips,
-53 reloads, and the generated `attachment_sounds\` variants).
+This folder holds the gun sound work: the WAV clips and the paperwork.
+
+On this branch (`shot-sound`) the WAVs are included at Nate's request so
+the clips can be wired into the mod correctly. Layout matches the owner
+PC folder `Documents\gun-sound-clips\` exactly:
+
+- `*.wav` — 54 shot clips, one per real gun.
+- `reloads\` — 53 reload clips (Coil Shocker has none) plus its report.
+- `attachment_sounds\` — 428 generated variants (352 shot variants for
+  44 guns, 76 magazine variants for 38 guns) plus its reports/scripts.
 
 What is here:
 
@@ -20,7 +25,8 @@ What is here:
   38 extended-mag and 38 drum files, 15 poor reload takes skipped.
 - `attachment-sounds-README.md` — the per-part recipes in simple words.
 - `make-all-variants.ps1` and `magazines.py` — the regeneration scripts.
-  They read the local clips folder, so they only run on a PC that has it.
+  They read a clips folder with this same layout (shot clips at the root,
+  `reloads\` and `attachment_sounds\` beside them).
 
 The shipped mod does not use these clips directly. Editor and mod sounds
 are synthesised in-page from the measured numbers in
