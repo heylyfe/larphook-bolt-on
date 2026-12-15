@@ -16,8 +16,8 @@ use crate::host::{
     Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED,
     NO_WEAPON, UNSUPPORTED,
 };
-use crate::settings;
 use crate::sets;
+use crate::settings;
 use crate::shape;
 use crate::sound::{shot_case, SoundBank};
 use crate::weapon::{
@@ -88,7 +88,10 @@ impl Runtime {
             Err(why) => {
                 host.log(
                     LogLevel::Error,
-                    &format!("loadout set `{}`: {why}; no loadout applied", sets::SET_NAMES[set_index]),
+                    &format!(
+                        "loadout set `{}`: {why}; no loadout applied",
+                        sets::SET_NAMES[set_index]
+                    ),
                 );
                 None
             }
@@ -127,7 +130,10 @@ impl Runtime {
             );
         }
         if !host.has_sound_hook() {
-            host.log(LogLevel::Warn, "sound playback not available; shot and reload sounds off");
+            host.log(
+                LogLevel::Warn,
+                "sound playback not available; shot and reload sounds off",
+            );
         }
         if !host.has_model_hook() {
             host.log(
@@ -519,10 +525,7 @@ impl Runtime {
                         self.model_warned = true;
                         host.log(
                             LogLevel::Warn,
-                            &format!(
-                                "{}: {why}; using the game gun box instead",
-                                path.display()
-                            ),
+                            &format!("{}: {why}; using the game gun box instead", path.display()),
                         );
                     }
                 }
@@ -624,10 +627,7 @@ impl Runtime {
         match host.sound_play(&absolute, SoundChannel::Shot, 1.0) {
             Ok(()) => host.log(
                 LogLevel::Debug,
-                &format!(
-                    "shot sound {case_id}: {}",
-                    absolute.display()
-                ),
+                &format!("shot sound {case_id}: {}", absolute.display()),
             ),
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;
