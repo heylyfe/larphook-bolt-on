@@ -24,39 +24,69 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   at once. **Spawn attachment objects** is the one switch that turns the
   object path off and frees its objects if it faults.
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
-  selected set), checks the same 9 slots, 59 parts, conflicts and gun families
+  selected set), checks the same 9 slots, 60 parts, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts
   the same parts in each slot that the editor allows.
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
   F1 (log the current plan and keys), F2 (toggle attachments on/off) and F3
-  (reread the config, keybind file and sounds). `stand_in_model` is one
-  optional 64-bit model key: leave it empty to use the gun's own model key, or
-  set a real part model key without rebuilding. The defaults do not clash with
-  the game's controls or BBC-mods First Person (F4) and Custom Radio (F6).
+  (reread the config, keybind file, attachment model table and sounds).
+  `stand_in_model` is one optional 64-bit fallback model key for parts with no
+  game model; leave it empty to use the gun's own model key. The part-to-game
+  model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
+  press F3, no rebuild. `docs/ATTACHMENTS.md` has the full table. The defaults
+  do not clash with the game's controls or BBC-mods First Person (F4) and
+  Custom Radio (F6).
 - **Checked hooks, in order.** At startup the plugin checks the bytes for the
   weapon-stat writer, weapon spec lookup, shot event and model lookup hooks.
   It decodes complete instructions from each call site, relocates short and
   near branches, and freezes other threads while writing each patch. Each
   placed hook logs one plain line; a byte mismatch or scan failure logs why in
   plain words and leaves the game running.
-- **Part fit from the gun's real box.** Each fitted part is a small code shape
-  (tube, box, ring, stick or block) sized from the real gun box read from the
-  last `LookupModelByKey` result. On the real host there are no verified
-  `attach:<slot>` nodes, so every part uses the box edge and logs the fallback.
-  An optional GLB can still supply nodes. The old GLBs are an override only.
+- **Part fit uses the game's own models.** Each fitted part takes its game
+  model from `config-attachment-models.toml` (or closest name match by slot and
+  part name when the row is missing/`auto`). It is placed at the slot bone,
+  scaled from the model's own box and the real gun box read from the last
+  `LookupModelByKey` result, and rotated with the slot bone, so it meets the gun
+  with no gap or float. With no `attach:<slot>` node it uses the box edge and
+  logs the fallback. An optional GLB can still supply nodes; the old GLBs are
+  an override only.
+- **Startup model coverage is logged part by part.** Every non-stock part in
+  the 60-part list is resolved once at startup and again after an F3 reload.
+  A part with a real model logs
+  `part model: <slot> <item> -> <model> 0x<key>`; a part with no game model
+  logs `part <name>: no game model (code shape <kind>)` once. The summary is
+  `attachment coverage: 28 of 53 parts have a game model; 25 use code shape
+  fallback`. The model table is `auto` for the 25 parts with no shared mesh
+  found, so a real matching model will bind if the game exposes one.
+  - **Real game model (28 parts):** all 6 muzzle parts including `muzzle.choke`
+    (`w_at_sg_choke_01`); all 9 optic parts; `underbarrel.angled`,
+    `underbarrel.vertical` and `underbarrel.flashlight`; all 5 magazine parts;
+    and all 5 ammo parts (`ammo.ap`/`ammo.tracer` use `w_ammo_556mm_01`,
+    `ammo.hollow`/`ammo.subsonic` use `w_ammo_762mm_01`, `ammo.rubber` uses
+    `w_ammo_12g_01`). Choke and flashlight were already covered; no other
+    uncovered slot has a shared game model.
+  - **Still code-drawn fallback (25 parts):** all 5 barrel parts, all 5 stock
+    parts, `underbarrel.bipod`, `underbarrel.laser`, `underbarrel.sling`,
+    all 6 charm parts and all 6 paint parts. Searching the game catalog by
+    name pattern for `barrel`, `stock`, `mag`, `ammo`, `paint`/`skin`, `bipod`,
+    `laser`, `charm` and `sling` found no shared attachment mesh for these
+    patterns, so they keep their last-resort shape and are named in the log
+    instead of being bound to an invented key.
 - **Spawned part objects.** One `CObject` is created per fitted part with the
-  checked BBC-mods `CObj*` calls. The first stand-in model is the gun's own
-  `LookupModelByKey` key; `stand_in_model` in `bolt-on-keys.ini` replaces it
-  without rebuilding. Each object is moved with `SetEntityMatrixFast` and freed
-  with `QueueDestroyObject` when the part changes, the path is switched off or
-  the gun is unequipped. The 16-byte `EntityRef16` is resolved by an inverse
-  of `EntityToRef16` derived at runtime by disassembling its verified bytes
-  with iced-x86. Logs are `handle: pool <addr> stride <n> mask <n>` once,
-  `attach: matrix <ok|odd>` with the matrix numbers read,
-  `attach: spawned <part> model <key>` and `attach: missing <call>`. A failed
-  handle check logs `handle: path off` once and keeps the game running. Startup
-  logs the equipped gun model key and attachment keys containing suppressor,
-  muzzle or scope for `stand_in_model`.
+  checked BBC-mods `CObj*` calls using the part's game model key. Only an
+  unmatched fallback part uses the gun's own `LookupModelByKey` key or
+  `stand_in_model` in `bolt-on-keys.ini`. Each object is moved with
+  `SetEntityMatrixFast` and freed with `QueueDestroyObject` when the part
+  changes, the path is switched off or the gun is unequipped. The 16-byte
+  `EntityRef16` is resolved by an inverse of `EntityToRef16` derived at runtime
+  by disassembling its verified bytes with iced-x86. Logs are `handle: pool
+  <addr> stride <n> mask <n>` once, `attach: matrix <ok|odd>` with the matrix
+  numbers read, `attach: spawned <part> model <key> (<model name>)` and
+  `attach: missing <call>`. A failed handle check logs `handle: path off` once
+  and keeps the game running. Startup logs the equipped gun model key, then
+  `attachment models: <kept> of <all> named game models`, one `model key:
+  <name> 0x<key>` line per kept attachment model, and the per-part model or
+  no-model lines above.
 - **Shot and reload WAVs.** The plugin loads one base shot and one base reload,
   builds each attachment variant with the Rust filter table, and plays through
   Windows audio (`winmm`). `SideArmSounds` / `PistolReloads` folders override
@@ -97,7 +127,10 @@ contract.
 
 ## What is untested
 
-- No game was booted in this repository, and no game files were read.
+- No game was booted in this repository, and no game files were read. The
+  model names and hashes come from the GTA VI `data.rpf` attachment catalog;
+  live `LookupModelByKey` acceptance of the newly added ammo names was not
+  checked in game.
 - Real in-game behavior of the plugin inside LarpCity is untested: Mod
   Settings registration through a live `bbc_mods.dll`, live detour placement
   and thread freezing in the real process, the Win32 `GetAsyncKeyState`

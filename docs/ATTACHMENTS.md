@@ -18,16 +18,32 @@ At startup the plugin lists every named model key the host exposes, keeps the
 names that look like attachments and logs the count and every kept name once:
 
 ```text
-attachment models: 49 of 51 named game models
+attachment models: 66 of 76 named game models
 model key: w_at_pi_suppressor_01 0x70E99EEAABEE0EC2
 model key: w_at_pi_muzzle_01 0x199B965D4F4AFC9F
 ...
 ```
 
 The filter keeps names containing `suppressor`, `muzzle`, `brake`, `comp`,
-`hider`, `scope`, `optic`, `sight`, `grip`, `mag`, `laser` or `light`. The
-catalog has 51 real shared GTA VI attachment names; two `w_at_sg_choke_01` and
-`w_at_rail` have no such word and are dropped.
+`hider`, `choke`, `scope`, `optic`, `sight`, `grip`, `mag`, `ammo`, `barrel`,
+`stock`, `paint`, `skin`, `bipod`, `laser`, `charm`, `sling` or `light`.
+The catalog has 76 real GTA VI attachment and ammo names; the 10 rail/follower/
+shell-saddle names without one of those words are dropped, while
+`w_at_sg_choke_01` and the `w_ammo_*` base models are kept.
+
+The startup log also resolves every non-stock part once and prints
+`part model: <slot> <item> -> <model> 0x<key>` or
+`part <name>: no game model (code shape <kind>)`, followed by
+`attachment coverage: 28 of 53 parts have a game model; 25 use code shape
+fallback`.
+
+Real game models (28 parts): all 6 muzzle parts, all 9 optic parts,
+`underbarrel.angled`/`underbarrel.vertical`/`underbarrel.flashlight`, all 5
+magazine parts and all 5 ammo parts. Still code-drawn (25 parts): all barrel and
+stock parts, `underbarrel.bipod`/`underbarrel.laser`/`underbarrel.sling`, all
+charm parts and all paint parts; no shared mesh with those patterns exists in
+the catalog. Their table rows are `"auto"`, so a matching model binds if the
+game exposes one.
 
 ## How matching works
 
@@ -52,7 +68,7 @@ the other two axes, so it meets the gun with no gap and no float. The part
 rotation follows the slot bone basis, not the world basis.
 
 `<slot>.none`, `<slot>.standard` and `<slot>.irons` are stock choices and spawn
-nothing. The 52 non-stock parts are below.
+nothing. The 53 non-stock parts are below.
 
 ## Missing key behavior
 
@@ -84,11 +100,12 @@ Change only the value after `=`; use a model name from the startup log, a
 | `muzzle.compensator` | `w_at_pi_muzzle_01` (`0x199B965D4F4AFC9F`) | `"muzzle.compensator" = "w_at_pi_muzzle_01"` |
 | `muzzle.brake` | `w_at_ar_muzzle_01` (`0x5B7377764C2D77FB`) | `"muzzle.brake" = "w_at_ar_muzzle_01"` |
 | `muzzle.flashhider` | `w_at_ar_muzzle_02` (`0x27F7FC5A2DA5BBB5`) | `"muzzle.flashhider" = "w_at_ar_muzzle_02"` |
-| `barrel.long` | none - code-shape fallback `tube` | `"barrel.long" = ""` |
-| `barrel.short` | none - code-shape fallback `tube` | `"barrel.short" = ""` |
-| `barrel.heavy` | none - code-shape fallback `tube` | `"barrel.heavy" = ""` |
-| `barrel.light` | none - code-shape fallback `tube` | `"barrel.light" = ""` |
-| `barrel.match` | none - code-shape fallback `tube` | `"barrel.match" = ""` |
+| `muzzle.choke` | `w_at_sg_choke_01` (`0xA3259A0F13F1EE23`) | `"muzzle.choke" = "w_at_sg_choke_01"` |
+| `barrel.long` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.long" = "auto"` |
+| `barrel.short` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.short" = "auto"` |
+| `barrel.heavy` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.heavy" = "auto"` |
+| `barrel.light` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.light" = "auto"` |
+| `barrel.match` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.match" = "auto"` |
 | `optic.reddot` | `w_at_optic_dot_01` (`0xB4AD11C631C9725E`) | `"optic.reddot" = "w_at_optic_dot_01"` |
 | `optic.holo` | `w_at_optic_holo_01` (`0xF77ACA85F18EE28B`) | `"optic.holo" = "w_at_optic_holo_01"` |
 | `optic.prism2x` | `w_at_optic_scope_01` (`0xD7B05D6162DE60B4`) | `"optic.prism2x" = "w_at_optic_scope_01"` |
@@ -100,37 +117,37 @@ Change only the value after `=`; use a model name from the startup log, a
 | `optic.micro` | `w_at_optic_dot_03` (`0x6810B273DC2A7CB0`) | `"optic.micro" = "w_at_optic_dot_03"` |
 | `underbarrel.angled` | `w_at_angledgrip_01` (`0xA74ECF99A94947BE`) | `"underbarrel.angled" = "w_at_angledgrip_01"` |
 | `underbarrel.vertical` | `w_at_vertgrip_01` (`0xFD15F6D15481C907`) | `"underbarrel.vertical" = "w_at_vertgrip_01"` |
-| `underbarrel.bipod` | none - code-shape fallback `stick` | `"underbarrel.bipod" = ""` |
-| `underbarrel.laser` | none - code-shape fallback `box` | `"underbarrel.laser" = ""` |
+| `underbarrel.bipod` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"underbarrel.bipod" = "auto"` |
+| `underbarrel.laser` | none in catalog - `"auto"` (code-shape fallback `box`) | `"underbarrel.laser" = "auto"` |
 | `underbarrel.flashlight` | `w_at_flashlight_torch_01` (`0xE4D6B17B0C7070F5`) | `"underbarrel.flashlight" = "w_at_flashlight_torch_01"` |
-| `underbarrel.sling` | none - code-shape fallback `ring` | `"underbarrel.sling" = ""` |
+| `underbarrel.sling` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"underbarrel.sling" = "auto"` |
 | `magazine.extended` | `w_at_ar_mag_01a` (`0x53B519C645D811D7`) | `"magazine.extended" = "w_at_ar_mag_01a"` |
 | `magazine.drum` | `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) | `"magazine.drum" = "w_at_ar_mag_02a"` |
 | `magazine.quickdraw` | `w_at_ar_mag_03a` (`0x4EF25649F81F5A9E`) | `"magazine.quickdraw" = "w_at_ar_mag_03a"` |
 | `magazine.taped` | `w_at_ar_mag_01b` (`0x6C17BCE2292B16A6`) | `"magazine.taped" = "w_at_ar_mag_01b"` |
 | `magazine.belt` | `w_at_ar_mag_02b` (`0x3E13518796C2DF97`) | `"magazine.belt" = "w_at_ar_mag_02b"` |
-| `stock.heavy` | none - code-shape fallback `stick` | `"stock.heavy" = ""` |
-| `stock.light` | none - code-shape fallback `stick` | `"stock.light" = ""` |
-| `stock.folding` | none - code-shape fallback `stick` | `"stock.folding" = ""` |
-| `stock.riser` | none - code-shape fallback `stick` | `"stock.riser" = ""` |
-| `stock.skeleton` | none - code-shape fallback `stick` | `"stock.skeleton" = ""` |
-| `ammo.ap` | none - code-shape fallback `box` | `"ammo.ap" = ""` |
-| `ammo.hollow` | none - code-shape fallback `box` | `"ammo.hollow" = ""` |
-| `ammo.tracer` | none - code-shape fallback `box` | `"ammo.tracer" = ""` |
-| `ammo.rubber` | none - code-shape fallback `box` | `"ammo.rubber" = ""` |
-| `ammo.subsonic` | none - code-shape fallback `box` | `"ammo.subsonic" = ""` |
-| `charm.brass-olive` | none - code-shape fallback `ring` | `"charm.brass-olive" = ""` |
-| `charm.spent-case` | none - code-shape fallback `ring` | `"charm.spent-case" = ""` |
-| `charm.paracord` | none - code-shape fallback `ring` | `"charm.paracord" = ""` |
-| `charm.dogtag` | none - code-shape fallback `ring` | `"charm.dogtag" = ""` |
-| `charm.medal` | none - code-shape fallback `ring` | `"charm.medal" = ""` |
-| `charm.shell` | none - code-shape fallback `ring` | `"charm.shell" = ""` |
-| `paint.olive` | none - code-shape fallback `box` | `"paint.olive" = ""` |
-| `paint.worn` | none - code-shape fallback `box` | `"paint.worn" = ""` |
-| `paint.ranger` | none - code-shape fallback `box` | `"paint.ranger" = ""` |
-| `paint.desert` | none - code-shape fallback `box` | `"paint.desert" = ""` |
-| `paint.night` | none - code-shape fallback `box` | `"paint.night" = ""` |
-| `paint.rust` | none - code-shape fallback `box` | `"paint.rust" = ""` |
+| `stock.heavy` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.heavy" = "auto"` |
+| `stock.light` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.light" = "auto"` |
+| `stock.folding` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.folding" = "auto"` |
+| `stock.riser` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.riser" = "auto"` |
+| `stock.skeleton` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.skeleton" = "auto"` |
+| `ammo.ap` | `w_ammo_556mm_01` (`0xE1BF485C64387F8B`) | `"ammo.ap" = "w_ammo_556mm_01"` |
+| `ammo.hollow` | `w_ammo_762mm_01` (`0x9CE1BA39D556F8D4`) | `"ammo.hollow" = "w_ammo_762mm_01"` |
+| `ammo.tracer` | `w_ammo_556mm_01` (`0xE1BF485C64387F8B`) | `"ammo.tracer" = "w_ammo_556mm_01"` |
+| `ammo.rubber` | `w_ammo_12g_01` (`0xAB51288FCABF6BF8`) | `"ammo.rubber" = "w_ammo_12g_01"` |
+| `ammo.subsonic` | `w_ammo_762mm_01` (`0x9CE1BA39D556F8D4`) | `"ammo.subsonic" = "w_ammo_762mm_01"` |
+| `charm.brass-olive` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.brass-olive" = "auto"` |
+| `charm.spent-case` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.spent-case" = "auto"` |
+| `charm.paracord` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.paracord" = "auto"` |
+| `charm.dogtag` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.dogtag" = "auto"` |
+| `charm.medal` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.medal" = "auto"` |
+| `charm.shell` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.shell" = "auto"` |
+| `paint.olive` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.olive" = "auto"` |
+| `paint.worn` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.worn" = "auto"` |
+| `paint.ranger` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.ranger" = "auto"` |
+| `paint.desert` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.desert" = "auto"` |
+| `paint.night` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.night" = "auto"` |
+| `paint.rust` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.rust" = "auto"` |
 
 ## Changing one line
 
@@ -142,7 +159,7 @@ For example, to make the suppressor use `w_at_pi_suppressor_02`, edit the
 ```
 
 Then press **F3** in game (or restart). The plugin reloads the table and logs
-`reload: attachment models 52 line(s) from ...`. To go back to automatic
+`reload: attachment models 53 line(s) from ...`. To go back to automatic
 matching use `"auto"`; to force the code-shape fallback use `""`.
 
 ## Tests

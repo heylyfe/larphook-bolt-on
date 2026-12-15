@@ -73,6 +73,57 @@ pub struct Runtime {
     key_prev: [bool; 3],
 }
 
+fn is_stock_item(item: &str) -> bool {
+    item.ends_with(".none") || item.ends_with(".standard") || item.ends_with(".irons")
+}
+
+/// Log one real model key per part, or one clear missing-model line, and
+/// return the part ids that need the code-shape fallback. This runs at startup
+/// and after a table reload so the log always shows the current coverage.
+fn log_attachment_coverage(
+    host: &mut dyn Host,
+    models: &[NamedModel],
+    table: &BTreeMap<String, String>,
+) -> BTreeSet<String> {
+    let mut missing = BTreeSet::new();
+    let mut named = 0usize;
+    let mut total = 0usize;
+    for item in crate::catalogue::ITEMS {
+        if is_stock_item(item.id) {
+            continue;
+        }
+        total += 1;
+        match model_key::resolve_attachment_model(item.slot, item.id, models, table) {
+            Some(found) => {
+                named += 1;
+                host.log(
+                    LogLevel::Info,
+                    &format!(
+                        "part model: {} {} -> {} 0x{:016X}",
+                        item.slot, item.id, found.name, found.key
+                    ),
+                );
+            }
+            None => {
+                let kind = shape::shape_for_item(item.id, item.slot).kind.name();
+                missing.insert(item.id.to_string());
+                host.log(
+                    LogLevel::Warn,
+                    &format!("part {}: no game model (code shape {kind})", item.id),
+                );
+            }
+        }
+    }
+    host.log(
+        LogLevel::Info,
+        &format!(
+            "attachment coverage: {named} of {total} parts have a game model; {} use code shape fallback",
+            total - named
+        ),
+    );
+    missing
+}
+
 fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) {
     if guns.is_empty() {
         return;
@@ -214,6 +265,7 @@ impl Runtime {
             );
         }
         host.log_startup_model_keys();
+        let missing_models = log_attachment_coverage(host, &attachment_models, &attachment_table);
 
         let active = settings::attachments();
         Runtime {
@@ -224,7 +276,7 @@ impl Runtime {
             matrix_logged: false,
             handle_pool_logged: false,
             handle_off_logged: false,
-            part_no_model_logged: BTreeSet::new(),
+            part_no_model_logged: missing_models,
             attachment_fallback_logged: BTreeSet::new(),
             model_size_warned: BTreeSet::new(),
             spawn_parts_on: settings::spawn_parts(),
@@ -414,7 +466,6 @@ impl Runtime {
                 host.log(LogLevel::Warn, warning);
             }
             self.attachment_table = table;
-            self.part_no_model_logged.clear();
             self.attachment_fallback_logged.clear();
             self.model_size_warned.clear();
             host.log(
@@ -425,6 +476,8 @@ impl Runtime {
                     root.join(model_key::ATTACHMENT_MODELS_FILE).display()
                 ),
             );
+            self.part_no_model_logged =
+                log_attachment_coverage(host, &self.attachment_models, &self.attachment_table);
             let bank = SoundBank::load(&root, None);
             for warning in &bank.warnings {
                 host.log(LogLevel::Warn, &format!("sound: {warning}"));

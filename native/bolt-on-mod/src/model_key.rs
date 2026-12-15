@@ -100,7 +100,9 @@ pub struct NamedModel {
     pub key: u64,
 }
 
-/// Names with one of these words look like weapon attachments.
+/// Names with one of these words look like weapon attachments. The patterns
+/// cover every part slot and part family, including ones with no shared game
+/// mesh yet, so a host-provided catalog can add them without a code change.
 pub const ATTACHMENT_KEYWORDS: &[&str] = &[
     "suppressor",
     "muzzle",
@@ -113,7 +115,15 @@ pub const ATTACHMENT_KEYWORDS: &[&str] = &[
     "sight",
     "grip",
     "mag",
+    "ammo",
+    "barrel",
+    "stock",
+    "paint",
+    "skin",
+    "bipod",
     "laser",
+    "charm",
+    "sling",
     "light",
 ];
 
@@ -170,8 +180,33 @@ pub const GAME_MODEL_NAMES: &[&str] = &[
     "w_at_vertgrip_02",
     "w_at_angledgrip_01",
     "w_at_ironsights_01",
+    "w_at_ironsights_01a",
+    "w_at_ironsights_01b",
+    "w_at_suppressor_01",
     "w_at_suppressor_02",
+    "w_at_pi_flashlight_01_b",
+    "w_at_pi_flashlight_02_b",
+    "w_at_pi_railplate_01",
+    "w_at_ar_magpull_01",
+    "w_at_ar_mag_01a_follower_01",
+    "w_at_sg_choke_01_d01",
+    "w_at_sg_follower_01",
+    "w_at_sg_shellsaddle_01",
+    "w_at_sg_rail_01",
+    "w_at_angledgrip_02",
+    "w_at_frontgrip_00",
+    "w_at_railcover_01",
+    "w_at_rail_bottom_01",
+    "w_at_rail_bottom_02",
+    "w_at_rail_side_01",
+    "w_at_rail_side_02",
     "w_at_rail",
+    "w_ammo_12g_01",
+    "w_ammo_40mm_01",
+    "w_ammo_50cal_pistol_01",
+    "w_ammo_50cal_rifle_01",
+    "w_ammo_556mm_01",
+    "w_ammo_762mm_01",
 ];
 
 /// A plain file next to `config.toml` that maps each part id to one game
@@ -229,6 +264,13 @@ fn part_aliases(part: &str) -> Vec<&'static str> {
         "extended" | "drum" | "quickdraw" | "taped" | "belt" => vec!["magazine", "mag"],
         "long" | "short" | "heavy" | "match" | "light" => vec!["barrel"],
         "folding" | "riser" | "skeleton" => vec!["stock"],
+        "ap" | "hollow" | "tracer" | "rubber" | "subsonic" => vec!["ammo"],
+        "olive" | "worn" | "ranger" | "desert" | "night" | "rust" => {
+            vec!["paint", "skin"]
+        }
+        "brass-olive" | "spent-case" | "paracord" | "dogtag" | "medal" | "shell" => {
+            vec!["charm"]
+        }
         _ => Vec::new(),
     }
 }
@@ -237,20 +279,13 @@ fn slot_aliases(slot: &str) -> Vec<&'static str> {
     match slot {
         "muzzle" => vec!["muzzle", "suppressor", "compensator", "brake", "hider"],
         "optic" => vec!["optic", "scope", "sight", "dot", "holo"],
-        "underbarrel" => vec![
-            "underbarrel",
-            "vertgrip",
-            "angledgrip",
-            "grip",
-            "laser",
-            "flashlight",
-            "torch",
-            "light",
-            "rail",
-        ],
+        "underbarrel" => vec!["underbarrel"],
         "magazine" => vec!["magazine", "mag"],
         "barrel" => vec!["barrel"],
         "stock" => vec!["stock"],
+        "ammo" => vec!["ammo"],
+        "charm" => vec!["charm"],
+        "paint" => vec!["paint", "skin"],
         _ => Vec::new(),
     }
 }
@@ -259,8 +294,29 @@ fn model_score(name: &str, slot: &str, item: &str) -> usize {
     let lower = name.to_ascii_lowercase();
     let part = item.rsplit('.').next().unwrap_or(item);
     let part_lower = part.to_ascii_lowercase();
+    // Ammo part names carry no caliber, so slot-only matching would pick one
+    // arbitrary cartridge for every ammo part. Bind ammo models by explicit
+    // table row instead; `auto` leaves it on the logged code-shape fallback.
+    if slot == "ammo" {
+        return 0;
+    }
+    // Slot families without a shared mesh still need their own name pattern.
+    // Avoid cross-slot matches such as a charm named `shell` taking an ammo
+    // model, or paint `olive` taking a charm model.
+    let specific = match slot {
+        "charm" => vec!["charm"],
+        "paint" => vec!["paint", "skin"],
+        "barrel" => vec!["barrel"],
+        "stock" => vec!["stock"],
+        _ => Vec::new(),
+    };
+    let aliases = if specific.is_empty() {
+        part_aliases(&part_lower)
+    } else {
+        specific
+    };
     let mut score = 0usize;
-    for (index, alias) in part_aliases(&part_lower).iter().enumerate() {
+    for (index, alias) in aliases.iter().enumerate() {
         if lower.contains(alias) {
             score += 100usize.saturating_sub(index * 10);
             break;
@@ -465,6 +521,9 @@ mod tests {
         assert!(kept.iter().all(|model| model_is_attachment_like(&model.name)));
         assert!(!kept.iter().any(|model| model.name == "w_at_rail"));
         assert!(kept.iter().any(|model| model.name == "w_at_sg_choke_01"));
+        assert!(kept.iter().any(|model| model.name == "w_ammo_556mm_01"));
+        assert!(kept.iter().any(|model| model.name == "w_at_frontgrip_00"));
+        assert!(kept.iter().any(|model| model.name == "w_at_ironsights_01a"));
         for keyword in ATTACHMENT_KEYWORDS {
             assert!(
                 model_is_attachment_like(&format!("w_at_test_{keyword}_01")),
@@ -518,6 +577,62 @@ mod tests {
             "w_at_ar_mag_01a"
         );
         assert!(match_attachment_model("charm", "charm.paracord", &models).is_none());
+    }
+
+    #[test]
+    fn name_matching_covers_barrel_stock_ammo_paint_bipod_laser_and_charm() {
+        let models = catalog_with(&[
+            "w_test_barrel_01",
+            "w_test_stock_01",
+            "w_ammo_12g_01",
+            "w_ammo_556mm_01",
+            "w_ammo_762mm_01",
+            "w_test_paint_01",
+            "w_test_bipod_01",
+            "w_test_laser_01",
+            "w_test_charm_01",
+        ]);
+        let pick = |slot: &str, item: &str| {
+            match_attachment_model(slot, item, &models).map(|model| model.name)
+        };
+        assert_eq!(
+            pick("barrel", "barrel.long").as_deref(),
+            Some("w_test_barrel_01")
+        );
+        assert_eq!(
+            pick("stock", "stock.heavy").as_deref(),
+            Some("w_test_stock_01")
+        );
+        assert!(pick("ammo", "ammo.ap").is_none());
+        assert_eq!(
+            pick("paint", "paint.olive").as_deref(),
+            Some("w_test_paint_01")
+        );
+        assert_eq!(
+            pick("underbarrel", "underbarrel.bipod").as_deref(),
+            Some("w_test_bipod_01")
+        );
+        assert_eq!(
+            pick("underbarrel", "underbarrel.laser").as_deref(),
+            Some("w_test_laser_01")
+        );
+        assert_eq!(
+            pick("charm", "charm.shell").as_deref(),
+            Some("w_test_charm_01")
+        );
+        // Real ammo models bind through an explicit table row.
+        let ammo = catalog_with(&["w_ammo_12g_01", "w_ammo_556mm_01", "w_ammo_762mm_01"]);
+        let mut table = BTreeMap::new();
+        table.insert(
+            "ammo.subsonic".to_string(),
+            "w_ammo_762mm_01".to_string(),
+        );
+        assert_eq!(
+            resolve_attachment_model("ammo", "ammo.subsonic", &ammo, &table)
+                .unwrap()
+                .name,
+            "w_ammo_762mm_01"
+        );
     }
 
     #[test]

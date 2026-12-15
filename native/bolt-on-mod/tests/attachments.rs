@@ -402,6 +402,62 @@ fn fake_host_name_matching_picks_right_key_for_suppressor_brake_scope_grip_and_m
 }
 
 #[test]
+fn startup_logs_every_part_model_or_missing_part_once() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("coverage");
+    make_package(temp.path(), true);
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\nunderbarrel = \"underbarrel.laser\"\nammo = \"ammo.subsonic\"\ncharm = \"charm.paracord\"\npaint = \"paint.olive\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(small_gun_box());
+    host.named_models = model_key::game_model_catalog();
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(
+        log.contains("part model: muzzle muzzle.suppressor -> w_at_pi_suppressor_01 0x70E99EEAABEE0EC2"),
+        "{log}"
+    );
+    assert!(
+        log.contains("part model: ammo ammo.subsonic -> w_ammo_762mm_01 0x"),
+        "{log}"
+    );
+    assert!(
+        log.contains("attachment coverage: 28 of 53 parts have a game model; 25 use code shape fallback"),
+        "{log}"
+    );
+    assert_eq!(
+        log.matches("part charm.paracord: no game model").count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(
+        log.matches("part barrel.long: no game model").count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(
+        log.matches("part underbarrel.laser: no game model").count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(
+        log.matches("part paint.olive: no game model").count(),
+        1,
+        "{log}"
+    );
+    assert_eq!(
+        host.spawn("ammo").1,
+        model_key::model_key64("w_ammo_762mm_01")
+    );
+    assert_eq!(host.spawn("barrel").1, host.gun_key.unwrap());
+    assert_eq!(host.spawn("paint").1, host.gun_key.unwrap());
+}
+
+#[test]
 fn unknown_part_logs_no_game_model_once_and_falls_back_to_code_shape() {
     let _guard = lock_settings();
     let temp = TempRoot::new("fallback");
