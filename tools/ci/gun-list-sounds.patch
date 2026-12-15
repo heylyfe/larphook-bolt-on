@@ -1,8 +1,8 @@
 diff --git a/tools/bolt-on-gui/test-sounds.js b/tools/bolt-on-gui/test-sounds.js
-index 6478bba..a3203a8 100644
+index 6478bba..5ea0484 100644
 --- a/tools/bolt-on-gui/test-sounds.js
 +++ b/tools/bolt-on-gui/test-sounds.js
-@@ -233,18 +233,22 @@ async function main() {
+@@ -233,23 +233,29 @@ async function main() {
      await tab.evaluate('document.querySelector(".sound-row.playing") && document.querySelector(".sound-row.playing").click()');
      await sleep(150);
  
@@ -29,3 +29,10 @@ index 6478bba..a3203a8 100644
      check(
        "the 3D view says it shows a stand-in, not the gun",
        /stand-in, not a model of this gun/.test(status) && boomer.rifle === "marksman",
+       boomer.rifle
+     );
++    await tab.evaluate('window.BoltOnPage.fitPart("muzzle.none")');
++    await sleep(150);
+     await tab.evaluate('window.BoltOnPage.pickGun("duke-556")');
+     await sleep(150);
+ 
