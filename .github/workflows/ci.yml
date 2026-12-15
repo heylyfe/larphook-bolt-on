@@ -30,6 +30,7 @@ jobs:
           git apply tools/ci/gun-list-tests.patch
           git apply tools/ci/gun-list-guns.patch
           git apply tools/ci/gun-list-main.patch
+          git apply tools/ci/gun-list-sounds.patch
       - name: Generate the editor, registry and package files
         run: |
           node tools/bolt-on-gui/embed.js
@@ -102,6 +103,7 @@ jobs:
           git apply tools/ci/gun-list-tests.patch
           git apply tools/ci/gun-list-guns.patch
           git apply tools/ci/gun-list-main.patch
+          git apply tools/ci/gun-list-sounds.patch
       - name: Generate the editor, registry and package files
         run: |
           node tools/bolt-on-gui/embed.js
