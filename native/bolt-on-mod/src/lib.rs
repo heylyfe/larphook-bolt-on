@@ -29,6 +29,7 @@ pub mod runtime;
 pub mod sdk;
 pub mod sets;
 pub mod settings;
+pub mod shape;
 pub mod sound;
 pub mod weapon;
 

@@ -17,10 +17,10 @@
 use std::path::Path;
 
 use crate::audio;
-use crate::glb::PartPlacement;
 use crate::hooks::{self, FEATURE_ATTACHMENTS, FEATURE_MODEL, FEATURE_SOUND_EVENTS, VerifyReport};
 use crate::host::{
-    platform_key_down, Host, LogLevel, SoundChannel, EVENT_RELOAD, EVENT_SHOT, UNSUPPORTED,
+    platform_key_down, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
+    UNSUPPORTED,
 };
 use crate::sdk;
 use crate::weapon::{WeaponState, WEAPON_EQUIPPED};
@@ -184,21 +184,20 @@ impl Host for GameHost {
         audio::play_wav(path)
     }
 
-    fn model_swap(
-        &mut self,
-        weapon_id: u32,
-        glb: &Path,
-        placements: &[PartPlacement],
-    ) -> Result<(), i32> {
+    fn model_swap(&mut self, weapon_id: u32, model: &ModelSwap) -> Result<(), i32> {
         if !self.model_functions_verified {
             return Err(UNSUPPORTED);
         }
         if !self.model_note_logged {
             self.model_note_logged = true;
+            let source = model
+                .override_glb
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "game gun box".to_string());
             let line = format!(
-                "model swap hook placed, but the game has no verified external GLB loader yet; recorded {} part placement(s) for weapon {weapon_id} at {} (model lookups seen: {})",
-                placements.len(),
-                glb.display(),
+                "model swap hook placed, but the game has no verified shape renderer yet; fitted {} code shape(s) for weapon {weapon_id} from {source} (model lookups seen: {})",
+                model.placements.len(),
                 hooks::model_lookup_count()
             );
             sdk::forward_log(LogLevel::Warn, &line);

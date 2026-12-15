@@ -2,9 +2,10 @@
 //! Host interface used by the runtime. The real host talks to the game through
 //! checked hooks and Win32; tests use a fake host.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::glb::PartPlacement;
+use crate::glb::GunModel;
+use crate::shape::{GunBounds, PartPlacement};
 use crate::weapon::WeaponState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +33,15 @@ pub const EVENT_SHOT: u32 = 1;
 pub const EVENT_RELOAD: u32 = 2;
 pub const EVENT_WEAPON_CHANGED: u32 = 4;
 
+/// One model update: code shapes fitted to the gun's own box and nodes. The
+/// optional GLB is only a user override; default installs ship no gun models.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelSwap {
+    pub override_glb: Option<PathBuf>,
+    pub bounds: GunBounds,
+    pub placements: Vec<PartPlacement>,
+}
+
 pub trait Host {
     fn log(&mut self, level: LogLevel, message: &str);
     fn has_weapon_hook(&self) -> bool;
@@ -43,12 +53,13 @@ pub trait Host {
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32>;
     fn weapon_restore(&mut self, weapon_id: u32) -> Result<(), i32>;
     fn sound_play(&mut self, path: &Path, channel: SoundChannel, volume: f32) -> Result<(), i32>;
-    fn model_swap(
-        &mut self,
-        weapon_id: u32,
-        glb: &Path,
-        placements: &[PartPlacement],
-    ) -> Result<(), i32>;
+    /// The gun's own box and `attach:<slot>` nodes, when the game can supply
+    /// them. A fake host supplies them in tests; the real host returns `None`
+    /// until a verified geometry source exists.
+    fn gun_model(&mut self, _weapon_id: u32) -> Option<GunModel> {
+        None
+    }
+    fn model_swap(&mut self, weapon_id: u32, model: &ModelSwap) -> Result<(), i32>;
     fn poll_events(&mut self) -> u32;
     fn key_down(&mut self, vk: u32) -> bool;
     /// Optional gun family from the game, for fit checks.
