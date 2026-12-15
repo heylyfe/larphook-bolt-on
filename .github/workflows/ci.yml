@@ -84,6 +84,10 @@ jobs:
           python-version: "3.12"
       - name: Mod tests
         run: cargo test
+      - name: Build native mod DLL with PowerShell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod
+      - name: Native mod tests with PowerShell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-mod.ps1
       - name: Balance check
         run: python tools/balance_check.py
       - name: Editor catalogue
