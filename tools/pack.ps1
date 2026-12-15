@@ -121,6 +121,11 @@ public static class BoltOnPack
             {
                 continue;
             }
+            // Generated WAVs are made at load time from the two base files.
+            if ((prefix + "/" + name).StartsWith("assets/sounds/generated/"))
+            {
+                continue;
+            }
             files.Add(prefix + "/" + name);
         }
     }
