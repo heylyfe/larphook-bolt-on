@@ -25,12 +25,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Apply the gun-list test changes
-        run: |
-          git apply tools/ci/gun-list-tests.patch
-          git apply tools/ci/gun-list-guns.patch
-          git apply tools/ci/gun-list-main.patch
-          git apply tools/ci/gun-list-sounds.patch
       - name: Generate the editor, registry and package files
         run: |
           node tools/bolt-on-gui/embed.js
@@ -98,12 +92,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Apply the gun-list test changes
-        run: |
-          git apply tools/ci/gun-list-tests.patch
-          git apply tools/ci/gun-list-guns.patch
-          git apply tools/ci/gun-list-main.patch
-          git apply tools/ci/gun-list-sounds.patch
       - name: Generate the editor, registry and package files
         run: |
           node tools/bolt-on-gui/embed.js
