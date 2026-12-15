@@ -1011,6 +1011,24 @@ fn runtime_model_swap_fits_code_shapes_and_degrades() {
 }
 
 #[test]
+fn runtime_model_swap_runs_when_stat_offsets_are_not_ready() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("model-no-stats");
+    make_package(temp.path());
+    let mut state = WeaponState::stock(7, 30);
+    state.flags = WEAPON_EQUIPPED;
+    let mut host = FakeHost::normal(state);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(host.writes.is_empty(), "no stat write without offsets");
+    assert_eq!(host.models.len(), 1, "model hook still runs");
+    assert_eq!(host.models[0].0, 7);
+    let log = host.log_text();
+    assert!(log.contains("weapon read has no valid slots or stats"), "{log}");
+    assert!(log.contains("fitted"), "{log}");
+}
+
+#[test]
 fn runtime_optional_glb_override_is_used_when_present() {
     let _guard = lock_settings();
     let temp = TempRoot::new("override");
