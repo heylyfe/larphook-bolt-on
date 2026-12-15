@@ -16,20 +16,22 @@ use bolt_on_mod::config::{
 use bolt_on_mod::detour::DetourPlan;
 use bolt_on_mod::glb::{
     attachment_nodes, model_for_family, model_path, placements_for_items, validate_glb,
-    PartPlacement,
+    AttachmentNode, GunModel,
 };
 use bolt_on_mod::hooks::{
     verify_and_install, HookSpec, VerifyReport, FEATURE_ATTACHMENTS, FEATURE_MODEL,
     FEATURE_SOUND_EVENTS,
 };
 use bolt_on_mod::host::{
-    Host, LogLevel, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED, UNSUPPORTED,
+    Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT, EVENT_WEAPON_CHANGED,
+    UNSUPPORTED,
 };
 use bolt_on_mod::pattern::{Pattern, SliceImage};
 use bolt_on_mod::sdk::PluginApi;
 use bolt_on_mod::sets::{load_set, SET_NAMES};
 use bolt_on_mod::settings;
-use bolt_on_mod::sound::{shot_case, validate_wav, SoundBank};
+use bolt_on_mod::shape::GunBounds;
+use bolt_on_mod::sound::{apply_filter, shot_case, validate_wav, FilterSpec, SoundBank, FILTER_TABLE};
 use bolt_on_mod::weapon::{WeaponState, WEAPON_EQUIPPED};
 use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
 
@@ -104,27 +106,76 @@ fn write_valid_wav(path: &Path) {
     fs::write(path, data).unwrap();
 }
 
-fn make_package(root: &Path) {
-    fs::create_dir_all(root.join("assets/sounds")).unwrap();
-    fs::create_dir_all(root.join("assets/models/guns")).unwrap();
-    for case in ["plain", "suppressed", "compensated", "long-barrel"] {
-        for take in 1..=3 {
-            write_valid_wav(&root.join("assets/sounds").join(format!("shot.{case}.{take}.wav")));
+fn test_wav_samples(path: &Path) -> Vec<f32> {
+    let data = fs::read(path).unwrap();
+    assert_eq!(&data[0..4], b"RIFF");
+    let mut at = 12usize;
+    while at + 8 <= data.len() {
+        let id = &data[at..at + 4];
+        let size = u32::from_le_bytes([data[at + 4], data[at + 5], data[at + 6], data[at + 7]]) as usize;
+        if id == b"data" {
+            return data[at + 8..at + 8 + size]
+                .chunks_exact(2)
+                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+                .collect();
         }
+        at += 8 + size + (size & 1);
     }
-    for name in ["carbine", "rifle", "marksman"] {
+    panic!("no data chunk in {}", path.display());
+}
+
+fn zero_crossings(samples: &[f32]) -> f32 {
+    let crossings = samples
+        .windows(2)
+        .filter(|pair| (pair[0] < 0.0) != (pair[1] < 0.0))
+        .count();
+    crossings as f32 / samples.len().max(1) as f32
+}
+
+fn rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32).sqrt()
+}
+
+fn make_package(root: &Path) {
+    fs::create_dir_all(root.join("assets/sounds/base")).unwrap();
+    for name in ["shot.wav", "reload.wav"] {
         fs::copy(
-            repo_root().join("assets/models/guns").join(format!("{name}.glb")),
-            root.join("assets/models/guns").join(format!("{name}.glb")),
+            repo_root().join("assets/sounds/base").join(name),
+            root.join("assets/sounds/base").join(name),
         )
         .unwrap();
     }
-    fs::copy(
-        repo_root().join("assets/models/guns/index.json"),
-        root.join("assets/models/guns/index.json"),
-    )
-    .unwrap();
     fs::copy(repo_root().join("config.toml"), root.join("config.toml")).unwrap();
+}
+
+fn test_gun_model() -> GunModel {
+    let mut nodes = BTreeMap::new();
+    for (slot, translation) in [
+        ("muzzle", [0.608, 0.006, 0.0]),
+        ("barrel", [0.42, 0.006, 0.0]),
+        ("optic", [0.01, 0.0305, 0.0]),
+        ("underbarrel", [0.22, -0.062, 0.0]),
+        ("magazine", [0.0, -0.062, 0.0]),
+        ("stock", [-0.15, 0.0, 0.0]),
+        ("ammo", [-0.05, -0.062, 0.023]),
+        ("charm", [-0.2, -0.062, 0.023]),
+        ("paint", [0.0, 0.045, 0.0]),
+    ] {
+        nodes.insert(
+            slot.to_string(),
+            AttachmentNode {
+                translation,
+                ..AttachmentNode::default()
+            },
+        );
+    }
+    GunModel {
+        bounds: GunBounds {
+            min: [-0.15, -0.062, -0.023],
+            max: [0.462, 0.045, 0.023],
+        },
+        nodes,
+    }
 }
 
 #[derive(Default)]
@@ -135,7 +186,8 @@ struct FakeHost {
     writes: Vec<WeaponState>,
     restores: Vec<u32>,
     sounds: Vec<(PathBuf, SoundChannel, f32)>,
-    models: Vec<(u32, PathBuf, Vec<PartPlacement>)>,
+    models: Vec<(u32, ModelSwap)>,
+    gun_model: Option<GunModel>,
     events: VecDeque<u32>,
     keys: BTreeMap<u32, bool>,
     has_weapon: bool,
@@ -157,6 +209,7 @@ impl FakeHost {
             has_sound: true,
             has_model: true,
             has_events: true,
+            gun_model: Some(test_gun_model()),
             ..Self::default()
         }
     }
@@ -226,17 +279,15 @@ impl Host for FakeHost {
         Ok(())
     }
 
-    fn model_swap(
-        &mut self,
-        weapon_id: u32,
-        glb: &Path,
-        placements: &[PartPlacement],
-    ) -> Result<(), i32> {
+    fn gun_model(&mut self, _weapon_id: u32) -> Option<GunModel> {
+        self.gun_model.clone()
+    }
+
+    fn model_swap(&mut self, weapon_id: u32, model: &ModelSwap) -> Result<(), i32> {
         if let Some(code) = self.model_error {
             return Err(code);
         }
-        self.models
-            .push((weapon_id, glb.to_path_buf(), placements.to_vec()));
+        self.models.push((weapon_id, model.clone()));
         Ok(())
     }
 
@@ -533,31 +584,87 @@ fn keybind_defaults_and_parsing() {
 }
 
 #[test]
-fn wav_validation_and_existing_sounds_load() {
+fn wav_validation_and_base_sounds_load() {
     let root = repo_root();
+    let base_shot = root.join("assets/sounds/base/shot.wav");
+    let base_reload = root.join("assets/sounds/base/reload.wav");
+    let shot_before = fs::read(&base_shot).unwrap();
+    let reload_before = fs::read(&base_reload).unwrap();
     let bank = SoundBank::load(&root, None);
-    assert_eq!(bank.shot_file_count(), 12, "warnings: {:?}", bank.warnings);
-    assert_eq!(bank.cases.len(), 4);
+    assert_eq!(bank.shot_file_count(), FILTER_TABLE.len(), "warnings: {:?}", bank.warnings);
+    assert_eq!(bank.cases.len(), FILTER_TABLE.len());
     assert_eq!(bank.sidearm.len(), 0);
     assert_eq!(bank.reloads.len(), 0);
+    assert!(bank.reload_base.as_ref().unwrap().ends_with("base/reload.wav"));
     for files in bank.cases.values() {
-        assert_eq!(files.len(), 3);
+        assert_eq!(files.len(), 1);
         for file in files {
             let info = validate_wav(file).unwrap();
             assert_eq!(info.bits, 16);
             assert_eq!(info.channels, 1);
-            assert_eq!(info.sample_rate, 44100);
+            assert_eq!(info.sample_rate, 22050);
+            assert!(file.ends_with("generated/" ) || file.to_string_lossy().contains("generated"));
         }
     }
-    assert!(bank.shot_path("plain", 1).unwrap().ends_with("shot.plain.1.wav"));
-    assert!(bank.shot_path("suppressed", 4).unwrap().ends_with("shot.suppressed.1.wav"));
-    assert!(bank.reload_path(1).is_none());
+    assert!(bank.shot_path("plain", 1).is_none());
+    assert!(bank.shot_path("suppressed", 4).unwrap().ends_with("generated/suppressed.wav"));
+    assert!(bank.reload_path(1).unwrap().ends_with("base/reload.wav"));
+    assert_eq!(fs::read(&base_shot).unwrap(), shot_before, "base shot changed");
+    assert_eq!(fs::read(&base_reload).unwrap(), reload_before, "base reload changed");
 
     let temp = TempRoot::new("badwav");
     fs::write(temp.path().join("bad.wav"), b"not a wav").unwrap();
     assert!(validate_wav(&temp.path().join("bad.wav")).is_err());
     fs::write(temp.path().join("short.wav"), b"RIFFxxxxWAVE").unwrap();
     assert!(validate_wav(&temp.path().join("short.wav")).is_err());
+}
+
+#[test]
+fn each_filter_produces_a_wav_with_the_expected_shape() {
+    let root = repo_root();
+    let base_path = root.join("assets/sounds/base/shot.wav");
+    let base = test_wav_samples(&base_path);
+    let bank = SoundBank::load(&root, None);
+    let base_zcr = zero_crossings(&base);
+    let base_rms = rms(&base);
+    for spec in FILTER_TABLE {
+        let path = bank.shot_path(spec.case_id, 1).unwrap();
+        let samples = test_wav_samples(&path);
+        assert!(validate_wav(&path).is_ok(), "{}", spec.case_id);
+        assert!(rms(&samples) > 0.0001, "{} is silent", spec.case_id);
+        if spec.low_pass_hz.is_some() && spec.high_pass_hz.is_none() {
+            assert!(
+                zero_crossings(&samples) < base_zcr,
+                "{} should be darker",
+                spec.case_id
+            );
+        }
+        if spec.high_pass_hz.is_some() && spec.low_pass_hz.is_none() {
+            assert!(
+                zero_crossings(&samples) > base_zcr,
+                "{} should be brighter",
+                spec.case_id
+            );
+        }
+        if spec.tail > 0.1 {
+            assert!(
+                samples.len() > base.len(),
+                "{} should have a longer tail",
+                spec.case_id
+            );
+        }
+        if spec.gain > 1.0 {
+            let unity = FilterSpec { gain: 1.0, ..*spec };
+            let louder = apply_filter(&base, spec, 22050);
+            let plain = apply_filter(&base, &unity, 22050);
+            assert!(
+                rms(&louder) > rms(&plain),
+                "{} should be louder",
+                spec.case_id
+            );
+        }
+    }
+    assert!(base_rms > 0.0);
 }
 
 #[test]
@@ -585,11 +692,17 @@ fn sidearm_and_reload_assets_are_preferred_when_present() {
     let mut items = BTreeMap::new();
     items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
     assert_eq!(shot_case(&items), "suppressed");
+    items.insert("muzzle".to_string(), "muzzle.brake".to_string());
+    assert_eq!(shot_case(&items), "brake");
     items.insert("muzzle".to_string(), "muzzle.compensator".to_string());
     assert_eq!(shot_case(&items), "compensated");
+    items.insert("muzzle".to_string(), "muzzle.flashhider".to_string());
+    assert_eq!(shot_case(&items), "hider");
     items.insert("muzzle".to_string(), "muzzle.none".to_string());
     items.insert("barrel".to_string(), "barrel.long".to_string());
     assert_eq!(shot_case(&items), "long-barrel");
+    items.insert("barrel".to_string(), "barrel.short".to_string());
+    assert_eq!(shot_case(&items), "short-barrel");
     items.clear();
     assert_eq!(shot_case(&items), "plain");
 }
@@ -740,16 +853,17 @@ fn runtime_applies_loadout_through_fake_host() {
     assert!((write.stats[10] - 1.2).abs() < 0.001);
     assert_eq!(host.models.len(), 1);
     assert_eq!(host.models[0].0, 7);
-    assert!(host.models[0].1.ends_with("assets/models/guns/rifle.glb"));
-    assert!(host.models[0].1.is_absolute());
-    assert!(!host.models[0].2.is_empty());
-    let muzzle = host.models[0]
-        .2
+    let model = &host.models[0].1;
+    assert!(model.override_glb.is_none());
+    assert!(!model.placements.is_empty());
+    let muzzle = model
+        .placements
         .iter()
         .find(|placement| placement.slot == "muzzle")
         .unwrap();
-    assert_eq!(muzzle.translation, [0.608, 0.006, 0.0]);
-    assert_eq!(muzzle.scale, [1.0, 1.0, 1.0]);
+    assert_eq!(muzzle.anchor, [0.608, 0.006, 0.0]);
+    assert!((muzzle.min()[0] - muzzle.anchor[0]).abs() < 1e-5);
+    assert_eq!(muzzle.kind, bolt_on_mod::shape::ShapeKind::Tube);
 
     // F2 toggles off and restores, once per press. F2 is DEFAULT_KEYS[1].
     let toggle = DEFAULT_KEYS[1];
@@ -866,15 +980,15 @@ fn runtime_sound_events_play_wavs_and_reload_preference() {
         .collect();
     assert_eq!(shots.len(), 2);
     assert_eq!(reload_plays.len(), 1);
-    assert!(shots[0].0.ends_with("shot.suppressed.1.wav"));
-    assert!(shots[1].0.ends_with("shot.suppressed.2.wav"));
+    assert!(shots[0].0.ends_with("generated/suppressed.wav"));
+    assert!(shots[1].0.ends_with("generated/suppressed.wav"));
     assert!(reload_plays[0].0.ends_with("PistolReloads/reload.1.wav"));
     assert_eq!(shots[0].2, 1.0);
     assert_eq!(reload_plays[0].2, 1.0);
 }
 
 #[test]
-fn runtime_model_swap_uses_checked_glb_and_degrades() {
+fn runtime_model_swap_fits_code_shapes_and_degrades() {
     let _guard = lock_settings();
     let temp = TempRoot::new("model");
     make_package(temp.path());
@@ -883,7 +997,9 @@ fn runtime_model_swap_uses_checked_glb_and_degrades() {
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
     assert_eq!(host.models.len(), 1);
-    assert!(host.models[0].1.ends_with("assets/models/guns/marksman.glb"));
+    assert!(host.models[0].1.override_glb.is_none());
+    assert_eq!(host.models[0].1.placements.len(), 7);
+    assert!(host.log_text().contains("fitted 7 code shape(s)"));
 
     let mut host2 = FakeHost::normal(WeaponState::stock(7, 30));
     host2.model_error = Some(UNSUPPORTED);
@@ -892,6 +1008,28 @@ fn runtime_model_swap_uses_checked_glb_and_degrades() {
     runtime2.tick(&mut host2);
     let log = host2.log_text();
     assert_eq!(log.matches("model swap hook not verified").count(), 1, "{log}");
+}
+
+#[test]
+fn runtime_optional_glb_override_is_used_when_present() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("override");
+    make_package(temp.path());
+    fs::create_dir_all(temp.path().join("assets/models/guns")).unwrap();
+    fs::copy(
+        repo_root().join("assets/models/guns/rifle.glb"),
+        temp.path().join("assets/models/guns/rifle.glb"),
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_model = None;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.models.len(), 1);
+    let model = &host.models[0].1;
+    assert!(model.override_glb.as_ref().unwrap().ends_with("assets/models/guns/rifle.glb"));
+    assert!(!model.placements.is_empty());
+    assert!(host.log_text().contains("override"));
 }
 
 #[test]
@@ -1068,9 +1206,9 @@ fn glb_validation_and_model_paths() {
         }
         let mut items = BTreeMap::new();
         items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
-        let (placements, missing) = placements_for_items(&nodes, &items);
+        let (placements, fallbacks) = placements_for_items(&nodes, &items);
         assert_eq!(placements.len(), 1);
-        assert!(missing.is_empty());
+        assert!(fallbacks.is_empty());
     }
 
     let temp = TempRoot::new("badglb");
@@ -1078,48 +1216,26 @@ fn glb_validation_and_model_paths() {
     assert!(validate_glb(&temp.path().join("bad.glb")).is_err());
 }
 
-/// Minimal GLB with only the named attachment nodes, for the missing-node test.
-fn write_node_only_glb(path: &Path, nodes_json: &str) {
-    let json = format!(
-        "{{\"asset\":{{\"version\":\"2.0\"}},\"nodes\":[{nodes_json}]}}"
-    );
-    let mut text = json.into_bytes();
-    while text.len() % 4 != 0 {
-        text.push(b' ');
-    }
-    let total = 12 + 8 + text.len();
-    let mut out = Vec::new();
-    out.extend_from_slice(b"glTF");
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0x4E4F_534Au32.to_le_bytes());
-    out.extend_from_slice(&text);
-    fs::write(path, out).unwrap();
-}
-
 #[test]
-fn runtime_missing_attachment_node_skips_part_and_logs() {
+fn runtime_missing_attachment_node_falls_back_and_logs() {
     let _guard = lock_settings();
     let temp = TempRoot::new("missing-node");
     make_package(temp.path());
-    // Keep only the muzzle node in rifle.glb; every other fitted part has no node.
-    write_node_only_glb(
-        &temp.path().join("assets/models/guns/rifle.glb"),
-        r#"{"name":"attach:muzzle","translation":[0.608,0.006,0.0],"scale":[1.0,1.0,1.0]}"#,
-    );
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut model = test_gun_model();
+    model.nodes.remove("magazine");
+    host.gun_model = Some(model);
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
     assert_eq!(host.models.len(), 1);
-    let placements = &host.models[0].2;
-    assert_eq!(placements.len(), 1);
-    assert_eq!(placements[0].slot, "muzzle");
-    assert_eq!(placements[0].translation, [0.608, 0.006, 0.0]);
+    let placements = &host.models[0].1.placements;
+    assert_eq!(placements.len(), 7);
+    let magazine = placements.iter().find(|p| p.slot == "magazine").unwrap();
+    assert!(magazine.fell_back);
+    assert!((magazine.max()[1] - magazine.anchor[1]).abs() < 1e-5);
     let log = host.log_text();
-    assert!(log.contains("has no attachment node for"), "{log}");
-    assert!(log.contains("part skipped"), "{log}");
-    assert!(log.contains("muzzle"), "{log}");
+    assert!(log.contains("no attach node for magazine=magazine.extended"), "{log}");
+    assert!(log.contains("placed from the rifle bounding box edge"), "{log}");
 }
 
 #[test]

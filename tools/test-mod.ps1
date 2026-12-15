@@ -66,12 +66,21 @@ try {
         "bin\mods\BoltOn.dll",
         "mods\BoltOn\config.toml",
         "mods\BoltOn\bolt-on-keys.ini",
-        "mods\BoltOn\assets\sounds\shot.plain.1.wav",
-        "mods\BoltOn\assets\models\guns\rifle.glb"
+        "mods\BoltOn\assets\sounds\base\shot.wav",
+        "mods\BoltOn\assets\sounds\base\reload.wav"
     )
     foreach ($name in $checks) {
         if (-not (Test-Path -LiteralPath (Join-Path $larp $name) -PathType Leaf)) {
             throw "install-mod.ps1 did not install $name"
+        }
+    }
+    $notShipped = @(
+        "mods\BoltOn\assets\models\guns\rifle.glb",
+        "mods\BoltOn\assets\sounds\shot.plain.1.wav"
+    )
+    foreach ($name in $notShipped) {
+        if (Test-Path -LiteralPath (Join-Path $larp $name) -PathType Leaf) {
+            throw "install-mod.ps1 shipped a default bank file: $name"
         }
     }
     Write-Output "PowerShell install check ok"

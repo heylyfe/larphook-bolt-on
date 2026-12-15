@@ -8,8 +8,11 @@
 #   <Larp>\bin\mods\BoltOn.dll          plugin DLL (bbc_mod_init export)
 #   <Larp>\mods\BoltOn\config.toml      active loadout (set 0 "Config file")
 #   <Larp>\mods\BoltOn\bolt-on-keys.ini plain keybinds (F1/F2/F3)
-#   <Larp>\mods\BoltOn\assets\sounds\   twelve shot WAVs + index
-#   <Larp>\mods\BoltOn\assets\models\guns\  carbine/rifle/marksman GLBs
+#   <Larp>\mods\BoltOn\assets\sounds\base\  one base shot + one base reload WAV
+#
+# The plugin builds attachment shapes and filtered sound variants at runtime.
+# It does not install a gun-model bank or the old twelve-shot bank. A user may
+# still drop an old GLB into assets\models\guns as an optional override.
 #
 # It does not change any game file. The launcher root is the folder that holds
 # bin\larp.exe; BBC-mods puts xinput1_4.dll and bbc_mods.dll in <Larp>\bin.
@@ -129,8 +132,7 @@ try {
         Write-Output "kept existing $targetConfig (add -Force to replace it)"
     }
 
-    Copy-Tree (Join-Path $repo "assets\sounds") (Join-Path $data "assets\sounds") $Force.IsPresent
-    Copy-Tree (Join-Path $repo "assets\models\guns") (Join-Path $data "assets\models\guns") $Force.IsPresent
+    Copy-Tree (Join-Path $repo "assets\sounds\base") (Join-Path $data "assets\sounds\base") $Force.IsPresent
     Copy-Tree (Join-Path $repo "SideArmSounds") (Join-Path $data "SideArmSounds") $Force.IsPresent
     Copy-Tree (Join-Path $repo "PistolReloads") (Join-Path $data "PistolReloads") $Force.IsPresent
     Write-Output "installed data in $data"
