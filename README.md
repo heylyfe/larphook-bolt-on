@@ -15,11 +15,11 @@ keybinds on/off and one switch per attachment set (Config file, Stock, Quiet
 rifle, Long-range rifle), all saved in `mods.ini`. It reads
 `bolt-on-keys.ini` (F1/F2/F3 defaults), checks game function bytes and
 relocates short/near branches before placing each detour with other threads
-frozen, plays the mod's WAVs through Windows audio, reads each gun model's
-own `attach:<slot>` position and scale, and skips a part whose node is
-missing. The weapon hook places and reads the equipped id; the `CWeaponInfo`
-slot/stat offsets and an external GLB loader are still unverified, so those
-writes stay off with a plain log line (see
+frozen, plays the mod's WAVs through Windows audio, and fits small code shapes
+to the gun's own bounding box and `attach:<slot>` nodes. A missing node falls
+back to the box edge and logs it. The weapon hook places and reads the
+equipped id; the `CWeaponInfo` slot/stat offsets and a shape renderer are
+still unverified, so those writes stay off with a plain log line (see
 [`docs/BBC-MODS.md`](docs/BBC-MODS.md)).
 
 The HTML attachment screen works on its own without the game. The legacy
@@ -43,18 +43,18 @@ GPL-3.0-or-later (see `native/bolt-on-mod/LICENSE`).
 | `tools/install-mod.ps1` | PowerShell install into `Larp\bin\mods\BoltOn.dll` and `Larp\mods\BoltOn\` |
 | `tools/test-mod.ps1` | PowerShell-only plugin tests, real DLL export check and fake-folder install check |
 | `assets/models/` | One `.glb` per item and `index.json`, read at start and logged |
-| `assets/models/guns/` | Three stand-in rifles and their mount table, drawn by the attachment screen |
+| `assets/models/guns/` | Optional old stand-in rifles and mount table; not shipped by default |
 | `docs/ATTACHMENTS_MOD.md` | Design, phases, exact numbers, test table |
 | `docs/ASSET_GAPS.md` | What works in game today and what the loader and game still do not provide |
 | `docs/INGAME.md` | Plain words: what works on stock LarpCity with BBC-mods and what is untested |
-| `docs/SOUNDS.md` | Every muzzle and barrel part, the sound it picks and why |
+| `docs/SOUNDS.md` | The two base WAVs, the filter table and where to add a part |
 | `tools/pack.ps1` | Windows PowerShell build of the package; needs no bash, Node or zip tool |
 | `tools/pack.js` | The package builder for Linux, macOS, CI and releases; builds the same contents |
 | `tools/pack.sh` | Thin Linux/macOS wrapper around `tools/pack.js` |
 | `tools/verify-pack.js` | Checks the package layout, names and every file against the sources |
 | `tools/install.ps1` | Installs a `.larpmod` into `Larp\mods\LarpHook\packages\larp.bolt-on` with PowerShell only |
 | `CHANGELOG.md` | What changed in each version |
-| `assets/sounds/` | Twelve shot sounds and `index.json`, made by `tools/make_sounds.py`; `BoltOn.fire` asks the loader for one |
+| `assets/sounds/` | Legacy Lua bank plus `base/shot.wav` and `base/reload.wav` for the plugin |
 | `tools/bolt-on-gui` | The attachment screen: one 3D page and one plain page |
 | `tools/bolt-on-models` | The Blender builder for the parts, the rifle builder, the models and the renders |
 | `tests/bolt_on.rs` | The mod's tests, run with `cargo test` |
@@ -82,9 +82,10 @@ DLL yourself.
    ```
 
    This copies `BoltOn.dll` to `Larp\bin\mods\BoltOn.dll` and puts
-   `config.toml`, `bolt-on-keys.ini`, `assets\sounds\` and
-   `assets\models\guns\` under `Larp\mods\BoltOn\`. Add `-Force` to
-   replace existing files. It changes no game file.
+   `config.toml`, `bolt-on-keys.ini` and the two base WAVs under
+   `Larp\mods\BoltOn\`. It does not install a gun-model bank or the old
+   twelve-shot bank. Add `-Force` to replace existing files. It changes no
+   game file.
 5. Start LarpCity through BBC-mods. In the pause menu open **Mod Settings >
    Bolt-On**. The tab has Attachments, Shot and reload sounds, Keybinds and
    one switch per attachment set (Config file, Stock, Quiet rifle, Long-range
@@ -117,22 +118,24 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   families as the editor, and plans the same stats as the browser editor.
 - **Keybinds.** `bolt-on-keys.ini` defaults to F1/F2/F3 and does not clash with
   the game or BBC-mods defaults. Key input uses Win32 `GetAsyncKeyState`.
-- **Sounds.** The plugin loads and validates the twelve shot WAVs and any
-  `SideArmSounds` / `PistolReloads` folders, selects the shot case from the
-  fitted muzzle and barrel, and plays through Windows `winmm`.
+- **Sounds.** The plugin loads one base shot and one base reload, builds each
+  attachment variant with the Rust filter table, and plays through Windows
+  `winmm`. `SideArmSounds` / `PistolReloads` folders still override when
+  present.
 - **Hooks.** The weapon-stat writer, weapon spec lookup, shot event and model
   lookup hooks are checked byte for byte, decoded to a clean instruction
   boundary, relocated for short/near branches and patched with other threads
   frozen. Each placed hook logs one plain line; a scan failure logs why and
   leaves the game running.
-- **Model fit.** Gun models carry `attach:<slot>` mounts with translation and
-  scale (embedded GLB nodes, or `index.json` for older shipped GLBs); fitted
-  parts use those nodes and a missing node is skipped with a log line.
-- **Not yet on stock:** attachment slot/stat writes and external GLB
-  rendering. The game's `CWeaponInfo` slot and stat offsets and a loader for
-  external `.glb` files are not verified in BBC-mods; the plugin logs that
-  limit and leaves the game running. Reload sound uses the R-key edge fallback
-  until a verified reload function exists.
+- **Model fit.** Each fitted part is a small code shape (tube, box, ring,
+  stick or block) sized from the gun's bounding box and placed at its
+  `attach:<slot>` node. A missing node uses the box edge and logs the fallback.
+  The old GLBs are an optional override only.
+- **Not yet on stock:** attachment slot/stat writes and a shape renderer. The
+  game's `CWeaponInfo` slot and stat offsets and a renderer for the fitted
+  shapes are not verified in BBC-mods; the plugin logs that limit and leaves
+  the game running. Reload sound uses the R-key edge fallback until a verified
+  reload function exists.
 - **Untested in the real game:** live `bbc_mods.dll` Mod Settings, live detour
   placement and thread freezing, real key and audio output, and whether the
   input-edge sound fallback matches real shots and reloads. `docs\INGAME.md`
@@ -220,44 +223,16 @@ and the tests copy them.
 
 ### The shot sounds
 
-`assets/sounds/` holds twelve files made by `tools/make_sounds.py` (standard
-library only, same bytes every run): three variants of each of four cases, a
-plain shot, a suppressed shot, a compensated shot and a long-barrel shot. Each
-file is 44.1 kHz mono 16-bit WAV under 200 KB. `assets/sounds/index.json` says
-which part uses which sound; `docs/SOUNDS.md` gives the full table and the
-reason for each one.
+The plugin ships `assets/sounds/base/shot.wav` and
+`assets/sounds/base/reload.wav`. At load time Rust applies the small filter
+table in `native/bolt-on-mod/src/sound.rs` and writes one plain WAV per
+attachment case into `assets/sounds/generated/`. A low-pass and a soft tail
+make the suppressor, a high-pass and more level make the brake, and the hider,
+compensator, long barrel and short barrel have their own rows. The base files
+are unchanged. `docs/SOUNDS.md` explains each filter and where to add a part.
 
-Every shot is three layers added together: a short mechanical click, a body of
-filtered noise with a fast attack and a low thump, and a quiet room tail. The
-suppressed shot is duller than the plain shot and its tail is longer. The
-compensated shot is sharper and its tail is shorter. The long-barrel shot is
-deeper.
-
-`BoltOn.fire` reads the index and asks `Larp.Audio.play` for the next variant
-of the case, at the default volume, so a burst of fire does not sound
-identical. A suppressor or an oil can picks the suppressed case, a compensator
-or a brake picks the compensated one, a long barrel has its own sound, and
-every other part or no part at all keeps the plain shot. The mod never raises
-the master volume. A refused permission, a `nil` answer or a
-`nil, "UNSUPPORTED: ..."` answer means no request and no error: the mod stays
-quiet.
-
-**Nothing is heard yet.** The loader has no audio hook, so its only backend
-records the request and plays nothing. The test
-`every_sound_listed_exists_and_is_a_valid_wav` checks every file, the three
-variants of each case and their length band, the test
-`repeated_shots_cycle_through_the_variants` checks the rotation, and
-`a_shot_is_requested_through_the_audio_host` checks the request itself.
-
-To make them again:
-
-```text
-py -3 tools/make_sounds.py
-```
-
-The same script writes `assets/sounds/index.json`. The workflow
-`.github/workflows/sounds.yml` runs it and commits the result, so a change to
-the generator can be regenerated without a sound editor.
+The legacy Lua package still carries its twelve shot files and `index.json`;
+`BoltOn.fire` uses those. The BBC-mods plugin does not use that bank.
 
 ### The models
 
@@ -306,9 +281,11 @@ node tools/pack.js
 `tools/pack.sh` is a thin Linux/macOS wrapper around the same Node builder. All three
 builders put `main.lua`, `mod.toml`, `config.toml`, `assets/models/` and
 `assets/sounds/` at the root of the zip, with sorted entries, forward-slash
-names and fixed 2026-01-01 timestamps. Do not pack the repository root: it holds
-`target/` and `tools/`, and the archive is then too large. With Node installed,
-`node tools/verify-pack.js` checks a built package against the sources.
+names and fixed 2026-01-01 timestamps. The old `assets/models/guns/` bank is
+left out; it is an optional local override only. Do not pack the repository
+root: it holds `target/` and `tools/`, and the archive is then too large. With
+Node installed, `node tools/verify-pack.js` checks a built package against the
+sources.
 
 The workflow `.github/workflows/package.yml` runs the builder from `main` on
 the release tag's sources when a release is published, and attaches the file
@@ -322,8 +299,8 @@ to the release.
   needed `CWeaponInfo` offsets and hooks are listed in `docs\BBC-MODS.md` and
   are not verified on stock LarpCity. It still plans and logs loadouts and the
   editor still works.
-- The plugin cannot yet swap the gun to a Bolt-On `.glb` model: stock
-  BBC-mods streams the game's own model keys, not external GLB files.
+- The plugin fits code shapes to the gun box and nodes, but no verified game
+  renderer draws them yet. The old GLBs remain an optional override.
 - No game was booted in this repository; all game-side behavior beyond the
   fake-image checks is untested. Other game builds were not tested.
 - The loadout editor is a browser page opened from disk, not an in-game menu.
