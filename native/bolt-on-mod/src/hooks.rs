@@ -8,7 +8,7 @@
 //! and checks the result before the patch is placed. A mismatch or scan
 //! failure logs one plain line and places no patch, leaving the game running.
 
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::host::{LogLevel, EVENT_SHOT, EVENT_WEAPON_CHANGED};
 use crate::pattern::{GameImage, Pattern};
@@ -119,6 +119,8 @@ static SELECTED_HASH: AtomicU32 = AtomicU32::new(0);
 static LAST_SPEC: AtomicUsize = AtomicUsize::new(0);
 static PENDING_EVENTS: AtomicU32 = AtomicU32::new(0);
 static MODEL_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+static LAST_MODEL_KEY: AtomicU64 = AtomicU64::new(0);
+static LAST_MODEL_INFO: AtomicUsize = AtomicUsize::new(0);
 
 fn store_original(name: &str, original: usize) {
     match name {
@@ -205,6 +207,10 @@ extern "system" fn hook_lookup_model_by_key(key: u64, out_idx: *mut u32, allow: 
     let f: extern "system" fn(u64, *mut u32, u8) -> usize = unsafe { std::mem::transmute(original) };
     let result = f(key, out_idx, allow);
     MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
+    if result >= 0x1_0000 {
+        LAST_MODEL_KEY.store(key, Ordering::Release);
+        LAST_MODEL_INFO.store(result, Ordering::Release);
+    }
     result
 }
 
@@ -227,6 +233,57 @@ pub fn last_weapon_spec() -> usize {
 
 pub fn model_lookup_count() -> usize {
     MODEL_LOOKUPS.load(Ordering::Relaxed)
+}
+
+/// The last model key and `CBaseModelInfo*` seen by the `LookupModelByKey`
+/// hook. The pointer is only read while it is still in the game image's
+/// address range; a stale or zero pointer is refused.
+pub fn last_model_lookup() -> Option<(u64, usize)> {
+    let key = LAST_MODEL_KEY.load(Ordering::Acquire);
+    let info = LAST_MODEL_INFO.load(Ordering::Acquire);
+    (key != 0 && info >= 0x1_0000).then_some((key, info))
+}
+
+/// The real model box from the last `LookupModelByKey` result. BBC-mods'
+/// `CBaseModelInfo` layout is verified at `+0x30` (`m_bbMin`) and `+0x40`
+/// (`m_bbMax`), each three `f32` values. A box that is not finite, not
+/// positive on every axis, or not gun-sized is refused.
+pub fn model_bounds_from_last_lookup() -> Option<([f32; 3], [f32; 3])> {
+    let (_, info) = last_model_lookup()?;
+    let mut min_bytes = [0u8; 12];
+    let mut max_bytes = [0u8; 12];
+    let min_at = info.checked_add(0x30)?;
+    let max_at = info.checked_add(0x40)?;
+    if !crate::game::read_game_bytes(min_at, &mut min_bytes)
+        || !crate::game::read_game_bytes(max_at, &mut max_bytes)
+    {
+        return None;
+    }
+    let min = [
+        f32::from_le_bytes(min_bytes[0..4].try_into().ok()?),
+        f32::from_le_bytes(min_bytes[4..8].try_into().ok()?),
+        f32::from_le_bytes(min_bytes[8..12].try_into().ok()?),
+    ];
+    let max = [
+        f32::from_le_bytes(max_bytes[0..4].try_into().ok()?),
+        f32::from_le_bytes(max_bytes[4..8].try_into().ok()?),
+        f32::from_le_bytes(max_bytes[8..12].try_into().ok()?),
+    ];
+    sane_gun_box(min, max).then_some((min, max))
+}
+
+/// A model box is accepted only when it is finite, positive on every axis and
+/// shaped like a gun: 0.15 m to 2.5 m long, at most 0.8 m high and 0.5 m wide.
+/// This keeps a random prop lookup from being used as the gun box.
+pub fn sane_gun_box(min: [f32; 3], max: [f32; 3]) -> bool {
+    if !min.iter().chain(max.iter()).all(|v| v.is_finite()) {
+        return false;
+    }
+    let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    size.iter().all(|v| *v > 0.0)
+        && (0.15..=2.5).contains(&size[0])
+        && size[1] <= 0.8
+        && size[2] <= 0.5
 }
 
 #[derive(Clone, Debug, Default)]
@@ -547,6 +604,21 @@ mod tests {
         assert!(report.patched.is_empty());
         assert!(api.detours.is_empty());
         assert!(api.logs.join("\n").contains("wildcards"));
+    }
+
+    #[test]
+    fn gun_box_filter_accepts_rifles_and_rejects_props() {
+        assert!(sane_gun_box([-0.6, -0.15, -0.05], [0.8, 0.15, 0.05]));
+        assert!(sane_gun_box([-0.2, -0.08, -0.03], [0.35, 0.08, 0.03]));
+        // A crate or a building is too tall or too wide.
+        assert!(!sane_gun_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]));
+        // A tiny prop is too short.
+        assert!(!sane_gun_box([-0.01, -0.01, -0.01], [0.01, 0.01, 0.01]));
+        // A flat or inverted box is refused.
+        assert!(!sane_gun_box([0.0, 0.0, 0.0], [0.0, 0.1, 0.1]));
+        assert!(!sane_gun_box([0.5, 0.0, 0.0], [-0.5, 0.1, 0.1]));
+        // A non-finite value is refused.
+        assert!(!sane_gun_box([f32::NAN, 0.0, 0.0], [0.5, 0.1, 0.1]));
     }
 
     #[test]

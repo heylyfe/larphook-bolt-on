@@ -395,18 +395,14 @@ impl Runtime {
         if state.flags & WEAPON_EQUIPPED == 0 || state.weapon_id == 0 {
             return;
         }
-        if state.flags & (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID)
-            != (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID)
-        {
-            if !self.stats_warned {
-                host.log(
-                    LogLevel::Warn,
-                    "weapon read has no valid slots or stats; weapon write skipped",
-                );
-                self.stats_warned = true;
-            }
-            self.needs_apply = false;
-            return;
+        let stats_ready = state.flags & (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID)
+            == (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID);
+        if !stats_ready && !self.stats_warned {
+            host.log(
+                LogLevel::Warn,
+                "weapon read has no valid slots or stats; weapon write skipped",
+            );
+            self.stats_warned = true;
         }
         let weapon_id = state.weapon_id;
         let other_ids: Vec<u32> = self
@@ -427,6 +423,14 @@ impl Runtime {
                 LogLevel::Info,
                 &format!("fit: {family} skips {}", skipped.join(", ")),
             );
+        }
+        // The model hook is independent of the stat write: the real gun box
+        // can be fitted even when the CWeaponInfo slot/stat offsets are still
+        // unverified.
+        self.swap_model(host, weapon_id, &family, &items);
+        if !stats_ready {
+            self.needs_apply = false;
+            return;
         }
         let plan = match plan_for_items(&items, loaded.config.rounds) {
             Ok(plan) => plan,
@@ -454,7 +458,6 @@ impl Runtime {
                         write.rounds
                     ),
                 );
-                self.swap_model(host, weapon_id, &family, &items);
             }
             Err(code) => {
                 if !self.write_warned {
