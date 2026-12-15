@@ -1,23 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bolt-On's tab in BBC-mods' in-game Mod Settings screen.
 //!
-//! Tab: "Bolt-On". Switches and one choice, saved in `mods.ini` by BBC-mods:
-//! * `bolt_on.attachments` - attachments on/off
-//! * `bolt_on.sounds`      - shot and reload sounds on/off
-//! * `bolt_on.keybinds`    - keybinds on/off
-//! * `bolt_on.set`         - which attachment set is active
+//! Tab: "Bolt-On". All controls are switches, saved in `mods.ini` by BBC-mods:
+//! * `bolt_on.attachments`    - attachments on/off
+//! * `bolt_on.sounds`         - shot and reload sounds on/off
+//! * `bolt_on.keybinds`       - keybinds on/off
+//! * `bolt_on.set_config`     - active set: config.toml
+//! * `bolt_on.set_stock`      - active set: stock
+//! * `bolt_on.set_quiet`      - active set: Quiet rifle
+//! * `bolt_on.set_long_range` - active set: Long-range rifle
+//!
+//! The four set switches are mutually exclusive: the last one switched on is
+//! the active set, so it survives a restart through `mods.ini`.
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::sdk::{CValuesFn, CValuesPush, PluginApi};
-use crate::sets::SET_NAMES;
+use crate::sdk::PluginApi;
 
 pub const GROUP: &str = "Bolt-On";
 pub const KEY_ATTACHMENTS: &str = "bolt_on.attachments";
 pub const KEY_SOUNDS: &str = "bolt_on.sounds";
 pub const KEY_KEYBINDS: &str = "bolt_on.keybinds";
-pub const KEY_SET: &str = "bolt_on.set";
+pub const KEY_SET_CONFIG: &str = "bolt_on.set_config";
+pub const KEY_SET_STOCK: &str = "bolt_on.set_stock";
+pub const KEY_SET_QUIET: &str = "bolt_on.set_quiet";
+pub const KEY_SET_LONG_RANGE: &str = "bolt_on.set_long_range";
+pub const SET_SWITCH_KEYS: [&str; 4] = [
+    KEY_SET_CONFIG,
+    KEY_SET_STOCK,
+    KEY_SET_QUIET,
+    KEY_SET_LONG_RANGE,
+];
+pub const SET_SWITCH_LABELS: [&str; 4] = [
+    "Config file set",
+    "Stock set",
+    "Quiet rifle set",
+    "Long-range rifle set",
+];
 
 static ATTACHMENTS: AtomicBool = AtomicBool::new(true);
 static SOUNDS: AtomicBool = AtomicBool::new(true);
@@ -87,24 +106,29 @@ extern "C" fn set_keybinds_cb(on: bool) {
     set_keybinds(on);
 }
 
-extern "C" fn get_set_choice() -> usize {
-    set_index()
+macro_rules! set_switch {
+    ($index:expr, $get_name:ident, $set_name:ident) => {
+        extern "C" fn $get_name() -> bool {
+            set_index() == $index
+        }
+
+        extern "C" fn $set_name(on: bool) {
+            if on {
+                set_set_index($index);
+            }
+            // Switching the active set switch off keeps one set active.
+        }
+    };
 }
 
-extern "C" fn set_set_choice(index: usize) {
-    set_set_index(index);
-}
-
-extern "C" fn set_values(ctx: *mut c_void, push: CValuesPush) {
-    for name in SET_NAMES {
-        push(ctx, name.as_ptr(), name.len());
-    }
-}
+set_switch!(0, get_set_config, set_set_config);
+set_switch!(1, get_set_stock, set_set_stock);
+set_switch!(2, get_set_quiet, set_set_quiet);
+set_switch!(3, get_set_long_range, set_set_long_range);
 
 /// Register the Bolt-On tab through BBC-mods' C-ABI SDK. BBC-mods applies the
-/// saved `mods.ini` value at once by calling each setter.
+/// saved `mods.ini` values at once by calling each setter.
 pub fn register(api: &mut dyn PluginApi) {
-    let switch_values: CValuesFn = set_values;
     api.register_switch(
         GROUP,
         KEY_ATTACHMENTS,
@@ -129,13 +153,36 @@ pub fn register(api: &mut dyn PluginApi) {
         get_keybinds,
         set_keybinds_cb,
     );
-    api.register_choice(
+    api.register_switch(
         GROUP,
-        KEY_SET,
-        "Attachment set",
-        "Choose which attachment set is active: config.toml, stock, Quiet rifle or Long-range rifle.",
-        switch_values,
-        get_set_choice,
-        set_set_choice,
+        KEY_SET_CONFIG,
+        SET_SWITCH_LABELS[0],
+        "Use the loadout in config.toml as the active attachment set.",
+        get_set_config,
+        set_set_config,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_SET_STOCK,
+        SET_SWITCH_LABELS[1],
+        "Use the stock loadout (no parts) as the active attachment set.",
+        get_set_stock,
+        set_set_stock,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_SET_QUIET,
+        SET_SWITCH_LABELS[2],
+        "Use the Quiet rifle loadout as the active attachment set.",
+        get_set_quiet,
+        set_set_quiet,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_SET_LONG_RANGE,
+        SET_SWITCH_LABELS[3],
+        "Use the Long-range rifle loadout as the active attachment set.",
+        get_set_long_range,
+        set_set_long_range,
     );
 }

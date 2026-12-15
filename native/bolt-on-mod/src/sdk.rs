@@ -5,19 +5,18 @@
 //! first, then every `*.dll` from `<Larp>\mods` and `<Larp>\bin\mods` and
 //! calls each plugin's `bbc_mod_init(base, tls_index)`. `bbc_mods.dll`
 //! exports the version 1 SDK used here:
-//! `bbc_sdk_version`, `bbc_sdk_log`, `bbc_sdk_register_switch`,
-//! `bbc_sdk_register_choice` and `bbc_sdk_detour`.
+//! `bbc_sdk_version`, `bbc_sdk_log` and `bbc_sdk_register_switch`. Detours are
+//! placed by Bolt-On's own iced-x86 planner and thread-safe patch, not by the
+//! SDK's copied-prologue helper.
 //!
 //! Credit: BBC-mods by fxceless, GPL-3.0-or-later,
 //! https://github.com/fxceless/bbc-mods
 
-use std::ffi::{CString, c_char, c_void};
+use std::ffi::{CString, c_char};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::detour::DetourPlan;
 use crate::host::LogLevel;
-
-pub type CValuesPush = extern "C" fn(ctx: *mut c_void, ptr: *const u8, len: usize);
-pub type CValuesFn = extern "C" fn(ctx: *mut c_void, push: CValuesPush);
 
 /// The parts of the BBC-mods plugin SDK that Bolt-On uses. Tests replace this
 /// with a recording fake.
@@ -32,21 +31,10 @@ pub trait PluginApi {
         get: extern "C" fn() -> bool,
         set: extern "C" fn(bool),
     );
-    fn register_choice(
-        &mut self,
-        group: &str,
-        key: &str,
-        label: &str,
-        help: &str,
-        values: CValuesFn,
-        get: extern "C" fn() -> usize,
-        set: extern "C" fn(usize),
-    );
     fn detour(
         &mut self,
         target: usize,
-        entry: &[u8],
-        rip_rel: &[usize],
+        plan: &DetourPlan,
         hook: usize,
         original_out: &mut usize,
     ) -> Result<(), String>;
@@ -63,32 +51,11 @@ type SdkRegisterSwitchFn = unsafe extern "C" fn(
     get: extern "C" fn() -> bool,
     set: extern "C" fn(bool),
 );
-type SdkRegisterChoiceFn = unsafe extern "C" fn(
-    group: *const c_char,
-    key: *const c_char,
-    label: *const c_char,
-    help: *const c_char,
-    values: CValuesFn,
-    get: extern "C" fn() -> usize,
-    set: extern "C" fn(usize),
-);
-type SdkDetourFn = unsafe extern "C" fn(
-    target: usize,
-    entry_ptr: *const u8,
-    entry_len: usize,
-    rip_rel_ptr: *const usize,
-    rip_rel_len: usize,
-    hook: usize,
-    original_out: *mut usize,
-) -> i32;
-
 static BBC_LOG: AtomicUsize = AtomicUsize::new(0);
 
 pub struct RawSdk {
     log_fn: SdkLogFn,
     register_switch_fn: SdkRegisterSwitchFn,
-    register_choice_fn: SdkRegisterChoiceFn,
-    detour_fn: SdkDetourFn,
 }
 
 /// Forward one line to `bbc_sdk_log` when BBC-mods is present. This is safe to
@@ -131,8 +98,6 @@ pub fn resolve() -> Option<RawSdk> {
     let version_ptr = unsafe { sym(module, c"bbc_sdk_version") }?;
     let log_ptr = unsafe { sym(module, c"bbc_sdk_log") }?;
     let switch_ptr = unsafe { sym(module, c"bbc_sdk_register_switch") }?;
-    let choice_ptr = unsafe { sym(module, c"bbc_sdk_register_choice") }?;
-    let detour_ptr = unsafe { sym(module, c"bbc_sdk_detour") }?;
     let version: SdkVersionFn = unsafe { std::mem::transmute(version_ptr) };
     let sdk_version = unsafe { version() };
     if sdk_version != 1 {
@@ -143,10 +108,10 @@ pub fn resolve() -> Option<RawSdk> {
     }
     BBC_LOG.store(log_ptr, Ordering::Release);
     Some(RawSdk {
-        log_fn: unsafe { std::mem::transmute(log_ptr) },
-        register_switch_fn: unsafe { std::mem::transmute(switch_ptr) },
-        register_choice_fn: unsafe { std::mem::transmute(choice_ptr) },
-        detour_fn: unsafe { std::mem::transmute(detour_ptr) },
+        log_fn: unsafe { std::mem::transmute::<usize, SdkLogFn>(log_ptr) },
+        register_switch_fn: unsafe {
+            std::mem::transmute::<usize, SdkRegisterSwitchFn>(switch_ptr)
+        },
     })
 }
 
@@ -204,62 +169,13 @@ impl PluginApi for RawSdk {
         };
     }
 
-    fn register_choice(
-        &mut self,
-        group: &str,
-        key: &str,
-        label: &str,
-        help: &str,
-        values: CValuesFn,
-        get: extern "C" fn() -> usize,
-        set: extern "C" fn(usize),
-    ) {
-        let (Some(group), Some(key), Some(label), Some(help)) =
-            (c_string(group), c_string(key), c_string(label), c_string(help))
-        else {
-            return;
-        };
-        // SAFETY: all strings are NUL-terminated and valid for the call;
-        // BBC-mods copies them.
-        unsafe {
-            (self.register_choice_fn)(
-                group.as_ptr(),
-                key.as_ptr(),
-                label.as_ptr(),
-                help.as_ptr(),
-                values,
-                get,
-                set,
-            )
-        };
-    }
-
     fn detour(
         &mut self,
         target: usize,
-        entry: &[u8],
-        rip_rel: &[usize],
+        plan: &DetourPlan,
         hook: usize,
         original_out: &mut usize,
     ) -> Result<(), String> {
-        // SAFETY: caller checked the target bytes first. `bbc_sdk_detour`
-        // checks the entry bytes again and returns 0 only after placing the
-        // trampoline.
-        let rc = unsafe {
-            (self.detour_fn)(
-                target,
-                entry.as_ptr(),
-                entry.len(),
-                rip_rel.as_ptr(),
-                rip_rel.len(),
-                hook,
-                original_out,
-            )
-        };
-        if rc == 0 {
-            Ok(())
-        } else {
-            Err(format!("bbc_sdk_detour({target:#x}) returned {rc}"))
-        }
+        crate::detour::install_plan(target, plan, hook, original_out)
     }
 }

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Bolt-On model selection and GLB header checks. The plugin never renders a
-//! model by itself; it hands a checked file path to the game model hook.
+//! Bolt-On model selection, GLB header checks and attachment node reading.
+//! The gun model owns one node per attachment slot named `attach:<slot>` with
+//! its own translation and scale. The runtime places each part at that node;
+//! if the node is missing, that part is skipped and logged.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,9 +14,48 @@ pub struct GlbInfo {
     pub json_len: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AttachmentNode {
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+}
+
+impl Default for AttachmentNode {
+    fn default() -> Self {
+        Self {
+            translation: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            scale: [1.0; 3],
+        }
+    }
+}
+
+impl AttachmentNode {
+    pub fn is_sane(&self) -> bool {
+        self.translation.iter().all(|v| v.is_finite())
+            && self.rotation.iter().all(|v| v.is_finite())
+            && self.scale.iter().all(|v| v.is_finite() && v.abs() > 1e-6)
+    }
+}
+
+/// One fitted part placed at a gun model attachment node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartPlacement {
+    pub slot: String,
+    pub item: String,
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+}
+
 /// Check a binary glTF 2.0 file before it is offered to a model hook.
 pub fn validate_glb(path: &Path) -> Result<GlbInfo, String> {
     let data = fs::read(path).map_err(|error| format!("read failed: {error}"))?;
+    validate_glb_bytes(&data)
+}
+
+fn validate_glb_bytes(data: &[u8]) -> Result<GlbInfo, String> {
     if data.len() < 20 {
         return Err("file is too short for a GLB".to_string());
     }
@@ -45,6 +87,503 @@ pub fn validate_glb(path: &Path) -> Result<GlbInfo, String> {
     })
 }
 
+type Mounts = BTreeMap<String, AttachmentNode>;
+type RifleEntry = (String, Mounts);
+
+struct Json<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Json<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, at: 0 }
+    }
+
+    fn skip_ws(&mut self) {
+        while self
+            .bytes
+            .get(self.at)
+            .map(|b| b.is_ascii_whitespace())
+            .unwrap_or(false)
+        {
+            self.at += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.skip_ws();
+        self.bytes.get(self.at).copied()
+    }
+
+    fn take(&mut self, expected: u8) -> bool {
+        self.skip_ws();
+        if self.bytes.get(self.at) == Some(&expected) {
+            self.at += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn string(&mut self) -> Option<String> {
+        self.skip_ws();
+        if self.bytes.get(self.at) != Some(&b'"') {
+            return None;
+        }
+        self.at += 1;
+        let mut out = String::new();
+        while let Some(&b) = self.bytes.get(self.at) {
+            self.at += 1;
+            match b {
+                b'"' => return Some(out),
+                b'\\' => {
+                    let esc = *self.bytes.get(self.at)?;
+                    self.at += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000C}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let hex = self.bytes.get(self.at..self.at + 4)?;
+                            let text = std::str::from_utf8(hex).ok()?;
+                            let code = u32::from_str_radix(text, 16).ok()?;
+                            out.push(char::from_u32(code)?);
+                            self.at += 4;
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => out.push(b as char),
+            }
+        }
+        None
+    }
+
+    fn number(&mut self) -> Option<f64> {
+        self.skip_ws();
+        let start = self.at;
+        while let Some(&b) = self.bytes.get(self.at) {
+            if b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.' | b'e' | b'E') {
+                self.at += 1;
+            } else {
+                break;
+            }
+        }
+        if start == self.at {
+            return None;
+        }
+        std::str::from_utf8(&self.bytes[start..self.at])
+            .ok()?
+            .parse::<f64>()
+            .ok()
+    }
+
+    fn array<const N: usize>(&mut self) -> Option<[f32; N]> {
+        if !self.take(b'[') {
+            return None;
+        }
+        let mut out = [0.0f32; N];
+        for (index, slot) in out.iter_mut().enumerate() {
+            *slot = self.number()? as f32;
+            if index + 1 < N && !self.take(b',') {
+                return None;
+            }
+        }
+        if self.take(b',') {
+            // More elements than expected: skip them, then close the array.
+            loop {
+                if !self.skip_value() {
+                    return None;
+                }
+                if self.take(b']') {
+                    return Some(out);
+                }
+                if !self.take(b',') {
+                    return None;
+                }
+            }
+        }
+        if !self.take(b']') {
+            return None;
+        }
+        Some(out)
+    }
+
+    fn skip_value(&mut self) -> bool {
+        match self.peek() {
+            Some(b'"') => self.string().is_some(),
+            Some(b'{') => {
+                self.at += 1;
+                if self.take(b'}') {
+                    return true;
+                }
+                loop {
+                    if self.string().is_none() || !self.take(b':') || !self.skip_value() {
+                        return false;
+                    }
+                    if self.take(b'}') {
+                        return true;
+                    }
+                    if !self.take(b',') {
+                        return false;
+                    }
+                }
+            }
+            Some(b'[') => {
+                self.at += 1;
+                if self.take(b']') {
+                    return true;
+                }
+                loop {
+                    if !self.skip_value() {
+                        return false;
+                    }
+                    if self.take(b']') {
+                        return true;
+                    }
+                    if !self.take(b',') {
+                        return false;
+                    }
+                }
+            }
+            Some(_) => {
+                self.skip_ws();
+                let start = self.at;
+                while let Some(&b) = self.bytes.get(self.at) {
+                    if b.is_ascii_alphanumeric()
+                        || matches!(b, b'-' | b'+' | b'.')
+                    {
+                        self.at += 1;
+                    } else {
+                        break;
+                    }
+                }
+                self.at > start
+            }
+            None => false,
+        }
+    }
+}
+
+/// Read the `attach:<slot>` nodes from a GLB's own JSON chunk. Freshly built
+/// models carry these nodes; for an older shipped GLB without embedded nodes,
+/// the sibling `index.json` mount table (translation and scale) is used.
+pub fn attachment_nodes(path: &Path) -> Result<BTreeMap<String, AttachmentNode>, String> {
+    let data = fs::read(path).map_err(|error| format!("read failed: {error}"))?;
+    let info = validate_glb_bytes(&data)?;
+    let json_bytes = &data[20..20 + info.json_len as usize];
+    let nodes = parse_attachment_nodes(json_bytes)?;
+    if !nodes.is_empty() {
+        return Ok(nodes);
+    }
+    attachment_nodes_from_index(path).or(Ok(nodes))
+}
+
+fn attachment_nodes_from_index(model_path: &Path) -> Result<BTreeMap<String, AttachmentNode>, String> {
+    let Some(stem) = model_path.file_stem().and_then(|name| name.to_str()) else {
+        return Err("model file has no name".to_string());
+    };
+    let Some(parent) = model_path.parent() else {
+        return Err("model file has no folder".to_string());
+    };
+    let text = fs::read_to_string(parent.join("index.json"))
+        .map_err(|error| format!("model index read failed: {error}"))?;
+    let mut json = Json::new(text.as_bytes());
+    let mut out = BTreeMap::new();
+    if !json.take(b'{') {
+        return Err("model index is not an object".to_string());
+    }
+    loop {
+        if json.take(b'}') {
+            break;
+        }
+        let Some(key) = json.string() else {
+            return Err("model index has a bad key".to_string());
+        };
+        if !json.take(b':') {
+            return Err("model index is missing ':'".to_string());
+        }
+        if key == "rifles" {
+            if !json.take(b'[') {
+                return Err("model index rifles is not an array".to_string());
+            }
+            loop {
+                if json.take(b']') {
+                    break;
+                }
+                let Some((id, mounts)) = parse_rifle_entry(&mut json)? else {
+                    return Err("bad rifle entry in model index".to_string());
+                };
+                if id == stem {
+                    out = mounts;
+                }
+                if json.take(b',') {
+                    continue;
+                }
+                if json.take(b']') {
+                    break;
+                }
+                return Err("model index rifles array is malformed".to_string());
+            }
+        } else if !json.skip_value() {
+            return Err(format!("model index bad value for `{key}`"));
+        }
+        if json.take(b',') {
+            continue;
+        }
+        if json.take(b'}') {
+            break;
+        }
+        return Err("model index top level is malformed".to_string());
+    }
+    Ok(out)
+}
+
+fn parse_rifle_entry(json: &mut Json<'_>) -> Result<Option<RifleEntry>, String> {
+    if json.peek() != Some(b'{') {
+        return Err("rifle entry is not an object".to_string());
+    }
+    json.at += 1;
+    let mut id = String::new();
+    let mut mounts = BTreeMap::new();
+    loop {
+        if json.take(b'}') {
+            break;
+        }
+        let Some(field) = json.string() else {
+            return Err("rifle entry has a bad field".to_string());
+        };
+        if !json.take(b':') {
+            return Err("rifle entry is missing ':'".to_string());
+        }
+        if field == "id" {
+            id = json.string().unwrap_or_default();
+        } else if field == "mounts" {
+            mounts = parse_mounts(json)?;
+        } else if !json.skip_value() {
+            return Err("rifle entry has a bad value".to_string());
+        }
+        if json.take(b',') {
+            continue;
+        }
+        if json.take(b'}') {
+            break;
+        }
+        return Err("rifle entry is malformed".to_string());
+    }
+    Ok(Some((id, mounts)))
+}
+
+fn parse_mounts(json: &mut Json<'_>) -> Result<Mounts, String> {
+    let mut out = BTreeMap::new();
+    if json.peek() != Some(b'{') {
+        return Err("mounts is not an object".to_string());
+    }
+    json.at += 1;
+    loop {
+        if json.take(b'}') {
+            break;
+        }
+        let Some(slot) = json.string() else {
+            return Err("mount has a bad slot".to_string());
+        };
+        if !json.take(b':') || json.peek() != Some(b'{') {
+            return Err("mount value is not an object".to_string());
+        }
+        json.at += 1;
+        let mut node = AttachmentNode::default();
+        loop {
+            if json.take(b'}') {
+                break;
+            }
+            let Some(field) = json.string() else {
+                return Err("mount has a bad field".to_string());
+            };
+            if !json.take(b':') {
+                return Err("mount is missing ':'".to_string());
+            }
+            match field.as_str() {
+                "offset" | "translation" => {
+                    if let Some(v) = json.array::<3>() {
+                        node.translation = v;
+                    }
+                }
+                "scale" => {
+                    if let Some(v) = json.array::<3>() {
+                        node.scale = v;
+                    }
+                }
+                "rotation" => {
+                    if !json.skip_value() {
+                        return Err("mount has a bad rotation".to_string());
+                    }
+                }
+                _ => {
+                    if !json.skip_value() {
+                        return Err("mount has a bad value".to_string());
+                    }
+                }
+            }
+            if json.take(b',') {
+                continue;
+            }
+            if json.take(b'}') {
+                break;
+            }
+            return Err("mount fields are malformed".to_string());
+        }
+        if node.is_sane() {
+            out.insert(slot, node);
+        }
+        if json.take(b',') {
+            continue;
+        }
+        if json.take(b'}') {
+            break;
+        }
+        return Err("mounts object is malformed".to_string());
+    }
+    Ok(out)
+}
+
+fn parse_attachment_nodes(json_bytes: &[u8]) -> Result<BTreeMap<String, AttachmentNode>, String> {
+    let mut json = Json::new(json_bytes);
+    let mut out = BTreeMap::new();
+    if !json.take(b'{') {
+        return Err("GLB JSON is not an object".to_string());
+    }
+    loop {
+        if json.take(b'}') {
+            break;
+        }
+        let Some(key) = json.string() else {
+            return Err("GLB JSON has a bad key".to_string());
+        };
+        if !json.take(b':') {
+            return Err("GLB JSON is missing ':'".to_string());
+        }
+        if key == "nodes" {
+            if !json.take(b'[') {
+                return Err("GLB nodes is not an array".to_string());
+            }
+            loop {
+                if json.take(b']') {
+                    break;
+                }
+                if json.peek() != Some(b'{') {
+                    if !json.skip_value() {
+                        return Err("GLB node is not an object".to_string());
+                    }
+                } else {
+                    json.at += 1;
+                    let mut name: Option<String> = None;
+                    let mut node = AttachmentNode::default();
+                    loop {
+                        if json.take(b'}') {
+                            break;
+                        }
+                        let Some(field) = json.string() else {
+                            return Err("GLB node has a bad field".to_string());
+                        };
+                        if !json.take(b':') {
+                            return Err("GLB node is missing ':'".to_string());
+                        }
+                        match field.as_str() {
+                            "name" => name = json.string(),
+                            "translation" => {
+                                if let Some(v) = json.array::<3>() {
+                                    node.translation = v;
+                                } else {
+                                    return Err("bad translation array in GLB node".to_string());
+                                }
+                            }
+                            "rotation" => {
+                                if let Some(v) = json.array::<4>() {
+                                    node.rotation = v;
+                                } else {
+                                    return Err("bad rotation array in GLB node".to_string());
+                                }
+                            }
+                            "scale" => {
+                                if let Some(v) = json.array::<3>() {
+                                    node.scale = v;
+                                } else {
+                                    return Err("bad scale array in GLB node".to_string());
+                                }
+                            }
+                            _ => {
+                                if !json.skip_value() {
+                                    return Err("bad value in GLB node".to_string());
+                                }
+                            }
+                        }
+                        if json.take(b',') {
+                            continue;
+                        }
+                        if json.take(b'}') {
+                            break;
+                        }
+                        return Err("GLB node fields are malformed".to_string());
+                    }
+                    if let Some(name) = name {
+                        if let Some(slot) = name.strip_prefix("attach:") {
+                            if !slot.is_empty() && node.is_sane() {
+                                out.insert(slot.to_string(), node);
+                            }
+                        }
+                    }
+                }
+                if json.take(b',') {
+                    continue;
+                }
+                if json.take(b']') {
+                    break;
+                }
+                return Err("GLB nodes array is malformed".to_string());
+            }
+        } else if !json.skip_value() {
+            return Err(format!("GLB JSON bad value for `{key}`"));
+        }
+        if json.take(b',') {
+            continue;
+        }
+        if json.take(b'}') {
+            break;
+        }
+        return Err("GLB JSON top level is malformed".to_string());
+    }
+    Ok(out)
+}
+
+/// Build the per-part placements for fitted items from the model's own nodes.
+/// Missing nodes are returned in the skip list so the caller can log them.
+pub fn placements_for_items(
+    nodes: &BTreeMap<String, AttachmentNode>,
+    items: &BTreeMap<String, String>,
+) -> (Vec<PartPlacement>, Vec<String>) {
+    let mut placements = Vec::new();
+    let mut missing = Vec::new();
+    for (slot, item) in items {
+        match nodes.get(slot) {
+            Some(node) if node.is_sane() => placements.push(PartPlacement {
+                slot: slot.clone(),
+                item: item.clone(),
+                translation: node.translation,
+                rotation: node.rotation,
+                scale: node.scale,
+            }),
+            _ => missing.push(format!("{slot}={item}")),
+        }
+    }
+    (placements, missing)
+}
+
 /// Pick the Bolt-On stand-in model for a gun family. Same mapping as the editor.
 pub fn model_for_family(family: &str) -> Option<&'static str> {
     match family {
@@ -63,4 +602,44 @@ pub fn model_path(root: &Path, family: &str) -> Option<PathBuf> {
             .join("guns")
             .join(format!("{name}.glb")),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn glb_with_json(json: &str) -> Vec<u8> {
+        let mut text = json.as_bytes().to_vec();
+        while !text.len().is_multiple_of(4) {
+            text.push(b' ');
+        }
+        let total = 12 + 8 + text.len();
+        let mut out = Vec::new();
+        out.extend_from_slice(b"glTF");
+        out.extend_from_slice(&2u32.to_le_bytes());
+        out.extend_from_slice(&(total as u32).to_le_bytes());
+        out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0x4E4F_534Au32.to_le_bytes());
+        out.extend_from_slice(&text);
+        out
+    }
+
+    #[test]
+    fn reads_node_position_scale_and_skips_missing_slots() {
+        let json = r#"{"asset":{"version":"2.0"},"nodes":[{"mesh":0,"name":"body:upper"},{"name":"attach:muzzle","translation":[0.442,0.006,0.0],"scale":[1.0,1.0,1.0]},{"name":"attach:optic","translation":[0.01,0.0305,0.0],"scale":[0.5,0.5,0.5]}]}"#;
+        let nodes = parse_attachment_nodes(&glb_with_json(json)[20..]).unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes["muzzle"].translation, [0.442, 0.006, 0.0]);
+        assert_eq!(nodes["optic"].scale, [0.5, 0.5, 0.5]);
+        assert!(!nodes.contains_key("magazine"));
+
+        let mut items = BTreeMap::new();
+        items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
+        items.insert("magazine".to_string(), "magazine.extended".to_string());
+        let (placements, missing) = placements_for_items(&nodes, &items);
+        assert_eq!(placements.len(), 1);
+        assert_eq!(placements[0].slot, "muzzle");
+        assert_eq!(placements[0].translation, [0.442, 0.006, 0.0]);
+        assert_eq!(missing, vec!["magazine=magazine.extended"]);
+    }
 }

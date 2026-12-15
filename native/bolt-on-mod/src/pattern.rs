@@ -51,7 +51,7 @@ impl Pattern {
 
     /// All bytes must be concrete before they can be passed to a detour.
     pub fn exact_bytes(&self) -> Option<Vec<u8>> {
-        self.bytes.iter().map(|b| *b).collect()
+        self.bytes.iter().copied().collect()
     }
 
     pub fn matches_at(&self, image: &dyn GameImage, rva: usize) -> bool {

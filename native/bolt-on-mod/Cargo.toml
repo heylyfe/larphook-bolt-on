@@ -10,6 +10,19 @@ description = "Bolt-On BBC-mods plugin DLL for stock LarpCity (GPL-3.0-or-later)
 name = "bolt_on_mod"
 crate-type = ["cdylib", "rlib"]
 
+[dependencies]
+iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "encoder", "block_encoder", "instr_info"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Kernel",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
+
 [profile.release]
 panic = "unwind"
 opt-level = "s"

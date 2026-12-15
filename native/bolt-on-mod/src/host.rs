@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::glb::PartPlacement;
 use crate::weapon::WeaponState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +43,12 @@ pub trait Host {
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32>;
     fn weapon_restore(&mut self, weapon_id: u32) -> Result<(), i32>;
     fn sound_play(&mut self, path: &Path, channel: SoundChannel, volume: f32) -> Result<(), i32>;
-    fn model_swap(&mut self, weapon_id: u32, glb: &Path) -> Result<(), i32>;
+    fn model_swap(
+        &mut self,
+        weapon_id: u32,
+        glb: &Path,
+        placements: &[PartPlacement],
+    ) -> Result<(), i32>;
     fn poll_events(&mut self) -> u32;
     fn key_down(&mut self, vk: u32) -> bool;
     /// Optional gun family from the game, for fit checks.
