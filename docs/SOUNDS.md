@@ -4,8 +4,10 @@ The plugin has two sound sources. Real recorded clips ship in `sound-clips/`
 and install under `assets/` in the same layout: 54 shot clips at the root,
 53 reload clips in `reloads/`, and 863 attachment variants in
 `attachment_sounds/` (618 shot variants across 58 guns, 245 magazine variants
-across 49 guns). Every variant is 44.1 kHz mono 16-bit, matching its base gun
-clip. Startup scans filenames only and logs one line per gun with its clip
+across 49 guns). All recorded clips are mono 16-bit PCM at a content-optimized
+sample rate: 22,050 Hz for proven-dull variants, 32,000 Hz otherwise, or
+44,100 Hz where the clip's top end needs the full band. Startup scans filenames
+only and logs one line per gun with its clip
 names and variant count. Startup does not read the clip bytes. When a fitted
 part is attached or swapped, the runtime resolves and preloads that part's
 shot and reload clips once, logging `sound preload: preloaded <n> clip(s) for
@@ -13,15 +15,44 @@ fitted parts: ...`, so the first firing tick does not read or decode a WAV.
 The process cache in `audio.rs` holds at most **8 MiB (8,388,608 bytes)** of
 WAV bytes with least-recently-used eviction; each eviction logs
 `sound cache: evicted <clip> (<bytes> bytes) to load <new clip>; cache ...`.
-Steady warm ticks allocate nothing.
+Steady warm ticks allocate nothing. On the optimized layout the fake-host test that loads and plays all 970 clips measured a worst clip tick of **345.75 µs** and an average of **35.94 µs** (16 ms budget), with the cache holding 8,369,282 of 8,388,608 bytes (51 entries, 919 evictions, 970 disk reads). No runtime pitch/gain transform was added, so its tick cost is 0.
 
-All 970 recorded clips are mono 44.1 kHz PCM16. Each clip is trimmed of edge
+All 970 recorded clips are mono 16-bit PCM. Each clip is trimmed of edge
 silence at -20 dB below its own peak, keeps 2 ms of leading pad, gets a 5 ms
 linear fade on the tail after the last audible frame, and is normalized to a
 common peak of 16384 (-6.02 dBFS, half scale). Trimming and normalization cut
-the recorded bank from 100,338,114 to 79,620,140 unpacked bytes (79.3%); the
-built package is **79,579,732 bytes**, under the hard **80,000,000 byte** pack
-limit. `docs/SOUND-AUDIT.md` has the size table and largest clips.
+the recorded bank from 100,338,114 to 79,620,140 unpacked bytes (79.3%).
+
+A content pass then lowers the sample rate only where the spectrum allows it.
+Each clip's Hann-windowed spectrum is measured in 4096-sample frames (50%
+overlap):
+
+- Dull variants (`suppressor`, `oilcan`, `long-barrel`, `heavy-barrel`) with
+  at most **0.05%** of their energy above 10 kHz drop to **22,050 Hz** (215
+  clips; 22,050 Hz Nyquist is 11,025 Hz, and the selected clips have under
+  0.04% of their energy above 11,025 Hz).
+- Any clip with more than **0.50%** of its energy above 15 kHz stays at
+  **44,100 Hz** (85 clips with the brightest top end).
+- All other clips use **32,000 Hz** (670 clips; Nyquist 16 kHz; windowed-sinc
+  resampling low-pass filters at 0.97 of the new Nyquist).
+
+Only the four dull variant families may go below 32,000 Hz, so every
+sharp-crack clip keeps at least 32 kHz. Resampled clips are re-trimmed and
+re-normalized to the common 16384 peak. Raw recorded bytes drop from
+79,620,140 to **59,454,748** bytes (saved **20,165,392 bytes, 25.3%**). The
+built package is **63,918,535 bytes**, saving **15,661,197 bytes** from the
+previous 79,579,732-byte package. The pack limit is **79,000,000 bytes**,
+leaving **15,081,465 bytes (15.1 MB)** of headroom. `docs/SOUND-AUDIT.md` has
+the size table, rate distribution and largest clips.
+
+Duplicate and pitch/gain checks found no safe merges. All 970 clips have unique
+SHA-256 PCM hashes. An equal-rate, equal-frame near-identical scan with a
+tolerance of 8 int16 LSB found 0 groups. The five base-less fallback guns use a
+small pitch offset, but their variants are not pure pitch/gain copies of the
+fallback base's variants: best pitch+gain alignment still leaves 8.7-30%
+residual waveform error, so merging them would change the sound. No clip was
+merged and no runtime pitch/gain transform was added (0 bytes saved, 0 tick
+cost). All 970 files stay individually addressable.
 
 A gun with no attachments, or with only optic or cosmetic parts, keeps the
 game's own shot and reload sound and the mod plays nothing. When a fitted
@@ -140,7 +171,8 @@ its final fade, and that the suppressor keeps energy in the 1–2.5 kHz click
 band. Every pair of the 16 parts must differ by at least 60 Hz in centroid and
 0.08 in spectral distance; every shot must differ from the base shot and every
 magazine from the base reload. Missing recorded variants can be filled from the
-base clips with `cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example generate_sound_clips`; `python3 tools/sound_audit.py` (or `python tools\sound_audit.py` on Windows) checks full coverage and the 44.1 kHz/16-bit format gate and writes `docs/SOUND-AUDIT.md`.
+base clips with `cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example generate_sound_clips`, then
+`cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example optimize_sound_clips` lowers any newly generated 44.1 kHz clip with the same content policy; `python3 tools/sound_audit.py` (or `python tools\sound_audit.py` on Windows) checks full coverage, the content-optimized sample-rate policy and the 16-bit format gate and writes `docs/SOUND-AUDIT.md`.
 
 A user can also override a sound without touching the code: put your own WAVs
 in a `SideArmSounds` folder (shots) or a `PistolReloads` folder (reloads). Those

@@ -12,7 +12,7 @@
 #   <Larp>\mods\BoltOn\assets\sounds\base\  one base shot + one base reload WAV
 #   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
 #   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips
-#   <Larp>\mods\BoltOn\assets\attachment_sounds\*.wav  863 recorded variants (44.1 kHz mono 16-bit)
+#   <Larp>\mods\BoltOn\assets\attachment_sounds\*.wav  863 recorded variants (content-optimized 22.05/32/44.1 kHz mono 16-bit)
 #   <Larp>\mods\BoltOn\assets\models\<id>.glb  offline viewer part GLBs (47 high-detail + 6 paint + index.json)
 #
 # The plugin resolves every part to one of the 76 existing game model keys

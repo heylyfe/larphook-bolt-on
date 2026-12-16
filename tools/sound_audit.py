@@ -3,14 +3,15 @@
 
 Checks every WAV in sound-clips/ (54 shot, 53 reload, 863 attachment
 variants), requires 100% variant coverage for every sound slot supported by
-the config, enforces that every variant matches its base clip's sample rate
-and bit depth, enforces the stock-gun sound rules, and writes
-docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
+the config, enforces the content-optimized sample-rate policy (22,050 / 32,000
+/ 44,100 Hz; never below 32 kHz for a non-dull clip), enforces the stock-gun
+sound rules, and writes docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
 """
 
 from __future__ import annotations
 
 import argparse
+import array
 import hashlib
 import json
 import math
@@ -32,8 +33,14 @@ EXPECTED_ATTACHMENT_WAVS = 863
 EXPECTED_TOTAL_WAVS = 970
 EXPECTED_GUNS = 59
 
-# A gun clip is a single base file; root and reload clips should share format.
+# Recorded clips are 16-bit mono PCM at one of these content-optimized rates.
 BASE_BITS = 16
+ALLOWED_RATES = (22050, 32000, 44100)
+DULL_VARIANTS = frozenset({"suppressor", "oilcan", "long-barrel", "heavy-barrel"})
+MIN_CRACK_RATE = 32000
+# Near-identical duplicate check: same rate and frame count, every sample
+# within this many int16 LSBs.
+NEAR_IDENTICAL_TOLERANCE_LSB = 8
 
 # Five guns have no own recorded base clip. Their variants are rendered from a
 # class-equivalent base with a small pitch offset and must match that base's
@@ -56,12 +63,16 @@ CLIP_PEAK = 16384  # -6.02 dBFS, half scale
 CLIP_TRIM_RATIO = 0.1  # -20 dB below the clip's own peak
 CLIP_PAD_FRAMES = 88  # 2 ms leading pad
 CLIP_FADE_FRAMES = 220  # 5 ms trailing fade
-MAX_PACKAGE_BYTES = 80_000_000  # 80 MB hard pack limit
+MAX_PACKAGE_BYTES = 79_000_000  # 79 MB hard pack limit; leaves about 15 MB headroom
 
 
 def clip_stem(gun: str) -> str:
     """Windows-safe clip filename stem for a gun display name."""
     return gun.replace("*", "-star")
+
+
+def limit_label() -> str:
+    return f"{MAX_PACKAGE_BYTES / 1_000_000:g} MB"
 
 
 def rel(root: Path, path: Path) -> str:
@@ -265,6 +276,23 @@ def measure_package(root: Path, audit: "Audit") -> dict | None:
             package_bytes = archive_path.stat().st_size
             with zipfile.ZipFile(archive_path) as archive:
                 infos = archive.infolist()
+                largest = []
+                for info in sorted(
+                    (item for item in infos if is_recorded_clip(item.filename)),
+                    key=lambda item: (-item.file_size, item.filename),
+                )[:10]:
+                    header = archive.read(info)[:44]
+                    rate = struct.unpack_from("<I", header, 24)[0] if len(header) >= 28 else 44100
+                    frames = max(0.0, (info.file_size - 44) / 2.0)
+                    largest.append(
+                        {
+                            "name": info.filename,
+                            "bytes": info.file_size,
+                            "compressed": info.compress_size,
+                            "seconds": frames / float(rate),
+                            "rate": rate,
+                        }
+                    )
             recorded = [
                 info for info in infos
                 if is_recorded_clip(info.filename)
@@ -288,20 +316,12 @@ def measure_package(root: Path, audit: "Audit") -> dict | None:
                     info.compress_size for info in infos
                     if not info.filename.lower().endswith(".wav")
                 ),
-                "largest": [
-                    {
-                        "name": info.filename,
-                        "bytes": info.file_size,
-                        "compressed": info.compress_size,
-                        "seconds": max(0.0, (info.file_size - 44) / 2.0 / 44100.0),
-                    }
-                    for info in sorted(recorded, key=lambda item: (-item.file_size, item.filename))[:10]
-                ],
+                "largest": largest,
             }
             if package_bytes > MAX_PACKAGE_BYTES:
                 audit.fail(
                     "package",
-                    f"package is {package_bytes} bytes, over the {MAX_PACKAGE_BYTES} byte (80 MB) limit",
+                    f"package is {package_bytes} bytes, over the {MAX_PACKAGE_BYTES} byte ({limit_label()}) limit",
                 )
             if len(recorded) != EXPECTED_TOTAL_WAVS:
                 audit.fail(
@@ -320,6 +340,57 @@ def is_recorded_clip(name: str) -> bool:
     if name.startswith("assets/reloads/") or name.startswith("assets/attachment_sounds/"):
         return True
     return name.startswith("assets/") and "/" not in name[len("assets/"):]
+
+
+def find_near_duplicate_groups(records: list[dict]) -> list[list[str]]:
+    """Group equal-rate, equal-frame clips whose samples differ only slightly."""
+    buckets: dict[tuple[int, int], list[dict]] = defaultdict(list)
+    for rec in records:
+        buckets[(rec["rate"], rec["frames"])].append(rec)
+    groups: list[list[str]] = []
+    for bucket in buckets.values():
+        if len(bucket) < 2:
+            continue
+        arrays = []
+        for rec in bucket:
+            with wave.open(str(rec["path"]), "rb") as w:
+                data = w.readframes(rec["frames"])
+            values = array.array("h")
+            values.frombytes(data)
+            if sys.byteorder != "little":
+                values.byteswap()
+            arrays.append(values)
+        parent = list(range(len(bucket)))
+
+        def find(index: int) -> int:
+            while parent[index] != index:
+                parent[index] = parent[parent[index]]
+                index = parent[index]
+            return index
+
+        for i in range(len(bucket)):
+            for j in range(i + 1, len(bucket)):
+                if find(i) == find(j):
+                    continue
+                if bucket[i]["hash"] == bucket[j]["hash"]:
+                    parent[find(j)] = find(i)
+                    continue
+                a = arrays[i]
+                b = arrays[j]
+                close = True
+                for left, right in zip(a, b):
+                    if abs(left - right) > NEAR_IDENTICAL_TOLERANCE_LSB:
+                        close = False
+                        break
+                if close:
+                    parent[find(j)] = find(i)
+        clusters: dict[int, list[dict]] = defaultdict(list)
+        for index, rec in enumerate(bucket):
+            clusters[find(index)].append(rec)
+        for cluster in clusters.values():
+            if len(cluster) > 1 and len({rec["hash"] for rec in cluster}) > 1:
+                groups.append(sorted(rec["label"] for rec in cluster))
+    return groups
 
 
 def parse_loadout_items(text: str) -> dict[str, str]:
@@ -373,7 +444,7 @@ def build_report(
     recipe_only: list[dict],
     no_table_parts: list[dict],
     extra_variants: list[tuple[str, str]],
-    rate_mismatches: list[str],
+    near_duplicate_groups: list[list[str]],
     duplicate_groups: list[list[str]],
     semantic_checks: list[tuple[str, bool, str]],
     missing_root: list[str],
@@ -433,6 +504,17 @@ def build_report(
                f"**{sum(1 for s in specs if s.get('clip_variant'))}/{len(specs)}**")
     out.append(f"- Recipe-only sound parts: **{len(recipe_only)}**; "
                f"catalogue sound-slot parts not in `SOUND_TABLE`: **{len(no_table_parts)}**")
+    rate_counts = Counter(r["rate"] for r in records)
+    rate_bytes = defaultdict(int)
+    for rec in records:
+        rate_bytes[rec["rate"]] += rec["size"]
+    out.append(
+        "- Sample rates after content-based lowering: "
+        + ", ".join(
+            f"**{rate:,} Hz** {rate_counts[rate]} clip(s)"
+            for rate in sorted(rate_counts, reverse=True)
+        )
+    )
     out.append("")
 
     out.append("## Package size")
@@ -441,7 +523,9 @@ def build_report(
         pkg = package_stats
         out.append(
             "Measured from the built `.larpmod` package. The pack step fails above "
-            f"**{fmt_bytes(MAX_PACKAGE_BYTES)} bytes ({MAX_PACKAGE_BYTES / 1_000_000:.0f} MB)**."
+            f"**{fmt_bytes(MAX_PACKAGE_BYTES)} bytes ({limit_label()})**; the current "
+            f"package leaves **{fmt_bytes(MAX_PACKAGE_BYTES - pkg['bytes'])} bytes "
+            f"({(MAX_PACKAGE_BYTES - pkg['bytes']) / 1_000_000:.2f} MB)** of headroom."
         )
         out.append("")
         out.append("| Measure | Bytes | Share of package | Notes |")
@@ -449,7 +533,7 @@ def build_report(
         out.append(
             f"| Package `.larpmod` (zip) | {fmt_bytes(pkg['bytes'])} | 100.0% | "
             f"{pkg['bytes'] / 1_000_000:.2f} MB / {pkg['bytes'] / 1024 / 1024:.2f} MiB; "
-            f"limit {fmt_bytes(pkg['limit'])} bytes ({pkg['limit'] / 1_000_000:.0f} MB) |"
+            f"limit {fmt_bytes(pkg['limit'])} bytes ({limit_label()}) |"
         )
         out.append(
             f"| Package unpacked | {fmt_bytes(pkg['unpacked'])} | — | {pkg['files']} files |"
@@ -470,14 +554,35 @@ def build_report(
             f"{pct(pkg['non_sound_compressed'], pkg['bytes'])} | models, editor and metadata |"
         )
         out.append("")
+        out.append("### Recorded audio sample rates")
+        out.append("")
+        out.append("| Rate | Clips | Unpacked bytes | Share of recorded bytes |")
+        out.append("| ---: | ---: | ---: | ---: |")
+        plain_bytes = pkg["recorded_unpacked"]
+        for rate in sorted(rate_counts, reverse=True):
+            out.append(
+                f"| {rate:,} Hz | {rate_counts[rate]} | {fmt_bytes(rate_bytes[rate])} | "
+                f"{pct(rate_bytes[rate], plain_bytes)} |"
+            )
+        out.append("")
+        out.append(
+            "Policy: dull variants (`suppressor`, `oilcan`, `long-barrel`, "
+            "`heavy-barrel`) with at most 0.05% of their energy above 10 kHz drop "
+            "to 22,050 Hz; any clip with more than 0.50% of its energy above "
+            "15 kHz stays at 44,100 Hz; all other clips use 32,000 Hz. Only the "
+            "four dull variant families may go below 32,000 Hz, so every sharp-crack "
+            "clip keeps at least 32,000 Hz."
+        )
+        out.append("")
         out.append("### Largest single clips")
         out.append("")
-        out.append("| Clip | Unpacked bytes | Zip bytes | Seconds |")
-        out.append("| --- | ---: | ---: | ---: |")
+        out.append("| Clip | Unpacked bytes | Zip bytes | Rate | Seconds |")
+        out.append("| --- | ---: | ---: | ---: | ---: |")
         for item in pkg["largest"]:
             out.append(
                 f"| `{item['name']}` | {fmt_bytes(item['bytes'])} | "
-                f"{fmt_bytes(item['compressed'])} | {item['seconds']:.2f} |"
+                f"{fmt_bytes(item['compressed'])} | {item['rate']:,} Hz | "
+                f"{item['seconds']:.2f} |"
             )
         out.append("")
     else:
@@ -513,17 +618,17 @@ def build_report(
     ]
     formats_seen = sorted({(r["rate"], r["bits"]) for r in records})
     out.append(
-        "| Bit depth matches base clip | "
-        + ("PASS" if not format_failures else "FAIL")
+        "| Bit depth 16-bit | "
+        + ("PASS" if not [f for f in format_failures if "bit depth" in f[1]] else "FAIL")
         + f" | All clips are {BASE_BITS}-bit |"
     )
     out.append(
-        "| Sample rate/format matches base clip | "
+        "| Content-optimized sample rates | "
         + ("PASS" if not format_failures else "FAIL")
-        + " | Every variant matches its base clip (or fallback base format for the "
-          "5 base-less guns); formats seen: "
-        + ", ".join(f"{rate} Hz/{bits}-bit" for rate, bits in formats_seen)
-        + " |"
+        + " | Formats seen: "
+        + ", ".join(f"{rate:,} Hz/{bits}-bit" for rate, bits in formats_seen)
+        + f" ({len(rate_counts)} allowed rates); 22,050 Hz only on dull variants, "
+          "all non-dull clips at least 32,000 Hz |"
     )
     lengths = [r["duration"] for r in records]
     out.append(
@@ -555,9 +660,9 @@ def build_report(
         "| Leading/trailing silence trimmed | "
         + ("FAIL" if trim_fail else "PASS")
         + f" | Edge threshold -20 dB below each clip peak; leading low-level frames "
-          f"max {max(leads, default=0)} (limit {CLIP_PAD_FRAMES} = {CLIP_PAD_FRAMES / 44.1:.1f} ms), "
-          f"trailing max {max(trails, default=0)} (limit {CLIP_FADE_FRAMES} = "
-          f"{CLIP_FADE_FRAMES / 44.1:.1f} ms including 5 ms fade) |"
+          f"max {max(leads, default=0)} (limit {CLIP_PAD_FRAMES} frames; 2.0 ms at 44.1 kHz), "
+          f"trailing max {max(trails, default=0)} (limit {CLIP_FADE_FRAMES} frames including "
+          "the 5 ms fade at 44.1 kHz) |"
     )
     out.append(
         "| No full-scale clipping | "
@@ -570,10 +675,12 @@ def build_report(
         + f" | Peak is non-zero and RMS is at least {SILENCE_RMS_LSB:.0f} int16 LSB |"
     )
     out.append(
-        "| No duplicate audio | "
-        + ("FAIL" if duplicate_groups else "PASS")
+        "| No duplicate or near-identical audio | "
+        + ("FAIL" if duplicate_groups or near_duplicate_groups else "PASS")
         + f" | {len(records)} unique SHA-256 PCM hashes; "
-          f"{len(duplicate_groups)} duplicate group(s) |"
+          f"{len(duplicate_groups)} exact duplicate group(s); "
+          f"{len(near_duplicate_groups)} near-identical group(s) "
+          f"(same rate/frames, every sample within {NEAR_IDENTICAL_TOLERANCE_LSB} LSB) |"
     )
     out.append("")
 
@@ -631,10 +738,11 @@ def build_report(
             "Five guns have no recorded per-gun shot or reload base clip in the "
             "source audio set. Their attachment variants are rendered from a "
             "class-equivalent base clip with a small pitch offset so every file is "
-            "unique, and match that base clip's format and frame length. The "
-            "attachment variant coverage itself is complete; only the per-gun "
-            "base recordings remain unavailable. Clip files for display names with "
-            "`*` use `-star` in the filename so Windows can check them out."
+            "unique, at the same frame length, and then follow the same content-based "
+            "sample-rate policy as every other clip. The attachment variant coverage "
+            "itself is complete; only the per-gun base recordings remain unavailable. "
+            "Clip files for display names with `*` use `-star` in the filename so "
+            "Windows can check them out."
         )
         out.append("")
         for gun, base in sorted(FALLBACK_BASES.items()):
@@ -789,14 +897,15 @@ def build_report(
     out.append("")
     out.append(
         "The script exits 1 on any hard failure (unreadable WAV, wrong bit depth, "
-        "any variant sample rate/format that differs from its base clip, a missing "
-        "variant for any gun and supported part, a catalogue sound-slot part "
-        "without a SOUND_TABLE row, a recipe-only part with no recorded variant, "
-        "length outside the margin, clipping, silence, non-mono audio, a clip peak "
-        "other than the common 16384 level, leading/trailing edge silence above "
-        "the pad/fade limits, duplicate audio, inventory mismatch, coverage/table "
-        "mismatch, a package over 80,000,000 bytes, or any stock-gun sound rule "
-        "failure)."
+        "a sample rate outside 22,050/32,000/44,100 Hz, any clip below 32,000 Hz "
+        "that is not a dull suppressor/barrel variant, a missing variant for any gun "
+        "and supported part, a catalogue sound-slot part without a SOUND_TABLE "
+        "row, a recipe-only part with no recorded variant, length outside the "
+        "margin, clipping, silence, non-mono audio, a clip peak other than the "
+        "common 16384 level, leading/trailing edge silence above the pad/fade "
+        f"limits, duplicate or near-identical audio, inventory mismatch, "
+        f"coverage/table mismatch, a package over {fmt_bytes(MAX_PACKAGE_BYTES)} "
+        f"bytes ({limit_label()}), or any stock-gun sound rule failure)."
     )
     out.append("")
     return "\n".join(out)
@@ -988,8 +1097,20 @@ def main(argv: list[str] | None = None) -> int:
         if rec["bits"] != BASE_BITS:
             audit.fail(
                 "clip",
-                f"{label} bit depth is {rec['bits']}-bit, expected {BASE_BITS}-bit "
-                "to match its base gun clip",
+                f"{label} bit depth is {rec['bits']}-bit, expected {BASE_BITS}-bit",
+            )
+        if rec["rate"] not in ALLOWED_RATES:
+            audit.fail(
+                "clip",
+                f"{label} sample rate {rec['rate']} Hz is outside the allowed "
+                "content-optimized rates 22050/32000/44100 Hz",
+            )
+        dull = kind == "attachment" and suffix in DULL_VARIANTS
+        if rec["rate"] < MIN_CRACK_RATE and not dull:
+            audit.fail(
+                "clip",
+                f"{label} sample rate {rec['rate']} Hz is below the {MIN_CRACK_RATE} Hz "
+                "floor for non-dull clips (sharp-crack floor)",
             )
         if rec["channels"] != 1:
             audit.fail(
@@ -1053,7 +1174,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         read_clip(path, "attachment", gun=gun, suffix=suffix)
 
-    # Root/reload names and formats.
+    # Root/reload names.
     for name in root_by_name:
         if name not in guns:
             audit.fail(
@@ -1066,57 +1187,6 @@ def main(argv: list[str] | None = None) -> int:
                 "coverage",
                 f"reload clip {name}.wav is not a gun in config.toml [guns]",
             )
-    base_formats = {
-        (rec["rate"], rec["bits"])
-        for rec in list(root_by_name.values()) + list(reload_by_name.values())
-    }
-    if len(base_formats) > 1:
-        audit.fail(
-            "clip",
-            "base shot/reload clips do not share one sample rate and bit depth: "
-            + ", ".join(f"{r} Hz/{b}-bit" for r, b in sorted(base_formats)),
-        )
-    for name, rec in reload_by_name.items():
-        base = root_by_name.get(name)
-        if base is not None and (rec["rate"], rec["bits"]) != (base["rate"], base["bits"]):
-            audit.fail(
-                "clip",
-                f"{rec['label']} format {rec['rate']} Hz/{rec['bits']}-bit does not "
-                f"match its base gun clip {base['label']} "
-                f"({base['rate']} Hz/{base['bits']}-bit)",
-            )
-
-    rate_mismatches: list[str] = []
-    for (gun, suffix), rec in variants.items():
-        spec = spec_by_variant.get(suffix)
-        if spec is None:
-            continue
-        source_maps = reload_by_name if spec["source"] == "Reload" else root_by_name
-        base = source_maps.get(gun)
-        if base is None:
-            fallback_gun = FALLBACK_BASES.get(gun)
-            base = source_maps.get(fallback_gun) if fallback_gun else None
-            if base is None:
-                audit.fail(
-                    "coverage",
-                    f"{rec['label']} has no base "
-                    f"{'reload' if spec['source'] == 'Reload' else 'shot'} clip for {gun} "
-                    "or its fallback base",
-                )
-                continue
-        if rec["bits"] != base["bits"]:
-            audit.fail(
-                "clip",
-                f"{rec['label']} bit depth {rec['bits']}-bit does not match "
-                f"base gun clip {base['label']} ({base['bits']}-bit)",
-            )
-        if rec["rate"] != base["rate"]:
-            audit.fail(
-                "clip",
-                f"{rec['label']} sample rate {rec['rate']} Hz does not match "
-                f"base gun clip {base['label']} ({base['rate']} Hz)",
-            )
-
 
     # Duplicate audio between different files.
     by_hash: dict[str, list[dict]] = defaultdict(list)
@@ -1129,6 +1199,16 @@ def main(argv: list[str] | None = None) -> int:
     ]
     for group in duplicate_groups:
         audit.fail("duplicate", "identical PCM audio in " + ", ".join(group))
+
+    # Near-identical audio: same rate and frame count, every sample within a
+    # tiny tolerance. Comparing buckets keeps this cheap for the 970 clips.
+    near_duplicate_groups = find_near_duplicate_groups(records)
+    for group in near_duplicate_groups:
+        audit.fail(
+            "duplicate",
+            f"near-identical PCM audio (within {NEAR_IDENTICAL_TOLERANCE_LSB} LSB) in "
+            + ", ".join(group),
+        )
 
     # ---- Coverage cross-check -----------------------------------------
     missing_root = [gun for gun in guns if gun not in root_by_name]
@@ -1349,7 +1429,7 @@ def main(argv: list[str] | None = None) -> int:
         recipe_only,
         no_table_parts,
         extra_variants,
-        rate_mismatches,
+        near_duplicate_groups,
         duplicate_groups,
         semantic_checks,
         missing_root,

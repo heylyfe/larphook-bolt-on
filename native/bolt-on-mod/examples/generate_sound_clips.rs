@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Fill every supported attachment sound slot with a recorded clip.
 //!
-//! Existing 48 kHz clips are converted to 44.1 kHz PCM16, matching every base
-//! gun clip. Missing clips are rendered with the same `SOUND_TABLE` recipe
+//! Existing 48 kHz clips are converted to 44.1 kHz PCM16. Existing clips that
+//! already use the content-optimized 22.05, 32 or 44.1 kHz rates are kept
+//! untouched. Missing clips are rendered with the same `SOUND_TABLE` recipe
 //! DSP as the fallback sounds, at the base clip's exact length.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -324,7 +325,10 @@ fn main() {
         let path = out.join(format!("{}_{suffix}.wav", gun_clip_file_stem(gun)));
         if path.is_file() {
             let wav = read_wav(&path).expect("read existing clip");
-            if wav.channels == 1 && wav.bits == 16 && wav.rate == RATE {
+            if wav.channels == 1
+                && wav.bits == 16
+                && matches!(wav.rate, 22_050 | 32_000 | 44_100)
+            {
                 kept += 1;
                 continue;
             }
@@ -355,7 +359,7 @@ fn main() {
     }
 
     println!(
-        "sound clips: expected {} variants; converted {} existing 48 kHz clips; kept {} existing 44.1 kHz clips; generated {} new clips; deleted {} stale clips",
+        "sound clips: expected {} variants; converted {} existing 48 kHz clips; kept {} existing optimized/44.1 kHz clips; generated {} new clips; deleted {} stale clips",
         expected.len(),
         converted,
         kept,

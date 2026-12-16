@@ -9,8 +9,8 @@ PC folder `Documents\gun-sound-clips\` exactly:
 - `*.wav` — 54 shot clips, one per real gun.
 - `reloads\` — 53 reload clips (Coil Shocker has none) plus its report.
 - `attachment_sounds\` — 863 attachment variants (618 shot variants across
-  58 guns, 245 magazine variants across 49 guns; 44.1 kHz mono 16-bit,
-  matching each base clip) plus its reports/scripts.
+  58 guns, 245 magazine variants across 49 guns; mono 16-bit PCM at
+  content-optimized 22.05/32/44.1 kHz) plus its reports/scripts.
 
 What is here:
 
@@ -38,9 +38,19 @@ What is here:
 
 The BBC-mods plugin indexes these clips by gun id without reading their WAV
 bytes at startup. All 970 recorded clips are trimmed of edge silence
-(-20 dB below each clip's peak), mono 44.1 kHz PCM16, normalized to a common
-peak of 16384 (-6.02 dBFS), and the package is 79,579,732 bytes (under the
-80,000,000 byte pack limit). When a fitted muzzle, barrel or magazine part
+(-20 dB below each clip's peak), mono 16-bit PCM, normalized to a common peak
+of 16384 (-6.02 dBFS). A content pass lowers sample rate where it is safe:
+215 clips at 22,050 Hz (proven-dull suppressor, oilcan, long-barrel and
+heavy-barrel variants with <=0.05% energy above 10 kHz), 670 at 32,000 Hz
+(all other clips below the bright threshold; never below 32 kHz for sharp
+cracks), and 85 at 44,100 Hz (clips with >0.5% energy above 15 kHz). Raw clips
+are 59,454,748 bytes (saved 20,165,392, 25.3%); the package is 63,918,535
+bytes, saving 15,661,197 bytes from the previous 79,579,732-byte package under
+the new 79,000,000-byte limit, leaving 15,081,465 bytes (15.1 MB) of headroom.
+No exact or 8-LSB near-identical duplicate groups exist (0 groups, 0 bytes
+saved); the pitch-shifted fallback variants had 8.7-30% residual error after
+pitch/gain matching, so they were not merged and no runtime pitch transform was
+added (0 bytes saved, 0 tick cost). When a fitted muzzle, barrel or magazine part
 changes the sound, the clips for that part are preloaded once at attach time
 (not in the firing tick) and held in an 8 MiB LRU cache; evictions log
 `sound cache: evicted ...`. A gun

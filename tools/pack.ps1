@@ -264,12 +264,12 @@ public static class BoltOnPack
 "@
     }
 
-    $maxPackageBytes = 80000000
+    $maxPackageBytes = 79000000
     $count = [BoltOnPack]::Pack($root, $output)
     $file = Get-Item -LiteralPath $output
     if ($file.Length -gt $maxPackageBytes) {
         Remove-Item -LiteralPath $output -Force
-        throw "package is $($file.Length) bytes, over the $maxPackageBytes byte (80 MB) limit"
+        throw "package is $($file.Length) bytes, over the $maxPackageBytes byte (79 MB) limit"
     }
     $hash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
 

@@ -95,8 +95,9 @@ works on its own without the game.
   recipe, the plugin matches the held gun at runtime from `GetCurWpnEnt` (display name/`[gun_ids]`,
   exact weapon hash or unique model key; `gun = "<id>"` overrides) and picks
   the recorded variant clip under `assets\attachment_sounds\` (all 58 guns
-  that support a sound-changing slot have every required variant, matching the
-  base clip format), or falls back to the recipe WAVs built from the two base
+  that support a sound-changing slot have every required variant; clips are
+  mono 16-bit PCM at content-optimized 22.05/32/44.1 kHz rates, with the 79 MB
+  pack limit leaving about 15 MB headroom), or falls back to the recipe WAVs built from the two base
   files with the Rust filter table when the gun or clip cannot be matched.
   Shared model keys are never guessed. Startup logs the clip summary and scans
   clip names only; fitted-part clips are preloaded when attached and held in

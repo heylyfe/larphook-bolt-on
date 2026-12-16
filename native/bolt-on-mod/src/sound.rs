@@ -24,6 +24,20 @@ pub const RECORDED_CLIP_TRIM_RATIO: f64 = 0.1;
 pub const RECORDED_CLIP_PAD_FRAMES: usize = 88;
 /// 5 ms linear fade-out over the tail after the last audible frame.
 pub const RECORDED_CLIP_FADE_FRAMES: usize = 220;
+/// Full recorded-clip sample rate.
+pub const CLIP_RATE_FULL: u32 = 44_100;
+/// Hard sample-rate floor for every sharp-crack clip and every non-dull clip.
+pub const CLIP_RATE_MIN_CRACK: u32 = 32_000;
+/// Sample rate for dull variants whose content above 10 kHz is negligible.
+pub const CLIP_RATE_DULL: u32 = 22_050;
+/// Variant suffixes whose clips are recorded dark enough to try 22.05 kHz.
+pub const DULL_CLIP_VARIANTS: &[&str] = &["suppressor", "oilcan", "long-barrel", "heavy-barrel"];
+/// A dull variant goes to 22.05 kHz only when at most this share of its energy
+/// (percent) is above 10 kHz.
+pub const CLIP_RATE_DULL_MAX_PERCENT: f64 = 0.05;
+/// Any clip with more than this share of its energy (percent) above 15 kHz
+/// keeps the full 44.1 kHz rate.
+pub const CLIP_RATE_BRIGHT_CUTOFF_PERCENT: f64 = 0.50;
 /// End fade for every generated sound, in seconds.
 pub const END_FADE_SECONDS: f32 = 0.010;
 /// The band used to measure the mechanical action click.
@@ -139,6 +153,13 @@ pub fn trim_and_normalize_clip(samples: &mut Vec<i16>) -> bool {
     }
     *samples = kept;
     true
+}
+
+/// True for the four recorded variant families that are deliberately dark
+/// (suppressed, oil-can, long barrel and heavy barrel). Only these can settle
+/// at 22.05 kHz, and only when their own measured high band is negligible.
+pub fn is_dull_clip_variant(suffix: &str) -> bool {
+    DULL_CLIP_VARIANTS.contains(&suffix)
 }
 
 pub fn gun_name_for_id(id: &str) -> Option<&'static str> {

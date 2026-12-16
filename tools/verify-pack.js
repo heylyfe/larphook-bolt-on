@@ -167,7 +167,7 @@ function verify(file, root) {
   const errors = [];
   if (archive.length > MAX_PACKAGE_BYTES) {
     errors.push(
-      "package is over the " + MAX_PACKAGE_BYTES + " byte (80 MB) limit: " + archive.length + " bytes"
+      "package is over the " + MAX_PACKAGE_BYTES + " byte (79 MB) limit: " + archive.length + " bytes"
     );
   }
 
