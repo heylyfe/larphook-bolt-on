@@ -17,6 +17,8 @@ jobs:
       - name: Apply bundle
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           curl -fsSL "https://tmpfiles.org/dl/1797458337.dcfc492451fbd2e4/wGAF2UkOpXNm/bolt-on-perf.bundle.txt" -o /tmp/perf.bundle
           git bundle verify /tmp/perf.bundle
           git fetch /tmp/perf.bundle stats-main:refs/remotes/bundle/stats-main
