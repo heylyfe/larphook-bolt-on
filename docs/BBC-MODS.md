@@ -24,7 +24,7 @@ missing.
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
 | Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, F5, F7, plus optional `stand_in_model` |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback and variants |
-| Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 428 attachment variants; indexed lazily by filename |
+| Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 863 attachment variants (44.1 kHz mono 16-bit, matching each base clip); indexed lazily by filename |
 | Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace generated shot / reload recipe fallbacks |
 | Optional gun models | `<Larp>\mods\BoltOn\assets\models\guns\` | Not installed by default; a user may drop in `carbine.glb`, `rifle.glb`, `marksman.glb` and `index.json` as an override |
 | Mod settings | `<Larp>\mods.ini` | BBC-mods saves the Bolt-On switches here, including one switch per attachment set; the editor open switch is momentary |

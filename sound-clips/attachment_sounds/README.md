@@ -1,5 +1,7 @@
 # Bolt-On game audio
 
+The shipped set now has 863 variants across every gun and supported sound part (44.1 kHz mono PCM16, matching each base clip). Use `cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example generate_sound_clips` to fill or re-render missing variants from the base clips with the `SOUND_TABLE` recipes; `python3 tools/sound_audit.py` checks the result. The legacy scripts below document the original 8-part measurements.
+
 Run .\make-all-variants.ps1 in PowerShell. The script reads the parent folder by default and writes beside itself. Requires Python with numpy and scipy, plus FFmpeg on PATH or the imageio-ffmpeg package. Reruns overwrite matching renders. Use a clean output folder if changing the source roster, since unrelated or stale files are never automatically deleted.
 
 Every row uses Python/SciPy for all three layers and FFmpeg ebur128 for integrated loudness and true peak. The tick is a 20 ms window around the strongest 2–3.1 kHz transient 30–90 ms into that source. It may contain shot energy. No isolated mechanical tracks or listening test were available. Tick levels below are linear fractions of normalized source peak before mastering.
@@ -15,7 +17,7 @@ long-barrel | 96% playback rate, 3 kHz low-pass | .07 | 250 Hz bass layer with 9
 short-barrel | subtract .38 of lows under 150 Hz, 180 ms envelope | .08 | .55 snap at 6.5–9.8 kHz | +3.4
 match-barrel | fade to zero by 70%, .12 treble lift | .06 | .13 presence at 3.2–4.3 kHz | 0
 
-Edit waves in render.py in table order. Change burst frequency limits and exponential time constants in seconds, delay in milliseconds, and delta targets in the zip loop. Noise is seeded by display name. Check REPORT.md after changes. The output ceiling starts at .875 and is reduced for true peaks. Gain iteration uses sample limiting, so strong boosts may compress transients. Targets are -1 dBFS maximum and below -0.5 dBTP. Silence is appended only for metering short clips. No front padding. Duration is preserved to the nearest 48 kHz frame, with a final 10 ms fade. Literal 44.1 kHz frame counts would shorten playback. All tails fit inside the render.
+Edit waves in render.py in table order. Change burst frequency limits and exponential time constants in seconds, delay in milliseconds, and delta targets in the zip loop. Noise is seeded by display name. Check REPORT.md after changes. The output ceiling starts at .875 and is reduced for true peaks. Gain iteration uses sample limiting, so strong boosts may compress transients. Targets are -1 dBFS maximum and below -0.5 dBTP. Silence is appended only for metering short clips. No front padding. Duration is preserved and clips export at 44.1 kHz to match the base gun clips, with a final 10 ms fade. All tails fit inside the render.
 
 ## Exclusions
 
@@ -33,7 +35,7 @@ Both versions keep the original audio starting at sample zero. Python with NumPy
 - Extended-mag adds a clunk 60 ms before the end. A tone falls from 254 to 165 Hz with a 60 ms decay (14.5% energy). A click filtered below 950 Hz decays in 12 ms (1.2%). The tail adds 190 ms.
 - Drum keeps that clunk and adds a rattle at the original end (7.8% energy). Four fading bursts combine filtered noise and three ringing tones in the less prominent upper band, either 2–3.1 or 4.2–5 kHz. Total extension is 280 ms.
 
-Both remove DC, fade the final 10 ms and export mono 48 kHz PCM16. FFmpeg ebur128 checks loudness and true peak.
+Both remove DC, fade the final 10 ms and export mono 44.1 kHz PCM16 to match the base gun clips. FFmpeg ebur128 checks loudness and true peak.
 
 ### Skipped reloads
 

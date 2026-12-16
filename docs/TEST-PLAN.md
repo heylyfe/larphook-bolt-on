@@ -60,8 +60,8 @@ Look for these lines:
 - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, ...)`
 - `loadout: family rifle ... items ...` with the shipped rifle build.
 - `attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback`
-- `sounds: 1 base shot + 10 generated variants, 5 magazine reload variants, ... clips: 54 shot, 53 reload, 428 attachment variants`
-- `guns: 59 of 59 matched` and `sound clips: 48 guns have a clip, 11 have no clip and use recipes, 0 had no match`
+- `sounds: 1 base shot + 16 generated variants, 5 magazine reload variants, ... clips: 54 shot, 53 reload, 863 attachment variants`
+- `guns: 59 of 59 matched` and `sound clips: 58 guns have a clip, 1 has no clip and use recipes, 0 had no match` (Coil Shocker supports no sound-changing slot)
 
 If the pause menu has no **Mod Settings > Bolt-On** tab, BBC-mods did not load
 the plugin: check both log files and that `BoltOn.dll` is in the right folder.

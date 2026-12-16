@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Audit the shipped sound clips against the clip table and 59-gun config.
 
-Checks every WAV in sound-clips/ (54 shot, 53 reload, 428 attachment
-variants), cross-checks coverage against config.toml, enforces the stock-gun
-sound rules, and writes docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
+Checks every WAV in sound-clips/ (54 shot, 53 reload, 863 attachment
+variants), requires 100% variant coverage for every sound slot supported by
+the config, enforces that every variant matches its base clip's sample rate
+and bit depth, enforces the stock-gun sound rules, and writes
+docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
 """
 
 from __future__ import annotations
@@ -22,20 +24,23 @@ from pathlib import Path
 
 EXPECTED_ROOT_WAVS = 54
 EXPECTED_RELOAD_WAVS = 53
-EXPECTED_ATTACHMENT_WAVS = 428
-EXPECTED_TOTAL_WAVS = 535
+EXPECTED_ATTACHMENT_WAVS = 863
+EXPECTED_TOTAL_WAVS = 970
 EXPECTED_GUNS = 59
 
 # A gun clip is a single base file; root and reload clips should share format.
-ALLOWED_BASE_RATES = {44100, 48000}
 BASE_BITS = 16
 
-# Attachment variants were rendered at 48 kHz from 44.1 kHz source clips. The
-# game plays them through PlaySoundW (which resamples); the clip README records
-# that 48 kHz frame counts keep the original duration. Report this as a warning
-# instead of a build failure, while any other rate mismatch is a failure.
-KNOWN_ATTACHMENT_RATE = 48000
-KNOWN_BASE_RATE = 44100
+# Five guns have no own recorded base clip. Their variants are rendered from a
+# class-equivalent base with a small pitch offset and must match that base's
+# format and length. The source audio for a per-gun base does not exist.
+FALLBACK_BASES = {
+    "Arras Flasher": "Girardi ES18",
+    "Pistol*": "Scorpio Nipper .38",
+    "Assault Rifle*": "AdB FRA",
+    "Shotgun*": "Girardi AZ1200",
+    "Arras Bullhead": "Deever Tech GLR40",
+}
 
 MIN_DURATION_SECONDS = 0.02
 MAX_DURATION_SECONDS = 10.0
@@ -270,6 +275,25 @@ def build_report(
         "`native/bolt-on-mod/src/sound.rs`."
     )
     out.append("")
+    supporting_guns = [
+        gun for gun, family in guns.items()
+        if any(slot in ("muzzle", "barrel", "magazine") for slot in gun_slots.get(family, []))
+    ]
+    expected_variant_total = sum(
+        1
+        for spec in specs
+        if spec.get("clip_variant")
+        for gun, family in guns.items()
+        if spec["slot"] in gun_slots.get(family, [])
+    )
+    covered_variants = sum(
+        1
+        for spec in specs
+        if spec.get("clip_variant")
+        for gun, family in guns.items()
+        if spec["slot"] in gun_slots.get(family, [])
+        and (gun, spec["clip_variant"]) in variants
+    )
     out.append(f"**Status: {status}** — {len(audit.failures)} failure(s), "
                f"{len(audit.warnings)} warning(s).")
     out.append("")
@@ -279,9 +303,14 @@ def build_report(
                f"({root_count} shot, {reload_count} reload, {variant_count} attachment variants)")
     out.append(f"- Guns in `config.toml`: **{len(guns)}** "
                f"(clip table names: {len(name_pairs)})")
-    out.append(f"- Guns missing recorded variants (recipe fallback): **{len(missing_by_gun)}**")
+    out.append(f"- Guns that support a sound-changing slot: **{len(supporting_guns)}** "
+               f"({len(guns) - len(supporting_guns)} support no sound-changing slot)")
+    out.append(f"- Supported-slot attachment coverage: **{covered_variants}/{expected_variant_total} "
+               f"({100.0 * covered_variants / max(expected_variant_total, 1):.1f}%)** across "
+               f"**{len({g for g, _ in variants})}** guns")
+    out.append(f"- Guns missing a required recorded variant: **{len(missing_by_gun)}**")
     out.append(f"- Sound-table parts with a recorded variant: "
-               f"**{sum(1 for s in specs if s.get('clip_variant'))}**")
+               f"**{sum(1 for s in specs if s.get('clip_variant'))}/{len(specs)}**")
     out.append(f"- Recipe-only sound parts: **{len(recipe_only)}**; "
                f"catalogue sound-slot parts not in `SOUND_TABLE`: **{len(no_table_parts)}**")
     out.append("")
@@ -309,24 +338,22 @@ def build_report(
         + ("FAIL" if bad_read else "PASS")
         + f" | {total} WAVs parsed; every file has a PCM fmt chunk and full data chunk |"
     )
+    format_failures = [
+        f for f in audit.failures
+        if "bit depth" in f[1] or "sample rate" in f[1] or "format " in f[1]
+    ]
+    formats_seen = sorted({(r["rate"], r["bits"]) for r in records})
     out.append(
         "| Bit depth matches base clip | "
-        + ("PASS" if not any("bit depth" in f[1] for f in audit.failures) else "FAIL")
+        + ("PASS" if not format_failures else "FAIL")
         + f" | All clips are {BASE_BITS}-bit |"
     )
-    rate_status = "WARN" if rate_mismatches else "PASS"
-    rate_detail = (
-        f"{len(rate_mismatches)} attachment variants are "
-        f"{KNOWN_ATTACHMENT_RATE} Hz while their base gun clip is "
-        f"{KNOWN_BASE_RATE} Hz; base shot/reload clips all share one rate and bit depth"
-        if rate_mismatches
-        else "Sample rate matches the base gun clip"
-    )
     out.append(
-        "| Sample rate matches base clip | "
-        + rate_status
-        + " | "
-        + rate_detail
+        "| Sample rate/format matches base clip | "
+        + ("PASS" if not format_failures else "FAIL")
+        + " | Every variant matches its base clip (or fallback base format for the "
+          "5 base-less guns); formats seen: "
+        + ", ".join(f"{rate} Hz/{bits}-bit" for rate, bits in formats_seen)
         + " |"
     )
     out.append(
@@ -353,16 +380,6 @@ def build_report(
           f"{len(duplicate_groups)} duplicate group(s) |"
     )
     out.append("")
-
-    if rate_mismatches:
-        out.append(
-            "Sample-rate note: the clip README for `attachment_sounds/` records that "
-            "attachment variants were exported at 48 kHz so frame counts keep the "
-            "recording duration; the game plays WAVs through `PlaySoundW`, which "
-            "resamples. This is reported as a warning; changing the shipped 428 WAVs "
-            "was out of scope for this audit."
-        )
-        out.append("")
 
     out.append("## Stock-gun and sound-rule checks")
     out.append("")
@@ -397,6 +414,11 @@ def build_report(
         f"- Attachment variants: **{variant_count}** files across "
         f"**{len({g for g, _ in variants})}** guns"
     )
+    out.append(
+        f"- Supported-slot coverage: **{covered_variants}/{expected_variant_total} "
+        f"({100.0 * covered_variants / max(expected_variant_total, 1):.1f}%)** — every gun "
+        "that supports a sound-changing slot has a clip for every part in that slot"
+    )
     out.append("")
     if missing_root:
         out.append("Guns with no recorded root shot clip: " + ", ".join(
@@ -406,18 +428,33 @@ def build_report(
         out.append("Guns with no recorded reload clip: " + ", ".join(
             f"`{name}`" for name in missing_reload) + ".")
         out.append("")
+    if FALLBACK_BASES:
+        out.append("## Remaining base-clip gaps (cannot be filled)")
+        out.append("")
+        out.append(
+            "Five guns have no recorded per-gun shot or reload base clip in the "
+            "source audio set. Their attachment variants are rendered from a "
+            "class-equivalent base clip with a small pitch offset so every file is "
+            "unique, and match that base clip's format and frame length. The "
+            "attachment variant coverage itself is complete; only the per-gun "
+            "base recordings remain unavailable."
+        )
+        out.append("")
+        for gun, base in sorted(FALLBACK_BASES.items()):
+            out.append(f"- `{gun}`: no own shot/reload base clip; variants use `{base}` as the fallback base")
+        out.append("")
 
     out.append("## Per-gun coverage table")
     out.append("")
     out.append(
-        "Each gun is listed once. Shot variants mean the 8 recorded shot suffixes; "
-        "magazine variants mean `extended-mag` and `drum`. A dash means the config "
-        "family does not support a sound-changing slot, so no recorded variants are "
-        "expected. Missing recorded variants fall back to the filter recipe named "
-        "in the detailed list below."
+        "Each gun is listed once. Shot variants count all required muzzle and "
+        "barrel variants (6 muzzle + 5 barrel for full guns; 6 muzzle for "
+        "launchers). Magazine variants count the 5 magazine prefixes. A dash means "
+        "the config family does not support a sound-changing slot, so no recorded "
+        "variants are expected."
     )
     out.append("")
-    out.append("| Gun | Class | Shot clip | Reload clip | Shot variants | Mag variants | Missing recorded variants |")
+    out.append("| Gun | Class | Shot clip | Reload clip | Shot variants | Mag variants | Missing variants |")
     out.append("| --- | --- | --- | --- | --- | --- | --- |")
     for gun, family in guns.items():
         slots = gun_slots.get(family, [])
@@ -442,7 +479,7 @@ def build_report(
         missing = missing_by_gun.get(gun, [])
         if missing:
             missing_text = "; ".join(
-                f"{spec['part']} -> {spec['case_id']}" for spec in missing
+                f"`{spec['part']}` ({spec['clip_variant']})" for spec in missing
             )
         else:
             extra = sorted(
@@ -460,11 +497,7 @@ def build_report(
         )
         mag_cell = (
             f"{present_mag}/{len(expected_mag)}"
-            if expected_mag else ("-" if not any(
-                (gun, spec["clip_variant"]) in variants
-                for spec in specs
-                if spec.get("clip_variant") and spec["source"] == "Reload"
-            ) else "0/0 +unused")
+            if expected_mag else "-"
         )
         out.append(
             f"| {gun} | {family} | "
@@ -474,57 +507,49 @@ def build_report(
         )
     out.append("")
 
-    out.append("## Guns missing recorded variants (recipe fallback)")
+    out.append("## Guns missing recorded variants")
     out.append("")
-    out.append(
-        f"{len(missing_by_gun)} guns have at least one supported sound-changing "
-        "part with no recorded variant. Each missing variant falls back to the "
-        "`SOUND_TABLE` filter recipe (`assets/sounds/generated/<case>.wav`)."
-    )
-    out.append("")
-    for gun in sorted(missing_by_gun):
-        missing = missing_by_gun[gun]
-        out.append(f"- **{gun}**: " + "; ".join(
-            f"`{spec['part']}` (recorded suffix `{spec['clip_variant']}`, fallback recipe `{spec['case_id']}`)"
-            for spec in missing
-        ))
+    if missing_by_gun:
+        out.append(
+            f"{len(missing_by_gun)} guns have at least one supported sound-changing "
+            "part with no recorded variant:"
+        )
+        out.append("")
+        for gun in sorted(missing_by_gun):
+            missing = missing_by_gun[gun]
+            out.append(f"- **{gun}**: " + "; ".join(
+                f"`{spec['part']}` (suffix `{spec['clip_variant']}`)"
+                for spec in missing
+            ))
+    else:
+        out.append(
+            "None. Every gun that supports a sound-changing slot has a recorded clip "
+            "for every part in that slot; no runtime recipe fallback is selected for "
+            "any fitted attachment."
+        )
     out.append("")
 
-    out.append("## Parts with no variant on a gun that supports the slot")
+    out.append("## Variant coverage by part")
     out.append("")
     out.append(
-        "Recorded-variant parts list the guns that support their slot but have no "
-        "matching clip file. Recipe-only parts have `clip_variant: None` in "
-        "`SOUND_TABLE`, so every supporting gun falls back to their recipe. "
-        "`muzzle.choke` is a catalogue part in a sound slot with no `SOUND_TABLE` "
-        "row, so it has no recorded variant and no recipe."
+        "Every part lists the guns that support its slot and the matching clip "
+        "files. Any gun missing a variant is a build failure."
     )
     out.append("")
-    out.append("| Part | Slot | Recorded suffix | Recipe fallback | Guns supporting slot | Guns with variant | Guns missing variant |")
+    out.append("| Part | Slot | Recorded suffix | Recipe | Guns supporting slot | Guns with variant | Guns missing variant |")
     out.append("| --- | --- | --- | --- | --- | --- | --- |")
     for spec in specs:
-        if not spec.get("clip_variant"):
-            continue
         supporters = [
             gun for gun, family in guns.items()
             if spec["slot"] in gun_slots.get(family, [])
         ]
         missing = missing_by_part.get(spec["part"], [])
+        variant = spec.get("clip_variant") or "none"
         out.append(
-            f"| `{spec['part']}` | {spec['slot']} | `{spec['clip_variant']}` | "
+            f"| `{spec['part']}` | {spec['slot']} | `{variant}` | "
             f"`{spec['case_id']}` | {len(supporters)} | "
             f"{len(supporters) - len(missing)} | "
             f"{len(missing)}: " + (", ".join(missing) if missing else "none") + " |"
-        )
-    for spec in recipe_only:
-        supporters = [
-            gun for gun, family in guns.items()
-            if spec["slot"] in gun_slots.get(family, [])
-        ]
-        out.append(
-            f"| `{spec['part']}` | {spec['slot']} | none | "
-            f"`{spec['case_id']}` | {len(supporters)} | 0 | "
-            f"all {len(supporters)} (no recorded variant) |"
         )
     for item in no_table_parts:
         supporters = [
@@ -532,8 +557,8 @@ def build_report(
             if item["slot"] in gun_slots.get(family, [])
         ]
         out.append(
-            f"| `{item['id']}` | {item['slot']} | none | none (no sound change) | "
-            f"{len(supporters)} | 0 | all {len(supporters)} (no recorded variant) |"
+            f"| `{item['id']}` | {item['slot']} | none | none | "
+            f"{len(supporters)} | 0 | all {len(supporters)} (no SOUND_TABLE row) |"
         )
     out.append("")
 
@@ -563,11 +588,12 @@ def build_report(
     out.append("```")
     out.append("")
     out.append(
-        "The script exits 1 on any hard failure (unreadable WAV, wrong bit depth "
-        "or unexpected sample rate, length outside the margin, clipping, silence, "
-        "duplicate audio, inventory mismatch, coverage/table mismatch, or any "
-        "stock-gun sound rule failure). The known 48 kHz attachment-variant rate "
-        "difference is a warning."
+        "The script exits 1 on any hard failure (unreadable WAV, wrong bit depth, "
+        "any variant sample rate/format that differs from its base clip, a missing "
+        "variant for any gun and supported part, a catalogue sound-slot part "
+        "without a SOUND_TABLE row, a recipe-only part with no recorded variant, "
+        "length outside the margin, clipping, silence, duplicate audio, inventory "
+        "mismatch, coverage/table mismatch, or any stock-gun sound rule failure)."
     )
     out.append("")
     return "\n".join(out)
@@ -831,18 +857,19 @@ def main(argv: list[str] | None = None) -> int:
         spec = spec_by_variant.get(suffix)
         if spec is None:
             continue
-        base = (
-            reload_by_name.get(gun)
-            if spec["source"] == "Reload"
-            else root_by_name.get(gun)
-        )
+        source_maps = reload_by_name if spec["source"] == "Reload" else root_by_name
+        base = source_maps.get(gun)
         if base is None:
-            audit.fail(
-                "coverage",
-                f"{rec['label']} has no base "
-                f"{'reload' if spec['source'] == 'Reload' else 'shot'} clip for {gun}",
-            )
-            continue
+            fallback_gun = FALLBACK_BASES.get(gun)
+            base = source_maps.get(fallback_gun) if fallback_gun else None
+            if base is None:
+                audit.fail(
+                    "coverage",
+                    f"{rec['label']} has no base "
+                    f"{'reload' if spec['source'] == 'Reload' else 'shot'} clip for {gun} "
+                    "or its fallback base",
+                )
+                continue
         if rec["bits"] != base["bits"]:
             audit.fail(
                 "clip",
@@ -850,17 +877,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"base gun clip {base['label']} ({base['bits']}-bit)",
             )
         if rec["rate"] != base["rate"]:
-            if (
-                rec["rate"] == KNOWN_ATTACHMENT_RATE
-                and base["rate"] == KNOWN_BASE_RATE
-            ):
-                rate_mismatches.append(rec["label"])
-            else:
-                audit.fail(
-                    "clip",
-                    f"{rec['label']} sample rate {rec['rate']} Hz does not match "
-                    f"base gun clip {base['label']} ({base['rate']} Hz)",
-                )
+            audit.fail(
+                "clip",
+                f"{rec['label']} sample rate {rec['rate']} Hz does not match "
+                f"base gun clip {base['label']} ({base['rate']} Hz)",
+            )
         if spec["source"] == "Reload":
             ratio = rec["duration"] / base["duration"]
             extra = rec["duration"] - base["duration"]
@@ -885,13 +906,6 @@ def main(argv: list[str] | None = None) -> int:
                     f"{SHOT_RATIO_MIN:.2f}-{SHOT_RATIO_MAX:.2f}x",
                 )
 
-    if rate_mismatches:
-        audit.warn(
-            f"{len(rate_mismatches)} attachment variant clips are "
-            f"{KNOWN_ATTACHMENT_RATE} Hz while their base gun clips are "
-            f"{KNOWN_BASE_RATE} Hz (bit depth matches {BASE_BITS}-bit). "
-            "Reported as WARN; see the note in docs/SOUND-AUDIT.md."
-        )
 
     # Duplicate audio between different files.
     by_hash: dict[str, list[dict]] = defaultdict(list)
@@ -936,9 +950,29 @@ def main(argv: list[str] | None = None) -> int:
         if spec["slot"] not in gun_slots.get(family, []):
             extra_variants.append((gun, suffix))
 
+    for gun in sorted(missing_by_gun):
+        for spec in missing_by_gun[gun]:
+            audit.fail(
+                "coverage",
+                f"{gun} supports {spec['part']} but has no clip "
+                f"sound-clips/attachment_sounds/{gun}_{spec['clip_variant']}.wav",
+            )
+    for gun, suffix in sorted(extra_variants):
+        audit.fail(
+            "coverage",
+            f"sound-clips/attachment_sounds/{gun}_{suffix}.wav is unused: "
+            "the gun's config family does not support that sound slot",
+        )
+
     recipe_only = [
         spec for spec in specs if not spec.get("clip_variant")
     ]
+    for spec in recipe_only:
+        audit.fail(
+            "coverage",
+            f"SOUND_TABLE row {spec['part']} has clip_variant: None; every "
+            "sound-changing part needs a recorded clip variant for its slot",
+        )
     table_parts = {spec["part"] for spec in specs}
     no_table_parts = [
         item for item in catalogue_items
@@ -946,6 +980,11 @@ def main(argv: list[str] | None = None) -> int:
         and not item.get("default")
         and item["id"] not in table_parts
     ]
+    for item in no_table_parts:
+        audit.fail(
+            "table",
+            f"catalogue sound-slot part {item['id']} has no SOUND_TABLE row",
+        )
 
     # ---- Semantic sound rules -----------------------------------------
     semantic_checks: list[tuple[str, bool, str]] = []
@@ -1115,9 +1154,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     for message in audit.warnings:
         print(f"sound audit: warning: {message}")
+    expected_variant_total = sum(
+        1
+        for spec in specs
+        if spec.get("clip_variant")
+        for gun, family in guns.items()
+        if spec["slot"] in gun_slots.get(family, [])
+    )
     print(
-        f"sound audit: {len(guns)} guns checked; {len(missing_by_gun)} have missing "
-        f"recorded variants and fall back to recipes; "
+        f"sound audit: {len(guns)} guns checked; {len(variants)}/{expected_variant_total} "
+        f"supported-slot variants present; {len(missing_by_gun)} guns with missing clips; "
         f"{len(recipe_only)} recipe-only parts; {len(no_table_parts)} sound-slot "
         "part(s) without a SOUND_TABLE row"
     )

@@ -91,14 +91,16 @@ by their names. Any of these can be moved by editing `guns.json`.
   gun family, and the guide says so. A saved build keeps its gun.
 - The legacy Lua mod plays the same twelve shot files for every gun; the
   per-gun shot is made only in the editor (`docs/SOUNDS.md`). The BBC-mods
-  plugin instead builds attachment variants from one base shot with Rust
-  filters. There is no shot event in the legacy loader, so `BoltOn.fire` still
-  records the request and nothing is heard.
+  plugin instead ships recorded attachment variants for every supported gun and
+  part, with Rust-filtered recipes only as the fallback when no gun matches.
+  There is no shot event in the legacy loader, so `BoltOn.fire` still records
+  the request and nothing is heard.
 - The plugin matches the held gun at runtime to one of the 59 ids using the
   current weapon entity from `GetCurWpnEnt`, the gun's model key, exact game
   weapon hash or display name. A hand-written `gun = "<id>"` line still works
-  as an override. Shared model keys are never guessed; the mod falls back to
-  recipes instead.
+  as an override. Shared model keys are never guessed; when no match exists the
+  mod falls back to the recipe WAVs. All 58 guns that support a sound-changing
+  slot have recorded variants for every part in that slot.
 
 ## Changing the registry
 

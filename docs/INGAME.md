@@ -189,10 +189,12 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   logs `sound clip: matched <game name> -> <gun id>` once, or
   `sound clip: no gun match for "<game name>", using recipes`; shared models
   are not guessed. If the gun or part has no clip, it falls back to the recipe
-  WAVs in `assets\sounds\generated\`, built from `assets\sounds\base\`. Startup
-  logs a summary (48 guns with a clip, 11 without and using recipes, and how
-  many had no match) and scans clip names only; WAV bytes load lazily and
-  cache on first play in `audio.rs`. Playback uses Windows `winmm`
+  WAVs in `assets\sounds\generated\`, built from `assets\sounds\base\`. Every
+  gun that supports a sound-changing slot (58 guns) has a clip for every part
+  in that slot, so the recipe fallback is only a safety net for an unmatched
+  gun or a missing file. Startup logs a summary (58 guns with a clip, 1 without
+  and using recipes, and how many had no match) and scans clip names only; WAV
+  bytes load lazily and cache on first play in `audio.rs`. Playback uses Windows `winmm`
   (`PlaySoundW`). `SideArmSounds` / `PistolReloads` folders still override
   recipe fallbacks when present. Shot uses the placed `InitWpnRef` hook when
   present; reload uses the safe `R` key edge fallback because no verified

@@ -509,7 +509,7 @@ fn fresh_install_walk_with_stub_loader() {
             "{}",
             reload.display()
         );
-        assert!(log.contains("sound clips: 48 guns have a clip"), "{log}");
+        assert!(log.contains("sound clips: 58 guns have a clip"), "{log}");
         println!(
             "fresh install case 3 (shipped files, both drop paths): PASS; keys keybind file; guns 59 of 59; coverage 53 of 53; spawned {} part model(s); shot+reload clips played",
             host.spawns.len()

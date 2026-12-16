@@ -2148,25 +2148,29 @@ fn sound_clips_are_indexed_lazily_and_cached_once() {
     let bank = SoundBank::load(&root, None);
     assert_eq!(bank.clip_shot_count(), 54, "warnings: {:?}", bank.warnings);
     assert_eq!(bank.clip_reload_count(), 53);
-    assert_eq!(bank.clip_variant_count(), 428);
-    assert_eq!(bank.clip_variant_gun_count(), 48);
+    assert_eq!(bank.clip_variant_count(), 863);
+    assert_eq!(bank.clip_variant_gun_count(), 58);
     let lines = bank.clip_log_lines();
     assert_eq!(lines.len(), 59);
     assert!(
         lines.iter().any(|line| line
-            == "sound clip: duke-556 (Duke 556): shot \"Duke 556.wav\", reload \"Duke 556.wav\", 10 attachment variants"),
+            == "sound clip: duke-556 (Duke 556): shot \"Duke 556.wav\", reload \"Duke 556.wav\", 16 attachment variants"),
         "{lines:?}"
     );
     assert!(
         lines.iter().any(|line| line
-            == "sound clip: arras-flasher (Arras Flasher): shot none, reload none, 0 attachment variants"),
+            == "sound clip: arras-flasher (Arras Flasher): shot none, reload none, 16 attachment variants"),
         "{lines:?}"
     );
     assert!(bank
         .clip_variant("duke-556", "suppressor")
         .unwrap()
         .ends_with("sound-clips/attachment_sounds/Duke 556_suppressor.wav"));
-    assert!(bank.clip_variant("arras-flasher", "suppressor").is_none());
+    assert!(bank
+        .clip_variant("arras-flasher", "suppressor")
+        .unwrap()
+        .ends_with("sound-clips/attachment_sounds/Arras Flasher_suppressor.wav"));
+    assert!(bank.clip_variant("coil-shocker", "suppressor").is_none());
 
     // Loading only scans names. Invalid bytes are accepted at startup and read
     // (and cached) only when the clip is first requested.

@@ -2,19 +2,21 @@
 
 The plugin has two sound sources. Real recorded clips ship in `sound-clips/`
 and install under `assets/` in the same layout: 54 shot clips at the root,
-53 reload clips in `reloads/`, and 428 attachment variants in
-`attachment_sounds/` (352 shot variants for 44 guns, 76 magazine variants for
-38 guns). Startup scans filenames only and logs one line per gun with its
-clip names and variant count. A clip's WAV bytes are read on first play and
-cached in `audio.rs`, so startup does not read 51 MB.
+53 reload clips in `reloads/`, and 863 attachment variants in
+`attachment_sounds/` (618 shot variants across 58 guns, 245 magazine variants
+across 49 guns). Every variant is 44.1 kHz mono 16-bit, matching its base gun
+clip. Startup scans filenames only and logs one line per gun with its clip
+names and variant count. A clip's WAV bytes are read on first play and cached
+in `audio.rs`, so startup does not read the clip bytes.
 
 A gun with no attachments, or with only optic or cosmetic parts, keeps the
 game's own shot and reload sound and the mod plays nothing. When a fitted
 muzzle, barrel or magazine part that has a sound recipe changes the sound, the
 plugin identifies the held gun at runtime and picks that gun's variant clip for
-the fitted part.
-If the gun or part has no clip, it falls back to the recipe WAVs described
-below.
+the fitted part. Every gun that supports a sound-changing slot (58 of 59;
+Coil Shocker supports none) has a clip for every part in that slot, so no
+supported loadout uses a recipe fallback. If the gun cannot be matched or a
+clip file is missing, the safe fallback is the recipe WAVs described below.
 
 The runtime gets the current weapon entity from `GetCurWpnEnt` and matches the
 gun to one of the 59 ids in `assets/guns/guns.json`. Matching is exact and uses
@@ -25,10 +27,14 @@ change logs once `sound clip: matched <game name> -> <gun id>`, or
 `sound clip: no gun match for "<game name>", using recipes`. A hand-written
 `gun = "<id>"` line in `config.toml` still works as an override.
 
-Startup logs the summary: 48 guns have an attachment clip, 11 have no clip and
-use recipes, and any gun-name matches that failed. The shipped `config.toml`
-maps all 59 list names to their gun ids in `[gun_ids]`, so clips work even
-before runtime matching runs.
+Startup logs the summary: 58 guns have an attachment clip, 1 has no clip and
+uses recipes (Coil Shocker, which supports no sound-changing slot), and any
+gun-name matches that failed. The shipped `config.toml` maps all 59 list names
+to their gun ids in `[gun_ids]`, so clips work even before runtime matching runs.
+Five guns with no own base recording (`Arras Flasher`, `Pistol*`,
+`Assault Rifle*`, `Shotgun*`, `Arras Bullhead`) use a class-equivalent base
+with a small pitch offset for their variants; `docs/SOUND-AUDIT.md` lists
+them and says why their per-gun base clips cannot be filled.
 
 The recipe fallback ships two base WAVs and builds every attachment case from
 them:
@@ -74,6 +80,7 @@ of the highs at the listed dB.
 | `muzzle.brake` | `brake` | 0.21 s | high-pass 120 Hz, 2 poles, body +5 dB, light 2:1 compression | -14 dB | 20 ms slap echo, 0.30 gain | Loud, sharp crack with the low body trimmed, a short slap and a shorter tail than base. |
 | `muzzle.compensator` | `compensated` | 0.17 s | high-pass 200 Hz, 3 poles, body +2 dB | -5 dB | forward crack from the base shot's first 30 ms above 1.5 kHz, -1 dBFS, 4 ms decay | Tighter and brighter than the brake. Almost no low end, the crack is pushed forward, minimal tail. |
 | `muzzle.flashhider` | `hider` | 0.25 s | high lift +6 dB above 2.2 kHz, body 0 dB | -10 dB | high air noise 5–8 kHz, -28 dBFS, 0.06 s decay | The base shot with a brighter top end, same level and length, mild. |
+| `muzzle.choke` | `choke` | 0.24 s | low-pass 6 kHz, 1 pole, high-pass 160 Hz, 1 pole, body +1 dB, pitch +15% | -9 dB | tight band noise 1.1–2.6 kHz, -8 dBFS, 30 ms decay | Tighter bore than a plain muzzle: slightly muffled top end with higher pitch and a short tight choke burst; no suppressor hiss. |
 | `barrel.long` | `long-barrel` | 0.36 s | pitch down 4% (ratio 0.96), low-pass 3 kHz, 2 poles, body +2 dB | -18 dB | soft echo at 90 ms, 0.22 gain | Deeper and slower, with a soft 90 ms echo for a longer boom. |
 | `barrel.short` | `short-barrel` | 0.20 s | high-pass 150 Hz, 1 pole, body +3 dB | -12 dB | short noise snap 0.7–3.5 kHz, -6 dBFS, 20 ms decay | Cuts a little below 150 Hz, louder, snappier, with a shorter tail than base. |
 | `barrel.match` | `match-barrel` | 0.175 s | high lift +1.5 dB above 4.5 kHz, body 0 dB | -20 dB | short clean ring at 1.6 kHz, -6 dBFS, 20 ms decay | Trims the tail about 30%, adds a slight high lift, same level, with a clean match ring. |
@@ -116,9 +123,10 @@ After editing, run
 to regenerate and check every part. The test measures the averaged magnitude
 spectrum of each generated WAV, its spectral centroid, its peak, its loudness,
 its final fade, and that the suppressor keeps energy in the 1–2.5 kHz click
-band. Every pair of the 15 parts must differ by at least 60 Hz in centroid and
+band. Every pair of the 16 parts must differ by at least 60 Hz in centroid and
 0.08 in spectral distance; every shot must differ from the base shot and every
-magazine from the base reload.
+magazine from the base reload. Missing recorded variants can be filled from the
+base clips with `cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example generate_sound_clips`; `python3 tools/sound_audit.py` (or `python tools\sound_audit.py` on Windows) checks full coverage and the 44.1 kHz/16-bit format gate and writes `docs/SOUND-AUDIT.md`.
 
 A user can also override a sound without touching the code: put your own WAVs
 in a `SideArmSounds` folder (shots) or a `PistolReloads` folder (reloads). Those

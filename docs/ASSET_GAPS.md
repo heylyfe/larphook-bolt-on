@@ -94,8 +94,10 @@ works on its own without the game.
   mod sound. With a fitted muzzle, barrel or magazine part that has a sound
   recipe, the plugin matches the held gun at runtime from `GetCurWpnEnt` (display name/`[gun_ids]`,
   exact weapon hash or unique model key; `gun = "<id>"` overrides) and picks
-  the recorded variant clip under `assets\attachment_sounds\`, or falls back
-  to the recipe WAVs built from the two base files with the Rust filter table.
+  the recorded variant clip under `assets\attachment_sounds\` (all 58 guns
+  that support a sound-changing slot have every required variant, matching the
+  base clip format), or falls back to the recipe WAVs built from the two base
+  files with the Rust filter table when the gun or clip cannot be matched.
   Shared model keys are never guessed. Startup logs the clip summary and scans
   clip names only; WAV bytes load lazily and cache on first play.
   `SideArmSounds` and `PistolReloads` override recipe fallbacks when present.

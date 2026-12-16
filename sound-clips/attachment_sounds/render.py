@@ -18,7 +18,7 @@ def snapshot():
 before=snapshot()
 assert before
 if any("reload" in p.stem.lower() for p in before):sys.exit("Separate reload sources from the shot-only input folder.")
-R=48000
+R=44100
 parts='suppressor oilcan brake compensator flashhider long-barrel short-barrel match-barrel'.split()
 chains=['700 Hz lowpass + tick + hiss','lowpass + tick + 1260 Hz ring + taps','120 Hz highpass + tick + crack + slap','200 Hz highpass + tick + short crack','treble lift + tick + air','96% pitch + tick + bass echo','low trim + tick + snap','early fade + tick + shelf']
 def peak(x):return max(abs(x).max(),1e-10)
@@ -30,15 +30,15 @@ def stats(x):
     b=np.histogram(f,[0,250,700,1500,2500,4500,7000,24001],weights=p)[0]*100
     return f@p,b,np.searchsorted(np.cumsum(x*x),.95*(x@x))*1000/R
 def meter(x):
-    a=np.pad(x,(0,max(0,19200-len(x))))
-    r=subprocess.run([ff,'-nostdin','-hide_banner','-nostats','-f','f32le','-ar','48000','-ac','1','-i','pipe:0','-af','ebur128=peak=true:framelog=verbose','-f','null','-'],input=a.astype('<f4').tobytes(),stderr=subprocess.PIPE,check=True).stderr.decode(errors='replace')
+    a=np.pad(x,(0,max(0,int(R*.4)-len(x))))
+    r=subprocess.run([ff,'-nostdin','-hide_banner','-nostats','-f','f32le','-ar',str(R),'-ac','1','-i','pipe:0','-af','ebur128=peak=true:framelog=verbose','-f','null','-'],input=a.astype('<f4').tobytes(),stderr=subprocess.PIPE,check=True).stderr.decode(errors='replace')
     return tuple(float(re.findall(k+r'\s+([-\d.]+)',r)[-1]) for k in ('I:','Peak:'))
 def filt(x,f,kind='high',n=3):return s.sosfilt(s.butter(n,f,kind,fs=R,output='sos'),x)
 def build(p):
     name=p.stem
     rate,a=wavfile.read(p)
     assert rate==44100 and a.ndim==1 and a.dtype==np.int16
-    x=s.resample_poly(a/32768.,160,147)[:round(len(a)*160/147)]
+    x=a/32768.
     c,b,d=stats(x)
     tail=db(np.mean(x[-960:]**2)**.5/peak(x))
     why=[]
@@ -52,13 +52,15 @@ def build(p):
     if why:return audit,[],[],[]
     n=len(x);t=np.arange(n)/R;u=unit(x)
     def fade(end,start=.65):return np.clip((end-t)/(end*(1-start)),0,1)
-    def delay(y,ms):return np.pad(y,(48*ms,0))[:n]
+    def delay(y,ms):return np.pad(y,(round(R*ms/1000),0))[:n]
     noise=np.random.default_rng(zlib.crc32(name.encode())).normal(size=n)
     def burst(lo,hi,tau):return unit(filt(noise,[lo,hi],'band')*np.exp(-t/tau))
     # Reuse the strongest local upper-mid transient after the initial attack.
     m=filt(u,[2000,3100],'band')
-    j=1440+np.argmax(abs(m[1440:4320]))
-    tick=np.zeros(n);tick[j-240:j+720]=np.hanning(960)*m[j-240:j+720]
+    ms30=round(R*.03); ms90=round(R*.09)
+    j=ms30+np.argmax(abs(m[ms30:ms90]))
+    half=round(R*.005); span=round(R*.02)
+    tick=np.zeros(n);tick[j-half:j-half+span]=np.hanning(span)*m[j-half:j-half+span]
     tick=unit(tick)
     air=burst(2500,6000,.036)
     quiet=unit(filt(u,700,'low',8))+.21*tick+.12*air
@@ -87,7 +89,7 @@ def build(p):
     base=row('base',x,lu,tp,'resampled reference')
     rows=[base];drops=[];pairs=[]
     for i,(part,w,delta) in enumerate(zip(parts,waves,[-9,-6,4.5,2.4,0,1.7,3.4,0])):
-        env=np.minimum(1,(n-1-np.arange(n))/480)
+        env=np.minimum(1,(n-1-np.arange(n))/round(R*.01))
         w=w*env
         if i==2:w=np.tanh(w*1.35)
         gain=.8/peak(w)

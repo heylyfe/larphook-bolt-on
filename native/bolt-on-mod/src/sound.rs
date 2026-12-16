@@ -485,6 +485,9 @@ pub enum Signature {
     FlashHiderAir {
         level_db: f32,
     },
+    ChokeTight {
+        level_db: f32,
+    },
     LongBarrelEcho {
         delay_ms: f32,
         gain: f32,
@@ -664,6 +667,25 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
         loudness_offset_lu: 0.0,
     },
     SoundSpec {
+        part: "muzzle.choke",
+        case_id: "choke",
+        clip_variant: Some("choke"),
+        source: SourceKind::Shot,
+        seconds: 0.24,
+        low_pass_hz: Some(6000.0),
+        low_pass_poles: 1,
+        high_pass_hz: Some(160.0),
+        high_pass_poles: 1,
+        high_lift_hz: NONE,
+        high_lift_db: 0.0,
+        body_gain_db: 1.0,
+        pitch: 1.15,
+        compress: false,
+        action_db: -9.0,
+        signature: Signature::ChokeTight { level_db: -8.0 },
+        loudness_offset_lu: 0.1,
+    },
+    SoundSpec {
         part: "barrel.long",
         case_id: "long-barrel",
         clip_variant: Some("long-barrel"),
@@ -729,7 +751,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "barrel.heavy",
         case_id: "heavy-barrel",
-        clip_variant: None,
+        clip_variant: Some("heavy-barrel"),
         source: SourceKind::Shot,
         seconds: 0.25,
         low_pass_hz: Some(1900.0),
@@ -751,7 +773,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "barrel.light",
         case_id: "light-barrel",
-        clip_variant: None,
+        clip_variant: Some("light-barrel"),
         source: SourceKind::Shot,
         seconds: 0.22,
         low_pass_hz: NONE,
@@ -826,7 +848,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.quickdraw",
         case_id: "reload-quickdraw",
-        clip_variant: None,
+        clip_variant: Some("quickdraw"),
         source: SourceKind::Reload,
         seconds: 0.22,
         low_pass_hz: NONE,
@@ -854,7 +876,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.taped",
         case_id: "reload-taped",
-        clip_variant: None,
+        clip_variant: Some("taped"),
         source: SourceKind::Reload,
         seconds: 0.27,
         low_pass_hz: NONE,
@@ -882,7 +904,7 @@ pub const SOUND_TABLE: &[SoundSpec] = &[
     SoundSpec {
         part: "magazine.belt",
         case_id: "reload-belt",
-        clip_variant: None,
+        clip_variant: Some("belt"),
         source: SourceKind::Reload,
         seconds: 0.33,
         low_pass_hz: NONE,
@@ -1253,6 +1275,11 @@ fn add_signature(out: &mut [f32], spec: &SoundSpec, base: &[f32], rate: f32) {
                 out, rate, 5000.0, 8000.0, seed, 3.0, 0.004, 0.060, level_db,
             );
         }
+        Signature::ChokeTight { level_db } => {
+            add_noise_layer(
+                out, rate, 1100.0, 2600.0, seed, 1.0, 0.0008, 0.030, level_db,
+            );
+        }
         Signature::LongBarrelEcho { delay_ms, gain } => {
             let dry = out.to_vec();
             add_delayed(out, &dry, delay_ms, gain, rate);
@@ -1407,16 +1434,29 @@ fn finalize(mut samples: Vec<f32>, sample_rate: u32, target_lu: f32) -> Vec<f32>
     samples
 }
 
-/// Build one recipe from the base samples. `base_loudness` is the loudness of
-/// the base shot, so every case can be held within 2 LU of it.
+/// Build one recipe from the base samples with the table length.
 pub fn render_recipe(
     spec: &SoundSpec,
     base_samples: &[f32],
     base_loudness: f32,
     sample_rate: u32,
 ) -> Vec<f32> {
+    let frames = ((spec.seconds.max(0.02)) * sample_rate as f32).round() as usize;
+    render_recipe_frames(spec, base_samples, base_loudness, sample_rate, frames)
+}
+
+/// Build one recipe from the base samples with a fixed output frame count.
+/// The game's recorded gun clips use their base clip length instead of the
+/// table's fallback length.
+pub fn render_recipe_frames(
+    spec: &SoundSpec,
+    base_samples: &[f32],
+    base_loudness: f32,
+    sample_rate: u32,
+    frames: usize,
+) -> Vec<f32> {
     let rate = sample_rate as f32;
-    let total = ((spec.seconds.max(0.02)) * rate).round() as usize;
+    let total = frames.max(1);
     let mut out = vec![0.0f32; total];
 
     // 1. Body layer: the base sound, pitched and filtered.
