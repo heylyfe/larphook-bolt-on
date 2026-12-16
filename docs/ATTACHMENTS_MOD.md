@@ -377,10 +377,10 @@ folder; the file is installed into
 `Larp\mods\LarpHook\packages\larp.bolt-on`):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 -Package larp.bolt-on-1.2.2.larpmod -Root "C:\Larp"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 -Package larp.bolt-on-1.3.0.larpmod -Root "C:\Larp"
 ```
 
-With the LarpHook CLI: `larphook-cli install larp.bolt-on-1.2.2.larpmod --root "C:\path\to\Larp" --yes`.
+With the LarpHook CLI: `larphook-cli install larp.bolt-on-1.3.0.larpmod --root "C:\path\to\Larp" --yes`.
 Without either, extract the zip with Explorer into
 `Larp\mods\LarpHook\packages\larp.bolt-on`.
 
@@ -392,7 +392,7 @@ schema_version = 1
 [mod]
 id = "larp.bolt-on"
 name = "Bolt-On"
-version = "1.2.2"
+version = "1.3.0"
 author = "LarpHook"
 description = "Gun attachments: muzzle, barrel, optic, underbarrel, magazine, stock, ammo and cosmetic parts."
 type = "lua"
@@ -735,7 +735,7 @@ headless Chrome once per starter build, at `?build=<id>&shot=1`, and writes the
 PNGs to `shots/guide/`.
 
 Every page carries the package version and the build day in a corner of the
-screen, small and grey: `Bolt-On 1.2.2 · built 2026-12-12`. The version is read
+screen, small and grey: `Bolt-On 1.3.0 · built 2026-12-16`. The version is read
 from `mod.toml`, so a page cannot claim a version the package does not have, and
 the day is read from `tools/bolt-on-gui/build-date.txt`, which the build step
 writes. A screenshot therefore always shows which build it came from.

@@ -3,7 +3,7 @@
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
 version here matches `mod.toml`.
 
-## Unreleased
+## 1.3.0
 
 - A gun registry: `assets/guns/guns.json` lists the 63 named guns, each in one of
   ten classes (pistol, revolver, SMG, assault rifle, shotgun, sniper, machine

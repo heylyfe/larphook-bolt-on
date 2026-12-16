@@ -59,6 +59,14 @@ try {
     }
     Write-Output ("OK PowerShell " + $version.ToString())
 
+    $repo = Split-Path -Parent $PSScriptRoot
+    $releaseDll = Join-Path $repo "bin\mods\BoltOn.dll"
+    $releaseData = Join-Path $repo "mods\BoltOn"
+    $releaseLayout = (-not (Test-Path -LiteralPath (Join-Path $repo "sound-clips") -PathType Container)) -and
+        (Test-Path -LiteralPath $releaseDll -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $releaseData "settings.ini") -PathType Leaf)
+
+    if (-not $releaseLayout) {
     $cargo = Get-Command cargo -ErrorAction SilentlyContinue
     if (-not $cargo) {
         Stop-FirstRun "Rust (cargo) was not found on PATH." "Install Rust from https://rustup.rs, open a new PowerShell window, then run START-HERE again."
@@ -92,6 +100,7 @@ try {
         Stop-FirstRun ("node --version failed: " + $nodeVersion) "Repair Node.js from https://nodejs.org, then run START-HERE again."
     }
     Write-Output ("OK Node: " + $nodeVersion)
+    }
 
     if (-not $PSBoundParameters.ContainsKey("Root")) {
         $answer = Read-Host "LarpCity folder [C:\Larp]"
@@ -127,17 +136,20 @@ try {
         Stop-FirstRun ("install root has no bin folder: " + $bin) "Use the LarpCity folder that holds bin\larp.exe (default C:\Larp)."
     }
 
-    $repo = Split-Path -Parent $PSScriptRoot
-    $buildScript = Join-Path $PSScriptRoot "build-mod.ps1"
-    $build = Invoke-ChildScript $buildScript @()
-    if ($build.Code -ne 0) {
-        Stop-FirstRun ("mod build failed: " + (Get-OutputTail $build.Lines 8)) "Fix the Rust build error above, then run START-HERE again."
+    if (-not $releaseLayout) {
+        $buildScript = Join-Path $PSScriptRoot "build-mod.ps1"
+        $build = Invoke-ChildScript $buildScript @()
+        if ($build.Code -ne 0) {
+            Stop-FirstRun ("mod build failed: " + (Get-OutputTail $build.Lines 8)) "Fix the Rust build error above, then run START-HERE again."
+        }
+        $distDll = Join-Path $repo "dist\BoltOn.dll"
+        if (-not (Test-Path -LiteralPath $distDll -PathType Leaf)) {
+            Stop-FirstRun ("mod build finished but " + $distDll + " was not written") "Run tools\build-mod.ps1, fix any error, then run START-HERE again."
+        }
+        Write-Output ("OK built mod: " + $distDll)
+    } else {
+        Write-Output ("OK prebuilt mod: " + $releaseDll)
     }
-    $distDll = Join-Path $repo "dist\BoltOn.dll"
-    if (-not (Test-Path -LiteralPath $distDll -PathType Leaf)) {
-        Stop-FirstRun ("mod build finished but " + $distDll + " was not written") "Run tools\build-mod.ps1, fix any error, then run START-HERE again."
-    }
-    Write-Output ("OK built mod: " + $distDll)
 
     $installScript = Join-Path $PSScriptRoot "install-mod.ps1"
     $installArgs = @("-Root", $Root)
@@ -172,11 +184,24 @@ try {
     }
 
     $data = Join-Path $Root "mods\BoltOn"
-    $sourceModels = @(Get-ChildItem -LiteralPath (Join-Path $repo "assets\models") -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
-    $sourceShots = @(Get-ChildItem -LiteralPath (Join-Path $repo "sound-clips") -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
-    $sourceReloads = @(Get-ChildItem -LiteralPath (Join-Path $repo "sound-clips\reloads") -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
-    $sourceAttach = @(Get-ChildItem -LiteralPath (Join-Path $repo "sound-clips\attachment_sounds") -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
-    $sourceBase = @(Get-ChildItem -LiteralPath (Join-Path $repo "assets\sounds\base") -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
+    if ($releaseLayout) {
+        $sourceModelsRoot = Join-Path $releaseData "assets\models"
+        $sourceShotsRoot = Join-Path $releaseData "assets"
+        $sourceReloadsRoot = Join-Path $releaseData "assets\reloads"
+        $sourceAttachRoot = Join-Path $releaseData "assets\attachment_sounds"
+        $sourceBaseRoot = Join-Path $releaseData "assets\sounds\base"
+    } else {
+        $sourceModelsRoot = Join-Path $repo "assets\models"
+        $sourceShotsRoot = Join-Path $repo "sound-clips"
+        $sourceReloadsRoot = Join-Path $repo "sound-clips\reloads"
+        $sourceAttachRoot = Join-Path $repo "sound-clips\attachment_sounds"
+        $sourceBaseRoot = Join-Path $repo "assets\sounds\base"
+    }
+    $sourceModels = @(Get-ChildItem -LiteralPath $sourceModelsRoot -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
+    $sourceShots = @(Get-ChildItem -LiteralPath $sourceShotsRoot -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
+    $sourceReloads = @(Get-ChildItem -LiteralPath $sourceReloadsRoot -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
+    $sourceAttach = @(Get-ChildItem -LiteralPath $sourceAttachRoot -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
+    $sourceBase = @(Get-ChildItem -LiteralPath $sourceBaseRoot -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
     $installedModels = @(Get-ChildItem -LiteralPath (Join-Path $data "assets\models") -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
     $installedShots = @(Get-ChildItem -LiteralPath (Join-Path $data "assets") -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
     $installedReloads = @(Get-ChildItem -LiteralPath (Join-Path $data "assets\reloads") -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count

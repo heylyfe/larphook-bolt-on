@@ -88,8 +88,19 @@ function Copy-Tree([string]$Source, [string]$Destination, [bool]$Overwrite) {
 
 try {
     $repo = Split-Path -Parent $PSScriptRoot
+    $releaseDll = Join-Path $repo "bin\mods\BoltOn.dll"
+    $releaseData = Join-Path $repo "mods\BoltOn"
+    $releaseLayout = (-not $Dll) -and (-not $Keys) -and (-not $Settings) -and (-not $Config) -and (-not $AttachmentModels) -and
+        (-not (Test-Path -LiteralPath (Join-Path $repo "sound-clips") -PathType Container)) -and
+        (Test-Path -LiteralPath $releaseDll -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $releaseData "settings.ini") -PathType Leaf)
+    $dataSource = if ($releaseLayout) { $releaseData } else { $repo }
     if (-not $Dll) {
-        $Dll = Join-Path $repo "dist\BoltOn.dll"
+        if ($releaseLayout) {
+            $Dll = $releaseDll
+        } else {
+            $Dll = Join-Path $repo "dist\BoltOn.dll"
+        }
     }
     if (-not [System.IO.Path]::IsPathRooted($Dll)) {
         $Dll = Join-Path (Get-Location).ProviderPath $Dll
@@ -100,7 +111,7 @@ try {
     }
 
     if (-not $Keys) {
-        $Keys = Join-Path $repo "bolt-on-keys.ini"
+        $Keys = Join-Path $dataSource "bolt-on-keys.ini"
     }
     if (-not [System.IO.Path]::IsPathRooted($Keys)) {
         $Keys = Join-Path (Get-Location).ProviderPath $Keys
@@ -111,7 +122,7 @@ try {
     }
 
     if (-not $Settings) {
-        $Settings = Join-Path $repo "settings.ini"
+        $Settings = Join-Path $dataSource "settings.ini"
     }
     if (-not [System.IO.Path]::IsPathRooted($Settings)) {
         $Settings = Join-Path (Get-Location).ProviderPath $Settings
@@ -122,7 +133,7 @@ try {
     }
 
     if (-not $Config) {
-        $Config = Join-Path $repo "config.toml"
+        $Config = Join-Path $dataSource "config.toml"
     }
     if (-not [System.IO.Path]::IsPathRooted($Config)) {
         $Config = Join-Path (Get-Location).ProviderPath $Config
@@ -133,7 +144,7 @@ try {
     }
 
     if (-not $AttachmentModels) {
-        $AttachmentModels = Join-Path $repo "config-attachment-models.toml"
+        $AttachmentModels = Join-Path $dataSource "config-attachment-models.toml"
     }
     if (-not [System.IO.Path]::IsPathRooted($AttachmentModels)) {
         $AttachmentModels = Join-Path (Get-Location).ProviderPath $AttachmentModels
@@ -225,28 +236,41 @@ try {
         Write-Output "kept existing $targetModels (add -Force to replace it)"
     }
 
-    $modelsSource = Join-Path $repo "assets\models"
-    if (Test-Path -LiteralPath $modelsSource -PathType Container) {
-        $modelsTarget = Join-Path $data "assets\models"
-        if (-not (Test-Path -LiteralPath $modelsTarget)) {
-            New-Item -ItemType Directory -Path $modelsTarget -Force | Out-Null
-        }
-        Get-ChildItem -LiteralPath $modelsSource -File | ForEach-Object {
-            $target = Join-Path $modelsTarget $_.Name
-            if ($Force -or -not (Test-Path -LiteralPath $target)) {
-                Backup-Existing $target
-                Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+    if ($releaseLayout) {
+        Copy-Tree (Join-Path $releaseData "assets") (Join-Path $data "assets") $Force.IsPresent
+        foreach ($extra in @("main.lua", "mod.toml")) {
+            $extraSource = Join-Path $releaseData $extra
+            $extraTarget = Join-Path $data $extra
+            if ((Test-Path -LiteralPath $extraSource -PathType Leaf) -and ($Force -or -not (Test-Path -LiteralPath $extraTarget))) {
+                Backup-Existing $extraTarget
+                Copy-Item -LiteralPath $extraSource -Destination $extraTarget -Force
             }
         }
-        Write-Output "installed part models in $modelsTarget"
+        Write-Output "installed packaged data in $data"
+    } else {
+        $modelsSource = Join-Path $repo "assets\models"
+        if (Test-Path -LiteralPath $modelsSource -PathType Container) {
+            $modelsTarget = Join-Path $data "assets\models"
+            if (-not (Test-Path -LiteralPath $modelsTarget)) {
+                New-Item -ItemType Directory -Path $modelsTarget -Force | Out-Null
+            }
+            Get-ChildItem -LiteralPath $modelsSource -File | ForEach-Object {
+                $target = Join-Path $modelsTarget $_.Name
+                if ($Force -or -not (Test-Path -LiteralPath $target)) {
+                    Backup-Existing $target
+                    Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+                }
+            }
+            Write-Output "installed part models in $modelsTarget"
+        }
+        Copy-Tree (Join-Path $repo "assets\sounds\base") (Join-Path $data "assets\sounds\base") $Force.IsPresent
+        Copy-Wavs (Join-Path $repo "sound-clips") (Join-Path $data "assets") $Force.IsPresent
+        Copy-Wavs (Join-Path $repo "sound-clips\reloads") (Join-Path $data "assets\reloads") $Force.IsPresent
+        Copy-Wavs (Join-Path $repo "sound-clips\attachment_sounds") (Join-Path $data "assets\attachment_sounds") $Force.IsPresent
+        Copy-Tree (Join-Path $repo "SideArmSounds") (Join-Path $data "SideArmSounds") $Force.IsPresent
+        Copy-Tree (Join-Path $repo "PistolReloads") (Join-Path $data "PistolReloads") $Force.IsPresent
+        Write-Output "installed data in $data"
     }
-    Copy-Tree (Join-Path $repo "assets\sounds\base") (Join-Path $data "assets\sounds\base") $Force.IsPresent
-    Copy-Wavs (Join-Path $repo "sound-clips") (Join-Path $data "assets") $Force.IsPresent
-    Copy-Wavs (Join-Path $repo "sound-clips\reloads") (Join-Path $data "assets\reloads") $Force.IsPresent
-    Copy-Wavs (Join-Path $repo "sound-clips\attachment_sounds") (Join-Path $data "assets\attachment_sounds") $Force.IsPresent
-    Copy-Tree (Join-Path $repo "SideArmSounds") (Join-Path $data "SideArmSounds") $Force.IsPresent
-    Copy-Tree (Join-Path $repo "PistolReloads") (Join-Path $data "PistolReloads") $Force.IsPresent
-    Write-Output "installed data in $data"
 
     Write-Output "Start LarpCity through BBC-mods (bin\xinput1_4.dll + bin\bbc_mods.dll)."
     Write-Output "In the pause menu open Mod Settings > Bolt-On. Log: $Root\logs\bbc-mods.log and $Root\logs\bolt-on.log"
