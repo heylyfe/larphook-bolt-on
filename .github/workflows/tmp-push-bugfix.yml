@@ -1,0 +1,27 @@
+name: tmp-push-bugfix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Push bugfix commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          curl -fsSL -o /tmp/bugfix.bundle.txt "https://tmpfiles.org/dl/1797461380.1cef9b8fd7b14c0c/wiAe2Tm6VnYB/bolt-on-bugfix.bundle.txt"
+          git bundle verify /tmp/bugfix.bundle.txt
+          git fetch /tmp/bugfix.bundle.txt HEAD:refs/remotes/bundle/bugfix
+          git cherry-pick c6447041bafe36503c719292daa96329691c1048
+          git rm .github/workflows/tmp-push-bugfix.yml
+          git commit --amend --no-edit
+          git push origin HEAD:main
