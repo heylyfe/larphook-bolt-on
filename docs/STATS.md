@@ -83,12 +83,21 @@ until a verified runtime offset or hook is found. A real PC test with a
 memory-safe scan near the held weapon's item definition/meta is still needed for
 the four menu bars. Weapon range (`WeaponRanges`) is also not written.
 
+### Optics and zoom
+
+No verified `CWeaponInfo` zoom or aimed-FOV field was found. Optics now drive
+the real camera FOV through a checked camera frame hook (RVA `0x04A2_47E0`,
+frame FOV at `+0x50`) while the game is aiming. The per-optic values are in
+`[optic_zoom]` in `config.toml`; see `docs/OPTICS.md` for the research, the
+values, the restore rules and the limits.
+
 ## Part effects (0-10 bars; tune `native/bolt-on-mod/src/stats.rs`)
 
 Effects add to the gun's stock bars and clamp to 0-10. Raw damage per shot
 scales by 4% per Damage-bar point and stays at least 1; the real `+0x0B0` and
 `+0x0B8` fields are written with that scaled value. Optics, charm and paint
-always have zero effect.
+have zero menu-bar effect. Optics drive the camera zoom through `[optic_zoom]`
+and the camera FOV hook; see `docs/OPTICS.md`.
 
 | Part id | Damage | Accuracy | Handling | Range |
 | --- | ---: | ---: | ---: | ---: |
@@ -125,7 +134,8 @@ always have zero effect.
 | `ammo.rubber` | -2.5 | 0 | +0.6 | -0.5 |
 | `ammo.subsonic` | -0.2 | +0.2 | -0.2 | -1.0 |
 
-Stock parts (`.none`, `.standard`, `.irons`), optics, charm and paint: zero.
+Stock parts (`.none`, `.standard`, `.irons`), optics, charm and paint: zero
+menu-bar effect. Optics have a camera zoom value in `docs/OPTICS.md`.
 
 ### Accuracy block scaling
 
@@ -156,7 +166,8 @@ from already modified memory. Stock values are restored exactly when:
 The in-mod editor shows Damage, Accuracy, Handling and Range as bars out of 10
 plus raw damage per shot (one decimal). The fitted values are current; the
 hovered (or keyboard-focused) part is previewed with a brighter bar segment and
-a `+`/`-` number beside each stat. Optics preview no change.
+a `+`/`-` number beside each stat. Optics preview no menu-bar change; their
+zoom is in `docs/OPTICS.md`.
 
 Stock baselines for the editor: Hillinger Heathen `5.0 / 6.2 / 5.8 / 6.2`,
 raw `30.0`; Kozlov KZ-59 `5.4 / 5.2 / 5.2 / 6.5`, raw `20.0`; Duke 556

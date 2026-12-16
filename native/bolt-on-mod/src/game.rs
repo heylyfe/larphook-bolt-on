@@ -6,6 +6,7 @@
 //! * `WeaponSpecLookup` on `FindWeaponSpec`
 //! * `ShotEvent` on `InitWpnRef`
 //! * `GunModelSwap` on `LookupModelByKey`
+//! * `CameraFov` on the camera frame builder (optic zoom)
 //!
 //! The host reads the equipped weapon hash through the verified
 //! `CPedWeaponManager` chain (`base+0x0AB56E38`, `ped + 0x10B8`, `+0x368`). Shot
@@ -25,13 +26,15 @@ use crate::attach;
 use crate::audio;
 use crate::engine::{Engine, StreamState};
 use crate::glb::GunModel;
-use crate::hooks::{self, VerifyReport, FEATURE_ATTACHMENTS, FEATURE_MODEL, FEATURE_SOUND_EVENTS};
+use crate::hooks::{
+    self, VerifyReport, FEATURE_ATTACHMENTS, FEATURE_CAMERA, FEATURE_MODEL, FEATURE_SOUND_EVENTS,
+};
 use crate::host::{
     platform_key_down, AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD,
     EVENT_SHOT, UNSUPPORTED,
 };
 #[cfg(windows)]
-use crate::host::{HOOK_ATTACHMENTS, HOOK_MODEL, HOOK_SOUND_EVENTS};
+use crate::host::{HOOK_ATTACHMENTS, HOOK_CAMERA, HOOK_MODEL, HOOK_SOUND_EVENTS};
 use crate::model_key::{self, NamedModel};
 use crate::sdk;
 #[cfg(windows)]
@@ -75,6 +78,7 @@ pub struct GameHost {
     pub weapon_functions_verified: bool,
     pub model_functions_verified: bool,
     pub sound_events_verified: bool,
+    pub camera_hook_verified: bool,
     last_lmb: bool,
     last_reload_key: bool,
     model_note_logged: bool,
@@ -140,6 +144,7 @@ impl GameHost {
             weapon_functions_verified: report.feature_ready(FEATURE_ATTACHMENTS),
             model_functions_verified: report.feature_ready(FEATURE_MODEL),
             sound_events_verified: report.feature_ready(FEATURE_SOUND_EVENTS),
+            camera_hook_verified: report.feature_ready(FEATURE_CAMERA),
             last_lmb: false,
             last_reload_key: false,
             model_note_logged: false,
@@ -501,6 +506,14 @@ impl Host for GameHost {
         self.sound_events_verified || cfg!(windows)
     }
 
+    fn has_camera_hook(&self) -> bool {
+        self.camera_hook_verified
+    }
+
+    fn optic_zoom(&mut self, factor: f32) {
+        crate::optics::set_zoom(factor);
+    }
+
     fn ensure_hooks(&mut self, features: u32) {
         let wanted = features & !self.hook_features_attempted;
         if wanted == 0 {
@@ -519,6 +532,8 @@ impl Host for GameHost {
                         HOOK_SOUND_EVENTS
                     } else if spec.feature == FEATURE_MODEL {
                         HOOK_MODEL
+                    } else if spec.feature == FEATURE_CAMERA {
+                        HOOK_CAMERA
                     } else {
                         0
                     };
@@ -556,14 +571,16 @@ impl Host for GameHost {
             self.weapon_functions_verified = self.report.feature_ready(FEATURE_ATTACHMENTS);
             self.model_functions_verified = self.report.feature_ready(FEATURE_MODEL);
             self.sound_events_verified = self.report.feature_ready(FEATURE_SOUND_EVENTS);
+            self.camera_hook_verified = self.report.feature_ready(FEATURE_CAMERA);
             let line = format!(
-                "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
+                "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={} camera={}; game keeps running",
                 self.report.patched.len(),
                 hooks::SPECS.iter().filter(|spec| spec.verified).count(),
                 self.report.failed.len() + self.report.mismatched.len(),
                 self.report.feature_ready(FEATURE_ATTACHMENTS),
                 self.report.feature_ready(FEATURE_SOUND_EVENTS),
-                self.report.feature_ready(FEATURE_MODEL)
+                self.report.feature_ready(FEATURE_MODEL),
+                self.report.feature_ready(FEATURE_CAMERA)
             );
             self.log(LogLevel::Info, &line);
         }

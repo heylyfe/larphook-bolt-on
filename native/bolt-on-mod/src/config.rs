@@ -247,6 +247,8 @@ pub struct LoadoutConfig {
     pub guns: Vec<GunEntry>,
     /// Optional game display name -> gun id map from `[gun_ids]`.
     pub gun_ids: BTreeMap<String, String>,
+    /// Optional per-optic zoom overrides from `[optic_zoom]`.
+    pub optic_zoom: BTreeMap<String, f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -362,6 +364,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         GunSlots,
         Guns,
         GunIds,
+        OpticZoom,
         Other,
     }
     let mut section = Section::Top;
@@ -375,6 +378,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     let mut seen_guns = std::collections::BTreeSet::new();
     let mut seen_tables = std::collections::BTreeSet::new();
     let mut gun_ids: BTreeMap<String, String> = BTreeMap::new();
+    let mut optic_zoom: BTreeMap<String, f32> = BTreeMap::new();
 
     for (line_no, raw) in text.lines().enumerate() {
         let line = strip_comment(raw).trim();
@@ -383,8 +387,10 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         }
         if line.starts_with('[') && line.ends_with(']') {
             let name = line[1..line.len() - 1].trim();
-            if matches!(name, "items" | "gun_slots" | "guns" | "gun_ids")
-                && !seen_tables.insert(name.to_string())
+            if matches!(
+                name,
+                "items" | "gun_slots" | "guns" | "gun_ids" | "optic_zoom"
+            ) && !seen_tables.insert(name.to_string())
             {
                 return Err(format!("config: duplicate `{name}` table"));
             }
@@ -393,6 +399,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                 "gun_slots" => Section::GunSlots,
                 "guns" => Section::Guns,
                 "gun_ids" => Section::GunIds,
+                "optic_zoom" => Section::OpticZoom,
                 _ => Section::Other,
             };
             continue;
@@ -461,6 +468,25 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                 }
                 gun_ids.insert(name, id);
             }
+            Section::OpticZoom => {
+                let id = parse_key(key)?;
+                let Some(item) = item_by_id(&id) else {
+                    return Err(format!("config: unknown optic `{id}` in [optic_zoom]"));
+                };
+                if item.slot != "optic" {
+                    return Err(format!("config: `{id}` is not an optic"));
+                }
+                let parsed = value.parse::<f32>().map_err(|_| {
+                    format!("config line {}: optic zoom is not a number", line_no + 1)
+                })?;
+                if !parsed.is_finite() || parsed <= 0.0 {
+                    return Err(format!(
+                        "config line {}: optic zoom must be a positive number",
+                        line_no + 1
+                    ));
+                }
+                optic_zoom.insert(id, crate::optics::clamp_zoom(parsed));
+            }
             Section::Other => {}
         }
     }
@@ -512,6 +538,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         items,
         guns,
         gun_ids,
+        optic_zoom,
     })
 }
 
@@ -590,11 +617,22 @@ pub fn plan_for_items(
     items: &BTreeMap<String, String>,
     rounds_base: Option<f64>,
 ) -> Result<Plan, String> {
+    plan_for_items_with_zoom(items, rounds_base, &BTreeMap::new())
+}
+
+/// Plan the stats with optional `[optic_zoom]` overrides. The override wins
+/// over the catalogue's zoom value for the selected optic.
+pub fn plan_for_items_with_zoom(
+    items: &BTreeMap<String, String>,
+    rounds_base: Option<f64>,
+    optic_zoom: &BTreeMap<String, f32>,
+) -> Result<Plan, String> {
     let mut stats = [100.0f32; STAT_COUNT];
     stats[10] = 1.0;
     stats[11] = 1.0;
     let mut price = 0i64;
     let mut game_effect = stats::GameEffect::ZERO;
+    let mut optic_id: Option<&str> = None;
     for slot in SLOTS {
         let Some(id) = items.get(slot) else {
             continue;
@@ -602,6 +640,9 @@ pub fn plan_for_items(
         let item = item_by_id(id).ok_or_else(|| format!("no item `{id}`"))?;
         price += item.price;
         game_effect = game_effect.plus(stats::item_effect(id));
+        if item.slot == "optic" {
+            optic_id = Some(id.as_str());
+        }
         for (field, value) in item.effect {
             let Some(index) = field_index(field) else {
                 continue;
@@ -611,6 +652,11 @@ pub fn plan_for_items(
             } else {
                 stats[index] += *value;
             }
+        }
+    }
+    if let Some(id) = optic_id {
+        if let Some(zoom) = optic_zoom.get(id) {
+            stats[10] = crate::optics::clamp_zoom(*zoom);
         }
     }
     let rounds = rounds_base.map(|base| {
@@ -626,7 +672,7 @@ pub fn plan_for_items(
 }
 
 pub fn plan(config: &LoadoutConfig) -> Result<Plan, String> {
-    plan_for_items(&config.items, config.rounds)
+    plan_for_items_with_zoom(&config.items, config.rounds, &config.optic_zoom)
 }
 
 pub fn parse_and_plan(text: &str) -> Result<LoadedLoadout, String> {

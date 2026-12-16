@@ -13,15 +13,16 @@ use crate::attach;
 use crate::boxdump;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
-    plan_for_items, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES, ACTION_OPEN_EDITOR,
-    ACTION_RELOAD, ACTION_SELFCHECK, ACTION_TOGGLE,
+    plan_for_items_with_zoom, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES,
+    ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_SELFCHECK, ACTION_TOGGLE,
 };
 use crate::editor::{EditorGun, EditorSession, PreviewSource};
 use crate::editor_win;
 use crate::glb::{self, GunModel};
 use crate::host::{
     AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
-    EVENT_WEAPON_CHANGED, HOOK_ATTACHMENTS, HOOK_MODEL, HOOK_SOUND_EVENTS, NO_WEAPON, UNSUPPORTED,
+    EVENT_WEAPON_CHANGED, HOOK_ATTACHMENTS, HOOK_CAMERA, HOOK_MODEL, HOOK_SOUND_EVENTS, NO_WEAPON,
+    UNSUPPORTED,
 };
 use crate::model_key::{self, NamedModel};
 use crate::selfcheck::{self, PartSpec, SelfCheckLog};
@@ -293,6 +294,7 @@ pub struct Runtime {
     write_warned: bool,
     read_warned: bool,
     stats_warned: bool,
+    optic_warned: bool,
     parts: BTreeMap<String, SpawnedPart>,
     attach_logged: LogLimiter,
     attach_missing: BTreeSet<&'static str>,
@@ -661,6 +663,7 @@ impl Runtime {
             write_warned: false,
             read_warned: false,
             stats_warned: false,
+            optic_warned: false,
             key_prev: [false; ACTION_COUNT],
             selfcheck: None,
             box_dump: None,
@@ -755,6 +758,7 @@ impl Runtime {
             self.active = attachments_on;
             self.sound_dirty = true;
             if !self.active {
+                host.optic_zoom(1.0);
                 let ids: Vec<u32> = self.applied.iter().copied().collect();
                 for weapon_id in &ids {
                     self.restore_weapon(host, *weapon_id);
@@ -881,7 +885,7 @@ impl Runtime {
     fn ensure_hooks(&mut self, host: &mut dyn Host) {
         let mut features = 0u32;
         if settings::attachments() {
-            features |= HOOK_ATTACHMENTS | HOOK_MODEL;
+            features |= HOOK_ATTACHMENTS | HOOK_MODEL | HOOK_CAMERA;
         }
         if settings::sounds() {
             features |= HOOK_SOUND_EVENTS;
@@ -982,6 +986,7 @@ impl Runtime {
     /// shutdown. Every recipe model is tracked under its part and freed here.
     pub fn shutdown(&mut self, host: &mut dyn Host) {
         let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+        host.optic_zoom(1.0);
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
         for weapon_id in applied_ids {
             self.restore_weapon(host, weapon_id);
@@ -1507,6 +1512,7 @@ impl Runtime {
 
     /// Free parts and restore every changed weapon, model and sound state.
     fn restore_stock(&mut self, host: &mut dyn Host, _reason: &str) -> usize {
+        host.optic_zoom(1.0);
         self.free_all_parts(host);
         self.swapped = None;
         self.parts_dirty = false;
@@ -1614,6 +1620,7 @@ impl Runtime {
         if self.active {
             self.active = false;
             settings::set_attachments(false);
+            host.optic_zoom(1.0);
             self.free_all_parts(host);
             let ids: Vec<u32> = self.applied.iter().copied().collect();
             for weapon_id in &ids {
@@ -1776,6 +1783,7 @@ impl Runtime {
         for weapon_id in applied_ids {
             self.restore_weapon(host, weapon_id);
         }
+        host.optic_zoom(1.0);
         if from_set {
             host.log(
                 LogLevel::Info,
@@ -1808,26 +1816,31 @@ impl Runtime {
 
     fn apply_weapon(&mut self, host: &mut dyn Host) {
         if !self.effects_active() {
+            host.optic_zoom(1.0);
             self.needs_apply = false;
             return;
         }
         if !host.has_weapon_hook() {
+            host.optic_zoom(1.0);
             self.needs_apply = false;
             return;
         }
         let Some(loaded) = self.loadout.clone() else {
+            host.optic_zoom(1.0);
             self.needs_apply = false;
             return;
         };
         let state = match host.weapon_read() {
             Ok(Some(state)) => state,
             Ok(None) => {
+                host.optic_zoom(1.0);
                 self.swapped = None;
                 self.free_all_parts(host);
                 self.parts_dirty = false;
                 return;
             }
             Err(UNSUPPORTED) => {
+                host.optic_zoom(1.0);
                 host.log(
                     LogLevel::Warn,
                     "weapon hook not placed; attachments stay planned only, game keeps running",
@@ -1835,8 +1848,12 @@ impl Runtime {
                 self.needs_apply = false;
                 return;
             }
-            Err(NO_WEAPON) => return,
+            Err(NO_WEAPON) => {
+                host.optic_zoom(1.0);
+                return;
+            }
             Err(code) => {
+                host.optic_zoom(1.0);
                 if !self.read_warned {
                     host.log(
                         LogLevel::Warn,
@@ -1849,6 +1866,7 @@ impl Runtime {
             }
         };
         if state.flags & WEAPON_EQUIPPED == 0 || state.weapon_id == 0 {
+            host.optic_zoom(1.0);
             self.swapped = None;
             self.free_all_parts(host);
             self.parts_dirty = false;
@@ -1894,21 +1912,33 @@ impl Runtime {
         // can be fitted even when the CWeaponInfo slot/stat offsets are still
         // unverified.
         self.swap_model(host, weapon_id, &family, &items);
+        let plan =
+            match plan_for_items_with_zoom(&items, loaded.config.rounds, &loaded.config.optic_zoom)
+            {
+                Ok(plan) => plan,
+                Err(why) => {
+                    host.optic_zoom(1.0);
+                    host.log(
+                        LogLevel::Error,
+                        &format!("loadout plan failed: {why}; weapon write skipped"),
+                    );
+                    self.needs_apply = false;
+                    return;
+                }
+            };
+        let zoom = crate::optics::clamp_zoom(plan.stats[10]);
+        host.optic_zoom(zoom);
+        if zoom > 1.0 && !host.has_camera_hook() && !self.optic_warned {
+            self.optic_warned = true;
+            host.log(
+                LogLevel::Warn,
+                "optic zoom: camera FOV hook not placed; zoom stays off, game keeps running",
+            );
+        }
         if !stats_ready {
             self.needs_apply = false;
             return;
         }
-        let plan = match plan_for_items(&items, loaded.config.rounds) {
-            Ok(plan) => plan,
-            Err(why) => {
-                host.log(
-                    LogLevel::Error,
-                    &format!("loadout plan failed: {why}; weapon write skipped"),
-                );
-                self.needs_apply = false;
-                return;
-            }
-        };
         let base = *self.baselines.entry(weapon_id).or_insert_with(|| state);
         let write = build_write_state(&base, &plan, &items);
         match host.weapon_write(&write) {
@@ -4222,12 +4252,15 @@ impl Runtime {
         self.applied.clear();
         self.needs_apply = false;
         if !saved.active {
+            host.optic_zoom(1.0);
             return Ok("attachments were off; left off".to_string());
         }
         let Some(loaded) = self.loadout.clone() else {
+            host.optic_zoom(1.0);
             return Ok("no loadout was active; left unchanged".to_string());
         };
         if !host.has_weapon_hook() {
+            host.optic_zoom(1.0);
             return Ok(format!(
                 "weapon hook unavailable; saved loadout data kept ({})",
                 items_text(&loaded.config.items)

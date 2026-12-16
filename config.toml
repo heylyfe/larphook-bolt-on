@@ -35,6 +35,21 @@ magazine = "magazine.extended"
 stock = "stock.heavy"
 ammo = "ammo.subsonic"
 
+# Optic zoom: multiplier applied to the aimed camera FOV while the game is
+# aiming down sights with that optic fitted. 1.0 = no change. Values are
+# clamped to 1.0 - 8.0. Edit and press F3 in game. See docs/OPTICS.md.
+[optic_zoom]
+"optic.irons" = 1.0
+"optic.reddot" = 1.2
+"optic.holo" = 1.4
+"optic.prism2x" = 2.0
+"optic.scope4x" = 4.0
+"optic.scope8x" = 8.0
+"optic.thermal" = 3.0
+"optic.nightvision" = 1.6
+"optic.canted" = 1.0
+"optic.micro" = 1.1
+
 [gun_slots]
 pistol = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
 revolver = ["muzzle", "barrel", "optic", "underbarrel", "stock", "ammo", "charm", "paint"]

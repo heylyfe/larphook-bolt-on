@@ -41,6 +41,7 @@ pub const EVENT_WEAPON_CHANGED: u32 = 4;
 pub const HOOK_ATTACHMENTS: u32 = 1;
 pub const HOOK_SOUND_EVENTS: u32 = 2;
 pub const HOOK_MODEL: u32 = 4;
+pub const HOOK_CAMERA: u32 = 8;
 
 /// One `LookupModelByKey` result for the model box dump: the model table index,
 /// the `CBaseModelInfo*` pointer as a handle, and the box when readable.
@@ -89,6 +90,14 @@ pub trait Host {
     fn has_sound_hook(&self) -> bool;
     fn has_model_hook(&self) -> bool;
     fn has_event_hook(&self) -> bool;
+    /// Whether the camera FOV hook is placed. The default is false so fake
+    /// hosts do not claim a game hook they do not have.
+    fn has_camera_hook(&self) -> bool {
+        false
+    }
+    /// Set the live optic zoom used by the camera FOV hook. 1.0 restores the
+    /// stock view. Fake hosts keep the default no-op.
+    fn optic_zoom(&mut self, _factor: f32) {}
     /// Install any missing hooks for these feature bits. The real host does
     /// this once per feature; fake hosts keep the default no-op.
     fn ensure_hooks(&mut self, _features: u32) {}

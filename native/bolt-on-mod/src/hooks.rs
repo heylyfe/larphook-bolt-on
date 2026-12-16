@@ -67,6 +67,7 @@ pub const FEATURE_WEAPON: &str = "weapon";
 pub const FEATURE_ATTACHMENTS: &str = "attachments";
 pub const FEATURE_SOUND_EVENTS: &str = "sound events";
 pub const FEATURE_MODEL: &str = "model swap";
+pub const FEATURE_CAMERA: &str = "camera FOV";
 
 /// Stock build 1.0.2.1 hooks, in the order Bolt-On turns them on:
 /// weapon-stat writer, weapon spec lookup, shot event, reload event, GLB model
@@ -107,12 +108,20 @@ pub const SPECS: &[HookSpec] = &[
         0x000B_F810,
         "56 57 55 53 48 85 C9 74 4B 44",
     ),
+    hook(
+        "CameraFov",
+        "camera FOV",
+        FEATURE_CAMERA,
+        0x04A2_47E0,
+        "41 56 56 57 53",
+    ),
 ];
 
 static ORIG_SET_CURRENT_PED_WEAPON: AtomicUsize = AtomicUsize::new(0);
 static ORIG_FIND_WEAPON_SPEC: AtomicUsize = AtomicUsize::new(0);
 static ORIG_INIT_WPN_REF: AtomicUsize = AtomicUsize::new(0);
 static ORIG_LOOKUP_MODEL: AtomicUsize = AtomicUsize::new(0);
+static ORIG_CAMERA_FOV: AtomicUsize = AtomicUsize::new(0);
 
 static SELECTED_PED: AtomicUsize = AtomicUsize::new(0);
 static SELECTED_HASH: AtomicU32 = AtomicU32::new(0);
@@ -128,6 +137,7 @@ fn store_original(name: &str, original: usize) {
         "WeaponSpecLookup" => ORIG_FIND_WEAPON_SPEC.store(original, Ordering::Release),
         "ShotEvent" => ORIG_INIT_WPN_REF.store(original, Ordering::Release),
         "GunModelSwap" => ORIG_LOOKUP_MODEL.store(original, Ordering::Release),
+        "CameraFov" => ORIG_CAMERA_FOV.store(original, Ordering::Release),
         _ => {}
     }
 }
@@ -139,6 +149,7 @@ pub fn hook_address(name: &str) -> usize {
         "WeaponSpecLookup" => hook_find_weapon_spec as *const () as usize,
         "ShotEvent" => hook_init_wpn_ref as *const () as usize,
         "GunModelSwap" => hook_lookup_model_by_key as *const () as usize,
+        "CameraFov" => hook_camera_fov as *const () as usize,
         _ => 0,
     }
 }
@@ -221,6 +232,38 @@ extern "system" fn hook_lookup_model_by_key(key: u64, out_idx: *mut u32, allow: 
         MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
     }
     result
+}
+
+/// `CameraFov(cam_frame, cam_mgr, viewport)`. The game's per-frame camera
+/// viewport builder. Before the original runs, narrow the local camera frame's
+/// vertical FOV (`+0x50`) by the fitted optic's zoom while the game is aiming.
+/// The title's own camera frame is not written, so the change does not
+/// compound and stock returns as soon as the optic is removed or the mod is
+/// off. Any read/write failure leaves the FOV untouched and the game running.
+extern "system" fn hook_camera_fov(cam_frame: usize, cam_mgr: usize, viewport: usize) {
+    let original = ORIG_CAMERA_FOV.load(Ordering::Acquire);
+    if original == 0 {
+        return;
+    }
+    if crate::user_settings::mod_enabled() && crate::user_settings::gun_allowed() {
+        let zoom = crate::optics::zoom();
+        if zoom > 1.0 {
+            if let Some(at) = cam_frame.checked_add(0x50) {
+                let mut bytes = [0u8; 4];
+                if crate::engine::read_game_bytes(at, &mut bytes) {
+                    let fov = f32::from_le_bytes(bytes);
+                    let made = crate::optics::zoomed_fov(fov, zoom);
+                    if made < fov {
+                        let _ = crate::engine::write_game_bytes(at, &made.to_le_bytes());
+                    }
+                }
+            }
+        }
+    }
+    // SAFETY: the trampoline has the original function's signature and
+    // lifetime; the byte check and detour planner placed it for this function.
+    let f: extern "system" fn(usize, usize, usize) = unsafe { std::mem::transmute(original) };
+    f(cam_frame, cam_mgr, viewport);
 }
 
 /// Event bits raised by the game hooks since the last call.
@@ -668,6 +711,19 @@ mod tests {
         assert!(!sane_gun_box([0.5, 0.0, 0.0], [-0.5, 0.1, 0.1]));
         // A non-finite value is refused.
         assert!(!sane_gun_box([f32::NAN, 0.0, 0.0], [0.5, 0.1, 0.1]));
+    }
+
+    #[test]
+    fn camera_fov_spec_is_verified_and_wired() {
+        let spec = SPECS
+            .iter()
+            .find(|spec| spec.name == "CameraFov")
+            .expect("CameraFov spec");
+        assert_eq!(spec.feature, FEATURE_CAMERA);
+        assert_eq!(spec.rva, 0x04A2_47E0);
+        assert_eq!(spec.pattern, "41 56 56 57 53");
+        assert!(spec.verified);
+        assert_ne!(hook_address("CameraFov"), 0);
     }
 
     #[test]

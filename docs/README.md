@@ -16,6 +16,7 @@ One line per file in `docs/`.
 | [LOADING.md](LOADING.md) | Load-time measurements for the offline 3D page and what made it faster. |
 | [MODEL-AUDIT.md](MODEL-AUDIT.md) | Full audit of all 53 add-on models, chosen variants, runtime game keys and fixed gaps. |
 | [NATIVE-GAPS.md](NATIVE-GAPS.md) | What rhaihook and BBC-mods provide, and which named hooks do not exist. |
+| [OPTICS.md](OPTICS.md) | Optic zoom through the camera FOV hook, per-optic values, research findings and limits. |
 | [PART-MODELS.md](PART-MODELS.md) | Model catalog groups, fit clamps, auto-fit rules and the offline fit editor. |
 | [README.md](README.md) | This index of the docs folder. |
 | [SETTINGS.md](SETTINGS.md) | `settings.ini`: master switch, `only_listed`, per-gun allow list, F8 toggle and F3 reload. |

@@ -269,6 +269,7 @@ struct FakeHost {
     gun_model_key_calls: usize,
     key_queries: [u32; 16],
     key_query_count: usize,
+    optic_zooms: Vec<f32>,
 }
 
 fn test_gun_pose(position: [f32; 3]) -> GunPose {
@@ -338,6 +339,14 @@ impl Host for FakeHost {
 
     fn has_event_hook(&self) -> bool {
         self.has_events
+    }
+
+    fn has_camera_hook(&self) -> bool {
+        true
+    }
+
+    fn optic_zoom(&mut self, factor: f32) {
+        self.optic_zooms.push(factor);
     }
 
     fn gun_names(&mut self) -> Option<Vec<String>> {
@@ -1695,6 +1704,40 @@ fn attachment_sets_load() {
     assert_eq!(long.plan.rounds, Some(16));
     assert_eq!(long.config.items.get("optic").unwrap(), "optic.scope8x");
     assert!(load_set(0, None).is_err());
+}
+
+#[test]
+fn optic_zoom_config_override_changes_the_plan() {
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n[optic_zoom]\n\"optic.reddot\" = 2.5\n";
+    let loaded = parse_and_plan(text).unwrap();
+    assert_eq!(loaded.config.optic_zoom.get("optic.reddot"), Some(&2.5));
+    assert!((loaded.plan.stats[10] - 2.5).abs() < 0.001);
+    assert!(parse_config("family = \"rifle\"\n[optic_zoom]\n\"muzzle.brake\" = 2.0\n").is_err());
+    assert!(parse_config("family = \"rifle\"\n[optic_zoom]\n\"optic.reddot\" = 0\n").is_err());
+}
+
+#[test]
+fn optic_zoom_follows_the_fitted_optic_and_restores_on_f8() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("optic-zoom");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.scope4x\"\n[optic_zoom]\n\"optic.scope4x\" = 3.0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.optic_zooms.last().copied(), Some(3.0));
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    assert_eq!(host.optic_zooms.last().copied(), Some(1.0));
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    assert_eq!(host.optic_zooms.last().copied(), Some(3.0));
 }
 
 #[test]

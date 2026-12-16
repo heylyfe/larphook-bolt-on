@@ -280,6 +280,10 @@ Format: `price` in game money, then only the fields the item changes.
 - `optic.canted`: price 90. ads -6, spread -2, move -1. No zoom. A cheap fast
   sight.
 
+The optic `zoom` values now drive the aimed camera FOV through the checked
+camera frame hook. Edit `[optic_zoom]` in `config.toml` to change them; see
+`docs/OPTICS.md` for the research, restore rules and limits.
+
 ### Underbarrel
 
 - `underbarrel.none`: nothing under the barrel. No change. Price 0.

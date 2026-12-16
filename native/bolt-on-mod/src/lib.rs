@@ -33,6 +33,7 @@ pub mod hooks;
 pub mod host;
 pub mod log;
 pub mod model_key;
+pub mod optics;
 pub mod pattern;
 pub mod ref16;
 pub mod runtime;
@@ -271,13 +272,14 @@ fn init_impl(base: usize, tls_index: u32) {
     };
     let hooks_line = if startup_settings.mod_enabled {
         format!(
-            "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
+            "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={} camera={}; game keeps running",
             report.patched.len(),
             hooks::SPECS.iter().filter(|spec| spec.verified).count(),
             report.failed.len() + report.mismatched.len(),
             report.feature_ready(hooks::FEATURE_ATTACHMENTS),
             report.feature_ready(hooks::FEATURE_SOUND_EVENTS),
-            report.feature_ready(hooks::FEATURE_MODEL)
+            report.feature_ready(hooks::FEATURE_MODEL),
+            report.feature_ready(hooks::FEATURE_CAMERA)
         )
     } else {
         "hooks deferred: mod disabled by settings.ini; game keeps running".to_string()

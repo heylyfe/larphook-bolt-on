@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::catalogue::{Item, CONFLICTS, ITEMS, SLOTS};
-use crate::config::{self, family_allows, item_by_id, plan_for_items, LoadoutConfig, Plan};
+use crate::config::{
+    self, family_allows, item_by_id, plan_for_items_with_zoom, LoadoutConfig, Plan,
+};
 use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
@@ -445,7 +447,12 @@ impl EditorSession {
 
     /// Current plan: same numbers, rounding and price as `config.toml`.
     pub fn plan(&self) -> Plan {
-        plan_for_items(&self.config.items, self.config.rounds).unwrap_or(Plan {
+        plan_for_items_with_zoom(
+            &self.config.items,
+            self.config.rounds,
+            &self.config.optic_zoom,
+        )
+        .unwrap_or(Plan {
             stats: {
                 let mut stats = [100.0f32; 12];
                 stats[10] = 1.0;
