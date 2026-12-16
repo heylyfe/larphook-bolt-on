@@ -34,13 +34,26 @@ use crate::model_key::{self, NamedModel};
 use crate::sdk;
 use crate::shape::GunBounds;
 use crate::sound::{gun_id_for_weapon_hash, gun_name_for_id, GUN_CLIP_NAMES};
-use crate::weapon::{WeaponState, WEAPON_EQUIPPED};
+use crate::weapon::{AccuracyBlock, WeaponState, WEAPON_EQUIPPED, WEAPON_STATS_VALID};
 
 const RVA_PLAYER_PED: usize = 0x0AB5_6E38;
 #[cfg(windows)]
 const PED_WEAPON_MGR_OFF: usize = 0x10B8;
 #[cfg(windows)]
 const WEAPON_MGR_SELECTED_HASH_OFF: usize = 0x368;
+
+/// Verified CWeaponInfo chain: `[def + 0x28]` -> CWeaponInfo, `[info + 0x68]`
+/// -> accuracy stats block. Field offsets are Kerosene's in-game verified
+/// floats (GTA VI 1.0.2.1).
+const WEAPON_DEF_INFO_OFF: usize = 0x28;
+const WEAPON_STATS_BLOCK_OFF: usize = 0x68;
+const ACCURACY_FIELD_OFFSETS: [usize; 5] = [0x24, 0x50, 0x54, 0x58, 0x5C];
+
+#[derive(Clone, Copy)]
+struct SavedAccuracy {
+    block: usize,
+    base: AccuracyBlock,
+}
 
 pub struct GameHost {
     pub base: usize,
@@ -56,6 +69,7 @@ pub struct GameHost {
     model_keys_logged: bool,
     equipped_model_key_logged: bool,
     game_build: String,
+    saved_accuracy: BTreeMap<u32, SavedAccuracy>,
 }
 
 impl GameHost {
@@ -74,7 +88,56 @@ impl GameHost {
             model_keys_logged: false,
             equipped_model_key_logged: false,
             game_build: detect_game_build(),
+            saved_accuracy: BTreeMap::new(),
         }
+    }
+
+    fn weapon_stats_block(&self, hash: u32) -> Option<usize> {
+        let def = self.engine.lookup_weapon_info(hash)?;
+        let info = self.engine.read_usize(def.checked_add(WEAPON_DEF_INFO_OFF)?)?;
+        if info < 0x1_0000 {
+            return None;
+        }
+        let block = self
+            .engine
+            .read_usize(info.checked_add(WEAPON_STATS_BLOCK_OFF)?)?;
+        (block >= 0x1_0000).then_some(block)
+    }
+
+    fn read_accuracy_block(&self, block: usize) -> Option<AccuracyBlock> {
+        let mut values = [0.0f32; 5];
+        for (value, offset) in values.iter_mut().zip(ACCURACY_FIELD_OFFSETS) {
+            *value = self.engine.read_f32(block.checked_add(offset)?)?;
+            if !value.is_finite() {
+                return None;
+            }
+        }
+        Some(AccuracyBlock {
+            accuracy_spread: values[0],
+            recoil_accuracy_max: values[1],
+            recoil_error_time: values[2],
+            recoil_recovery_rate: values[3],
+            bloom_per_shot: values[4],
+        })
+    }
+
+    fn write_accuracy_block(&self, block: usize, values: AccuracyBlock) -> bool {
+        let floats = [
+            values.accuracy_spread,
+            values.recoil_accuracy_max,
+            values.recoil_error_time,
+            values.recoil_recovery_rate,
+            values.bloom_per_shot,
+        ];
+        for (value, offset) in floats.iter().zip(ACCURACY_FIELD_OFFSETS) {
+            let Some(address) = block.checked_add(offset) else {
+                return false;
+            };
+            if !self.engine.write_f32(address, *value) {
+                return false;
+            }
+        }
+        true
     }
 
     fn local_player_ped(&self) -> Option<usize> {
@@ -297,21 +360,62 @@ impl Host for GameHost {
         if hash == 0 {
             return Ok(None);
         }
-        // Only the equipped id is verified. The slot table and stat fields
-        // still have no verified CWeaponInfo offsets, so leave those flags off.
+        let name = self.gun_name(hash).unwrap_or_default();
+        let game = crate::stats::stock_for_game(hash, &name);
+        // The accuracy block is the verified runtime field set. The slot
+        // names, menu-bar rows and raw damage have no verified offsets yet.
+        if let Some(block) = self.weapon_stats_block(hash) {
+            if let Some(accuracy_block) = self.read_accuracy_block(block) {
+                return Ok(Some(WeaponState {
+                    weapon_id: hash,
+                    flags: WEAPON_EQUIPPED | WEAPON_STATS_VALID,
+                    game,
+                    accuracy_block,
+                    ..WeaponState::default()
+                }));
+            }
+        }
         Ok(Some(WeaponState {
             weapon_id: hash,
             flags: WEAPON_EQUIPPED,
+            game,
             ..WeaponState::default()
         }))
     }
 
-    fn weapon_write(&mut self, _state: &WeaponState) -> Result<(), i32> {
-        Err(UNSUPPORTED)
+    fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32> {
+        if state.flags & WEAPON_STATS_VALID == 0 {
+            return Err(UNSUPPORTED);
+        }
+        let Some(block) = self.weapon_stats_block(state.weapon_id) else {
+            return Err(3);
+        };
+        if !self.saved_accuracy.contains_key(&state.weapon_id) {
+            let Some(base) = self.read_accuracy_block(block) else {
+                return Err(3);
+            };
+            self.saved_accuracy.insert(
+                state.weapon_id,
+                SavedAccuracy { block, base },
+            );
+        }
+        if self.write_accuracy_block(block, state.accuracy_block) {
+            Ok(())
+        } else {
+            Err(4)
+        }
     }
 
-    fn weapon_restore(&mut self, _weapon_id: u32) -> Result<(), i32> {
-        Ok(())
+    fn weapon_restore(&mut self, weapon_id: u32) -> Result<(), i32> {
+        let Some(saved) = self.saved_accuracy.get(&weapon_id).copied() else {
+            return Ok(());
+        };
+        if self.write_accuracy_block(saved.block, saved.base) {
+            self.saved_accuracy.remove(&weapon_id);
+            Ok(())
+        } else {
+            Err(4)
+        }
     }
 
     fn sound_play(&mut self, path: &Path, _channel: SoundChannel, _volume: f32) -> Result<(), i32> {

@@ -33,7 +33,7 @@ use crate::sound::{
 };
 use crate::user_settings::{self, IniSettings};
 use crate::weapon::{
-    WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
+    WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_STATS_VALID,
 };
 
 /// Fixed key for the master switch: F8. F1/F2/F3/F5/F7 are the keybind actions.
@@ -1562,6 +1562,12 @@ impl Runtime {
     }
 
     fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
+        // F3 / set reload: put every applied gun back to stock first, then
+        // apply the reloaded loadout from a clean baseline.
+        let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
+        for weapon_id in applied_ids {
+            self.restore_weapon(host, weapon_id);
+        }
         match sets::load_set(self.set_index, self.root.as_deref()) {
             Ok(loaded) => {
                 if from_set {
@@ -1648,8 +1654,7 @@ impl Runtime {
             self.parts_dirty = false;
             return;
         }
-        let stats_ready = state.flags & (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID)
-            == (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID);
+        let stats_ready = state.flags & WEAPON_STATS_VALID != 0;
         if !stats_ready && !self.stats_warned {
             host.log(
                 LogLevel::Warn,

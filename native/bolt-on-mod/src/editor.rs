@@ -16,6 +16,7 @@ use crate::config::{self, family_allows, item_by_id, plan_for_items, LoadoutConf
 use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
+use crate::stats;
 use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
@@ -446,7 +447,43 @@ impl EditorSession {
             },
             price: 0,
             rounds: None,
+            game_effect: stats::GameEffect::ZERO,
         })
+    }
+
+    /// One row of the game-stat panel: label, stock-plus-fitted value, preview
+    /// value with the part under the cursor or mouse applied, and bar maximum
+    /// (0 means no bar, used for raw damage).
+    pub fn stat_rows(&self, preview_item: Option<&str>) -> [EditorStatRow; 5] {
+        let (current, preview) = self.stat_values(preview_item);
+        [
+            EditorStatRow::bar("Damage", current.damage, preview.damage),
+            EditorStatRow::bar("Accuracy", current.accuracy, preview.accuracy),
+            EditorStatRow::bar("Handling", current.handling, preview.handling),
+            EditorStatRow::bar("Range", current.range, preview.range),
+            EditorStatRow::raw("Raw damage", current.raw_damage, preview.raw_damage),
+        ]
+    }
+
+    /// Current fitted game stats and the preview after applying one part id.
+    pub fn stat_values(&self, preview_item: Option<&str>) -> (crate::weapon::GameStats, crate::weapon::GameStats) {
+        let stock = stats::stock_for_name(&self.gun.name, &self.gun.family);
+        let current = stats::apply_effect(stock, stats::effects_for_items(&self.config.items));
+        let preview = match preview_item {
+            Some(id) => {
+                let mut items = self.config.items.clone();
+                if let Some(item) = item_by_id(id) {
+                    if config::is_stock_item(id) {
+                        items.remove(item.slot);
+                    } else {
+                        items.insert(item.slot.to_string(), id.to_string());
+                    }
+                }
+                stats::apply_effect(stock, stats::effects_for_items(&items))
+            }
+            None => current,
+        };
+        (current, preview)
     }
 
     pub fn price(&self) -> i64 {
@@ -1157,6 +1194,55 @@ impl PreviewProjection {
 
 /// Screen rectangles shared by the painter and by hit testing. This is the
 /// Battlefield-style layout: slot list down the left, part list beside it,
+/// One row of the game-stat panel shown beside the gun.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorStatRow {
+    pub label: &'static str,
+    pub current: f32,
+    pub preview: f32,
+    pub max: f32,
+}
+
+impl EditorStatRow {
+    fn bar(label: &'static str, current: f32, preview: f32) -> Self {
+        Self {
+            label,
+            current,
+            preview,
+            max: 10.0,
+        }
+    }
+
+    fn raw(label: &'static str, current: f32, preview: f32) -> Self {
+        Self {
+            label,
+            current,
+            preview,
+            max: 0.0,
+        }
+    }
+
+    pub fn has_bar(&self) -> bool {
+        self.max > 0.0
+    }
+
+    pub fn delta(&self) -> f32 {
+        self.preview - self.current
+    }
+
+    pub fn value_text(&self) -> String {
+        format!("{:.1}", self.current)
+    }
+
+    pub fn delta_text(&self) -> String {
+        let delta = self.delta();
+        if delta.abs() < 0.05 {
+            return String::new();
+        }
+        format!("{:+.1}", delta)
+    }
+}
+
 /// the gun large in the centre/right preview, then stats and key hints.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditorLayout {
@@ -1235,7 +1321,7 @@ impl EditorLayout {
             item_cards.push((item.id.to_string(), rect));
         }
 
-        let stats_h = if height < 560.0 { 52.0 } else { 62.0 };
+        let stats_h = if height < 560.0 { 86.0 } else { 98.0 };
         let stats = Rect::new(preview_x, content_bottom - stats_h, preview_w, stats_h);
         let price = Rect::new(stats.right() - 132.0, stats.y + 6.0, 124.0, stats.h - 12.0);
         let preview = Rect::new(

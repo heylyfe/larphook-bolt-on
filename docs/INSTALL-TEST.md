@@ -56,6 +56,10 @@ The fake folder has no game engine, so it cannot prove these things:
 - RawStreamer accepts the donor `.zdr` model for a stand-in part.
 - The game window opens, parts render on the held gun, the editor responds to
   keys, and the F5 self-check and F7 box dump complete in a live session.
+- The editor stat panel shows the four bars plus raw damage and the +/- part
+  preview; a fitted non-optic part changes the real accuracy block in memory
+  and F8/F3 restores it. The Damage/Handling/Range menu bars and raw damage
+  fields still need a verified runtime offset (see `docs/STATS.md`).
 - The live stock gun shot sound is unchanged and an attached part changes the
   shot sound.
 - Real file permissions, antivirus or SmartScreen behaviour on that PC.

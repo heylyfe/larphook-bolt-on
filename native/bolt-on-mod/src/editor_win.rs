@@ -840,7 +840,11 @@ mod windows_impl {
             );
             paint_preview(hdc, &layout, session, &fonts);
             paint_slot_cards(hdc, &layout, session, editor.hover.as_ref(), &fonts);
-            paint_stats(hdc, &layout, session, &fonts);
+            let preview_item = match editor.hover.as_ref() {
+                Some(EditorAction::PickItem(id)) => Some(id.as_str()),
+                _ => session.focused_item_id(),
+            };
+            paint_stats(hdc, &layout, session, preview_item, &fonts);
             paint_items(hdc, &layout, session, editor.hover.as_ref(), &fonts);
             fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
             draw_text(
@@ -1244,6 +1248,7 @@ mod windows_impl {
         hdc: *mut c_void,
         layout: &EditorLayout,
         session: &EditorSession,
+        preview_item: Option<&str>,
         fonts: &GdiFonts,
     ) {
         unsafe {
@@ -1252,30 +1257,68 @@ mod windows_impl {
             fill_round(hdc, layout.price, COLOR_PANEL, 4);
             stroke_rect(hdc, layout.price, COLOR_BORDER, 1);
         }
-        let cells_w = (layout.price.x - layout.stats.x - 12.0).max(200.0);
-        let cell_w = cells_w / 6.0;
-        for index in 0..12 {
-            let col = index % 6;
-            let row = index / 6;
-            let x = layout.stats.x + 10.0 + col as f32 * cell_w;
-            let y = layout.stats.y + 5.0 + row as f32 * 25.0;
+        let cells_w = (layout.price.x - layout.stats.x - 18.0).max(240.0);
+        let rows = session.stat_rows(preview_item);
+        for (index, row) in rows.iter().enumerate() {
+            let x = layout.stats.x + 10.0;
+            let y = layout.stats.y + 6.0 + index as f32 * 18.0;
             draw_text(
                 hdc,
-                &crate::editor::STAT_LABELS[index].to_uppercase(),
-                Rect::new(x, y, cell_w - 6.0, 12.0),
+                &row.label.to_uppercase(),
+                Rect::new(x, y, 84.0, 14.0),
                 fonts.small,
                 COLOR_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
-            let value = session.stat_value_text(index);
+            let bar_x = x + 86.0;
+            let value_x = layout.price.x - 94.0;
+            let bar_w = (value_x - bar_x - 8.0).max(60.0);
+            if row.has_bar() {
+                unsafe {
+                    fill_rect(hdc, Rect::new(bar_x, y + 5.0, bar_w, 6.0), COLOR_CARD);
+                }
+                let current_w = bar_w * (row.current / row.max).clamp(0.0, 1.0);
+                let preview_w = bar_w * (row.preview / row.max).clamp(0.0, 1.0);
+                unsafe {
+                    fill_rect(hdc, Rect::new(bar_x, y + 5.0, current_w, 6.0), COLOR_ACCENT);
+                    if row.preview > row.current + 0.05 {
+                        fill_rect(
+                            hdc,
+                            Rect::new(bar_x + current_w, y + 5.0, (preview_w - current_w).max(0.0), 6.0),
+                            COLOR_BORDER_SELECTED,
+                        );
+                    } else if row.preview < row.current - 0.05 {
+                        fill_rect(
+                            hdc,
+                            Rect::new(bar_x + preview_w, y + 5.0, (current_w - preview_w).max(0.0), 6.0),
+                            COLOR_WARN,
+                        );
+                    }
+                }
+            }
             draw_text(
                 hdc,
-                &value,
-                Rect::new(x, y + 11.0, cell_w - 6.0, 17.0),
-                fonts.body,
+                &row.value_text(),
+                Rect::new(value_x, y, 44.0, 14.0),
+                fonts.small,
                 COLOR_TEXT,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
             );
+            let delta = row.delta_text();
+            if !delta.is_empty() {
+                draw_text(
+                    hdc,
+                    &delta,
+                    Rect::new(value_x + 48.0, y, cells_w - (value_x - x) - 48.0, 14.0),
+                    fonts.small,
+                    if row.delta() > 0.0 {
+                        COLOR_ACCENT
+                    } else {
+                        COLOR_WARN
+                    },
+                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
         }
         let plan = session.plan();
         draw_text(

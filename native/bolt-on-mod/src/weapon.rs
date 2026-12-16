@@ -12,6 +12,50 @@ pub const WEAPON_EQUIPPED: u32 = 1;
 pub const WEAPON_SLOTS_VALID: u32 = 2;
 pub const WEAPON_STATS_VALID: u32 = 4;
 
+/// The four menu stats (0-10 scale) and hidden raw damage per shot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GameStats {
+    pub damage: f32,
+    pub accuracy: f32,
+    pub handling: f32,
+    pub range: f32,
+    pub raw_damage: f32,
+}
+
+impl GameStats {
+    pub const fn new(
+        damage: f32,
+        accuracy: f32,
+        handling: f32,
+        range: f32,
+        raw_damage: f32,
+    ) -> Self {
+        Self {
+            damage,
+            accuracy,
+            handling,
+            range,
+            raw_damage,
+        }
+    }
+}
+
+impl Default for GameStats {
+    fn default() -> Self {
+        Self::new(5.0, 5.0, 5.0, 5.0, 25.0)
+    }
+}
+
+/// Verified floats in the game's `CWeaponInfo` accuracy stats block.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AccuracyBlock {
+    pub accuracy_spread: f32,
+    pub recoil_accuracy_max: f32,
+    pub recoil_error_time: f32,
+    pub recoil_recovery_rate: f32,
+    pub bloom_per_shot: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WeaponState {
     pub weapon_id: u32,
@@ -19,6 +63,8 @@ pub struct WeaponState {
     pub rounds: u32,
     pub slots: [[u8; SLOT_NAME_MAX]; 9],
     pub stats: [f32; STAT_COUNT],
+    pub game: GameStats,
+    pub accuracy_block: AccuracyBlock,
 }
 
 impl Default for WeaponState {
@@ -32,6 +78,8 @@ impl Default for WeaponState {
             rounds: 0,
             slots: [[0u8; SLOT_NAME_MAX]; 9],
             stats,
+            game: GameStats::default(),
+            accuracy_block: AccuracyBlock::default(),
         }
     }
 }

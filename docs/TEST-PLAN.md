@@ -95,8 +95,11 @@ Hold a gun with no fitted parts, fire one shot and reload.
      marked, and the keyboard cursor has a bright outline.
    - Large in the centre/right: the held gun in side view, drawn from the real
      gun box from `LookupModelByKey`. Fitted parts are drawn from the same
-     fitted stock-model boxes as the offline editor page. Stats and price are
-     under the gun.
+     fitted stock-model boxes as the offline editor page. Under the gun is the
+     stat panel (Damage, Accuracy, Handling and Range bars out of 10 plus raw
+     damage per shot, with a +/- preview for the hovered or focused part) and
+     the price box. See `docs/STATS.md` for part effects and the verified
+     memory fields.
    - Bottom line: `Up/Down: slot · Left/Right: part · Enter: stage ·
      Backspace: remove · Esc: close`.
    - If a part has no model box yet, a cross marker is drawn at its slot place

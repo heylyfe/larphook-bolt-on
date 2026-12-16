@@ -589,14 +589,48 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
     let price_rect = offset(layout.price, ox, oy);
     canvas.fill(price_rect, PANEL);
     canvas.frame(price_rect, BORDER);
-    let cell_w = ((layout.price.x - layout.stats.x - 12.0).max(200.0)) / 6.0;
-    for index in 0..12 {
-        let col = index % 6;
-        let row = index / 6;
-        let x = ox + layout.stats.x + 10.0 + col as f32 * cell_w;
-        let y = oy + layout.stats.y + 5.0 + row as f32 * 25.0;
-        canvas.text(bolt_on_mod::editor::STAT_LABELS[index], x, y, 1, MUTED);
-        canvas.text(&session.stat_value_text(index), x, y + 11.0, 1, TEXT);
+    let rows = session.stat_rows(Some("muzzle.compensator"));
+    for (index, row) in rows.iter().enumerate() {
+        let x = ox + layout.stats.x + 10.0;
+        let y = oy + layout.stats.y + 6.0 + index as f32 * 18.0;
+        canvas.text(row.label, x, y, 1, MUTED);
+        if row.has_bar() {
+            let bar_x = x + 86.0;
+            let bar_w = (ox + layout.price.x - 94.0 - bar_x - 8.0).max(60.0);
+            canvas.fill(Rect::new(bar_x, y + 5.0, bar_w, 6.0), (35, 39, 44));
+            let current_w = bar_w * (row.current / row.max).clamp(0.0, 1.0);
+            let preview_w = bar_w * (row.preview / row.max).clamp(0.0, 1.0);
+            canvas.fill(Rect::new(bar_x, y + 5.0, current_w, 6.0), ACCENT);
+            if row.preview > row.current + 0.05 {
+                canvas.fill(
+                    Rect::new(bar_x + current_w, y + 5.0, (preview_w - current_w).max(0.0), 6.0),
+                    BORDER_SELECTED,
+                );
+            } else if row.preview < row.current - 0.05 {
+                canvas.fill(
+                    Rect::new(bar_x + preview_w, y + 5.0, (current_w - preview_w).max(0.0), 6.0),
+                    WARN,
+                );
+            }
+        }
+        let value = row.value_text();
+        canvas.text(
+            &value,
+            ox + layout.price.x - 94.0,
+            y,
+            1,
+            TEXT,
+        );
+        let delta = row.delta_text();
+        if !delta.is_empty() {
+            canvas.text(
+                &delta,
+                ox + layout.price.x - 42.0,
+                y,
+                1,
+                if row.delta() > 0.0 { ACCENT } else { WARN },
+            );
+        }
     }
     let plan = session.plan();
     canvas.text("PRICE", price_rect.x + 8.0, price_rect.y + 6.0, 1, MUTED);

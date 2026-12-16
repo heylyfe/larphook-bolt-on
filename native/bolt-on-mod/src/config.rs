@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::catalogue::{Item, CONFLICTS, FAMILIES, ITEMS, SLOTS};
+use crate::stats;
 use crate::weapon::{
     WeaponState, SLOT_NAME_MAX, STAT_COUNT, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
 };
@@ -250,6 +251,8 @@ pub struct Plan {
     pub stats: [f32; STAT_COUNT],
     pub price: i64,
     pub rounds: Option<u32>,
+    /// Sum of the non-optic part effects on the four menu bars.
+    pub game_effect: stats::GameEffect,
 }
 
 #[derive(Clone, Debug)]
@@ -582,12 +585,14 @@ pub fn plan_for_items(
     stats[10] = 1.0;
     stats[11] = 1.0;
     let mut price = 0i64;
+    let mut game_effect = stats::GameEffect::ZERO;
     for slot in SLOTS {
         let Some(id) = items.get(slot) else {
             continue;
         };
         let item = item_by_id(id).ok_or_else(|| format!("no item `{id}`"))?;
         price += item.price;
+        game_effect = game_effect.plus(stats::item_effect(id));
         for (field, value) in item.effect {
             let Some(index) = field_index(field) else {
                 continue;
@@ -607,6 +612,7 @@ pub fn plan_for_items(
         stats,
         price,
         rounds,
+        game_effect,
     })
 }
 
@@ -647,6 +653,9 @@ pub fn build_write_state(
     } else {
         out.rounds = 0;
     }
+    out.game = stats::apply_effect(base.game, plan.game_effect);
+    out.accuracy_block =
+        stats::scale_accuracy_block(base.accuracy_block, out.game.accuracy - base.game.accuracy);
     out
 }
 

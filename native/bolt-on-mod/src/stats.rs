@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The four menu stats (out of 10) and hidden raw damage per shot, plus the
+//! verified `CWeaponInfo` accuracy-block values the game actually reads.
+//!
+//! Runtime memory facts (GTA VI 1.0.2.1, verified by Kerosene in game):
+//! - weapon definition lookup at RVA `0x0081790`;
+//! - `CWeaponInfo = [def + 0x28]`;
+//! - stats block = `[CWeaponInfo + 0x68]`;
+//! - `+0x24` AccuracySpread, `+0x50` RecoilAccuracyMax,
+//!   `+0x54` RecoilErrorTime, `+0x58` RecoilRecoveryRate,
+//!   `+0x5C` bloom per shot (all `f32`, writable).
+//!
+//! No public 1.0.2.1 source has verified runtime offsets for the four menu
+//! stat rows or raw damage. Those values are modelled and shown in the editor,
+//! but only the verified accuracy block is written to game memory.
+
+use std::collections::BTreeMap;
+
+use crate::weapon::{AccuracyBlock, GameStats};
+
+/// One part's effect on the game-facing stats. Optics, charm and paint are
+/// always zero. Values are in menu-bar points (0-10 scale).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GameEffect {
+    pub damage: f32,
+    pub accuracy: f32,
+    pub handling: f32,
+    pub range: f32,
+}
+
+impl GameEffect {
+    pub const ZERO: Self = Self {
+        damage: 0.0,
+        accuracy: 0.0,
+        handling: 0.0,
+        range: 0.0,
+    };
+
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            damage: self.damage + other.damage,
+            accuracy: self.accuracy + other.accuracy,
+            handling: self.handling + other.handling,
+            range: self.range + other.range,
+        }
+    }
+}
+
+/// Tunable per-part effects. Edit this table to tune balance, then update the
+/// matching table in `docs/STATS.md`. Only non-optic slots have effects.
+pub fn item_effect(id: &str) -> GameEffect {
+    let e = |damage, accuracy, handling, range| GameEffect {
+        damage,
+        accuracy,
+        handling,
+        range,
+    };
+    match id {
+        // Muzzle
+        "muzzle.suppressor" => e(-0.3, 0.3, -0.4, -0.8),
+        "muzzle.oilcan" => e(-0.2, 0.1, -0.2, -1.2),
+        "muzzle.compensator" => e(0.0, 0.8, -0.2, 0.0),
+        "muzzle.brake" => e(0.0, 0.6, -0.4, -0.2),
+        "muzzle.flashhider" => e(0.0, 0.4, 0.0, 0.0),
+        "muzzle.choke" => e(0.0, 0.4, -0.3, 0.6),
+        // Barrel
+        "barrel.long" => e(0.3, 0.5, -1.0, 1.6),
+        "barrel.short" => e(-0.2, -0.6, 1.2, -1.2),
+        "barrel.heavy" => e(0.0, 1.0, -1.1, 0.2),
+        "barrel.light" => e(0.0, -0.4, 0.9, -0.2),
+        "barrel.match" => e(0.0, 1.1, -0.4, 0.8),
+        // Underbarrel
+        "underbarrel.angled" => e(0.0, 0.5, 0.4, 0.0),
+        "underbarrel.vertical" => e(0.0, 0.8, -0.3, 0.0),
+        "underbarrel.bipod" => e(0.0, 0.4, -1.0, 0.3),
+        "underbarrel.laser" => e(0.0, 0.5, 0.0, 0.0),
+        "underbarrel.flashlight" => e(0.0, 0.0, -0.1, 0.0),
+        "underbarrel.sling" => e(0.0, 0.0, 0.6, 0.0),
+        // Magazine
+        "magazine.extended" => e(0.0, 0.0, -0.2, 0.0),
+        "magazine.drum" => e(0.0, -0.3, -1.5, 0.0),
+        "magazine.quickdraw" => e(0.0, 0.0, 0.4, 0.0),
+        "magazine.taped" => e(0.0, -0.2, -0.5, 0.0),
+        "magazine.belt" => e(0.0, -0.3, -0.7, 0.0),
+        // Stock
+        "stock.heavy" => e(0.0, 1.0, -1.2, 0.0),
+        "stock.light" => e(0.0, -0.5, 1.0, 0.0),
+        "stock.folding" => e(0.0, -0.3, 0.7, 0.0),
+        "stock.riser" => e(0.0, 0.6, -0.2, 0.4),
+        "stock.skeleton" => e(0.0, -0.2, 0.8, 0.0),
+        // Ammo
+        "ammo.ap" => e(-0.4, 0.0, -0.2, 0.8),
+        "ammo.hollow" => e(0.7, 0.0, -0.1, -0.6),
+        "ammo.tracer" => e(-0.1, 0.4, 0.0, 0.2),
+        "ammo.rubber" => e(-2.5, 0.0, 0.6, -0.5),
+        "ammo.subsonic" => e(-0.2, 0.2, -0.2, -1.0),
+        // Stock parts, optics, charm and paint change no stats.
+        _ => GameEffect::ZERO,
+    }
+}
+
+/// Sum the effects of every fitted item. Stock item ids have zero effects.
+pub fn effects_for_items(items: &BTreeMap<String, String>) -> GameEffect {
+    let mut total = GameEffect::ZERO;
+    for id in items.values() {
+        total = total.plus(item_effect(id));
+    }
+    total
+}
+
+/// Add an effect to a stock gun: bars clamp to 0..10, raw damage scales with
+/// the damage delta (4% per bar point) and stays at least 1.
+pub fn apply_effect(stock: GameStats, effect: GameEffect) -> GameStats {
+    let damage = (stock.damage + effect.damage).clamp(0.0, 10.0);
+    let accuracy = (stock.accuracy + effect.accuracy).clamp(0.0, 10.0);
+    let handling = (stock.handling + effect.handling).clamp(0.0, 10.0);
+    let range = (stock.range + effect.range).clamp(0.0, 10.0);
+    let raw_damage = (stock.raw_damage * (1.0 + (damage - stock.damage) * 0.04)).clamp(1.0, 999.0);
+    GameStats {
+        damage,
+        accuracy,
+        handling,
+        range,
+        raw_damage,
+    }
+}
+
+fn scale_value(value: f32, factor: f32, low: f32, high: f32) -> f32 {
+    if value == 0.0 || !value.is_finite() {
+        value
+    } else {
+        (value * factor).clamp(low, high)
+    }
+}
+
+/// Scale the verified accuracy block for an accuracy-bar change. Only the
+/// three fields verified in game are changed (`AccuracySpread`,
+/// `RecoilAccuracyMax`, `bloom per shot`); `RecoilErrorTime` and
+/// `RecoilRecoveryRate` stay at their baseline values.
+pub fn scale_accuracy_block(base: AccuracyBlock, accuracy_delta: f32) -> AccuracyBlock {
+    let d = accuracy_delta.clamp(-3.0, 3.0);
+    AccuracyBlock {
+        accuracy_spread: scale_value(base.accuracy_spread, 1.0 - 0.08 * d, 0.05, 64.0),
+        recoil_accuracy_max: scale_value(base.recoil_accuracy_max, 1.0 - 0.06 * d, 0.05, 64.0),
+        recoil_error_time: base.recoil_error_time,
+        recoil_recovery_rate: base.recoil_recovery_rate,
+        bloom_per_shot: scale_value(base.bloom_per_shot, 1.0 - 0.07 * d, 0.01, 64.0),
+    }
+}
+
+/// Neutral stock values for one known gun from the 1.0.2.1 weapon catalog.
+/// Bars are 0-10; raw damage is the catalog hit value (Hillinger Heathen 30,
+/// Kozlov KZ-59 20, Duke 556 25).
+pub fn stock_for_hash(hash: u32) -> Option<GameStats> {
+    match hash {
+        0x1CDD_313E => Some(GameStats::new(5.0, 6.2, 5.8, 6.2, 30.0)),
+        0x5DD5_E66D => Some(GameStats::new(5.4, 5.2, 5.2, 6.5, 20.0)),
+        0x298D_4E30 => Some(GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0)),
+        _ => None,
+    }
+}
+
+/// Stock stats by weapon name for the editor. Unknown guns use a neutral
+/// placeholder (5/5/5/5, raw 25) and are noted as such in `docs/STATS.md`.
+pub fn stock_for_name(name: &str, family: &str) -> GameStats {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("heathen") {
+        GameStats::new(5.0, 6.2, 5.8, 6.2, 30.0)
+    } else if lower.contains("kz-59") || lower.contains("kz 59") {
+        GameStats::new(5.4, 5.2, 5.2, 6.5, 20.0)
+    } else if lower.contains("duke 556") || lower.contains("duke-556") {
+        GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0)
+    } else {
+        match family {
+            "pistol" => GameStats::new(4.8, 5.0, 6.5, 4.8, 22.0),
+            "smg" => GameStats::new(4.4, 4.8, 6.2, 4.4, 18.0),
+            "sniper" => GameStats::new(7.0, 7.2, 3.8, 7.5, 70.0),
+            "lmg" => GameStats::new(5.5, 4.2, 4.0, 5.8, 40.0),
+            "shotgun" => GameStats::new(6.8, 4.0, 5.0, 3.2, 20.0),
+            _ => GameStats::new(5.0, 5.0, 5.2, 6.0, 25.0),
+        }
+    }
+}
+
+/// Primary stock lookup for runtime: exact hash first, then the gun name.
+pub fn stock_for_game(hash: u32, name: &str) -> GameStats {
+    stock_for_hash(hash).unwrap_or_else(|| stock_for_name(name, "rifle"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_barrel_helps_range_and_accuracy_and_hurts_handling() {
+        let stock = GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0);
+        let longer = apply_effect(stock, item_effect("barrel.long"));
+        assert!(longer.range > stock.range);
+        assert!(longer.accuracy > stock.accuracy);
+        assert!(longer.handling < stock.handling);
+        assert!(longer.raw_damage > stock.raw_damage);
+        assert!(longer.raw_damage < 40.0);
+    }
+
+    #[test]
+    fn optics_do_not_change_stats() {
+        let items = BTreeMap::from([
+            ("optic".to_string(), "optic.scope8x".to_string()),
+            ("charm".to_string(), "charm.none".to_string()),
+        ]);
+        assert_eq!(effects_for_items(&items), GameEffect::ZERO);
+    }
+
+    #[test]
+    fn bars_clamp_to_zero_and_ten() {
+        let stock = GameStats::new(0.5, 9.8, 0.5, 9.8, 20.0);
+        let changed = apply_effect(stock, GameEffect::default().plus(item_effect("ammo.rubber")));
+        assert!(changed.damage >= 0.0 && changed.damage <= 10.0);
+        assert!(changed.range >= 0.0 && changed.raw_damage >= 1.0);
+        let boosted = apply_effect(stock, item_effect("barrel.long"));
+        assert_eq!(boosted.range, 10.0);
+        assert_eq!(boosted.accuracy, 10.0);
+    }
+
+    #[test]
+    fn accuracy_block_scales_from_baseline_and_clamps() {
+        let base = AccuracyBlock {
+            accuracy_spread: 2.5,
+            recoil_accuracy_max: 1.0,
+            recoil_error_time: 0.0,
+            recoil_recovery_rate: 1.0,
+            bloom_per_shot: 0.175,
+        };
+        let better = scale_accuracy_block(base, 1.0);
+        assert!(better.accuracy_spread < base.accuracy_spread);
+        assert!(better.recoil_accuracy_max < base.recoil_accuracy_max);
+        assert!(better.bloom_per_shot < base.bloom_per_shot);
+        assert_eq!(better.recoil_error_time, base.recoil_error_time);
+        assert_eq!(better.recoil_recovery_rate, base.recoil_recovery_rate);
+        let worse = scale_accuracy_block(base, -1.0);
+        assert!(worse.accuracy_spread > base.accuracy_spread);
+        let extreme = scale_accuracy_block(base, -100.0);
+        assert!(extreme.accuracy_spread.is_finite() && extreme.accuracy_spread > 0.0);
+    }
+
+    #[test]
+    fn catalog_baselines_match_known_guns() {
+        let heathen = stock_for_hash(0x1CDD_313E).unwrap();
+        assert_eq!((heathen.damage, heathen.accuracy), (5.0, 6.2));
+        assert_eq!(heathen.raw_damage, 30.0);
+        let kz = stock_for_hash(0x5DD5_E66D).unwrap();
+        assert_eq!(kz.raw_damage, 20.0);
+        assert_eq!(stock_for_name("Duke 556", "rifle").raw_damage, 25.0);
+    }
+}

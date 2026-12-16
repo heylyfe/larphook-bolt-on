@@ -41,6 +41,11 @@ const ENTRY_SET_ENTITY_MATRIX_FAST: &[u8] =
 const RVA_LOOKUP_MODEL_BY_KEY: usize = 0x000B_F810;
 const ENTRY_LOOKUP_MODEL_BY_KEY: &[u8] =
     &[0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44];
+/// Kerosene's verified 1.0.2.1 weapon-definition lookup (`CWeaponInfoManager`).
+const RVA_WEAPON_INFO_LOOKUP: usize = 0x0008_1790;
+const ENTRY_WEAPON_INFO_LOOKUP: &[u8] = &[
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x85, 0xC9, 0x0F,
+];
 const RVA_COBJ_DATA_INIT: usize = 0x0068_DE80;
 const ENTRY_COBJ_DATA_INIT: &[u8] = &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xC5, 0xFA, 0x10];
 const RVA_COBJ_CREATE_SYNC: usize = 0x00BE_1DF0;
@@ -137,6 +142,34 @@ impl Engine {
     pub fn read_u32(&self, address: usize) -> Option<u32> {
         let mut bytes = [0u8; 4];
         read_game_bytes(address, &mut bytes).then(|| u32::from_le_bytes(bytes))
+    }
+
+    pub fn read_f32(&self, address: usize) -> Option<f32> {
+        let mut bytes = [0u8; 4];
+        read_game_bytes(address, &mut bytes).then(|| f32::from_le_bytes(bytes))
+    }
+
+    pub fn write_f32(&self, address: usize, value: f32) -> bool {
+        write_game_bytes(address, &value.to_le_bytes())
+    }
+
+    /// Call the verified weapon-definition lookup at RVA `0x0081790`.
+    pub fn lookup_weapon_info(&self, hash: u32) -> Option<usize> {
+        let address = self
+            .verified_call(
+                "WeaponInfoLookup",
+                RVA_WEAPON_INFO_LOOKUP,
+                ENTRY_WEAPON_INFO_LOOKUP,
+            )
+            .ok()?;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: the RVA entry bytes were checked against Kerosene's
+            // verified 1.0.2.1 pattern; the function takes the hash in ecx.
+            let f: extern "win64" fn(u32) -> usize = unsafe { std::mem::transmute(address) };
+            f(hash)
+        }));
+        let found = result.ok()?;
+        (found >= 0x1_0000).then_some(found)
     }
 
     pub fn read_usize(&self, address: usize) -> Option<usize> {
@@ -618,6 +651,41 @@ pub fn read_game_bytes(address: usize, out: &mut [u8]) -> bool {
 
 #[cfg(not(windows))]
 pub fn read_game_bytes(_address: usize, _out: &mut [u8]) -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn write_game_bytes(address: usize, bytes: &[u8]) -> bool {
+    if address < 0x1_0000 || bytes.is_empty() {
+        return false;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn WriteProcessMemory(
+            process: isize,
+            address: *mut u8,
+            buffer: *const u8,
+            size: usize,
+            written: *mut usize,
+        ) -> i32;
+    }
+    let mut written = 0usize;
+    // SAFETY: writes only to the checked game stat-block address; input is valid.
+    let ok = unsafe {
+        WriteProcessMemory(
+            GetCurrentProcess(),
+            address as *mut u8,
+            bytes.as_ptr(),
+            bytes.len(),
+            &mut written,
+        )
+    };
+    ok != 0 && written == bytes.len()
+}
+
+#[cfg(not(windows))]
+pub fn write_game_bytes(_address: usize, _bytes: &[u8]) -> bool {
     false
 }
 

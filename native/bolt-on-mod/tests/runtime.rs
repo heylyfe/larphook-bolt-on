@@ -76,7 +76,7 @@ use bolt_on_mod::sound::{
     loudness_lu, part_changes_sound, reload_case, reload_spec_for_items, shot_case,
     shot_spec_for_items, spec_for_part, validate_wav, SoundBank, SourceKind, SOUND_TABLE,
 };
-use bolt_on_mod::weapon::{WeaponState, WEAPON_EQUIPPED};
+use bolt_on_mod::weapon::{AccuracyBlock, GameStats, WeaponState, WEAPON_EQUIPPED};
 use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -230,6 +230,8 @@ struct FakeHost {
     logs: Vec<(LogLevel, String)>,
     writes: Vec<WeaponState>,
     restores: Vec<u32>,
+    emulate_memory: bool,
+    saved_weapon: BTreeMap<u32, WeaponState>,
     sounds: Vec<(PathBuf, SoundChannel, f32)>,
     sound_cache: Option<WavCache>,
     silent_sounds: bool,
@@ -348,6 +350,16 @@ impl Host for FakeHost {
             return Err(code);
         }
         self.writes.push(*state);
+        if self.emulate_memory {
+            if let Some(equipped) = self.equipped {
+                self.saved_weapon.entry(state.weapon_id).or_insert(equipped);
+            }
+            if let Some(equipped) = self.equipped.as_mut() {
+                if equipped.weapon_id == state.weapon_id {
+                    *equipped = *state;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -356,6 +368,15 @@ impl Host for FakeHost {
             return Err(code);
         }
         self.restores.push(weapon_id);
+        if self.emulate_memory {
+            if let Some(saved) = self.saved_weapon.remove(&weapon_id) {
+                if let Some(equipped) = self.equipped.as_mut() {
+                    if equipped.weapon_id == weapon_id {
+                        *equipped = saved;
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -3863,4 +3884,79 @@ fn settings_editor_session_shows_mod_and_gun_allowed_state() {
     let status = session.status_line();
     assert!(status.contains("Mod ON"), "{status}");
     assert!(status.contains("blocked"), "{status}");
+}
+
+#[test]
+fn runtime_game_stats_apply_restore_and_never_double_apply() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("game-stats");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\noptic = \"optic.scope8x\"\n",
+    )
+    .unwrap();
+    let mut base = WeaponState::stock(7, 30);
+    base.game = GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0);
+    base.accuracy_block = AccuracyBlock {
+        accuracy_spread: 2.5,
+        recoil_accuracy_max: 1.0,
+        recoil_error_time: 0.0,
+        recoil_recovery_rate: 1.0,
+        bloom_per_shot: 0.175,
+    };
+    let mut host = FakeHost::normal(base);
+    host.emulate_memory = true;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+
+    assert_eq!(host.writes.len(), 1);
+    let first = host.writes[0];
+    assert!((first.game.accuracy - 6.8).abs() < 0.001, "long barrel + suppressor");
+    assert!(first.game.range > base.game.range);
+    assert!(first.game.handling < base.game.handling);
+    assert!(first.accuracy_block.accuracy_spread < base.accuracy_block.accuracy_spread);
+    assert!(first.accuracy_block.recoil_accuracy_max < base.accuracy_block.recoil_accuracy_max);
+    assert!(first.accuracy_block.bloom_per_shot < base.accuracy_block.bloom_per_shot);
+    assert_eq!(first.accuracy_block.recoil_error_time, 0.0);
+    assert_eq!(first.accuracy_block.recoil_recovery_rate, 1.0);
+    // The fake memory now holds the applied values.
+    assert_eq!(host.equipped.unwrap().accuracy_block, first.accuracy_block);
+
+    // Re-applying against already modified memory must use the saved
+    // baseline, never scale the modified values a second time.
+    runtime.needs_apply = true;
+    runtime.tick(&mut host);
+    assert_eq!(host.writes.len(), 2);
+    assert_eq!(host.writes[1].game, first.game);
+    assert_eq!(host.writes[1].accuracy_block, first.accuracy_block);
+
+    // Turning attachments off restores the exact stock accuracy block and
+    // game stats, and restores only once.
+    settings::set_attachments(false);
+    runtime.tick(&mut host);
+    assert_eq!(host.restores, vec![7]);
+    assert_eq!(host.equipped.unwrap().accuracy_block, base.accuracy_block);
+    assert_eq!(host.equipped.unwrap().game, base.game);
+    runtime.tick(&mut host);
+    assert_eq!(host.restores, vec![7]);
+
+    // Turning back on applies from the restored stock baseline (same values).
+    settings::set_attachments(true);
+    runtime.tick(&mut host);
+    assert_eq!(host.writes.len(), 3);
+    assert_eq!(host.writes[2].game, first.game);
+    assert_eq!(host.writes[2].accuracy_block, first.accuracy_block);
+
+    // F3 reload restores stock first, then applies once from that baseline.
+    let restores_before = host.restores.len();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    assert_eq!(host.restores.len(), restores_before + 1);
+    let last = *host.writes.last().unwrap();
+    assert_eq!(last.game, first.game);
+    assert_eq!(last.accuracy_block, first.accuracy_block);
+    assert_eq!(host.equipped.unwrap().accuracy_block, first.accuracy_block);
 }

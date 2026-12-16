@@ -519,6 +519,40 @@ fn save_failure_leaves_the_previous_choice_and_reports_the_error() {
 }
 
 #[test]
+fn editor_stats_panel_previews_part_changes_and_ignores_optics() {
+    let temp = TempDir::new("game-stats");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    let rows = session.stat_rows(None);
+    assert_eq!(rows[0].label, "Damage");
+    assert!((rows[0].current - 5.0).abs() < 0.001);
+    assert!((rows[1].current - 6.0).abs() < 0.001);
+    assert!((rows[2].current - 5.8).abs() < 0.001);
+    assert!((rows[3].current - 6.2).abs() < 0.001);
+    assert!((rows[4].current - 25.0).abs() < 0.001);
+    assert_eq!(rows[3].max, 10.0);
+    assert!(!rows[4].has_bar());
+
+    let preview = session.stat_rows(Some("barrel.long"));
+    assert!(preview[3].preview > preview[3].current, "range improves");
+    assert_eq!(preview[3].delta_text(), "+1.6");
+    assert!(preview[1].delta() > 0.0, "accuracy improves");
+    assert!(preview[2].delta() < 0.0, "handling drops");
+    assert!(preview[4].preview > preview[4].current, "raw damage rises");
+    for row in &preview {
+        let next = row.preview.clamp(0.0, row.max.max(999.0));
+        assert!(next.is_finite());
+    }
+
+    // Optics never change any game stat.
+    let optic = session.stat_rows(Some("optic.scope8x"));
+    for row in &optic {
+        assert_eq!(row.delta(), 0.0, "{}", row.label);
+        assert!(row.delta_text().is_empty());
+    }
+}
+
+#[test]
 fn stock_gun_with_no_parts_stays_stock_in_preview_stats_and_price() {
     let temp = TempDir::new("stock");
     let text = "family = \"rifle\"\nrounds = 30\n";

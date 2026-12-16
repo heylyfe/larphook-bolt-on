@@ -1,0 +1,126 @@
+# Bolt-On gun stats and attachment effects
+
+This page records what was found in GTA VI 1.0.2.1 memory and what the mod
+writes, so Nate can tune the part effects.
+
+## What is in game memory
+
+Verified against public GTA VI 1.0.2.1 research (Kerosene, `research/weapons/NOTES.md`,
+checked in game with an assault rifle `298D4E30`):
+
+- weapon definition lookup: RVA `0x0081790`, entry bytes
+  `41 57 41 56 41 54 56 57 53 48 83 EC 28 85 C9 0F`
+  (`CWeaponInfoManager`, takes the weapon hash in `ecx`);
+- `CWeaponInfo = [definition + 0x28]`;
+- accuracy stats block = `[CWeaponInfo + 0x68]`;
+- verified `f32` fields in that block:
+
+| Offset | Field | Effect in game |
+| --- | --- | --- |
+| `+0x24` | `AccuracySpread` | base bullet spread; lower is tighter |
+| `+0x50` | `RecoilAccuracyMax` | bloom cap; lower is tighter |
+| `+0x54` | `RecoilErrorTime` | kept at baseline by Bolt-On |
+| `+0x58` | `RecoilRecoveryRate` | kept at baseline by Bolt-On |
+| `+0x5C` | bloom per shot | bloom growth per shot; lower is tighter |
+
+The block is per weapon type and holds plain writable floats. Kerosene verified
+in game that writing `+0x24` and `+0x50` changes real shot spread and bloom, and
+restoring puts the old values back.
+
+### Fields not found
+
+No public 1.0.2.1 source gives verified runtime offsets for:
+
+- the four menu stat rows (Damage, Accuracy, Handling, Range out of 10) — the
+  shop/menu bars come from item-catalog stat rows (`0x923A16FE accuracy`,
+  `0x0E0EA75B handling`, `0x1D7F9A9E range`, `0x274FD2E4 damage`), not from the
+  accuracy block, and no runtime address for those rows was found;
+- hidden raw damage per shot (`DamageModes[].Damage` in the file format) and
+  weapon range (`WeaponRanges`).
+
+Bolt-On does not guess these offsets. Non-optic parts change the real accuracy
+block in memory (so the gun behaves differently; any part with an Accuracy
+effect writes real spread/recoil/bloom). Damage, Handling, Range bars and raw
+damage are modelled and shown in the editor for comparison, but are not written
+to the game menu. A real PC test with a memory-safe field scan is still needed
+for the menu bars and raw damage.
+
+## Part effects (0-10 bars; tune `native/bolt-on-mod/src/stats.rs`)
+
+Effects add to the gun's stock bars and clamp to 0-10. Raw damage per shot
+scales by 4% per Damage-bar point and stays at least 1. Optics, charm and paint
+always have zero effect.
+
+| Part id | Damage | Accuracy | Handling | Range |
+| --- | ---: | ---: | ---: | ---: |
+| `muzzle.suppressor` | -0.3 | +0.3 | -0.4 | -0.8 |
+| `muzzle.oilcan` | -0.2 | +0.1 | -0.2 | -1.2 |
+| `muzzle.compensator` | 0 | +0.8 | -0.2 | 0 |
+| `muzzle.brake` | 0 | +0.6 | -0.4 | -0.2 |
+| `muzzle.flashhider` | 0 | +0.4 | 0 | 0 |
+| `muzzle.choke` | 0 | +0.4 | -0.3 | +0.6 |
+| `barrel.long` | +0.3 | +0.5 | -1.0 | +1.6 |
+| `barrel.short` | -0.2 | -0.6 | +1.2 | -1.2 |
+| `barrel.heavy` | 0 | +1.0 | -1.1 | +0.2 |
+| `barrel.light` | 0 | -0.4 | +0.9 | -0.2 |
+| `barrel.match` | 0 | +1.1 | -0.4 | +0.8 |
+| `underbarrel.angled` | 0 | +0.5 | +0.4 | 0 |
+| `underbarrel.vertical` | 0 | +0.8 | -0.3 | 0 |
+| `underbarrel.bipod` | 0 | +0.4 | -1.0 | +0.3 |
+| `underbarrel.laser` | 0 | +0.5 | 0 | 0 |
+| `underbarrel.flashlight` | 0 | 0 | -0.1 | 0 |
+| `underbarrel.sling` | 0 | 0 | +0.6 | 0 |
+| `magazine.extended` | 0 | 0 | -0.2 | 0 |
+| `magazine.drum` | 0 | -0.3 | -1.5 | 0 |
+| `magazine.quickdraw` | 0 | 0 | +0.4 | 0 |
+| `magazine.taped` | 0 | -0.2 | -0.5 | 0 |
+| `magazine.belt` | 0 | -0.3 | -0.7 | 0 |
+| `stock.heavy` | 0 | +1.0 | -1.2 | 0 |
+| `stock.light` | 0 | -0.5 | +1.0 | 0 |
+| `stock.folding` | 0 | -0.3 | +0.7 | 0 |
+| `stock.riser` | 0 | +0.6 | -0.2 | +0.4 |
+| `stock.skeleton` | 0 | -0.2 | +0.8 | 0 |
+| `ammo.ap` | -0.4 | 0 | -0.2 | +0.8 |
+| `ammo.hollow` | +0.7 | 0 | -0.1 | -0.6 |
+| `ammo.tracer` | -0.1 | +0.4 | 0 | +0.2 |
+| `ammo.rubber` | -2.5 | 0 | +0.6 | -0.5 |
+| `ammo.subsonic` | -0.2 | +0.2 | -0.2 | -1.0 |
+
+Stock parts (`.none`, `.standard`, `.irons`), optics, charm and paint: zero.
+
+### Accuracy block scaling
+
+For an Accuracy-bar delta `d` (clamped to -3..+3 points):
+
+- `AccuracySpread` × `(1 - 0.08 * d)`
+- `RecoilAccuracyMax` × `(1 - 0.06 * d)`
+- bloom per shot × `(1 - 0.07 * d)`
+
+All scaled values stay finite and positive. `RecoilErrorTime` and
+`RecoilRecoveryRate` are written back at their read baseline values.
+
+## Restore and no double-apply
+
+The runtime keeps one stock baseline per weapon id (`baselines`) and the host
+keeps the saved accuracy block per weapon id (`saved_accuracy`). A repeat apply
+always builds from the stock baseline, never from already modified memory.
+Stock values are restored exactly when:
+
+- a part comes off (loadout reload / F3),
+- the mod is turned off with F8 or `settings.ini` (`mod_enabled = 0`),
+- the held gun is not allowed by `settings.ini`,
+- the held gun changes,
+- F3 reloads keys/settings/config.
+
+## Editor panel
+
+The in-mod editor shows Damage, Accuracy, Handling and Range as bars out of 10
+plus raw damage per shot (one decimal). The fitted values are current; the
+hovered (or keyboard-focused) part is previewed with a brighter bar segment and
+a `+`/`-` number beside each stat. Optics preview no change.
+
+Stock baselines for the editor: Hillinger Heathen `5.0 / 6.2 / 5.8 / 6.2`,
+raw `30.0`; Kozlov KZ-59 `5.4 / 5.2 / 5.2 / 6.5`, raw `20.0`; Duke 556
+`5.0 / 6.0 / 5.8 / 6.2`, raw `25.0`. Other guns use a family placeholder for
+display until their catalog entry is added; the runtime accuracy write still
+uses the real block read from memory.

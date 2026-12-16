@@ -28,10 +28,14 @@ Kozlov KZ-59 = 1
 ## Hotkeys and reload
 
 - **F8** flips `mod_enabled`, writes the new value back to `settings.ini`, and
-  logs the new state. Turning it off mid-game restores stock weapons, models
-  and sounds right away.
+  logs the new state. Turning it off mid-game restores stock weapons, models,
+  stats and sounds right away.
 - **F3** reloads `settings.ini` (plus keys, models, sounds and `config.toml`)
-  so edits apply without a restart.
+  so edits apply without a restart. It restores every applied gun to stock
+  before applying the reloaded loadout, so stat changes never stack.
+
+Gun stat fields, part effects and the verified memory path are documented in
+[STATS.md](STATS.md).
 
 A missing file or a bad value falls back to enabled (all guns allowed) with a
 warning in `logs\bolt-on.log`; it never crashes. The attachment editor header
