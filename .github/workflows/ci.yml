@@ -118,6 +118,8 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-mod.ps1
       - name: Windows DLL end-to-end smoke test
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\windows-smoke.ps1 -OutDir dist-mod
+      - name: Fresh install rehearsal and uninstall test
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-install.ps1 -Dll dist-mod\BoltOn.dll
       - name: Upload smoke logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
