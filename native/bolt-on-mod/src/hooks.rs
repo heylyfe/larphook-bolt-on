@@ -164,7 +164,9 @@ extern "system" fn hook_set_current_ped_weapon(
     let result = f(ped, weapon_hash, force, arg4, arg5, arg6, arg7);
     SELECTED_PED.store(ped, Ordering::Release);
     SELECTED_HASH.store(weapon_hash, Ordering::Release);
-    PENDING_EVENTS.fetch_or(EVENT_WEAPON_CHANGED, Ordering::AcqRel);
+    if crate::user_settings::mod_enabled() {
+        PENDING_EVENTS.fetch_or(EVENT_WEAPON_CHANGED, Ordering::AcqRel);
+    }
     result
 }
 
@@ -178,7 +180,7 @@ extern "system" fn hook_find_weapon_spec(spec_hash: u32) -> usize {
     // SAFETY: trampoline has the original function's signature and lifetime.
     let f: extern "system" fn(u32) -> usize = unsafe { std::mem::transmute(original) };
     let spec = f(spec_hash);
-    if spec != 0 {
+    if spec != 0 && crate::user_settings::mod_enabled() {
         LAST_SPEC.store(spec, Ordering::Release);
     }
     spec
@@ -193,7 +195,9 @@ extern "system" fn hook_init_wpn_ref(out: *mut u8, arg: u32) {
     // SAFETY: trampoline has the original function's signature and lifetime.
     let f: extern "system" fn(*mut u8, u32) = unsafe { std::mem::transmute(original) };
     f(out, arg);
-    PENDING_EVENTS.fetch_or(EVENT_SHOT, Ordering::AcqRel);
+    if crate::user_settings::mod_enabled() {
+        PENDING_EVENTS.fetch_or(EVENT_SHOT, Ordering::AcqRel);
+    }
 }
 
 /// `LookupModelByKey(key, out_idx, allow_non_resident) -> model_info`. Calls
@@ -207,10 +211,12 @@ extern "system" fn hook_lookup_model_by_key(key: u64, out_idx: *mut u32, allow: 
     let f: extern "system" fn(u64, *mut u32, u8) -> usize =
         unsafe { std::mem::transmute(original) };
     let result = f(key, out_idx, allow);
-    MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
-    if result >= 0x1_0000 {
-        LAST_MODEL_KEY.store(key, Ordering::Release);
-        LAST_MODEL_INFO.store(result, Ordering::Release);
+    if crate::user_settings::mod_enabled() {
+        MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
+        if result >= 0x1_0000 {
+            LAST_MODEL_KEY.store(key, Ordering::Release);
+            LAST_MODEL_INFO.store(result, Ordering::Release);
+        }
     }
     result
 }
@@ -328,6 +334,15 @@ impl VerifyReport {
     pub fn any_unverified(&self) -> bool {
         !self.unverified.is_empty()
     }
+}
+
+/// Merge a later hook install report into the startup report.
+pub fn merge_report(into: &mut VerifyReport, from: VerifyReport) {
+    into.verified.extend(from.verified);
+    into.mismatched.extend(from.mismatched);
+    into.unverified.extend(from.unverified);
+    into.patched.extend(from.patched);
+    into.failed.extend(from.failed);
 }
 
 fn read_window(image: &dyn GameImage, rva: usize, want: usize) -> Option<Vec<u8>> {

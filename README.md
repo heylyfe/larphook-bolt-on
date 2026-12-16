@@ -16,6 +16,7 @@
 - **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [docs/SOUND-AUDIT.md](docs/SOUND-AUDIT.md).
 - **F5 self-check:** walks all 53 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
 - **Optional stream override:** off by default. It can show our cooked `.zdr` meshes instead of stock attachment models. See [docs/STREAM-OVERRIDE.md](docs/STREAM-OVERRIDE.md).
+- **Light overhead:** when the mod is off, each tick only checks F8 and the reload key. Hooks install only when needed, the sound list loads on first use, and weapon info is cached per held gun. Every 60 seconds `logs\bolt-on.log` gets a `tick timing:` line with the tick count, average time and worst time in microseconds.
 
 ## Install
 
@@ -61,7 +62,7 @@ Change F1, F2, F3, F5 and F7 in `<Larp>\mods\BoltOn\bolt-on-keys.ini`, then pres
 
 ## Troubleshooting
 
-- Logs: `<Larp>\logs\bolt-on.log` and `<Larp>\logs\bbc-mods.log`.
+- Logs: `<Larp>\logs\bolt-on.log` and `<Larp>\logs\bbc-mods.log`. The log has a `tick timing: <n> ticks in 60.0 s, average <n> us, worst <n> us` line about once a minute.
 - Check the install with [tools/doctor.ps1](tools/doctor.ps1):
 
   ```powershell

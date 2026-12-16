@@ -30,8 +30,12 @@ use crate::host::{
     platform_key_down, AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD,
     EVENT_SHOT, UNSUPPORTED,
 };
+#[cfg(windows)]
+use crate::host::{HOOK_ATTACHMENTS, HOOK_MODEL, HOOK_SOUND_EVENTS};
 use crate::model_key::{self, NamedModel};
 use crate::sdk;
+#[cfg(windows)]
+use crate::sdk::PluginApi;
 use crate::shape::GunBounds;
 use crate::sound::{gun_id_for_weapon_hash, gun_name_for_id, GUN_CLIP_NAMES};
 use crate::weapon::{AccuracyBlock, WeaponState, WEAPON_EQUIPPED, WEAPON_STATS_VALID};
@@ -81,6 +85,52 @@ pub struct GameHost {
     equipped_model_key_logged: bool,
     game_build: String,
     saved_weapon: BTreeMap<u32, SavedWeapon>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    report: VerifyReport,
+    hook_features_attempted: u32,
+    /// Cached `CWeaponInfo` pointer for the last held weapon hash. It is
+    /// refreshed only when the gun changes, so a steady gun does not call
+    /// `lookup_weapon_info` again on every read or write.
+    weapon_info: Option<(u32, usize)>,
+}
+
+/// Plugin API adapter used for lazy hook installs after startup. It sends
+/// each line to BBC-mods and to `logs\bolt-on.log`, like `GameHost::log`.
+#[cfg(windows)]
+struct LoggingApi {
+    inner: sdk::RawSdk,
+}
+
+#[cfg(windows)]
+impl PluginApi for LoggingApi {
+    fn log(&mut self, level: LogLevel, message: &str) {
+        self.inner.log(level, message);
+        let clean = message.strip_prefix("Bolt-On: ").unwrap_or(message);
+        crate::append_log(clean);
+    }
+
+    fn register_switch(
+        &mut self,
+        group: &str,
+        key: &str,
+        label: &str,
+        help: &str,
+        get: extern "C" fn() -> bool,
+        set: extern "C" fn(bool),
+    ) {
+        self.inner
+            .register_switch(group, key, label, help, get, set);
+    }
+
+    fn detour(
+        &mut self,
+        target: usize,
+        plan: &crate::detour::DetourPlan,
+        hook: usize,
+        original_out: &mut usize,
+    ) -> Result<(), String> {
+        self.inner.detour(target, plan, hook, original_out)
+    }
 }
 
 impl GameHost {
@@ -100,11 +150,25 @@ impl GameHost {
             equipped_model_key_logged: false,
             game_build: detect_game_build(),
             saved_weapon: BTreeMap::new(),
+            report: report.clone(),
+            hook_features_attempted: 0,
+            weapon_info: None,
         }
     }
 
-    fn weapon_stats_block(&self, hash: u32) -> Option<usize> {
-        let def = self.engine.lookup_weapon_info(hash)?;
+    fn weapon_info_for(&mut self, hash: u32) -> Option<usize> {
+        if let Some((cached_hash, pointer)) = self.weapon_info {
+            if cached_hash == hash {
+                return Some(pointer);
+            }
+        }
+        let pointer = self.engine.lookup_weapon_info(hash)?;
+        self.weapon_info = Some((hash, pointer));
+        Some(pointer)
+    }
+
+    fn weapon_stats_block(&mut self, hash: u32) -> Option<usize> {
+        let def = self.weapon_info_for(hash)?;
         let info = self.engine.read_usize(def.checked_add(WEAPON_DEF_INFO_OFF)?)?;
         if info < 0x1_0000 {
             return None;
@@ -115,8 +179,8 @@ impl GameHost {
         (block >= 0x1_0000).then_some(block)
     }
 
-    fn weapon_data(&self, hash: u32) -> Option<usize> {
-        let def = self.engine.lookup_weapon_info(hash)?;
+    fn weapon_data(&mut self, hash: u32) -> Option<usize> {
+        let def = self.weapon_info_for(hash)?;
         let info = self.engine.read_usize(def.checked_add(WEAPON_DEF_INFO_OFF)?)?;
         if info < 0x1_0000 {
             return None;
@@ -404,6 +468,73 @@ impl Host for GameHost {
 
     fn has_event_hook(&self) -> bool {
         self.sound_events_verified || cfg!(windows)
+    }
+
+    fn ensure_hooks(&mut self, features: u32) {
+        let wanted = features & !self.hook_features_attempted;
+        if wanted == 0 {
+            return;
+        }
+        self.hook_features_attempted |= wanted;
+        #[cfg(windows)]
+        {
+            let specs: Vec<hooks::HookSpec> = hooks::SPECS
+                .iter()
+                .copied()
+                .filter(|spec| {
+                    let bit = if spec.feature == FEATURE_ATTACHMENTS {
+                        HOOK_ATTACHMENTS
+                    } else if spec.feature == FEATURE_SOUND_EVENTS {
+                        HOOK_SOUND_EVENTS
+                    } else if spec.feature == FEATURE_MODEL {
+                        HOOK_MODEL
+                    } else {
+                        0
+                    };
+                    wanted & bit != 0
+                        && !self.report.patched.contains(&spec.name)
+                        && !self.report.failed.iter().any(|name| name == spec.name)
+                        && !self
+                            .report
+                            .mismatched
+                            .iter()
+                            .any(|name| name == spec.name)
+                })
+                .collect();
+            if specs.is_empty() {
+                return;
+            }
+            let Some(inner) = sdk::resolve() else {
+                return;
+            };
+            let mut api = LoggingApi { inner };
+            let image = hooks::WinImage { base: self.base };
+            let hook_addrs: Vec<usize> = specs
+                .iter()
+                .map(|spec| hooks::hook_address(spec.name))
+                .collect();
+            let report = hooks::verify_and_install(
+                &mut api,
+                &image,
+                self.base,
+                &specs,
+                &hook_addrs,
+            );
+            hooks::merge_report(&mut self.report, report);
+            self.weapon_functions_verified = self.report.feature_ready(FEATURE_ATTACHMENTS);
+            self.model_functions_verified = self.report.feature_ready(FEATURE_MODEL);
+            self.sound_events_verified = self.report.feature_ready(FEATURE_SOUND_EVENTS);
+            let line = format!(
+                "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
+                self.report.patched.len(),
+                hooks::SPECS.iter().filter(|spec| spec.verified).count(),
+                self.report.failed.len() + self.report.mismatched.len(),
+                self.report.feature_ready(FEATURE_ATTACHMENTS),
+                self.report.feature_ready(FEATURE_SOUND_EVENTS),
+                self.report.feature_ready(FEATURE_MODEL)
+            );
+            self.log(LogLevel::Info, &line);
+        }
     }
 
     fn weapon_read(&mut self) -> Result<Option<WeaponState>, i32> {

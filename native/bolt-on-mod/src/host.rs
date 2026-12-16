@@ -36,6 +36,12 @@ pub const EVENT_SHOT: u32 = 1;
 pub const EVENT_RELOAD: u32 = 2;
 pub const EVENT_WEAPON_CHANGED: u32 = 4;
 
+/// Hook feature bits passed to `Host::ensure_hooks`. A host installs only the
+/// hooks for the features the running mod actually needs.
+pub const HOOK_ATTACHMENTS: u32 = 1;
+pub const HOOK_SOUND_EVENTS: u32 = 2;
+pub const HOOK_MODEL: u32 = 4;
+
 /// One `LookupModelByKey` result for the model box dump: the model table index,
 /// the `CBaseModelInfo*` pointer as a handle, and the box when readable.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +89,9 @@ pub trait Host {
     fn has_sound_hook(&self) -> bool;
     fn has_model_hook(&self) -> bool;
     fn has_event_hook(&self) -> bool;
+    /// Install any missing hooks for these feature bits. The real host does
+    /// this once per feature; fake hosts keep the default no-op.
+    fn ensure_hooks(&mut self, _features: u32) {}
     /// `Ok(None)` means no weapon is equipped yet.
     fn weapon_read(&mut self) -> Result<Option<WeaponState>, i32>;
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32>;

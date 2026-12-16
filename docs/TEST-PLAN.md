@@ -62,6 +62,7 @@ Look for these lines:
 - `attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback`
 - `sounds: 1 base shot + 16 generated variants, 5 magazine reload variants, ... clips: 54 shot, 53 reload, 863 attachment variants`
 - `guns: 59 of 59 matched` and `sound clips: 58 guns have a clip, 1 has no clip and use recipes, 0 had no match` (Coil Shocker supports no sound-changing slot)
+- After about 60 seconds: `tick timing: <n> ticks in 60.0 s, average <n> us, worst <n> us`. This line shows the worker tick count, average time and worst time in microseconds. It repeats about once a minute and does not change mod behaviour.
 
 If the pause menu has no **Mod Settings > Bolt-On** tab, BBC-mods did not load
 the plugin: check both log files and that `BoltOn.dll` is in the right folder.

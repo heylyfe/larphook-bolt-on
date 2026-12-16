@@ -253,29 +253,37 @@ fn init_impl(base: usize, tls_index: u32) {
     settings::register(&mut sdk);
 
     let root = resolve_asset_root();
-    let image = hooks::WinImage { base };
-    let hook_addrs: Vec<usize> = hooks::SPECS
-        .iter()
-        .map(|spec| hooks::hook_address(spec.name))
-        .collect();
-    let report = hooks::verify_and_install(&mut sdk, &image, base, hooks::SPECS, &hook_addrs);
-    let hooks_line = format!(
-        "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
-        report.patched.len(),
-        hooks::SPECS.iter().filter(|spec| spec.verified).count(),
-        report.failed.len() + report.mismatched.len(),
-        report.feature_ready(hooks::FEATURE_ATTACHMENTS),
-        report.feature_ready(hooks::FEATURE_SOUND_EVENTS),
-        report.feature_ready(hooks::FEATURE_MODEL)
-    );
-    sdk.log(LogLevel::Info, &format!("Bolt-On: {hooks_line}"));
-    append_log(&hooks_line);
-
-    // Read settings.ini before the stream hook can run, so `mod_enabled = 0`
-    // keeps the detour passing every stock handle through untouched.
+    // Read settings.ini first: when `mod_enabled = 0`, install no game hooks
+    // at startup. The runtime asks the host for each feature's hooks only if
+    // and when the mod is turned on and needs that feature.
     let startup_settings = user_settings::load_settings(root.as_deref());
     user_settings::set_mod_enabled(startup_settings.mod_enabled);
     user_settings::set_gun_allowed(true);
+    let image = hooks::WinImage { base };
+    let report = if startup_settings.mod_enabled {
+        let hook_addrs: Vec<usize> = hooks::SPECS
+            .iter()
+            .map(|spec| hooks::hook_address(spec.name))
+            .collect();
+        hooks::verify_and_install(&mut sdk, &image, base, hooks::SPECS, &hook_addrs)
+    } else {
+        hooks::VerifyReport::default()
+    };
+    let hooks_line = if startup_settings.mod_enabled {
+        format!(
+            "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
+            report.patched.len(),
+            hooks::SPECS.iter().filter(|spec| spec.verified).count(),
+            report.failed.len() + report.mismatched.len(),
+            report.feature_ready(hooks::FEATURE_ATTACHMENTS),
+            report.feature_ready(hooks::FEATURE_SOUND_EVENTS),
+            report.feature_ready(hooks::FEATURE_MODEL)
+        )
+    } else {
+        "hooks deferred: mod disabled by settings.ini; game keeps running".to_string()
+    };
+    sdk.log(LogLevel::Info, &format!("Bolt-On: {hooks_line}"));
+    append_log(&hooks_line);
 
     // Optional stock-model stream override. Off by default; a missing pattern
     // or a failed patch logs one line and never stops the rest of the mod.

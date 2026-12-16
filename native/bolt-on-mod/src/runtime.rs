@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crate::attach;
 use crate::boxdump;
@@ -20,7 +21,7 @@ use crate::editor_win;
 use crate::glb::{self, GunModel};
 use crate::host::{
     AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
-    EVENT_WEAPON_CHANGED, NO_WEAPON, UNSUPPORTED,
+    EVENT_WEAPON_CHANGED, HOOK_ATTACHMENTS, HOOK_MODEL, HOOK_SOUND_EVENTS, NO_WEAPON, UNSUPPORTED,
 };
 use crate::model_key::{self, NamedModel};
 use crate::selfcheck::{self, PartSpec, SelfCheckLog};
@@ -38,6 +39,8 @@ use crate::weapon::{
 
 /// Fixed key for the master switch: F8. F1/F2/F3/F5/F7 are the keybind actions.
 const KEY_MOD_TOGGLE: u32 = 0x77;
+/// How often the worker logs the tick timing summary, in milliseconds.
+const TIMING_LOG_INTERVAL_MS: u128 = 60_000;
 
 #[derive(Clone, Debug)]
 struct SpawnedModel {
@@ -271,6 +274,13 @@ pub struct Runtime {
     pub reload_variant: usize,
     prepared_sounds: Option<PreparedSounds>,
     sound_dirty: bool,
+    sounds_loaded: bool,
+    sound_unmatched: usize,
+    hooks_requested: u32,
+    timing_window_start: Instant,
+    timing_ticks: u64,
+    timing_total_us: u64,
+    timing_worst_us: u64,
     sound_preload_warned: BoundedKeys,
     pub set_index: usize,
     family_warned: BoundedKeys,
@@ -498,71 +508,39 @@ impl Runtime {
             None => (None, 0),
         };
 
-        let sounds = match root.as_deref() {
-            Some(root_path) => {
-                let bank = SoundBank::load(root_path, None);
-                for warning in &bank.warnings {
-                    host.log(LogLevel::Warn, &format!("sound: {warning}"));
-                }
-                host.log(
-                    LogLevel::Info,
-                    &format!(
-                        "sounds: 1 base shot + {} generated variants, {} magazine reload variants, 1 base reload, {} SideArmSounds files, {} reload overrides; clips: {} shot, {} reload, {} attachment variants",
-                        bank.shot_file_count(),
-                        bank.reload_file_count(),
-                        bank.sidearm.len(),
-                        bank.reloads.len(),
-                        bank.clip_shot_count(),
-                        bank.clip_reload_count(),
-                        bank.clip_variant_count()
-                    ),
-                );
-                for line in bank.clip_log_lines() {
-                    host.log(LogLevel::Info, &line);
-                }
-                let with_clip = bank.clip_variant_gun_count();
-                let without_clip = GUN_CLIP_NAMES.len().saturating_sub(with_clip);
-                host.log(
-                    LogLevel::Info,
-                    &format!(
-                        "sound clips: {with_clip} guns have a clip, {without_clip} have no clip and use recipes, {} had no match",
-                        gun_names_unmatched + gun_id_unmatched
-                    ),
-                );
-                Some(bank)
-            }
-            None => {
+        let sound_unmatched = gun_names_unmatched + gun_id_unmatched;
+        if root.is_none() {
+            host.log(
+                LogLevel::Warn,
+                "asset root not found; loadout, sounds and models are off",
+            );
+        }
+
+        if mod_enabled {
+            if !host.has_weapon_hook() {
                 host.log(
                     LogLevel::Warn,
-                    "asset root not found; loadout, sounds and models are off",
+                    "weapon slot/stat hook not verified; attachments stay planned only, game keeps running",
                 );
-                None
             }
-        };
-
-        if !host.has_weapon_hook() {
-            host.log(
-                LogLevel::Warn,
-                "weapon slot/stat hook not verified; attachments stay planned only, game keeps running",
-            );
-        }
-        if !host.has_sound_hook() {
-            host.log(
-                LogLevel::Warn,
-                "sound playback not available; shot and reload sounds off",
-            );
-        }
-        if !host.has_model_hook() {
-            host.log(
-                LogLevel::Warn,
-                "gun model swap hook not verified; model swap off, game keeps running",
-            );
-        }
-        if !host.has_event_hook() {
-            host.log(
-                LogLevel::Warn,
-                "event hook not available; shot and reload sounds will not trigger",
-            );
+            if !host.has_sound_hook() {
+                host.log(
+                    LogLevel::Warn,
+                    "sound playback not available; shot and reload sounds off",
+                );
+            }
+            if !host.has_model_hook() {
+                host.log(
+                    LogLevel::Warn,
+                    "gun model swap hook not verified; model swap off, game keeps running",
+                );
+            }
+            if !host.has_event_hook() {
+                host.log(
+                    LogLevel::Warn,
+                    "event hook not available; shot and reload sounds will not trigger",
+                );
+            }
         }
 
         let (attachment_table, table_warnings) =
@@ -618,7 +596,7 @@ impl Runtime {
             gun_allowed: true,
             f8_prev: false,
             loadout,
-            sounds,
+            sounds: None,
             game_models,
             attachment_table,
             resolved_gun_id,
@@ -632,6 +610,13 @@ impl Runtime {
             reload_variant: 0,
             prepared_sounds: None,
             sound_dirty: true,
+            sounds_loaded: false,
+            sound_unmatched,
+            hooks_requested: 0,
+            timing_window_start: Instant::now(),
+            timing_ticks: 0,
+            timing_total_us: 0,
+            timing_worst_us: 0,
             sound_preload_warned: BoundedKeys::default(),
             set_index,
             family_warned: BoundedKeys::default(),
@@ -652,6 +637,39 @@ impl Runtime {
 
     /// One runtime step. Call repeatedly from the worker thread.
     pub fn tick(&mut self, host: &mut dyn Host) {
+        let started = Instant::now();
+        self.tick_inner(host);
+        self.record_tick_timing(host, started);
+    }
+
+    fn tick_inner(&mut self, host: &mut dyn Host) {
+        let f8_down = host.key_down(KEY_MOD_TOGGLE);
+        if f8_down && !self.f8_prev {
+            self.toggle_mod_enabled(host);
+        }
+        self.f8_prev = f8_down;
+        if !self.mod_enabled {
+            // Off path: only F8 (above) and the configured reload key are
+            // checked. No gun lookup, stat write, sound work, event poll or
+            // editor work runs while the mod is off.
+            if settings::keybinds() {
+                let vk = self.keys.keys[ACTION_RELOAD];
+                if vk != 0 {
+                    let down = host.key_down(vk);
+                    let pressed = down && !self.key_prev[ACTION_RELOAD];
+                    self.key_prev[ACTION_RELOAD] = down;
+                    if pressed {
+                        self.reload(host);
+                    }
+                } else {
+                    self.key_prev[ACTION_RELOAD] = false;
+                }
+            } else {
+                self.key_prev[ACTION_RELOAD] = false;
+            }
+            return;
+        }
+        self.ensure_hooks(host);
         if settings::take_selfcheck_stop() {
             self.stop_selfcheck(host, "stop switch");
         }
@@ -678,11 +696,6 @@ impl Runtime {
                 self.start_box_dump(host);
             }
         }
-        let f8_down = host.key_down(KEY_MOD_TOGGLE);
-        if f8_down && !self.f8_prev {
-            self.toggle_mod_enabled(host);
-        }
-        self.f8_prev = f8_down;
         if settings::keybinds() {
             self.handle_keys(host);
         } else {
@@ -818,6 +831,91 @@ impl Runtime {
                 }
             }
             self.follow_parts(host);
+        }
+    }
+
+    /// Ask the host for hooks only for the features that are on. The host
+    /// installs each feature once and never adds or removes hooks per frame.
+    fn ensure_hooks(&mut self, host: &mut dyn Host) {
+        let mut features = 0u32;
+        if settings::attachments() {
+            features |= HOOK_ATTACHMENTS | HOOK_MODEL;
+        }
+        if settings::sounds() {
+            features |= HOOK_SOUND_EVENTS;
+        }
+        if self.editor_fallback.is_some() {
+            features |= HOOK_MODEL;
+        }
+        if features != self.hooks_requested {
+            host.ensure_hooks(features);
+            self.hooks_requested = features;
+        }
+    }
+
+    /// Build the sound bank once, on first fitted sound use. Startup and the
+    /// off path do no sound folder scan, WAV validation or recipe writes.
+    fn ensure_sounds(&mut self, host: &mut dyn Host) {
+        if self.sounds_loaded {
+            return;
+        }
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        self.sounds_loaded = true;
+        let bank = SoundBank::load(&root, None);
+        for warning in &bank.warnings {
+            host.log(LogLevel::Warn, &format!("sound: {warning}"));
+        }
+        host.log(
+            LogLevel::Info,
+            &format!(
+                "sounds: 1 base shot + {} generated variants, {} magazine reload variants, 1 base reload, {} SideArmSounds files, {} reload overrides; clips: {} shot, {} reload, {} attachment variants",
+                bank.shot_file_count(),
+                bank.reload_file_count(),
+                bank.sidearm.len(),
+                bank.reloads.len(),
+                bank.clip_shot_count(),
+                bank.clip_reload_count(),
+                bank.clip_variant_count()
+            ),
+        );
+        for line in bank.clip_log_lines() {
+            host.log(LogLevel::Info, &line);
+        }
+        let with_clip = bank.clip_variant_gun_count();
+        let without_clip = GUN_CLIP_NAMES.len().saturating_sub(with_clip);
+        host.log(
+            LogLevel::Info,
+            &format!(
+                "sound clips: {with_clip} guns have a clip, {without_clip} have no clip and use recipes, {} had no match",
+                self.sound_unmatched
+            ),
+        );
+        self.sounds = Some(bank);
+    }
+
+    fn record_tick_timing(&mut self, host: &mut dyn Host, started: Instant) {
+        let micros = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        self.timing_ticks = self.timing_ticks.saturating_add(1);
+        self.timing_total_us = self.timing_total_us.saturating_add(micros);
+        if micros > self.timing_worst_us {
+            self.timing_worst_us = micros;
+        }
+        let window_ms = self.timing_window_start.elapsed().as_millis();
+        if window_ms >= TIMING_LOG_INTERVAL_MS {
+            let ticks = self.timing_ticks;
+            let line = timing_line(
+                ticks,
+                self.timing_total_us,
+                self.timing_worst_us,
+                window_ms,
+            );
+            host.log(LogLevel::Info, &line);
+            self.timing_window_start = Instant::now();
+            self.timing_ticks = 0;
+            self.timing_total_us = 0;
+            self.timing_worst_us = 0;
         }
     }
 
@@ -1080,6 +1178,7 @@ impl Runtime {
                 "editor: no valid config.toml loadout is loaded",
             ),
         }
+        host.ensure_hooks(HOOK_MODEL);
         match self.build_editor_session(host) {
             Ok(session) => {
                 host.log(
@@ -1429,6 +1528,7 @@ impl Runtime {
             self.gun_identity_seen = None;
             self.sound_dirty = true;
             self.needs_apply = true;
+            self.ensure_hooks(host);
             if host.has_weapon_hook() {
                 self.resolve_gun(host);
             }
@@ -1497,6 +1597,9 @@ impl Runtime {
             host.log(LogLevel::Info, "mod disabled by settings.ini");
             self.restore_stock(host, "settings.ini reload");
             self.needs_apply = false;
+            self.prepared_sounds = None;
+            self.sounds = None;
+            self.sounds_loaded = false;
         }
         self.gun_identity_seen = None;
         self.keys = load_keybinds(self.keys_path.as_deref());
@@ -1514,6 +1617,10 @@ impl Runtime {
                 self.keys.keys[ACTION_DUMP_BOXES]
             ),
         );
+        if !self.mod_enabled {
+            return;
+        }
+        self.ensure_hooks(host);
         if let Some(root) = self.root.clone() {
             let (table, warnings) = model_key::load_attachment_model_table(Some(&root));
             for warning in &warnings {
@@ -1556,6 +1663,7 @@ impl Runtime {
                 host.log(LogLevel::Info, &line);
             }
             self.sounds = Some(bank);
+            self.sounds_loaded = true;
             self.sound_dirty = true;
         }
         self.reload_loadout(host, false);
@@ -2517,6 +2625,7 @@ impl Runtime {
             self.prepared_sounds = None;
             return;
         }
+        self.ensure_sounds(host);
         let Some(sounds) = self.sounds.clone() else {
             self.prepared_sounds = None;
             return;
@@ -2731,6 +2840,7 @@ impl Runtime {
                 return;
             }
         };
+        self.ensure_sounds(host);
         let now = host.now_ms();
         let game_build = host.game_build();
         let mod_version = env!("CARGO_PKG_VERSION").to_string();
@@ -4026,6 +4136,14 @@ impl Runtime {
     }
 }
 
+fn timing_line(ticks: u64, total_us: u64, worst_us: u64, window_ms: u128) -> String {
+    let average = total_us / ticks.max(1);
+    let seconds = window_ms as f64 / 1000.0;
+    format!(
+        "tick timing: {ticks} ticks in {seconds:.1} s, average {average} us, worst {worst_us} us"
+    )
+}
+
 fn key_text(key: Option<u64>) -> String {
     key.map(|key| format!("0x{key:016X}"))
         .unwrap_or_else(|| "none".to_string())
@@ -4124,5 +4242,17 @@ mod tests {
         // One noisy slot cannot starve another slot's first error.
         assert!(limiter.allow("barrel", "code-77"));
         assert!(!limiter.allow("barrel", "code-77"));
+    }
+
+    #[test]
+    fn timing_line_reports_ticks_average_and_worst_microseconds() {
+        assert_eq!(
+            timing_line(3750, 45_000, 240, 60_000),
+            "tick timing: 3750 ticks in 60.0 s, average 12 us, worst 240 us"
+        );
+        assert_eq!(
+            timing_line(0, 0, 0, 60_000),
+            "tick timing: 0 ticks in 60.0 s, average 0 us, worst 0 us"
+        );
     }
 }

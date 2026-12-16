@@ -263,6 +263,12 @@ struct FakeHost {
     updated_parts: Vec<(usize, GunPose)>,
     freed_parts: Vec<usize>,
     next_part: usize,
+    weapon_reads: usize,
+    poll_events_calls: usize,
+    gun_name_calls: usize,
+    gun_model_key_calls: usize,
+    key_queries: [u32; 16],
+    key_query_count: usize,
 }
 
 fn test_gun_pose(position: [f32; 3]) -> GunPose {
@@ -339,6 +345,7 @@ impl Host for FakeHost {
     }
 
     fn weapon_read(&mut self) -> Result<Option<WeaponState>, i32> {
+        self.weapon_reads += 1;
         if let Some(code) = self.read_error {
             return Err(code);
         }
@@ -422,10 +429,15 @@ impl Host for FakeHost {
     }
 
     fn poll_events(&mut self) -> u32 {
+        self.poll_events_calls += 1;
         self.events.pop_front().unwrap_or(0)
     }
 
     fn key_down(&mut self, vk: u32) -> bool {
+        if self.key_query_count < self.key_queries.len() {
+            self.key_queries[self.key_query_count] = vk;
+            self.key_query_count += 1;
+        }
         *self.keys.get(&vk).unwrap_or(&false)
     }
 
@@ -438,10 +450,12 @@ impl Host for FakeHost {
     }
 
     fn gun_name(&mut self, _weapon_id: u32) -> Option<String> {
+        self.gun_name_calls += 1;
         self.gun_name.clone()
     }
 
     fn gun_model_key(&mut self, _weapon_id: u32) -> Option<u64> {
+        self.gun_model_key_calls += 1;
         self.gun_key
     }
 
@@ -3625,6 +3639,89 @@ fn settings_parsing_missing_bad_values_comments_and_gun_names() {
     assert!(parsed.gun_allowed("duke 556"));
     assert!(!parsed.gun_allowed("Arras Flasher"));
     assert!(!parsed.active_for_gun("Arras Flasher"));
+}
+
+#[test]
+fn mod_off_tick_skips_game_lookups_sounds_and_editor() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("off-early-exit");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 0\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    host.set_key(DEFAULT_KEYS[0], true); // F1 editor
+    host.set_key(DEFAULT_KEYS[1], true); // F2 toggle
+    host.set_key(DEFAULT_KEYS[3], true); // F5 self-check
+    host.set_key(DEFAULT_KEYS[4], true); // F7 box dump
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.weapon_reads, 0, "off tick read the weapon");
+    assert_eq!(host.poll_events_calls, 0, "off tick polled events");
+    assert_eq!(host.gun_name_calls, 0, "off tick looked up the gun name");
+    assert_eq!(host.gun_model_key_calls, 0, "off tick looked up the gun model");
+    assert!(host.writes.is_empty(), "off tick wrote stats");
+    assert!(host.restores.is_empty(), "off tick restored a weapon");
+    assert!(host.models.is_empty(), "off tick swapped a model");
+    assert!(host.spawned_parts.is_empty(), "off tick spawned parts");
+    assert!(host.sounds.is_empty(), "off tick played sounds");
+    assert!(!host.log_text().contains("editor:"), "{}", host.log_text());
+    assert!(
+        host.key_queries[..host.key_query_count]
+            .iter()
+            .all(|vk| *vk == 0x77 || *vk == DEFAULT_KEYS[2]),
+        "off tick queried other keys: {:?}",
+        &host.key_queries[..host.key_query_count]
+    );
+    assert!(
+        !temp.path().join("assets/sounds/generated").exists(),
+        "off tick built the sound bank"
+    );
+}
+
+#[test]
+fn sound_bank_loads_lazily_on_first_fitted_sound_use() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("lazy-bank");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    assert!(!temp.path().join("assets/sounds/generated").exists());
+    assert!(!host.log_text().contains("sounds: 1 base shot"));
+    runtime.tick(&mut host);
+    assert!(
+        !temp.path().join("assets/sounds/generated").exists(),
+        "stock gun loaded the sound bank"
+    );
+    assert!(!host.log_text().contains("sounds: 1 base shot"));
+
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    runtime.smoke_reload_loadout(&mut host);
+    assert!(
+        !temp.path().join("assets/sounds/generated").exists(),
+        "loadout reload built the sound bank before sound use"
+    );
+    runtime.tick(&mut host);
+    assert!(temp.path().join("assets/sounds/generated").exists());
+    assert_eq!(host.log_text().matches("sounds: 1 base shot").count(), 1);
+    runtime.tick(&mut host);
+    assert_eq!(host.log_text().matches("sounds: 1 base shot").count(), 1);
 }
 
 #[test]
