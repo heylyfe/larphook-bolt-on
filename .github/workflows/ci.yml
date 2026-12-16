@@ -33,7 +33,6 @@ jobs:
           node tools/bolt-on-gui/build.js
           node tools/bolt-on-gui/build-3d.js
           node tools/bolt-on-gui/build-guide.js
-          node tools/parts-viewer/build.js
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -48,8 +47,6 @@ jobs:
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
         run: node tools/bolt-on-gui/test-logic.js
-      - name: Parts viewer drift check
-        run: node tools/parts-viewer/check.js
       - name: Gun registry and fit rules
         run: node tools/bolt-on-gui/test-fit.js
       - name: Part list
@@ -103,7 +100,6 @@ jobs:
           node tools/bolt-on-gui/build.js
           node tools/bolt-on-gui/build-3d.js
           node tools/bolt-on-gui/build-guide.js
-          node tools/parts-viewer/build.js
       - name: Mod tests
         run: cargo test
       - name: Build Bolt-On BBC-mods plugin DLL with PowerShell
@@ -116,8 +112,6 @@ jobs:
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
         run: node tools/bolt-on-gui/test-logic.js
-      - name: Parts viewer drift check
-        run: node tools/parts-viewer/check.js
       - name: Gun registry and fit rules
         run: node tools/bolt-on-gui/test-fit.js
       - name: Part list
