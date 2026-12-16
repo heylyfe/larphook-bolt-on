@@ -2,6 +2,8 @@
   "use strict";
 
   var DATA = JSON.parse(document.getElementById("viewer-data").textContent);
+  var TUNING = window.BoltOnTuning;
+  var FIT = window.BoltOnFit;
   var byId = {};
   DATA.parts.forEach(function (part) { byId[part.id] = part; });
   var partsBySlot = {};
@@ -15,6 +17,28 @@
     return build.id === DATA.defaultStarter;
   })[0] || DATA.starterBuilds[0] || { items: {} };
 
+  if (window.BoltOnFit) {
+    window.BoltOnFit.setSlotScaleLimits(DATA.rules.slotScaleLimits);
+  }
+
+  function cloneRecipe(recipe) {
+    return recipe.map(function (spec) {
+      return {
+        model: spec.model,
+        offset: spec.offset.slice(),
+        rotation: spec.rotation.slice(),
+        scale: spec.scale,
+        tint: spec.tint.slice()
+      };
+    });
+  }
+
+  function shippedRecipes() {
+    var out = {};
+    DATA.parts.forEach(function (part) { out[part.id] = cloneRecipe(part.recipes); });
+    return out;
+  }
+
   var state = {
     tab: "parts",
     filterSlot: "all",
@@ -22,9 +46,17 @@
     partId: "barrel.long",
     detailFamily: "rifle",
     gunId: DATA.defaultGun,
-    loadout: Object.assign({}, defaultStarter.items || {})
+    loadout: Object.assign({}, defaultStarter.items || {}),
+    fitPartId: "barrel.long",
+    fitFamily: "rifle",
+    fitRecipes: shippedRecipes(),
+    fitBaseText: DATA.configFile || "",
+    fitEuler: {},
+    fitStatus: "",
+    fitImportName: ""
   };
   if (!byId[state.partId]) state.partId = DATA.parts[0].id;
+  if (!byId[state.fitPartId]) state.fitPartId = state.partId;
 
   function esc(value) {
     return String(value === undefined || value === null ? "" : value)
@@ -130,34 +162,8 @@
 
   /* Plain gun silhouette boxes, derived only from the proxy gun bounds. */
   function gunShapes(family) {
-    var b = DATA.families[family] || DATA.families.rifle;
-    var min = b.min;
-    var max = b.max;
-    var L = max[0] - min[0];
-    var H = max[1] - min[1];
-    var W = max[2] - min[2];
-    var zc = (min[2] + max[2]) / 2;
-    function box(x0, x1, y0, y1, z0, z1) {
-      return {
-        min: [min[0] + x0 * L, min[1] + y0 * H, zc + z0 * W],
-        max: [min[0] + x1 * L, min[1] + y1 * H, zc + z1 * W]
-      };
-    }
-    var shapes = [
-      box(0.22, 0.68, 0.34, 0.78, -0.36, 0.36),
-      box(0.68, 1.00, 0.43, 0.57, -0.14, 0.14),
-      box(0.34, 0.64, 0.78, 1.00, -0.16, 0.16),
-      box(0.26, 0.38, 0.00, 0.34, -0.25, 0.25),
-      box(0.50, 0.68, 0.00, 0.10, -0.20, 0.20),
-      box(0.54, 0.68, 0.20, 0.40, -0.26, 0.26)
-    ];
-    if (family !== "shotgun") {
-      shapes.push(box(0.42, 0.52, 0.00, 0.36, -0.22, 0.22));
-    }
-    if (family !== "pistol") {
-      shapes.push(box(0.00, 0.22, 0.30, 0.72, -0.26, 0.26));
-    }
-    return shapes;
+    if (TUNING && TUNING.gunShapes) return TUNING.gunShapes(family, DATA.families);
+    return [];
   }
 
   function boundsCorners(box) {
@@ -644,6 +650,268 @@
     });
   }
 
+  function fitEulerKey(partId, index) {
+    return partId + ":" + index;
+  }
+
+  function fitEuler(part, index) {
+    var key = fitEulerKey(part.id, index);
+    if (!state.fitEuler[key]) {
+      state.fitEuler[key] = TUNING.eulerDegreesFromQuaternion(state.fitRecipes[part.id][index].rotation);
+    }
+    return state.fitEuler[key];
+  }
+
+  function slotLimitText(slot) {
+    var limits = DATA.rules.slotScaleLimits;
+    var pair = limits[slot] || limits.other || [0.25, 2.5];
+    return fmtNum(pair[0], 2) + " to " + fmtNum(pair[1], 2);
+  }
+
+  function fitControlValue(part, index, kind, axis) {
+    var spec = state.fitRecipes[part.id][index];
+    if (kind === "offset") return spec.offset[axis];
+    if (kind === "rot") return fitEuler(part, index)[axis];
+    return spec.scale;
+  }
+
+  function syncFitInputs(part) {
+    Array.prototype.forEach.call(document.querySelectorAll(".fit-control"), function (input) {
+      var index = Number(input.getAttribute("data-model"));
+      var kind = input.getAttribute("data-kind");
+      var axis = Number(input.getAttribute("data-axis") || "0");
+      var value = fitControlValue(part, index, kind, axis);
+      input.value = kind === "offset" || kind === "scale" ? fmtNum(value, 4) : fmtNum(value, 1);
+    });
+  }
+
+  function fitWarningHtml(evaluated) {
+    if (!evaluated.ok) {
+      return '<p class="fit-warn bad">Fit failed: ' + esc(evaluated.error) + "</p>";
+    }
+    if (!evaluated.warnings.length) {
+      return '<p class="fit-warn good">No box warnings. The part meets the gun proxy and its models do not overlap.</p>';
+    }
+    return evaluated.warnings.map(function (warning) {
+      return '<p class="fit-warn bad">' + esc(warning) + "</p>";
+    }).join("");
+  }
+
+  function fitReadoutHtml(part, evaluated) {
+    if (!evaluated.ok) return "<p class=\"empty\">No fit result.</p>";
+    var fit = evaluated.fit;
+    var lowHigh = DATA.rules.slotScaleLimits[part.slot] || DATA.rules.slotScaleLimits.other;
+    return '<div class="readout-grid">' +
+      '<div class="stat"><div class="label">Fitted scale</div><div class="value">×' + fmtNum(fit.uniformScale, 3) + '</div><div class="detail">raw ×' + fmtNum(fit.rawScale, 3) + (fit.clamped ? " · clamped" : " · inside limit") + '</div></div>' +
+      '<div class="stat"><div class="label">Slot limit</div><div class="value">' + fmtNum(lowHigh[0], 2) + " to " + fmtNum(lowHigh[1], 2) + '</div><div class="detail">shared with the mod</div></div>' +
+      '<div class="stat"><div class="label">Flush gap</div><div class="value">' + fmtNum(fit.flushDistance * 1000, 2) + ' mm</div><div class="detail">mount face to slot anchor</div></div>' +
+      "</div>";
+  }
+
+  function fitPreviewHtml(part, family) {
+    var evaluated = TUNING.evaluatePart(part, family, state.fitRecipes[part.id], DATA, FIT);
+    var body = function (view) {
+      if (!evaluated.ok) {
+        return '<svg viewBox="0 0 420 240" role="img"><text x="210" y="124" text-anchor="middle" fill="#ffb4a8" font-size="13">Fit failed: ' + esc(evaluated.error) + "</text></svg>";
+      }
+      var html = renderScene({
+        family: family,
+        view: view,
+        label: part.id + " " + VIEWS[view].label.toLowerCase() + " view on " + family + " proxy gun",
+        parts: [{ part: part, fit: evaluated.fit, highlighted: true }]
+      });
+      return html;
+    };
+    return "<div class=\"fit-preview-grid\"><figure class=\"view\"><div class=\"canvas\" id=\"fit-side\">" + body("side") + "</div><figcaption><strong>Left side</strong><span>gun and part share one scale</span></figcaption></figure>" +
+      "<figure class=\"view\"><div class=\"canvas\" id=\"fit-top\">" + body("top") + "</div><figcaption><strong>Top</strong><span>check width and rail line-up</span></figcaption></figure>" +
+      "<figure class=\"view\"><div class=\"canvas\" id=\"fit-front\">" + body("front") + "</div><figcaption><strong>Front</strong><span>check height and centring</span></figcaption></figure></div>" +
+      "<div class=\"panel readout\"><h3>Fit readout</h3><div id=\"fit-readout\">" + fitReadoutHtml(part, evaluated) + "</div><div id=\"fit-warnings\">" + fitWarningHtml(evaluated) + "</div></div>";
+  }
+
+  function renderFitControls(part) {
+    var limits = DATA.rules.slotScaleLimits[part.slot] || DATA.rules.slotScaleLimits.other;
+    var html = "";
+    state.fitRecipes[part.id].forEach(function (spec, index) {
+      var box = DATA.modelCatalog[spec.model] || {};
+      var euler = fitEuler(part, index);
+      function slider(kind, axis, min, max, step, label, value, digits) {
+        return '<label class="fit-field"><span>' + label + '</span>' +
+          '<input type="range" class="fit-control fit-range" data-model="' + index + '" data-kind="' + kind + '" data-axis="' + axis + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + fmtNum(value, digits) + '">' +
+          '<input type="number" class="fit-control fit-number" data-model="' + index + '" data-kind="' + kind + '" data-axis="' + axis + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + fmtNum(value, digits) + '" aria-label="' + esc(label + ' ' + (index + 1)) + '"></label>';
+      }
+      html += '<article class="model-card fit-card" data-model-index="' + index + '">';
+      html += "<h4>" + (index + 1) + ". " + esc(spec.model) + ' <span class="badge ' + esc(box.source || "proxy") + '">' + esc(box.source || "proxy") + " box</span></h4>";
+      html += '<div class="mono" style="color:var(--muted)">offset in metres · rotation in degrees · scale ×' + fmtNum(spec.scale, 2) + " · slot limit " + esc(slotLimitText(part.slot)) + "</div>";
+      html += '<div class="fit-axis"><strong>Offset (m)</strong>' + slider("offset", 0, -0.5, 0.5, 0.001, "X forward", spec.offset[0], 4) + slider("offset", 1, -0.5, 0.5, 0.001, "Y up", spec.offset[1], 4) + slider("offset", 2, -0.5, 0.5, 0.001, "Z width", spec.offset[2], 4);
+      html += "</div><div class=\"fit-axis\"><strong>Rotation (degrees)</strong>" + slider("rot", 0, -180, 180, 0.5, "X pitch", euler[0], 1) + slider("rot", 1, -180, 180, 0.5, "Y yaw", euler[1], 1) + slider("rot", 2, -180, 180, 0.5, "Z roll", euler[2], 1);
+      html += "</div><div class=\"fit-axis\"><strong>Scale</strong>" + slider("scale", 0, limits[0], limits[1], 0.01, "Recipe scale", spec.scale, 3) + "</div></article>";
+    });
+    return html;
+  }
+
+  function updateFitInputs(part) {
+    var html = renderFitControls(part);
+    var controls = document.getElementById("fit-controls");
+    if (controls) controls.innerHTML = html;
+    bindFitControls(part);
+    syncFitInputs(part);
+  }
+
+  function updateFitLive(part, family) {
+    var evaluated = TUNING.evaluatePart(part, family, state.fitRecipes[part.id], DATA, FIT);
+    var preview = document.getElementById("fit-preview");
+    if (preview) preview.innerHTML = fitPreviewHtml(part, family);
+    var warnings = document.getElementById("fit-warnings");
+    if (warnings) warnings.innerHTML = fitWarningHtml(evaluated);
+    var readout = document.getElementById("fit-readout");
+    if (readout) readout.innerHTML = fitReadoutHtml(part, evaluated);
+    var summary = document.getElementById("fit-scale-summary");
+    if (summary) {
+      summary.textContent = evaluated.ok
+        ? "Fitted scale ×" + fmtNum(evaluated.fit.uniformScale, 3) + (evaluated.fit.clamped ? " (clamped by slot limit)" : " (inside slot limit)")
+        : "Fit failed";
+    }
+  }
+
+  function bindFitControls(part) {
+    var family = state.fitFamily;
+    Array.prototype.forEach.call(document.querySelectorAll(".fit-control"), function (input) {
+      input.addEventListener("input", function () {
+        var index = Number(input.getAttribute("data-model"));
+        var kind = input.getAttribute("data-kind");
+        var axis = Number(input.getAttribute("data-axis") || "0");
+        var value = Number(input.value);
+        if (!Number.isFinite(value)) return;
+        var recipe = state.fitRecipes[part.id];
+        if (kind === "offset") {
+          recipe[index].offset[axis] = value;
+        } else if (kind === "scale") {
+          recipe[index].scale = value;
+        } else if (kind === "rot") {
+          var euler = fitEuler(part, index).slice();
+          euler[axis] = value;
+          state.fitEuler[fitEulerKey(part.id, index)] = euler;
+          recipe[index].rotation = TUNING.quaternionFromEulerDegrees(euler[0], euler[1], euler[2]);
+        }
+        state.fitRecipes[part.id] = TUNING.clampRecipe(part.slot, recipe, DATA.rules.slotScaleLimits);
+        syncFitInputs(part);
+        updateFitLive(part, family);
+      });
+    });
+  }
+
+  function downloadText(filename, text) {
+    var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function renderFitPage() {
+    var part = byId[state.fitPartId] || byId[state.partId] || DATA.parts[0];
+    state.fitPartId = part.id;
+    var family = state.fitFamily;
+    if (!DATA.families[family]) family = "rifle";
+    state.fitFamily = family;
+    var partOptions = DATA.slots.map(function (slot) {
+      return '<optgroup label="' + esc(slot) + '">' + partsBySlot[slot].map(function (entry) {
+        return '<option value="' + esc(entry.id) + '"' + (entry.id === part.id ? " selected" : "") + '>' + esc(entry.id) + " — " + esc(entry.displayName) + "</option>";
+      }).join("") + "</optgroup>";
+    }).join("");
+    var familyOptions = Object.keys(DATA.families).map(function (name) {
+      return '<option value="' + esc(name) + '"' + (name === family ? " selected" : "") + ">" + esc(DATA.families[name].label) + " proxy</option>";
+    }).join("");
+    var app = document.getElementById("app");
+    app.innerHTML =
+      '<div class="page-head"><div><h2>Offline fit editor</h2><p class="sub">Move, turn and scale every recipe model, see the gun and part together to scale, then export a ready config file. Import the shipped file or your own edit.</p></div></div>' +
+      '<p class="coverage-line"><strong>Shared slot limits: ' + esc(slotLimitText(part.slot)) + '</strong> · values stay inside the range the mod uses.</p>' +
+      '<div class="fit-layout">' +
+      '<aside class="panel fit-side"><h3>Part</h3><label for="fit-part">Part to tune</label><select id="fit-part">' + partOptions + '</select>' +
+      '<label for="fit-family">Gun preview</label><select id="fit-family">' + familyOptions + '</select>' +
+      '<div class="fit-actions"><button type="button" id="fit-import-button">Import config-attachment-models.toml</button><input type="file" id="fit-import" accept=".toml,text/plain" style="display:none">' +
+      '<button type="button" id="fit-export-button">Download config-attachment-models.toml</button>' +
+      '<p class="sub">If the tuned part is not selected in <code>config.toml</code>, the export also downloads a ready <code>config.toml</code>.</p>' +
+      '<button type="button" id="fit-reset-button">Reset all to shipped values</button></div>' +
+      '<p class="sub" id="fit-status">' + esc(state.fitStatus || 'Drop the downloaded file into mods\\Bolt-On\\ and restart.') + '</p>' +
+      '<p class="sub">Fit values live in <code>config-attachment-models.toml</code>. The mod clamps the final fit scale to the slot limit; the editor clamps recipe scale to the same limit and normalises rotation.</p>' +
+      '<p class="sub"><strong id="fit-scale-summary"></strong></p></aside>' +
+      '<div class="fit-main"><div id="fit-preview">' + fitPreviewHtml(part, family) + '</div>' +
+      '<div class="model-block"><h3>Recipe models</h3><div id="fit-controls">' + renderFitControls(part) + '</div></div></div>' +
+      '</div>';
+
+    var partSelect = document.getElementById("fit-part");
+    partSelect.addEventListener("change", function () {
+      state.fitPartId = partSelect.value;
+      state.partId = state.fitPartId;
+      state.fitStatus = "";
+      renderFitPage();
+    });
+    var familySelect = document.getElementById("fit-family");
+    familySelect.addEventListener("change", function () {
+      state.fitFamily = familySelect.value;
+      updateFitLive(part, state.fitFamily);
+    });
+    document.getElementById("fit-import-button").addEventListener("click", function () {
+      document.getElementById("fit-import").click();
+    });
+    document.getElementById("fit-import").addEventListener("change", function (event) {
+      var file = event.target.files && event.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var parsed = TUNING.parseModelsToml(String(reader.result));
+          var imported = shippedRecipes();
+          parsed.rows.forEach(function (row) {
+            if (byId[row.key]) imported[row.key] = cloneRecipe(row.recipe);
+          });
+          state.fitRecipes = imported;
+          state.fitBaseText = parsed.source;
+          state.fitEuler = {};
+          state.fitImportName = file.name;
+          state.fitStatus = "Imported " + parsed.rows.length + " row(s) from " + file.name + ".";
+          renderFitPage();
+        } catch (error) {
+          state.fitStatus = "Import failed: " + error.message;
+          renderFitPage();
+        }
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById("fit-reset-button").addEventListener("click", function () {
+      state.fitRecipes = shippedRecipes();
+      state.fitBaseText = DATA.configFile || "";
+      state.fitEuler = {};
+      state.fitStatus = "Reset to shipped values.";
+      state.fitImportName = "";
+      renderFitPage();
+    });
+    document.getElementById("fit-export-button").addEventListener("click", function () {
+      var recipes = {};
+      DATA.parts.forEach(function (entry) {
+        recipes[entry.id] = TUNING.clampRecipe(entry.slot, state.fitRecipes[entry.id], DATA.rules.slotScaleLimits);
+      });
+      var modelsText = TUNING.writeModelsToml(state.fitBaseText || DATA.configFile || "", recipes);
+      var names = ["config-attachment-models.toml"];
+      downloadText("config-attachment-models.toml", modelsText);
+      var configResult = TUNING.updateConfigItems(DATA.configTomlFile || "", part.id);
+      if (configResult.changed) {
+        downloadText("config.toml", configResult.text);
+        names.push("config.toml");
+      }
+      state.fitStatus = "Exported " + names.join(" and ") + ". Drop them into mods\\Bolt-On\\ and restart.";
+      var status = document.getElementById("fit-status");
+      if (status) status.textContent = state.fitStatus;
+    });
+    bindFitControls(part);
+    updateFitLive(part, family);
+  }
+
   function parseHash() {
     var hash = decodeURIComponent((location.hash || "").replace(/^#/, ""));
     if (hash.indexOf("part/") === 0) {
@@ -652,6 +920,10 @@
       if (byId[id]) state.partId = id;
     } else if (hash.indexOf("gun") === 0) {
       state.tab = "gun";
+    } else if (hash.indexOf("fit") === 0) {
+      state.tab = "fit";
+      var fitId = hash.slice(4).replace(/^\//, "");
+      if (byId[fitId]) state.fitPartId = fitId;
     } else {
       state.tab = "parts";
     }
@@ -677,6 +949,7 @@
     updateChrome();
     if (state.tab === "part") renderPartDetail();
     else if (state.tab === "gun") renderGunPage();
+    else if (state.tab === "fit") renderFitPage();
     else renderPartsPage();
   }
 

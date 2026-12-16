@@ -25,6 +25,7 @@ pub mod detour;
 pub mod editor;
 pub mod editor_win;
 pub mod engine;
+pub mod fit_limits;
 pub mod game;
 pub mod glb;
 pub mod hooks;

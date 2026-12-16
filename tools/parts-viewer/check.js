@@ -20,12 +20,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const fit = require("./fit.js");
+const tuning = require("./tuning.js");
+const tuningTests = require("./test-tuning.js");
 
 const HERE = __dirname;
 const ROOT = path.resolve(HERE, "..", "..");
 const CONFIG = path.join(ROOT, "config-attachment-models.toml");
 const MODEL_KEY = path.join(ROOT, "native", "bolt-on-mod", "src", "model_key.rs");
 const SHAPE = path.join(ROOT, "native", "bolt-on-mod", "src", "shape.rs");
+const FIT_LIMITS = path.join(ROOT, "native", "bolt-on-mod", "src", "fit_limits.rs");
+const EXPORT_FIXTURE = path.join(HERE, "export-fixture.toml");
 const CATALOGUE = path.join(ROOT, "tools", "bolt-on-gui", "catalogue.json");
 const GUNS = path.join(ROOT, "assets", "guns", "guns.json");
 const MODEL_CATALOG = path.join(HERE, "model-catalog.json");
@@ -250,15 +254,15 @@ function parseRuntimeCatalogGroups() {
 
 function parseRuntimeFitRules() {
   const text = read(SHAPE);
-  const scaleBody = text.match(/pub fn slot_scale_limits\(slot: &str\) -> \(f32, f32\) \{([\s\S]*?)\n\}/);
-  assert.ok(scaleBody, "slot_scale_limits not found");
+  const limitsText = read(FIT_LIMITS);
   const limits = {};
-  for (const match of scaleBody[1].matchAll(/"([a-z]+)"\s*=>\s*\(([^,]+),\s*([^)]+)\)/g)) {
+  for (const match of limitsText.matchAll(/\("([a-z]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
     limits[match[1]] = [toNumber(match[2]), toNumber(match[3])];
   }
-  const defaultLimit = scaleBody[1].match(/_\s*=>\s*\(([^,]+),\s*([^)]+)\)/);
-  assert.ok(defaultLimit, "slot_scale_limits default not found");
+  const defaultLimit = limitsText.match(/DEFAULT_SCALE_LIMITS:\s*\(f32,\s*f32\)\s*=\s*\(([^,]+),\s*([^)]+)\)/);
+  assert.ok(defaultLimit, "DEFAULT_SCALE_LIMITS not found");
   limits.other = [toNumber(defaultLimit[1]), toNumber(defaultLimit[2])];
+  assert.ok(text.includes("crate::fit_limits::SLOT_SCALE_LIMITS"), "shape.rs does not read fit_limits.rs");
 
   const targetBody = text.match(/pub fn slot_target_size\(slot: &str, gun_size: \[f32; 3\]\) -> \[f32; 3\] \{([\s\S]*?)\n\}/);
   assert.ok(targetBody, "slot_target_size not found");
@@ -380,6 +384,9 @@ step("generated viewer exists and is self-contained", () => {
   viewer = JSON.parse(match[1]);
   assert.ok(htmlText.includes("All 53 parts"), "parts page label missing");
   assert.ok(htmlText.includes("Fitted gun"), "gun page label missing");
+  assert.ok(htmlText.includes("Offline fit editor"), "fit editor label missing");
+  assert.ok(htmlText.includes("Download config-attachment-models.toml"), "fit export button missing");
+  assert.ok(htmlText.includes("Import config-attachment-models.toml"), "fit import button missing");
   assert.ok(htmlText.includes("hillinger-m306") || viewer.guns.some((g) => g.id === viewer.defaultGun), "default gun missing");
   return htmlText.length + " bytes, " + match[1].length + " data bytes, no external link";
 });
@@ -389,7 +396,8 @@ step("viewer source hashes match runtime files", () => {
   assert.strictEqual(viewer.generatedFrom.config_sha256, sha256(CONFIG), "config-attachment-models.toml changed; rebuild the viewer");
   assert.strictEqual(viewer.generatedFrom.model_key_sha256, sha256(MODEL_KEY), "model_key.rs changed; rebuild the viewer");
   assert.strictEqual(viewer.generatedFrom.shape_sha256, sha256(SHAPE), "shape.rs changed; rebuild the viewer");
-  return "config, model_key.rs and shape.rs hashes match";
+  assert.strictEqual(viewer.generatedFrom.fit_limits_sha256, sha256(FIT_LIMITS), "fit_limits.rs changed; rebuild the viewer");
+  return "config, model_key.rs, shape.rs and fit_limits.rs hashes match";
 });
 
 step("runtime sources parse", () => {
@@ -557,9 +565,10 @@ step("viewer scale clamps and target factors equal shape.rs", () => {
       assert.strictEqual(entry.axis, expectedTarget[axis].axis, `${slot}[${axis}]: target axis differs`);
     });
   }
-  assert.deepStrictEqual(Object.keys(limits).sort(), SLOTS.slice().sort(), "unexpected scale-limit slots");
+  assert.ok(sameArray(limits.other, runtimeRules.limits.other, 1e-9), "fallback clamp differs from fit_limits.rs");
+  assert.deepStrictEqual(Object.keys(limits).filter((key) => key !== "other").sort(), SLOTS.slice().sort(), "unexpected scale-limit slots");
   assert.deepStrictEqual(Object.keys(targets).sort(), SLOTS.slice().sort(), "unexpected target-factor slots");
-  return "9 per-slot clamp pairs and 9 target-size triples match shape.rs";
+  return "9 per-slot clamp pairs plus fallback, and 9 target-size triples match fit_limits.rs and shape.rs";
 });
 
 step("viewer family boxes equal gun-proxies.json", () => {
@@ -721,6 +730,8 @@ step("preview PNGs are in docs/preview and carry the expected pages", () => {
   }
   return notes.join(", ");
 });
+
+tuningTests.install(step);
 
 let bad = 0;
 for (const result of results) {

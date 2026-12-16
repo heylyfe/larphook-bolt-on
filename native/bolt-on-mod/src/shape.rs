@@ -458,18 +458,11 @@ pub fn slot_target_size(slot: &str, gun_size: [f32; 3]) -> [f32; 3] {
 /// slot target size; these clamps stop an unusually small or large model from
 /// coming out tiny or huge on any gun while keeping its own proportions.
 pub fn slot_scale_limits(slot: &str) -> (f32, f32) {
-    match slot {
-        "muzzle" => (0.25, 2.5),
-        "barrel" => (0.25, 3.0),
-        "optic" => (0.25, 2.5),
-        "underbarrel" => (0.25, 2.5),
-        "magazine" => (0.25, 2.5),
-        "stock" => (0.25, 3.0),
-        "ammo" => (0.30, 3.0),
-        "charm" => (0.30, 4.0),
-        "paint" => (0.25, 3.0),
-        _ => (0.25, 2.5),
-    }
+    crate::fit_limits::SLOT_SCALE_LIMITS
+        .iter()
+        .find(|(name, _, _)| *name == slot)
+        .map(|(_, low, high)| (*low, *high))
+        .unwrap_or(crate::fit_limits::DEFAULT_SCALE_LIMITS)
 }
 
 /// Fit one part model to the gun box using the slot's geometry rule. The

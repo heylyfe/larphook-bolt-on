@@ -61,6 +61,30 @@ final world position and PASS or FAIL, then a summary that counts both parts
 and recipe models. The `attach: spawned` log line also gives the final clamped
 scale.
 
+## Tuning a fit offline
+
+The offline viewer doubles as a fitting editor. Open
+`tools/parts-viewer/out/index.html` by double-clicking it. No server, install or
+network is needed. Press the **Fit editor** tab, pick a part and a gun family,
+then drag the offset, rotation and scale controls for each model in its recipe.
+The preview draws the gun proxy and the part together on one scale in side, top
+and front views, and the values update while you drag.
+
+- The scale controls use the same per-slot limits as the mod, read from
+  `native/bolt-on-mod/src/fit_limits.rs`. A rotation is always normalised and a
+  recipe is capped at 6 models, so the editor does not write a value the loader
+  rejects.
+- A warning appears when two recipe model boxes overlap, when the part stays
+  more than 30 mm from the gun proxy boxes, or when the mod will clamp the
+  fitted scale to the slot limit.
+- **Import config-attachment-models.toml** loads a file back into the editor.
+  **Download config-attachment-models.toml** writes the edited table with the
+  same keys and order. If the tuned part is not selected in `config.toml`, the
+  export also downloads a ready `config.toml` with that part selected.
+- Put the downloaded `config-attachment-models.toml` (and `config.toml` if you
+  downloaded it) in `<Larp>\mods\BoltOn\`, then restart the game. In game,
+  pressing F3 with keybinds on reads the files again without a restart.
+
 ## How a recipe row works
 
 `config-attachment-models.toml` holds one row per part id. A single string is a

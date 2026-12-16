@@ -1,0 +1,90 @@
+# Bolt-On attachment models and recipes. Plain TOML, one explicit row per part.
+# Left side: the part id from config.toml. Right side is either one real game
+# model name/key (a one-row recipe) or a recipe array of game models:
+#   "part.id" = [
+#     { model = "w_...", offset = [x, y, z], rotation = [x, y, z, w], scale = 1.0, tint = [r, g, b, a] },
+#   ]
+# Offset, rotation and scale are local to the part mount point. The whole recipe
+# is fitted with the same slot rule and clamp as a single model, so the part
+# mount face stays flush. A recipe has at most 6 models (model_key::
+# MAX_RECIPE_MODELS). Tint is stored in the recipe and drawn in the editor
+# preview; the game has no verified tint call yet. Edit the file and press F3
+# in game (or restart) to reload it without rebuilding Bolt-On.
+#
+# Single-model rows keep the old defaults: zero offset, identity rotation,
+# scale 1 and white tint. No row uses "auto". docs/PART-MODELS.md lists every
+# recipe model with its key, local transform and what the recipe tries to look
+# like. "" means no model (code shape); avoid it unless you want a code shape.
+[models]
+"muzzle.suppressor" = "w_at_pi_suppressor_01"
+"muzzle.oilcan" = "w_at_pi_suppressor_02"
+"muzzle.compensator" = "w_at_pi_muzzle_01"
+"muzzle.brake" = "w_at_ar_muzzle_01"
+"muzzle.flashhider" = "w_at_ar_muzzle_02"
+"muzzle.choke" = "w_at_sg_choke_01"
+
+# Barrels: no true barrel game model exists. Each recipe composes a round tube
+# section with a muzzle collar at the mount and a flat top rail piece, so the
+# length and taper read as a barrel instead of one bare suppressor.
+"barrel.long" = [{ model = "w_at_sr_suppressor_02", offset = [0.11, 0.001, 0], rotation = [0, 0, 0, 1], scale = 1.2, tint = [0.34, 0.36, 0.38, 1] }, { model = "w_at_pi_muzzle_01", offset = [0, 0, 0], rotation = [0, 0, 0, 1], scale = 0.45, tint = [0.24, 0.25, 0.26, 1] }, { model = "w_at_railcover_01", offset = [0.1, 0.022, 0], rotation = [0, 0, 0, 1], scale = 0.55, tint = [0.28, 0.29, 0.3, 1] }]
+"barrel.short" = [{ model = "w_at_pi_suppressor_01", offset = [0.065, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.85, tint = [0.34, 0.36, 0.38, 1.0] }, { model = "w_at_pi_muzzle_01", offset = [0.0, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.35, tint = [0.24, 0.25, 0.26, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.04, 0.018, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.40, tint = [0.28, 0.29, 0.30, 1.0] }]
+"barrel.heavy" = [{ model = "w_at_sg_suppressor_01", offset = [0.13, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 1.05, tint = [0.34, 0.36, 0.38, 1.0] }, { model = "w_at_ar_muzzle_01", offset = [0.0, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.55, tint = [0.24, 0.25, 0.26, 1.0] }, { model = "w_at_railcover_01", offset = [0.10, 0.024, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.65, tint = [0.28, 0.29, 0.30, 1.0] }]
+"barrel.light" = [{ model = "w_at_pi_suppressor_02", offset = [0.07, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.80, tint = [0.34, 0.36, 0.38, 1.0] }, { model = "w_at_pi_muzzle_01", offset = [0.0, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.30, tint = [0.24, 0.25, 0.26, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.04, 0.015, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.35, tint = [0.28, 0.29, 0.30, 1.0] }]
+"barrel.match" = [{ model = "w_at_sr_suppressor_01", offset = [0.16, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 1.05, tint = [0.34, 0.36, 0.38, 1.0] }, { model = "w_at_ar_muzzle_02", offset = [0.0, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.50, tint = [0.24, 0.25, 0.26, 1.0] }, { model = "w_at_railcover_01", offset = [0.12, 0.022, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.65, tint = [0.28, 0.29, 0.30, 1.0] }]
+
+"optic.reddot" = "w_at_optic_dot_01"
+"optic.holo" = "w_at_optic_holo_01"
+"optic.prism2x" = "w_at_optic_scope_01"
+"optic.scope4x" = "w_at_optic_scope_01"
+"optic.scope8x" = "w_at_optic_scope_02"
+"optic.thermal" = "w_at_optic_scope_03"
+"optic.nightvision" = "w_at_optic_scope_04"
+"optic.canted" = "w_at_optic_dot_02"
+"optic.micro" = "w_at_optic_dot_03"
+
+"underbarrel.angled" = "w_at_angledgrip_01"
+"underbarrel.vertical" = "w_at_vertgrip_01"
+# Bipod: two mirrored grip posts tilted outward, one on each side of the mount.
+"underbarrel.bipod" = [{ model = "w_at_vertgrip_02", offset = [0.02, -0.045, 0.035], rotation = [0.1305262, 0.0, 0.0, 0.9914449], scale = 0.55, tint = [0.20, 0.21, 0.22, 1.0] }, { model = "w_at_vertgrip_02", offset = [0.02, -0.045, -0.035], rotation = [-0.1305262, 0.0, 0.0, 0.9914449], scale = 0.55, tint = [0.20, 0.21, 0.22, 1.0] }]
+# Laser: flashlight body plus a small forward lens block with a red tint.
+"underbarrel.laser" = [{ model = "w_at_pi_flashlight_01", offset = [0.02, -0.02, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.80, tint = [0.22, 0.23, 0.25, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.075, -0.02, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.25, tint = [0.75, 0.12, 0.10, 1.0] }]
+"underbarrel.flashlight" = "w_at_flashlight_torch_01"
+"underbarrel.sling" = "w_at_ar_magpull_01"
+
+"magazine.extended" = "w_at_ar_mag_01a"
+# Drum: a wide stack, stepped in depth and height.
+"magazine.drum" = [{ model = "w_at_ar_mag_02a", offset = [0.0, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.90, tint = [0.22, 0.23, 0.24, 1.0] }, { model = "w_at_ar_mag_01b", offset = [0.0, -0.03, 0.035], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.70, tint = [0.19, 0.20, 0.21, 1.0] }, { model = "w_at_ar_mag_01b", offset = [0.0, -0.03, -0.035], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.70, tint = [0.19, 0.20, 0.21, 1.0] }, { model = "w_at_ar_mag_03a", offset = [0.0, -0.08, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.60, tint = [0.16, 0.17, 0.18, 1.0] }]
+"magazine.quickdraw" = "w_at_ar_mag_03a"
+"magazine.taped" = "w_at_ar_mag_01b"
+# Belt: a stepped, slightly fanned stack of magazine blocks.
+"magazine.belt" = [{ model = "w_at_ar_mag_02b", offset = [0.0, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.90, tint = [0.22, 0.23, 0.24, 1.0] }, { model = "w_at_ar_mag_03a", offset = [0.0, -0.05, 0.025], rotation = [0.0, 0.0, 0.1305262, 0.9914449], scale = 0.65, tint = [0.19, 0.20, 0.21, 1.0] }, { model = "w_at_ar_mag_03b", offset = [0.0, -0.10, -0.02], rotation = [0.0, 0.0, -0.1305262, 0.9914449], scale = 0.55, tint = [0.16, 0.17, 0.18, 1.0] }]
+
+# Stocks: no true stock game model exists. Each recipe builds a butt plate
+# (rail plate turned upright) plus one or two arm pieces, or an open frame.
+"stock.heavy" = [{ model = "w_at_sg_shellsaddle_01", offset = [-0.10, 0.035, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.85, tint = [0.25, 0.26, 0.27, 1.0] }, { model = "w_at_pi_railplate_01", offset = [-0.28, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.90, tint = [0.15, 0.15, 0.16, 1.0] }, { model = "w_at_ar_mag_02a", offset = [-0.13, -0.05, 0.0], rotation = [0.0, 0.0, -0.1736482, 0.9848078], scale = 0.65, tint = [0.20, 0.20, 0.21, 1.0] }, { model = "w_at_railcover_01", offset = [-0.285, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.60, tint = [0.12, 0.12, 0.13, 1.0] }]
+"stock.light" = [{ model = "w_at_ar_mag_03b", offset = [-0.09, 0.045, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.80, tint = [0.25, 0.26, 0.27, 1.0] }, { model = "w_at_pi_railplate_01", offset = [-0.23, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.70, tint = [0.15, 0.15, 0.16, 1.0] }, { model = "w_at_vertgrip_02", offset = [-0.13, -0.04, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.55, tint = [0.20, 0.20, 0.21, 1.0] }]
+"stock.folding" = [{ model = "w_at_ar_mag_03a", offset = [-0.11, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.80, tint = [0.25, 0.26, 0.27, 1.0] }, { model = "w_at_pi_railplate_01", offset = [-0.24, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.70, tint = [0.15, 0.15, 0.16, 1.0] }, { model = "w_at_pi_muzzle_01", offset = [-0.02, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.30, tint = [0.18, 0.18, 0.19, 1.0] }]
+"stock.riser" = [{ model = "w_at_railcover_01", offset = [-0.10, 0.055, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.90, tint = [0.25, 0.26, 0.27, 1.0] }, { model = "w_at_pi_railplate_01", offset = [-0.24, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.70, tint = [0.15, 0.15, 0.16, 1.0] }, { model = "w_at_optic_rail_01", offset = [-0.13, 0.0, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.70, tint = [0.20, 0.20, 0.21, 1.0] }]
+"stock.skeleton" = [{ model = "w_at_optic_rail_01", offset = [-0.12, 0.045, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.85, tint = [0.25, 0.26, 0.27, 1.0] }, { model = "w_at_ar_mag_03b", offset = [-0.12, -0.045, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.75, tint = [0.20, 0.20, 0.21, 1.0] }, { model = "w_at_pi_railplate_01", offset = [-0.27, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.75, tint = [0.15, 0.15, 0.16, 1.0] }, { model = "w_at_pi_muzzle_01", offset = [-0.06, 0.0, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.25, tint = [0.18, 0.18, 0.19, 1.0] }]
+
+"ammo.ap" = "w_ammo_556mm_01"
+"ammo.hollow" = "w_ammo_762mm_01"
+"ammo.tracer" = "w_ammo_556mm_01"
+"ammo.rubber" = "w_ammo_12g_01"
+"ammo.subsonic" = "w_ammo_762mm_01"
+
+# Charms: a short hanging chain of tiny plates below the mount, so the charm
+# hangs down instead of lying flat as one plate.
+"charm.brass-olive" = [{ model = "w_at_pi_railplate_01", offset = [0.0, -0.04, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.22, tint = [0.72, 0.55, 0.25, 1.0] }, { model = "w_at_ar_mag_01a_follower_01", offset = [0.0, -0.09, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.18, tint = [0.55, 0.42, 0.20, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.0, -0.14, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.16, tint = [0.38, 0.42, 0.28, 1.0] }]
+"charm.spent-case" = [{ model = "w_at_ar_mag_01a_follower_01", offset = [0.0, -0.04, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.20, tint = [0.72, 0.55, 0.25, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.0, -0.09, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.16, tint = [0.35, 0.32, 0.25, 1.0] }, { model = "w_at_sg_follower_01", offset = [0.0, -0.13, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.15, tint = [0.42, 0.34, 0.20, 1.0] }]
+"charm.paracord" = [{ model = "w_at_ar_magpull_01", offset = [0.0, -0.05, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.30, tint = [0.28, 0.32, 0.20, 1.0] }, { model = "w_at_ar_mag_01a_follower_01", offset = [0.0, -0.10, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.16, tint = [0.32, 0.34, 0.22, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.0, -0.14, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.14, tint = [0.24, 0.26, 0.18, 1.0] }]
+"charm.dogtag" = [{ model = "w_at_pi_railplate_01", offset = [0.0, -0.05, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.25, tint = [0.62, 0.64, 0.66, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.0, -0.10, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.18, tint = [0.50, 0.52, 0.54, 1.0] }, { model = "w_at_sg_follower_01", offset = [0.0, -0.14, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.15, tint = [0.38, 0.40, 0.42, 1.0] }]
+"charm.medal" = [{ model = "w_at_sg_follower_01", offset = [0.0, -0.05, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.22, tint = [0.78, 0.64, 0.28, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.0, -0.10, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.16, tint = [0.55, 0.45, 0.20, 1.0] }, { model = "w_at_ar_mag_01a_follower_01", offset = [0.0, -0.14, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.14, tint = [0.38, 0.34, 0.22, 1.0] }]
+"charm.shell" = [{ model = "w_ammo_12g_01", offset = [0.0, -0.06, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.45, tint = [0.70, 0.18, 0.14, 1.0] }, { model = "w_at_sg_follower_01", offset = [0.0, -0.12, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.16, tint = [0.62, 0.55, 0.35, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.0, -0.16, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.14, tint = [0.40, 0.36, 0.24, 1.0] }]
+
+"paint.olive" = "w_at_railcover_01"
+"paint.worn" = "w_at_railcover_01"
+"paint.ranger" = "w_at_railcover_01"
+"paint.desert" = "w_at_railcover_01"
+"paint.night" = "w_at_railcover_01"
+"paint.rust" = "w_at_railcover_01"

@@ -198,6 +198,15 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   reload function exists yet.
 - **Plain logging.** Every step logs to `logs\bbc-mods.log` and
   `logs\bolt-on.log`.
+- **Tune a fit offline.** Open `tools\parts-viewer\out\index.html` in a
+  browser with no server or network. On the **Fit editor** tab, pick a part,
+  move its recipe models with the offset, rotation and scale controls, and
+  check the side, top and front previews and box warnings. Export
+  `config-attachment-models.toml` and, when the tuned part is not yet selected,
+  `config.toml`; drop them into `<Larp>\mods\BoltOn\` and restart. The game
+  then spawns the fitted game model with those values. In game, hold the gun
+  and check the part against the barrel, stock or rail in first person; F3
+  reloads the files without a restart. `docs\PART-MODELS.md` has the details.
 - **The HTML editor is separate.** `tools\bolt-on-gui\bolt-on-3d.html` and
   `tools\bolt-on-gui\bolt-on-editor.html` still open straight from disk and
   need no game. Export `config.toml` from that editor into

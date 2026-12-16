@@ -30,6 +30,8 @@ const PREVIEW_DIR = path.join(ROOT, "docs", "preview");
 const CONFIG_PATH = path.join(ROOT, "config-attachment-models.toml");
 const MODEL_KEY_PATH = path.join(ROOT, "native", "bolt-on-mod", "src", "model_key.rs");
 const SHAPE_PATH = path.join(ROOT, "native", "bolt-on-mod", "src", "shape.rs");
+const FIT_LIMITS_PATH = path.join(ROOT, "native", "bolt-on-mod", "src", "fit_limits.rs");
+const MOD_CONFIG_PATH = path.join(ROOT, "config.toml");
 const CATALOGUE_PATH = path.join(ROOT, "tools", "bolt-on-gui", "catalogue.json");
 const GUNS_PATH = path.join(ROOT, "assets", "guns", "guns.json");
 const STARTERS_PATH = path.join(ROOT, "tools", "bolt-on-gui", "starter-builds.json");
@@ -38,6 +40,8 @@ const GUN_PROXIES_PATH = path.join(HERE, "gun-proxies.json");
 const TEMPLATE_PATH = path.join(HERE, "index.template.html");
 const STYLE_PATH = path.join(HERE, "style.css");
 const CLIENT_PATH = path.join(HERE, "client.js");
+const FIT_PATH = path.join(HERE, "fit.js");
+const TUNING_PATH = path.join(HERE, "tuning.js");
 
 const SLOTS = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"];
 
@@ -391,15 +395,16 @@ function keyHex(name) {
 
 function parseRuntimeFitConstants() {
   const text = readText(SHAPE_PATH);
-  const scaleBlock = text.match(/pub fn slot_scale_limits\(slot: &str\) -> \(f32, f32\) \{([\s\S]*?)\n\}/);
+  const limitsText = readText(FIT_LIMITS_PATH);
   const targetBlock = text.match(/pub fn slot_target_size\(slot: &str, gun_size: \[f32; 3\]\) -> \[f32; 3\] \{([\s\S]*?)\n\}/);
-  if (!scaleBlock || !targetBlock) throw new Error("fit tables not found in shape.rs");
+  if (!targetBlock) throw new Error("target-size table not found in shape.rs");
   const limits = {};
-  for (const match of scaleBlock[1].matchAll(/"([a-z]+)"\s*=>\s*\(([-0-9.]+),\s*([-0-9.]+)\)/g)) {
+  for (const match of limitsText.matchAll(/\("([a-z]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
     limits[match[1]] = [Number(match[2]), Number(match[3])];
   }
-  const fallback = scaleBlock[1].match(/_\s*=>\s*\(([-0-9.]+),\s*([-0-9.]+)\)/);
-  if (fallback) limits.other = [Number(fallback[1]), Number(fallback[2])];
+  const fallback = limitsText.match(/DEFAULT_SCALE_LIMITS:\s*\(f32,\s*f32\)\s*=\s*\(([-0-9.]+),\s*([-0-9.]+)\)/);
+  if (!fallback) throw new Error("DEFAULT_SCALE_LIMITS not found in fit_limits.rs");
+  limits.other = [Number(fallback[1]), Number(fallback[2])];
   const targets = {};
   for (const match of targetBlock[1].matchAll(/"([a-z]+)"\s*=>\s*\[([^\]]+)\]/g)) {
     const values = match[2].split(",").map((part) => {
@@ -568,6 +573,7 @@ function buildData() {
   for (const slot of SLOTS) {
     slotLimits[slot] = runtimeFit.limits[slot] || runtimeFit.limits.other;
   }
+  slotLimits.other = runtimeFit.limits.other;
   const targetFactors = {};
   for (const slot of SLOTS) {
     targetFactors[slot] = runtimeFit.targets[slot] || runtimeFit.targets.other;
@@ -581,6 +587,7 @@ function buildData() {
       config_sha256: crypto.createHash("sha256").update(readText(CONFIG_PATH)).digest("hex"),
       model_key_sha256: crypto.createHash("sha256").update(readText(MODEL_KEY_PATH)).digest("hex"),
       shape_sha256: crypto.createHash("sha256").update(readText(SHAPE_PATH)).digest("hex"),
+      fit_limits_sha256: crypto.createHash("sha256").update(readText(FIT_LIMITS_PATH)).digest("hex"),
     },
     rules: {
       maxRecipeModels,
@@ -590,6 +597,10 @@ function buildData() {
     },
     slots: SLOTS,
     slotColors: SLOT_COLORS,
+    // Raw shipped files let the offline fit editor import, edit and export
+    // without a server. The first line of the config export is ready to drop in.
+    configFile: readText(CONFIG_PATH),
+    configTomlFile: readText(MOD_CONFIG_PATH),
     coverage,
     families,
     modelCatalog,
@@ -626,10 +637,14 @@ function buildHtml(data) {
   const template = readText(TEMPLATE_PATH);
   const style = readText(STYLE_PATH);
   const client = readText(CLIENT_PATH);
+  const fitJs = readText(FIT_PATH);
+  const tuning = readText(TUNING_PATH);
   const compact = JSON.stringify(roundDeep(data, 8)).replace(/</g, "\\u003c");
   let html = template;
   html = html.replace("/*__STYLE__*/", () => style);
   html = html.replace("/*__DATA__*/", () => compact);
+  html = html.replace("/*__FIT__*/", () => fitJs);
+  html = html.replace("/*__TUNING__*/", () => tuning);
   html = html.replace("/*__CLIENT__*/", () => client);
   const external = html.match(/(?:src|href)\s*=\s*["'][^"'#]+\.(?:js|css|png|jpg|json)/g);
   if (external) throw new Error(`viewer still links to external files: ${external.join(", ")}`);
@@ -678,6 +693,7 @@ module.exports = {
   CONFIG_PATH,
   MODEL_KEY_PATH,
   SHAPE_PATH,
+  FIT_LIMITS_PATH,
   CATALOGUE_PATH,
   GUNS_PATH,
   STARTERS_PATH,

@@ -5,9 +5,45 @@
  * rows and the same per-slot rules. Units are metres, X forward, Y up, Z width.
  */
 
+/* Wrapped so both classic inline scripts can share one page scope. */
+(function () {
 "use strict";
 
 const MAX_RECIPE_MODELS = 6;
+
+/* Limits come from native/bolt-on-mod/src/fit_limits.rs. Node reads that file
+ * directly; the offline page gets the same parsed table from its data block. */
+let SLOT_LIMITS = null;
+let DEFAULT_LIMITS = null;
+
+function parseSharedLimits(text) {
+  const limits = {};
+  for (const match of text.matchAll(/\("([a-z]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
+    limits[match[1]] = [Number(match[2]), Number(match[3])];
+  }
+  const fallback = text.match(/DEFAULT_SCALE_LIMITS:\s*\(f32,\s*f32\)\s*=\s*\(([-0-9.]+),\s*([-0-9.]+)\)/);
+  if (!fallback) throw new Error("DEFAULT_SCALE_LIMITS not found in fit_limits.rs");
+  limits.other = [Number(fallback[1]), Number(fallback[2])];
+  return limits;
+}
+
+function setSlotScaleLimits(limits) {
+  if (!limits || !limits.other) throw new Error("slot scale limits need an other entry");
+  SLOT_LIMITS = limits;
+  DEFAULT_LIMITS = limits.other;
+}
+
+function ensureSlotScaleLimits() {
+  if (SLOT_LIMITS) return;
+  if (typeof require === "function") {
+    const fs = require("fs");
+    const path = require("path");
+    const file = path.join(__dirname, "..", "..", "native", "bolt-on-mod", "src", "fit_limits.rs");
+    setSlotScaleLimits(parseSharedLimits(fs.readFileSync(file, "utf8")));
+    return;
+  }
+  throw new Error("slot scale limits were not provided");
+}
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -188,30 +224,10 @@ function slotTargetSize(slot, gunSize) {
   }
 }
 
-/* Port of shape::slot_scale_limits. */
+/* Port of shape::slot_scale_limits, backed by the shared limits file. */
 function slotScaleLimits(slot) {
-  switch (slot) {
-    case "muzzle":
-      return [0.25, 2.5];
-    case "barrel":
-      return [0.25, 3.0];
-    case "optic":
-      return [0.25, 2.5];
-    case "underbarrel":
-      return [0.25, 2.5];
-    case "magazine":
-      return [0.25, 2.5];
-    case "stock":
-      return [0.25, 3.0];
-    case "ammo":
-      return [0.3, 3.0];
-    case "charm":
-      return [0.3, 4.0];
-    case "paint":
-      return [0.25, 3.0];
-    default:
-      return [0.25, 2.5];
-  }
+  ensureSlotScaleLimits();
+  return SLOT_LIMITS[slot] || DEFAULT_LIMITS;
 }
 
 function fallbackAnchor(bounds, slot) {
@@ -544,8 +560,10 @@ function fitPartRecipeFromCatalog(slot, gun, pieces, catalog) {
   return fitPartRecipe(slot, gun, withBoxes);
 }
 
-module.exports = {
+const exported = {
   MAX_RECIPE_MODELS,
+  parseSharedLimits,
+  setSlotScaleLimits,
   boundsFromEntry,
   fitPartRecipeFromCatalog,
   rotationAxes,
@@ -562,3 +580,11 @@ module.exports = {
   defaultTint,
   identityRotation,
 };
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = exported;
+}
+if (typeof window !== "undefined") {
+  window.BoltOnFit = exported;
+}
+})();
