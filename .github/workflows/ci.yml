@@ -114,6 +114,16 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod
       - name: BBC-mods plugin tests with PowerShell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-mod.ps1
+      - name: Windows DLL end-to-end smoke test
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\windows-smoke.ps1 -OutDir dist-mod
+      - name: Upload smoke logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-logs
+          path: dist-mod/smoke-logs/*
+          if-no-files-found: ignore
+          retention-days: 7
       - name: First-run and doctor script tests
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-start-here.ps1
       - name: Balance check
