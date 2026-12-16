@@ -539,6 +539,32 @@ Public Lua functions on `BoltOn`:
 
 Every call fails with a code and a message. It never returns a guessed value.
 
+## Stream override config
+
+The native plugin reads an optional `[stream_overrides]` table from
+`<Larp>\mods\BoltOn\config.toml` once at start. It is off by default:
+
+```toml
+[stream_overrides]
+enabled = false
+models = []
+```
+
+- `enabled` (`true` / `false`, default `false`): master switch. When false,
+  no stream hook is installed, even if files exist in the stream folder.
+- `models` (list of quoted stock model names, default `[]`): stock model
+  names (lowercase, no extension) to replace with
+  `<Larp>\mods\BoltOn\stream\<name>.zdr`. Only names that appear in the stock
+  model catalogue and have a non-empty `.zdr` file of 64 MiB or less become
+  active. Unknown, unlisted, empty or non-`.zdr` files are logged as
+  warnings and ignored.
+
+The parser ignores every other `config.toml` section, so the loadout editor
+and config sets do not touch this table. Restart the game after changing it.
+If the running executable does not match the checked hook bytes, the override
+is disabled and one warning line is logged; the rest of Bolt-On keeps running.
+`docs\STREAM-OVERRIDE.md` has the full design.
+
 ## Turn it off without deleting it
 
 The packages loader skips any folder in `packages\` whose name starts with a

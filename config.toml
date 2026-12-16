@@ -179,3 +179,13 @@ stun = ["charm", "paint"]
 "Hauners H-AT" = "hauners-h-at"
 "Hillinger Boomer" = "hillinger-boomer"
 "Coil Shocker" = "coil-shocker"
+
+# [stream_overrides] replaces a stock attachment model with our own cooked
+# mesh, drawn by the game's own renderer. Off by default.
+# Put cooked files in <Larp>\mods\BoltOn\stream\ named <model>.zdr, for
+# example w_at_pi_suppressor_01.zdr. Only models listed in `models` are used,
+# and only while `enabled = true`. Restart the game after changing this table.
+# See docs/STREAM-OVERRIDE.md and docs/INGAME.md.
+[stream_overrides]
+enabled = false
+models = []

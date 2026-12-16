@@ -3217,6 +3217,9 @@ impl Runtime {
                 ));
             }
         }
+        for model in &choice.models {
+            details.push(crate::stream::selfcheck_line(&model.name, model.key));
+        }
         let fail = |reason: String,
                     lines: Vec<String>,
                     model: Option<String>,

@@ -223,6 +223,45 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `mods\BoltOn\config.toml`. The in-game editor above writes `config.toml`
   itself and needs no browser.
 
+## Stock model stream override (optional, off by default)
+
+Bolt-On can show our own cooked mesh instead of a stock attachment model on the
+game's own render path. It is off by default and does nothing unless enabled.
+
+1. Put the cooked `.zdr` mesh in `<Larp>\mods\BoltOn\stream\`, named after the
+   stock model it replaces, for example `w_at_pi_suppressor_01.zdr`.
+2. In `<Larp>\mods\BoltOn\config.toml` set:
+
+   ```toml
+   [stream_overrides]
+   enabled = true
+   models = ["w_at_pi_suppressor_01"]
+   ```
+
+3. Restart the game. In `logs\bolt-on.log` look for
+   `stream override: hook placed at +0x258E220` and
+   `stream override: bound 1 replacement file(s) to RawStreamer`. If the
+   running game does not match the hook bytes, one line says
+   `stream override hook scan failed ... override disabled only, mod keeps
+   running`; the rest of Bolt-On still works.
+
+The **F5 self-check** adds one line per fitted part model:
+
+```text
+stream override: installed=yes file=present will_use=our mesh
+stream override: installed=no file=absent will_use=stock model (override off in config.toml)
+```
+
+`installed` says whether the stream hook is in, `file` says whether a valid
+replacement file is present, and `will_use` says whether the game will draw our
+mesh or fall back to the stock model. The reason in brackets says why it falls
+back (override off, model not listed, no file, or hook not installed).
+
+A replaced stock model changes every object that uses that model, on every
+gun. No game file is written, renamed or moved. `docs\STREAM-OVERRIDE.md` has
+the engine details, and `tools\make-donor-part.ps1` makes a donor `.zdr` from
+a throwaway copy of the game to test the hook.
+
 ## Model loading findings (game 1.0.2.1)
 
 The installed game executable and RPF9 archives were not present on this

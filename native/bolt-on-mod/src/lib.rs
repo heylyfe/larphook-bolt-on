@@ -39,6 +39,7 @@ pub mod runtime;
 pub mod sdk;
 pub mod selfcheck;
 pub mod sets;
+pub mod stream;
 pub mod settings;
 pub mod shape;
 pub mod smoke;
@@ -249,6 +250,7 @@ fn init_impl(base: usize, tls_index: u32) {
 
     settings::register(&mut sdk);
 
+    let root = resolve_asset_root();
     let image = hooks::WinImage { base };
     let hook_addrs: Vec<usize> = hooks::SPECS
         .iter()
@@ -267,7 +269,16 @@ fn init_impl(base: usize, tls_index: u32) {
     sdk.log(LogLevel::Info, &format!("Bolt-On: {hooks_line}"));
     append_log(&hooks_line);
 
-    let root = resolve_asset_root();
+    // Optional stock-model stream override. Off by default; a missing pattern
+    // or a failed patch logs one line and never stops the rest of the mod.
+    let stream_outcome = stream::install_for_root(&mut sdk, &image, base, root.as_deref());
+    let stream_line = format!(
+        "stream override: {} (config [stream_overrides] in config.toml)",
+        stream_outcome.tag()
+    );
+    sdk.log(LogLevel::Info, &stream_line);
+    append_log(&stream_line);
+
     let keys_path = resolve_keys_path(root.as_deref());
     let mut host = GameHost::new(base, &report);
     let mut runtime = Runtime::new(root, Some(keys_path), &mut host);
