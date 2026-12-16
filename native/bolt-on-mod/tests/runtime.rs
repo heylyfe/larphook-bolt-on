@@ -1132,6 +1132,10 @@ fn keybind_defaults_and_parsing() {
     assert!(custom.warnings.iter().any(|w| w.contains("unknown action")));
     assert!(custom.warnings.iter().any(|w| w.contains("unknown key")));
 
+    let f8 = parse_keybinds("toggle = F8\n");
+    assert_eq!(f8.keys[1], DEFAULT_KEYS[1]);
+    assert!(f8.warnings.iter().any(|w| w.contains("F8")));
+
     let clash = parse_keybinds("open_editor = F1\ntoggle = F1\n");
     assert!(clash.warnings.iter().any(|w| w.contains("both use key")));
     assert_eq!(parse_vk("f12"), Some(0x7B));
@@ -1714,6 +1718,150 @@ fn build_write_state_uses_the_baseline_without_compounding() {
     assert_eq!(item_by_id("muzzle.suppressor").unwrap().slot, "muzzle");
     let plan = plan_for_items(&loaded.config.items, Some(30.0)).unwrap();
     assert_eq!(plan.rounds, Some(48));
+}
+
+#[test]
+fn build_write_state_clamps_bad_baseline_and_plan_values() {
+    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
+    let loaded = parse_and_plan(&text).unwrap();
+    let mut base = WeaponState::stock(7, 30);
+    base.stats[0] = f32::NAN;
+    base.stats[10] = -5.0;
+    base.stats[11] = f32::INFINITY;
+    let mut plan = loaded.plan.clone();
+    plan.stats[1] = f32::NAN;
+    plan.stats[8] = f32::NAN;
+    let write = build_write_state(&base, &plan, &loaded.config.items);
+    assert!(write.stats.iter().all(|value| value.is_finite() && *value >= 0.0));
+    assert!(write.rounds >= 1);
+}
+
+#[test]
+fn reload_while_off_refreshes_config_for_later_f8() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("off-refresh");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 0\nonly_listed = 0\n\n[guns]\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(host.writes.is_empty());
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    assert!(host.writes.is_empty());
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    let last = host.writes.last().expect("F8 enable did not write");
+    assert_eq!(last.slot_text(0), "muzzle.suppressor");
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn failed_reload_keeps_applied_weapon_and_shutdown_restores_it() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("failed-reload");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    assert!(host.restores.is_empty());
+    let writes_before = host.writes.len();
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\n[items]\nmuzzle = \"muzzle.nope\"\n",
+    )
+    .unwrap();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    assert!(host.log_text().contains("keeping previous loadout"));
+    assert!(host.restores.is_empty(), "broken reload restored stock");
+    assert!(runtime.applied.contains(&7));
+    assert_eq!(host.writes.len(), writes_before);
+    runtime.shutdown(&mut host);
+    assert!(host.restores.contains(&7), "shutdown did not restore stock");
+}
+
+#[test]
+fn settings_sounds_off_skips_bank_and_switch_rebuilds() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("sounds-switch");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    settings::set_sounds(false);
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_SHOT);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(host.sounds.is_empty());
+    assert!(!temp.path().join("assets/sounds/generated").exists());
+    assert!(!host.log_text().contains("sounds: 1 base shot"));
+    settings::set_sounds(true);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert!(temp.path().join("assets/sounds/generated").exists());
+    assert!(!host.sounds.is_empty());
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn editor_session_without_gun_name_does_not_flip_allow_state() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("editor-no-name");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 1\n\n[guns]\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = None;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    assert!(runtime.gun_allowed);
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    assert!(runtime.gun_allowed, "editor flipped runtime allow state");
+    assert!(
+        bolt_on_mod::user_settings::gun_allowed(),
+        "editor flipped global allow state"
+    );
+    assert!(session.gun_allowed);
+}
+
+#[test]
+fn reload_recipes_build_without_base_shot() {
+    let temp = TempRoot::new("reload-no-shot");
+    fs::create_dir_all(temp.path().join("assets/sounds/base")).unwrap();
+    fs::copy(
+        repo_root().join("assets/sounds/base/reload.wav"),
+        temp.path().join("assets/sounds/base/reload.wav"),
+    )
+    .unwrap();
+    let bank = SoundBank::load(temp.path(), None);
+    assert!(bank.cases.is_empty());
+    assert!(!bank.reload_cases.is_empty(), "reload recipes missing");
+    assert!(bank
+        .warnings
+        .iter()
+        .any(|warning| warning.contains("base shot missing")));
 }
 
 #[test]

@@ -586,6 +586,37 @@ fn config_renderer_preserves_crlf_and_appends_items_section_when_missing() {
     let unchanged = render_config_items(existing, &BTreeMap::new()).unwrap();
     assert!(parse_and_plan(&unchanged).is_ok());
     assert!(!unchanged.contains("[items]"));
+
+    let commented = "family = \"rifle\"\nrounds = 30\n[items] # keep\nmuzzle = \"muzzle.suppressor\"\n";
+    let rendered = render_config_items(
+        commented,
+        &BTreeMap::from([("muzzle".to_string(), "muzzle.compensator".to_string())]),
+    )
+    .unwrap();
+    assert!(rendered.contains("[items] # keep"), "{rendered}");
+    assert!(rendered.contains("muzzle = \"muzzle.compensator\""), "{rendered}");
+    assert_eq!(rendered.matches("[items]").count(), 1, "{rendered}");
+    assert!(parse_and_plan(&rendered).is_ok());
+    assert!(parse_config("family = \"rifle\"\n[items]\n[items]\n").is_err());
+}
+
+#[test]
+fn picking_part_preserves_external_config_edit_in_open_session() {
+    let temp = TempDir::new("stale-session");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    let path = temp.path().join("config.toml");
+    let external = BASE_CONFIG.replace(
+        "muzzle = \"muzzle.none\"",
+        "muzzle = \"muzzle.none\"\nbarrel = \"barrel.long\"",
+    );
+    fs::write(&path, external).unwrap();
+    session.pick_item("muzzle.compensator").unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("barrel = \"barrel.long\""), "{saved}");
+    assert!(
+        saved.contains("muzzle = \"muzzle.compensator\""),
+        "{saved}"
+    );
 }
 
 #[test]
@@ -665,6 +696,15 @@ fn keyboard_navigation_visits_every_slot_and_part_then_stages_and_removes() {
     assert!(session.notice.as_deref().unwrap_or("").contains("Removed"));
     let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
     assert!(!saved.contains("muzzle.suppressor"));
+    assert_eq!(
+        session.handle_key(EditorKey::Backspace),
+        ActionOutcome::NoChange
+    );
+    assert!(session
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("already stock"));
     assert_eq!(session.handle_key(EditorKey::Escape), ActionOutcome::Close);
 }
 

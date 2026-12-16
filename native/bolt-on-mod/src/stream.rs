@@ -882,40 +882,49 @@ mod win {
             Ok(list) => list.clone(),
             Err(_) => return,
         };
+        let verbose = attempts == 0;
         let raw = instance as *mut std::ffi::c_void;
         let mut bound = Vec::new();
         for item in &planned {
             let Ok(c_path) = CString::new(item.path.as_bytes()) else {
-                crate::append_log(&format!(
-                    "stream override: path for {} has a NUL byte; ignored",
-                    item.model_name
-                ));
+                if verbose {
+                    crate::append_log(&format!(
+                        "stream override: path for {} has a NUL byte; ignored",
+                        item.model_name
+                    ));
+                }
                 continue;
             };
             let raw_idx = get_entry(raw, c_path.as_ptr());
             if raw_idx == INVALID_RAW_ENTRY {
-                crate::append_log(&format!(
-                    "stream override: RawStreamer refused {} for {} 0x{:016X}",
-                    item.path, item.model_name, item.model_key
-                ));
+                if verbose {
+                    crate::append_log(&format!(
+                        "stream override: RawStreamer refused {} for {} 0x{:016X}",
+                        item.path, item.model_name, item.model_key
+                    ));
+                }
                 continue;
             }
             let handle = raw_idx as u32;
             let type_id = get_type_id(raw, handle);
             if type_id >= INVALID_FILE_TYPE {
-                crate::append_log(&format!(
-                    "stream override: unknown file type for {}; ignored",
-                    item.model_name
-                ));
+                if verbose {
+                    crate::append_log(&format!(
+                        "stream override: unknown file type for {}; ignored",
+                        item.model_name
+                    ));
+                }
                 continue;
             }
             let hash32 = get_hash32(raw, handle);
             let hash64 = get_hash64(raw, handle);
             if hash32 == 0 && hash64 == 0 {
-                crate::append_log(&format!(
-                    "stream override: zero hash for {}; ignored",
-                    item.model_name
-                ));
+                if verbose {
+                    crate::append_log(&format!(
+                        "stream override: zero hash for {}; ignored",
+                        item.model_name
+                    ));
+                }
                 continue;
             }
             bound.push(BoundEntry {

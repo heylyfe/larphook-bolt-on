@@ -118,6 +118,7 @@ try {
     if ($RootTrim -eq $driveRoot) {
         Stop-FirstRun ("install root cannot be a drive root: " + $Root) "Choose the LarpCity folder, for example C:\Larp."
     }
+    $Root = $RootTrim
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
         Stop-FirstRun ("install root not found: " + $Root) "Use the LarpCity folder that holds bin\larp.exe (default C:\Larp)."
     }

@@ -90,8 +90,46 @@ fn validate_glb_bytes(data: &[u8]) -> Result<GlbInfo, String> {
     if json_type != 0x4E4F_534A {
         return Err("first GLB chunk is not JSON".to_string());
     }
-    if json_len == 0 || 20usize.saturating_add(json_len as usize) > data.len() {
-        return Err("GLB JSON chunk runs past the file".to_string());
+    let json_end = 20usize
+        .checked_add(json_len as usize)
+        .filter(|end| *end <= data.len())
+        .ok_or_else(|| "GLB JSON chunk runs past the file".to_string())?;
+    if json_len == 0 {
+        return Err("GLB JSON chunk is empty".to_string());
+    }
+    let mut offset = json_end;
+    let mut bin_seen = false;
+    while offset < data.len() {
+        if data.len() - offset < 8 {
+            return Err("GLB chunk header runs past the file".to_string());
+        }
+        let chunk_len = u32::from_le_bytes([
+            data[offset],
+            data[offset + 1],
+            data[offset + 2],
+            data[offset + 3],
+        ]) as usize;
+        let chunk_type = u32::from_le_bytes([
+            data[offset + 4],
+            data[offset + 5],
+            data[offset + 6],
+            data[offset + 7],
+        ]);
+        let chunk_end = offset
+            .checked_add(8)
+            .and_then(|start| start.checked_add(chunk_len))
+            .filter(|end| *end <= data.len())
+            .ok_or_else(|| "GLB chunk runs past the file".to_string())?;
+        if chunk_type == 0x004E_4942 {
+            if bin_seen || chunk_len == 0 {
+                return Err("GLB BIN chunk is empty or duplicated".to_string());
+            }
+            bin_seen = true;
+        }
+        offset = chunk_end;
+    }
+    if offset != data.len() {
+        return Err("GLB chunks do not cover the file".to_string());
     }
     Ok(GlbInfo {
         file_len: data.len(),
@@ -494,8 +532,58 @@ fn parse_mounts(json: &mut Json<'_>) -> Result<Mounts, String> {
     Ok(out)
 }
 
+fn position_accessors(json_bytes: &[u8]) -> std::collections::BTreeSet<usize> {
+    let needle = b"\"POSITION\"";
+    let mut out = std::collections::BTreeSet::new();
+    let mut at = 0usize;
+    while at + needle.len() <= json_bytes.len() {
+        let Some(rel) = json_bytes[at..]
+            .windows(needle.len())
+            .position(|window| window == needle)
+        else {
+            break;
+        };
+        let mut cursor = at + rel + needle.len();
+        at = cursor;
+        while json_bytes
+            .get(cursor)
+            .is_some_and(|byte| byte.is_ascii_whitespace())
+        {
+            cursor += 1;
+        }
+        if json_bytes.get(cursor) != Some(&b':') {
+            continue;
+        }
+        cursor += 1;
+        while json_bytes
+            .get(cursor)
+            .is_some_and(|byte| byte.is_ascii_whitespace())
+        {
+            cursor += 1;
+        }
+        let start = cursor;
+        while json_bytes
+            .get(cursor)
+            .is_some_and(|byte| byte.is_ascii_digit())
+        {
+            cursor += 1;
+        }
+        if cursor > start {
+            if let Ok(text) = std::str::from_utf8(&json_bytes[start..cursor]) {
+                if let Ok(index) = text.parse::<usize>() {
+                    out.insert(index);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn parse_bounds(json_bytes: &[u8]) -> Result<GunBounds, String> {
     let mut json = Json::new(json_bytes);
+    let position_accessors = position_accessors(json_bytes);
+    let use_all_accessors = position_accessors.is_empty();
+    let mut accessor_index_hint = 0usize;
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
     if !json.take(b'{') {
@@ -519,6 +607,8 @@ fn parse_bounds(json_bytes: &[u8]) -> Result<GunBounds, String> {
                 if json.take(b']') {
                     break;
                 }
+                let accessor_index = accessor_index_hint;
+                accessor_index_hint += 1;
                 if json.peek() != Some(b'{') {
                     if !json.skip_value() {
                         return Err("GLB accessor is not an object".to_string());
@@ -554,10 +644,12 @@ fn parse_bounds(json_bytes: &[u8]) -> Result<GunBounds, String> {
                         }
                         return Err("GLB accessor fields are malformed".to_string());
                     }
-                    if let (Some(low), Some(high)) = (low, high) {
-                        for axis in 0..3 {
-                            min[axis] = min[axis].min(low[axis]);
-                            max[axis] = max[axis].max(high[axis]);
+                    if use_all_accessors || position_accessors.contains(&accessor_index) {
+                        if let (Some(low), Some(high)) = (low, high) {
+                            for axis in 0..3 {
+                                min[axis] = min[axis].min(low[axis]);
+                                max[axis] = max[axis].max(high[axis]);
+                            }
                         }
                     }
                 }
@@ -829,5 +921,39 @@ mod tests {
         assert_eq!(placements.len(), 2);
         assert!(placements.iter().any(|p| p.slot == "muzzle"));
         assert_eq!(missing.len(), 1);
+    }
+
+    #[test]
+    fn bounds_use_only_position_accessors() {
+        let json = r#"{"asset":{"version":"2.0"},"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1}}]}],"accessors":[{"min":[-1.0,0.0,0.0],"max":[1.0,1.0,1.0]},{"min":[-100.0,-100.0,-100.0],"max":[100.0,100.0,100.0]}]}"#;
+        let bounds = parse_bounds(&glb_with_json(json)[20..]).unwrap();
+        assert!(bounds.is_sane());
+        assert_eq!(bounds.length(), 2.0);
+    }
+
+    #[test]
+    fn rejects_truncated_or_corrupt_chunk_tables() {
+        let json = r#"{"asset":{"version":"2.0"}}"#;
+        let mut data = glb_with_json(json);
+        let json_len = u32::from_le_bytes([data[12], data[13], data[14], data[15]]) as usize;
+        let bin = [1u8, 2, 3, 4];
+        data.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        data.extend_from_slice(&0x004E_4942u32.to_le_bytes());
+        data.extend_from_slice(&bin);
+        let total = data.len() as u32;
+        data[8..12].copy_from_slice(&total.to_le_bytes());
+        assert_eq!(validate_glb_bytes(&data).unwrap().json_len as usize, json_len);
+
+        // Declared length matches the truncated file, but the BIN chunk is short.
+        let mut truncated = data[..data.len() - 2].to_vec();
+        let total = truncated.len() as u32;
+        truncated[8..12].copy_from_slice(&total.to_le_bytes());
+        assert!(validate_glb_bytes(&truncated).is_err());
+
+        let mut trailing = data.clone();
+        trailing.extend_from_slice(&[0u8; 3]);
+        let total = trailing.len() as u32;
+        trailing[8..12].copy_from_slice(&total.to_le_bytes());
+        assert!(validate_glb_bytes(&trailing).is_err());
     }
 }

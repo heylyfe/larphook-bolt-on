@@ -180,6 +180,9 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
         };
         let key_name = right.trim();
         match parse_vk(key_name) {
+            Some(0x77) => out.warnings.push(format!(
+                "keybinds: `{action}` cannot use F8 (0x77); keeping default"
+            )),
             Some(vk) => out.keys[index] = vk,
             None => out.warnings.push(format!(
                 "keybinds: unknown key `{key_name}` for `{action}`; keeping default"
@@ -370,6 +373,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     let mut class_slots: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut raw_guns: Vec<(String, String)> = Vec::new();
     let mut seen_guns = std::collections::BTreeSet::new();
+    let mut seen_tables = std::collections::BTreeSet::new();
     let mut gun_ids: BTreeMap<String, String> = BTreeMap::new();
 
     for (line_no, raw) in text.lines().enumerate() {
@@ -379,6 +383,11 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         }
         if line.starts_with('[') && line.ends_with(']') {
             let name = line[1..line.len() - 1].trim();
+            if matches!(name, "items" | "gun_slots" | "guns" | "gun_ids")
+                && !seen_tables.insert(name.to_string())
+            {
+                return Err(format!("config: duplicate `{name}` table"));
+            }
             section = match name {
                 "items" => Section::Items,
                 "gun_slots" => Section::GunSlots,
@@ -642,14 +651,28 @@ pub fn build_write_state(
             out.set_slot_text(index, id);
         }
     }
+    let finite_or = |value: f32, fallback: f32| {
+        if value.is_finite() {
+            value
+        } else {
+            fallback
+        }
+    };
     for index in 0..10 {
-        out.stats[index] = base.stats[index] * plan.stats[index] / 100.0;
+        let base_stat = finite_or(base.stats[index], 100.0).clamp(0.0, 10_000.0);
+        let plan_stat = finite_or(plan.stats[index], 100.0).clamp(0.0, 10_000.0);
+        out.stats[index] = (base_stat * plan_stat / 100.0).clamp(0.0, 100_000.0);
     }
-    out.stats[10] = base.stats[10] * plan.stats[10];
-    out.stats[11] = base.stats[11] + (plan.stats[11] - 1.0);
+    let base_zoom = finite_or(base.stats[10], 1.0).clamp(0.0, 100.0);
+    let plan_zoom = finite_or(plan.stats[10], 1.0).clamp(0.0, 100.0);
+    out.stats[10] = (base_zoom * plan_zoom).clamp(0.0, 100.0);
+    let base_pen = finite_or(base.stats[11], 1.0).clamp(0.0, 100.0);
+    let plan_pen = finite_or(plan.stats[11], 1.0).clamp(0.0, 100.0);
+    out.stats[11] = (base_pen + (plan_pen - 1.0)).clamp(0.0, 100.0);
     if base.rounds > 0 {
-        let scaled = (base.rounds as f32 * plan.stats[8] / 100.0).floor();
-        out.rounds = (scaled as u32).max(1);
+        let plan_rounds = finite_or(plan.stats[8], 100.0).clamp(0.0, 10_000.0);
+        let scaled = (base.rounds as f32 * plan_rounds / 100.0).floor().max(1.0);
+        out.rounds = scaled as u32;
     } else {
         out.rounds = 0;
     }
@@ -705,14 +728,21 @@ pub fn render_config_items(
         }
         item_lines.push(format!("{slot} = \"{id}\""));
     }
-    let header = lines.iter().position(|line| line.trim() == "[items]");
+    let header = lines.iter().position(|line| {
+        let clean = strip_comment(line).trim();
+        clean.starts_with('[')
+            && clean.ends_with(']')
+            && clean[1..clean.len() - 1].trim() == "items"
+    });
     let mut out: Vec<String> = Vec::new();
     if let Some(start) = header {
         let end = lines[start + 1..]
             .iter()
             .position(|line| {
-                let trimmed = line.trim();
-                trimmed.starts_with('[') && trimmed.ends_with(']')
+                let clean = strip_comment(line).trim();
+                clean.starts_with('[')
+                    && clean.ends_with(']')
+                    && clean.len() >= 2
             })
             .map(|offset| start + 1 + offset)
             .unwrap_or(lines.len());

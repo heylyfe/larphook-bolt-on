@@ -48,6 +48,7 @@ try {
     $RootFull = (Get-Item -LiteralPath $RootFull).FullName
     $dataDir = Assert-InsideRoot (Join-Path $RootFull "mods\BoltOn") $RootFull
     $targetDll = Assert-InsideRoot (Join-Path $RootFull "bin\mods\BoltOn.dll") $RootFull
+    $legacyDll = Assert-InsideRoot (Join-Path $RootFull "mods\BoltOn.dll") $RootFull
     $modsIni = Assert-InsideRoot (Join-Path $RootFull "mods.ini") $RootFull
 
     # Restore backups that live outside the mod data folder before removing it.
@@ -73,6 +74,10 @@ try {
     if (Test-Path -LiteralPath $targetDll -PathType Leaf) {
         Remove-Item -LiteralPath $targetDll -Force
         Write-Output "removed $targetDll"
+    }
+    if (Test-Path -LiteralPath $legacyDll -PathType Leaf) {
+        Remove-Item -LiteralPath $legacyDll -Force
+        Write-Output "removed $legacyDll"
     }
     $binMods = Assert-InsideRoot (Join-Path $RootFull "bin\mods") $RootFull
     if ((Test-Path -LiteralPath $binMods -PathType Container) -and

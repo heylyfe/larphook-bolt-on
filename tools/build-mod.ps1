@@ -45,8 +45,13 @@ try {
 
     $oldPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $cargoOutput = & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" }
-    $cargoCode = $LASTEXITCODE
+    Push-Location -LiteralPath $root
+    try {
+        $cargoOutput = & cargo @cargoArgs 2>&1 | ForEach-Object { "$_" }
+        $cargoCode = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
     $ErrorActionPreference = $oldPreference
     foreach ($line in $cargoOutput) {
         Write-Output $line
@@ -59,7 +64,7 @@ try {
     $targetDir = $env:CARGO_TARGET_DIR
     if ($targetDir) {
         if (-not [System.IO.Path]::IsPathRooted($targetDir)) {
-            $targetDir = Join-Path $root $targetDir
+            $targetDir = [System.IO.Path]::GetFullPath((Join-Path $root $targetDir))
         }
     } else {
         $targetDir = Join-Path $root "native\bolt-on-mod\target"

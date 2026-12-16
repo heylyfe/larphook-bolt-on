@@ -1754,9 +1754,12 @@ impl SoundBank {
             None
         };
 
+        let generated = sounds_dir.join("generated");
+        let shot_loudness = shot_data
+            .as_ref()
+            .map(|(info, samples)| loudness_lu(samples, info.sample_rate));
         if let Some((info, samples)) = shot_data.as_ref() {
-            let base_loudness = loudness_lu(samples, info.sample_rate);
-            let generated = sounds_dir.join("generated");
+            let base_loudness = shot_loudness.unwrap_or_else(|| loudness_lu(samples, info.sample_rate));
             for spec in SOUND_TABLE.iter().filter(|s| s.source == SourceKind::Shot) {
                 let path = generated.join(format!("{}.wav", spec.case_id));
                 let rendered = render_recipe(spec, samples, base_loudness, info.sample_rate);
@@ -1770,20 +1773,22 @@ impl SoundBank {
                     Err(why) => bank.warnings.push(format!("{}: {why}", path.display())),
                 }
             }
-            if let Some((reload_info, reload_samples)) = reload_data.as_ref() {
-                for spec in SOUND_TABLE.iter().filter(|s| s.source == SourceKind::Reload) {
-                    let path = generated.join(format!("{}.wav", spec.case_id));
-                    let rendered =
-                        render_recipe(spec, reload_samples, base_loudness, reload_info.sample_rate);
-                    match write_wav(&path, &rendered, reload_info.sample_rate) {
-                        Ok(()) => {
-                            bank.reload_cases
-                                .entry(spec.case_id.to_string())
-                                .or_default()
-                                .push(path);
-                        }
-                        Err(why) => bank.warnings.push(format!("{}: {why}", path.display())),
+        }
+        if let Some((reload_info, reload_samples)) = reload_data.as_ref() {
+            let base_loudness = shot_loudness
+                .unwrap_or_else(|| loudness_lu(reload_samples, reload_info.sample_rate));
+            for spec in SOUND_TABLE.iter().filter(|s| s.source == SourceKind::Reload) {
+                let path = generated.join(format!("{}.wav", spec.case_id));
+                let rendered =
+                    render_recipe(spec, reload_samples, base_loudness, reload_info.sample_rate);
+                match write_wav(&path, &rendered, reload_info.sample_rate) {
+                    Ok(()) => {
+                        bank.reload_cases
+                            .entry(spec.case_id.to_string())
+                            .or_default()
+                            .push(path);
                     }
+                    Err(why) => bank.warnings.push(format!("{}: {why}", path.display())),
                 }
             }
         }

@@ -118,11 +118,20 @@ pub fn effects_for_items(items: &BTreeMap<String, String>) -> GameEffect {
 /// Add an effect to a stock gun: bars clamp to 0..10, raw damage scales with
 /// the damage delta (4% per bar point) and stays at least 1.
 pub fn apply_effect(stock: GameStats, effect: GameEffect) -> GameStats {
-    let damage = (stock.damage + effect.damage).clamp(0.0, 10.0);
-    let accuracy = (stock.accuracy + effect.accuracy).clamp(0.0, 10.0);
-    let handling = (stock.handling + effect.handling).clamp(0.0, 10.0);
-    let range = (stock.range + effect.range).clamp(0.0, 10.0);
-    let raw_damage = (stock.raw_damage * (1.0 + (damage - stock.damage) * 0.04)).clamp(1.0, 999.0);
+    let finite_or = |value: f32, fallback: f32| {
+        if value.is_finite() {
+            value
+        } else {
+            fallback
+        }
+    };
+    let stock_damage = finite_or(stock.damage, 0.0);
+    let damage = (stock_damage + finite_or(effect.damage, 0.0)).clamp(0.0, 10.0);
+    let accuracy = (finite_or(stock.accuracy, 0.0) + finite_or(effect.accuracy, 0.0)).clamp(0.0, 10.0);
+    let handling = (finite_or(stock.handling, 0.0) + finite_or(effect.handling, 0.0)).clamp(0.0, 10.0);
+    let range = (finite_or(stock.range, 0.0) + finite_or(effect.range, 0.0)).clamp(0.0, 10.0);
+    let base_raw = finite_or(stock.raw_damage, 1.0).max(0.0);
+    let raw_damage = (base_raw * (1.0 + (damage - stock_damage) * 0.04)).clamp(1.0, 999.0);
     GameStats {
         damage,
         accuracy,
@@ -133,8 +142,8 @@ pub fn apply_effect(stock: GameStats, effect: GameEffect) -> GameStats {
 }
 
 fn scale_value(value: f32, factor: f32, low: f32, high: f32) -> f32 {
-    if value == 0.0 || !value.is_finite() {
-        value
+    if value == 0.0 || !value.is_finite() || !factor.is_finite() {
+        0.0
     } else {
         (value * factor).clamp(low, high)
     }
@@ -145,26 +154,30 @@ fn scale_value(value: f32, factor: f32, low: f32, high: f32) -> f32 {
 /// `RecoilAccuracyMax`, `bloom per shot`); `RecoilErrorTime` and
 /// `RecoilRecoveryRate` stay at their baseline values.
 pub fn scale_accuracy_block(base: AccuracyBlock, accuracy_delta: f32) -> AccuracyBlock {
-    let d = accuracy_delta.clamp(-3.0, 3.0);
+    let d = if accuracy_delta.is_finite() {
+        accuracy_delta.clamp(-3.0, 3.0)
+    } else {
+        0.0
+    };
+    let keep = |value: f32| if value.is_finite() { value } else { 0.0 };
     AccuracyBlock {
         accuracy_spread: scale_value(base.accuracy_spread, 1.0 - 0.08 * d, 0.05, 64.0),
         recoil_accuracy_max: scale_value(base.recoil_accuracy_max, 1.0 - 0.06 * d, 0.05, 64.0),
-        recoil_error_time: base.recoil_error_time,
-        recoil_recovery_rate: base.recoil_recovery_rate,
+        recoil_error_time: keep(base.recoil_error_time),
+        recoil_recovery_rate: keep(base.recoil_recovery_rate),
         bloom_per_shot: scale_value(base.bloom_per_shot, 1.0 - 0.07 * d, 0.01, 64.0),
     }
 }
 
 /// Scale the optional minimum raw damage (`+0x0B8`) by the same factor as the
-/// main raw damage (`+0x0B0`). A zero or invalid baseline stays unchanged.
+/// main raw damage (`+0x0B0`). Invalid baselines become zero instead of
+/// propagating negative or non-finite values.
 pub fn scale_raw_damage_min(base_min: f32, base_raw: f32, new_raw: f32) -> f32 {
-    if base_min <= 0.0
-        || base_raw <= 0.0
-        || !base_min.is_finite()
-        || !base_raw.is_finite()
-        || !new_raw.is_finite()
-    {
-        return base_min;
+    if !base_min.is_finite() || base_min <= 0.0 {
+        return 0.0;
+    }
+    if !base_raw.is_finite() || base_raw <= 0.0 || !new_raw.is_finite() {
+        return base_min.clamp(0.0, 50000.0);
     }
     (base_min * (new_raw / base_raw)).clamp(0.0, 50000.0)
 }
@@ -281,6 +294,35 @@ mod tests {
         assert_eq!(scale_raw_damage_min(0.0, 25.0, 25.7), 0.0);
         assert_eq!(scale_raw_damage_min(12.0, 0.0, 25.7), 12.0);
         assert_eq!(scale_raw_damage_min(12.0, 25.0, f32::NAN), 12.0);
+        assert_eq!(scale_raw_damage_min(-4.0, 25.0, 25.7), 0.0);
+        assert_eq!(scale_raw_damage_min(f32::NAN, 25.0, 25.7), 0.0);
+    }
+
+    #[test]
+    fn non_finite_inputs_stay_finite_and_non_negative() {
+        let stock = GameStats::new(f32::NAN, 5.0, 5.0, 5.0, 25.0);
+        let effect = GameEffect {
+            damage: f32::NAN,
+            accuracy: 1.0,
+            handling: f32::INFINITY,
+            range: 0.0,
+        };
+        let out = apply_effect(stock, effect);
+        assert!(out.damage.is_finite() && out.accuracy.is_finite());
+        assert!(out.handling.is_finite() && out.raw_damage.is_finite());
+        let scaled = scale_accuracy_block(
+            AccuracyBlock {
+                accuracy_spread: f32::NAN,
+                recoil_accuracy_max: 1.0,
+                recoil_error_time: f32::NAN,
+                recoil_recovery_rate: 1.0,
+                bloom_per_shot: 0.1,
+            },
+            f32::NAN,
+        );
+        assert_eq!(scaled.accuracy_spread, 0.0);
+        assert_eq!(scaled.recoil_error_time, 0.0);
+        assert!(scaled.bloom_per_shot.is_finite());
     }
 
     #[test]

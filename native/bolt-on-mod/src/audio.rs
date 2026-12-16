@@ -170,6 +170,7 @@ impl WavCache {
 }
 
 static WAV_CACHE: OnceLock<Mutex<WavCache>> = OnceLock::new();
+static PLAYING_WAV: OnceLock<Mutex<Option<Arc<Vec<u8>>>>> = OnceLock::new();
 
 fn cached_wav(path: &Path) -> Result<Arc<Vec<u8>>, i32> {
     let cache = WAV_CACHE.get_or_init(|| Mutex::new(WavCache::default()));
@@ -190,9 +191,9 @@ fn play_bytes(bytes: &[u8]) -> Result<(), i32> {
     }
 
     let flags = SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP;
-    // SAFETY: `bytes` is a valid WAV image. The cache keeps this allocation
-    // alive while it stays cached; the bounded cache holds at least the
-    // playing clip for the normal fitted-part case.
+    // SAFETY: `bytes` is a valid WAV image. `play_wav` keeps the Arc alive
+    // until the next successful PlaySoundW call replaces it, even if the
+    // bounded cache evicts this entry while the sound is still playing.
     let ok = unsafe { PlaySoundW(bytes.as_ptr() as *const u16, 0, flags) };
     if ok == 0 {
         Err(-3)
@@ -212,10 +213,19 @@ pub fn preload_wav(path: &Path) -> Result<(), i32> {
 }
 
 /// Play a cached WAV file. The first call for a path reads the file; later
-/// calls play the cached bytes.
+/// calls play the cached bytes. The previous playing buffer stays pinned until
+/// the next call succeeds, so async playback never reads a freed allocation.
 pub fn play_wav(path: &Path) -> Result<(), i32> {
     let bytes = cached_wav(path)?;
-    play_bytes(&bytes)
+    let playing = PLAYING_WAV.get_or_init(|| Mutex::new(None));
+    let mut playing = playing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let previous = playing.take();
+    let result = play_bytes(&bytes);
+    match result {
+        Ok(()) => *playing = Some(bytes),
+        Err(_) => *playing = previous,
+    }
+    result
 }
 
 /// Drain cache eviction log lines from the process-wide cache.

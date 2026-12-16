@@ -45,6 +45,9 @@ mod windows_impl {
     use std::ptr;
 
     use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    };
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
         CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, GetStockObject,
@@ -63,6 +66,7 @@ mod windows_impl {
         WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
 
+    const WM_MOUSELEAVE: u32 = 0x02A3;
     const COLOR_BG: COLORREF = rgb(21, 23, 26);
     const COLOR_PANEL: COLORREF = rgb(29, 32, 36);
     const COLOR_PANEL_DARK: COLORREF = rgb(24, 27, 31);
@@ -106,6 +110,7 @@ mod windows_impl {
         hwnd: HWND,
         session: EditorSession,
         hover: Option<EditorAction>,
+        tracking_mouse: bool,
         changed: Option<String>,
         closed: bool,
         width: i32,
@@ -236,7 +241,25 @@ mod windows_impl {
                     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
                 }
             }
+            WM_MOUSELEAVE => {
+                editor.tracking_mouse = false;
+                if editor.hover.take().is_some() {
+                    unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                }
+                0
+            }
             WM_MOUSEMOVE => {
+                if !editor.tracking_mouse {
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    if unsafe { TrackMouseEvent(&mut track) } != 0 {
+                        editor.tracking_mouse = true;
+                    }
+                }
                 let x = (lparam & 0xFFFF) as i16 as i32;
                 let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
                 let layout = EditorLayout::compute(
@@ -414,6 +437,7 @@ mod windows_impl {
             hwnd,
             session,
             hover: None,
+            tracking_mouse: false,
             changed: None,
             closed: false,
             width,

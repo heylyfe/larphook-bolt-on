@@ -194,7 +194,10 @@ impl GameHost {
         if !damage.is_finite() || !(0.0..=RAW_DAMAGE_MAX).contains(&damage) {
             return None;
         }
-        let min = self.engine.read_f32(data.checked_add(RAW_DAMAGE_MIN_OFF)?)?;
+        let min = data
+            .checked_add(RAW_DAMAGE_MIN_OFF)
+            .and_then(|address| self.engine.read_f32(address))
+            .unwrap_or(0.0);
         let min = if min.is_finite() && (0.0..=RAW_DAMAGE_MAX).contains(&min) {
             min
         } else {
@@ -210,17 +213,26 @@ impl GameHost {
         let Some(address) = data.checked_add(RAW_DAMAGE_OFF) else {
             return false;
         };
-        if !self.engine.write_f32(address, damage) {
-            return false;
-        }
-        if min > 0.0 {
+        let min_address = if min > 0.0 {
             if !min.is_finite() || !(0.0..=RAW_DAMAGE_MAX).contains(&min) {
                 return false;
             }
             let Some(min_address) = data.checked_add(RAW_DAMAGE_MIN_OFF) else {
                 return false;
             };
+            Some(min_address)
+        } else {
+            None
+        };
+        let old_damage = self.engine.read_f32(address);
+        if !self.engine.write_f32(address, damage) {
+            return false;
+        }
+        if let Some(min_address) = min_address {
             if !self.engine.write_f32(min_address, min) {
+                if let Some(old) = old_damage {
+                    let _ = self.engine.write_f32(address, old);
+                }
                 return false;
             }
         }
@@ -252,13 +264,32 @@ impl GameHost {
             values.recoil_recovery_rate,
             values.bloom_per_shot,
         ];
-        for (value, offset) in floats.iter().zip(ACCURACY_FIELD_OFFSETS) {
-            let Some(address) = block.checked_add(offset) else {
+        if floats.iter().any(|value| !value.is_finite()) {
+            return false;
+        }
+        let mut addresses = [0usize; 5];
+        for (address, offset) in addresses.iter_mut().zip(ACCURACY_FIELD_OFFSETS) {
+            let Some(found) = block.checked_add(offset) else {
                 return false;
             };
+            *address = found;
+        }
+        let mut old_values = [0.0f32; 5];
+        for (old, address) in old_values.iter_mut().zip(addresses) {
+            let Some(value) = self.engine.read_f32(address) else {
+                return false;
+            };
+            *old = value;
+        }
+        let mut written = 0usize;
+        for (value, address) in floats.iter().zip(addresses) {
             if !self.engine.write_f32(address, *value) {
+                for (old, old_address) in old_values[..written].iter().zip(addresses) {
+                    let _ = self.engine.write_f32(old_address, *old);
+                }
                 return false;
             }
+            written += 1;
         }
         true
     }
@@ -493,6 +524,7 @@ impl Host for GameHost {
                     };
                     wanted & bit != 0
                         && !self.report.patched.contains(&spec.name)
+                        && !self.report.unverified.contains(&spec.name)
                         && !self.report.failed.iter().any(|name| name == spec.name)
                         && !self
                             .report
@@ -586,7 +618,8 @@ impl Host for GameHost {
         if block.is_none() && data.is_none() {
             return Err(3);
         }
-        if !self.saved_weapon.contains_key(&state.weapon_id) {
+        let newly_saved = !self.saved_weapon.contains_key(&state.weapon_id);
+        if newly_saved {
             let base_accuracy = match block {
                 Some(block) => match self.read_accuracy_block(block) {
                     Some(values) => values,
@@ -612,13 +645,33 @@ impl Host for GameHost {
                 },
             );
         }
+        let saved = self.saved_weapon.get(&state.weapon_id).copied();
         if let Some(block) = block {
             if !self.write_accuracy_block(block, state.accuracy_block) {
+                if let Some(saved) = saved {
+                    let _ = self.write_accuracy_block(block, saved.base_accuracy);
+                }
+                if newly_saved {
+                    self.saved_weapon.remove(&state.weapon_id);
+                }
                 return Err(4);
             }
         }
         if let Some(data) = data {
             if !self.write_raw_damage(data, state.game.raw_damage, state.raw_damage_min) {
+                if let Some(saved) = saved {
+                    if let Some(block) = block {
+                        let _ = self.write_accuracy_block(block, saved.base_accuracy);
+                    }
+                    let _ = self.write_raw_damage(
+                        data,
+                        saved.base_raw_damage,
+                        saved.base_raw_damage_min,
+                    );
+                }
+                if newly_saved {
+                    self.saved_weapon.remove(&state.weapon_id);
+                }
                 return Err(4);
             }
         }

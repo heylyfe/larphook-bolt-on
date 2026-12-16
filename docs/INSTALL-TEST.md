@@ -16,21 +16,21 @@ and the Windows CI job has its own step for it.
    repo assets.
 3. Checks what a real install must produce and prints a PASS line per check:
    - `bin\mods\BoltOn.dll` exists and is not empty;
-   - `mods\Bolt-On\config.toml` exists and parses;
-   - `mods\Bolt-On\config-attachment-models.toml` exists;
-   - `mods\Bolt-On\assets\models\` has 60 GLB files;
+   - `mods\BoltOn\config.toml` exists and parses;
+   - `mods\BoltOn\config-attachment-models.toml` exists;
+   - `mods\BoltOn\assets\models\` has 60 GLB files;
    - the sound clips are present with the pack count: 54 shot clips,
      53 reload clips, 863 attachment variants, and 2 base clips (970 clips
      plus 2 base clips);
-   - `mods\Bolt-On\stream\` exists.
+   - `mods\BoltOn\stream\` exists.
 4. Runs `tools/doctor.ps1` on the fake folder. The installed files must report
    OK and there must be no FAIL line.
 5. Runs `tools/doctor.ps1 -Root <repo>` to check it reports a clear FAIL for a
    folder with no `bin`, without crashing.
 6. Deletes `bin\mods\BoltOn.dll`, then runs doctor. It must report FAIL and
    name the missing DLL. It must not crash. The test then restores the install.
-7. Deletes `mods\Bolt-On\`, then runs doctor. It must report FAIL and name the
-   missing `mods\Bolt-On` folder. It must not crash. The test then restores the
+7. Deletes `mods\BoltOn\`, then runs doctor. It must report FAIL and name the
+   missing `mods\BoltOn` folder. It must not crash. The test then restores the
    install.
 8. Runs `tools/uninstall-mod.ps1` without `-Force`. It must refuse and change
    nothing. Then runs it with `-Force`, checks the printed removals, and checks
@@ -38,8 +38,9 @@ and the Windows CI job has its own step for it.
    outside the fake folder is untouched.
 9. Runs `tools/uninstall-mod.ps1 -Force` on a second fake folder that has an
    older `BoltOn.dll` and a `mods.ini` with `bolt_on.*` keys and another key.
-   It checks that install made a backup, uninstall restored the old DLL, and
-   uninstall removed only the `bolt_on.*` keys from `mods.ini`.
+   It checks that install made a backup, uninstall removed the old DLL and
+   restored the backup `mods.ini`, and uninstall removed only the `bolt_on.*`
+   keys from `mods.ini`.
 10. Runs `tools/acceptance.ps1` against the fake folder with no logs. It must
     exit cleanly with UNKNOWN or FAIL lines and must not throw. The report
     `logs\bolt-on-acceptance.txt` must exist and have one line for each of the
@@ -93,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-install.ps1 -Dll dist\BoltOn.dll
 ```
 
-`uninstall-mod.ps1` removes `bin\mods\BoltOn.dll`, the `mods\Bolt-On\` folder,
+`uninstall-mod.ps1` removes `bin\mods\BoltOn.dll`, any older `mods\BoltOn.dll`, the `mods\BoltOn\` folder,
 the `bolt_on.*` keys in `mods.ini`, and restores any `*.bolt-on.bak` files made
 by the install (for example `mods.ini.bolt-on.bak`). It leaves `logs\` in place.
 It refuses to run without `-Force` and only touches paths inside the folder

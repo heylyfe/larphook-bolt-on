@@ -165,6 +165,14 @@ try {
         New-Item -ItemType Directory -Path $mods -Force | Out-Null
     }
     $targetDll = Join-Path $mods "BoltOn.dll"
+    $legacyDll = Join-Path $Root "mods\BoltOn.dll"
+    if (($legacyDll -ne $targetDll) -and (Test-Path -LiteralPath $legacyDll -PathType Leaf)) {
+        if (-not $Force) {
+            throw "$legacyDll is an older Bolt-On copy. Add -Force to replace it."
+        }
+        Remove-Item -LiteralPath $legacyDll -Force
+        Write-Output "removed old $legacyDll"
+    }
     if ((Test-Path -LiteralPath $targetDll) -and -not $Force) {
         throw "$targetDll is already installed. Add -Force to replace it."
     }

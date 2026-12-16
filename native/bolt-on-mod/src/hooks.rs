@@ -211,12 +211,14 @@ extern "system" fn hook_lookup_model_by_key(key: u64, out_idx: *mut u32, allow: 
     let f: extern "system" fn(u64, *mut u32, u8) -> usize =
         unsafe { std::mem::transmute(original) };
     let result = f(key, out_idx, allow);
+    // Keep the last model lookup fresh even while the mod is off, so a later
+    // F8 enable or F1 editor does not reuse a stale gun model box.
+    if result >= 0x1_0000 {
+        LAST_MODEL_KEY.store(key, Ordering::Release);
+        LAST_MODEL_INFO.store(result, Ordering::Release);
+    }
     if crate::user_settings::mod_enabled() {
         MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
-        if result >= 0x1_0000 {
-            LAST_MODEL_KEY.store(key, Ordering::Release);
-            LAST_MODEL_INFO.store(result, Ordering::Release);
-        }
     }
     result
 }

@@ -79,7 +79,7 @@ try {
         $seen = @{}
         $total = [long]0
         $manifestEntry = $null
-        $wanted = @("main.lua", "mod.toml", "config.toml")
+        $wanted = @("main.lua", "mod.toml", "config.toml", "settings.ini")
 
         if ($archive.Entries.Count -gt 4096) {
             throw "package has too many entries: $($archive.Entries.Count)"
@@ -127,10 +127,9 @@ try {
         if (-not $id -or $id -notmatch '^[a-z0-9][a-z0-9._-]*$') {
             throw "mod.toml has no valid id"
         }
-        foreach ($segment in $id.Split(".")) {
-            if ($segment -eq "..") {
-                throw "mod.toml has an unsafe id: $id"
-            }
+        $idProblem = Test-SafeArchiveName $id
+        if ($idProblem) {
+            throw "mod.toml has an unsafe id: $id"
         }
 
         $packagesDir = Join-Path $hookDir "packages"

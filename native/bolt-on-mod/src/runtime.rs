@@ -274,6 +274,7 @@ pub struct Runtime {
     pub reload_variant: usize,
     prepared_sounds: Option<PreparedSounds>,
     sound_dirty: bool,
+    sounds_on: bool,
     sounds_loaded: bool,
     sound_unmatched: usize,
     hooks_requested: u32,
@@ -330,6 +331,37 @@ fn log_sound_cache_events(host: &mut dyn Host) {
     for message in host.sound_cache_log() {
         host.log(LogLevel::Info, &message);
     }
+}
+
+fn preload_clip_paths(
+    host: &mut dyn Host,
+    label: &str,
+    paths: Vec<PathBuf>,
+    warned: &mut BoundedKeys,
+    preload_count: &mut usize,
+) -> Vec<PathBuf> {
+    let mut kept = Vec::new();
+    for path in paths {
+        match host.sound_preload(&path) {
+            Ok(()) => {
+                *preload_count += 1;
+                kept.push(path);
+            }
+            Err(code) => {
+                let key = format!("{label}:{}", path.display());
+                if warned.insert(key) {
+                    host.log(
+                        LogLevel::Warn,
+                        &format!(
+                            "sound preload failed for {} (code {code}); game keeps running",
+                            path.display()
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    kept
 }
 
 /// Log one real model key per part, or one clear missing-model line, and
@@ -610,6 +642,7 @@ impl Runtime {
             reload_variant: 0,
             prepared_sounds: None,
             sound_dirty: true,
+            sounds_on: settings::sounds(),
             sounds_loaded: false,
             sound_unmatched,
             hooks_requested: 0,
@@ -752,6 +785,15 @@ impl Runtime {
                 self.free_all_parts(host);
                 self.parts_dirty = false;
                 host.log(LogLevel::Info, "attach: off");
+            }
+        }
+
+        let sounds_on = settings::sounds();
+        if sounds_on != self.sounds_on {
+            self.sounds_on = sounds_on;
+            self.sound_dirty = true;
+            if !sounds_on {
+                self.prepared_sounds = None;
             }
         }
 
@@ -939,6 +981,11 @@ impl Runtime {
     /// Free every normal part object and any self-check object on mod
     /// shutdown. Every recipe model is tracked under its part and freed here.
     pub fn shutdown(&mut self, host: &mut dyn Host) {
+        let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+        let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
+        for weapon_id in applied_ids {
+            self.restore_weapon(host, weapon_id);
+        }
         let tracked = if let Some(run) = self.selfcheck.as_mut() {
             run.probe = None;
             std::mem::take(&mut run.tracked_objects)
@@ -1316,7 +1363,7 @@ impl Runtime {
         }
         if remove {
             match session.remove_selected_slot() {
-                Ok(()) => {
+                Ok(true) => {
                     changed = true;
                     host.log(
                         LogLevel::Info,
@@ -1326,6 +1373,13 @@ impl Runtime {
                         ),
                     );
                 }
+                Ok(false) => host.log(
+                    LogLevel::Info,
+                    &format!(
+                        "editor fallback: {}",
+                        session.notice.clone().unwrap_or_default()
+                    ),
+                ),
                 Err(why) => host.log(LogLevel::Warn, &format!("editor fallback: {why}")),
             }
         }
@@ -1354,9 +1408,9 @@ impl Runtime {
             .filter(|state| state.weapon_id != 0)
             .map(|state| state.weapon_id)
             .unwrap_or(0);
-        let gun_name = host
-            .gun_name(weapon_id)
-            .filter(|name| !name.trim().is_empty())
+        let host_gun_name = host.gun_name(weapon_id).filter(|name| !name.trim().is_empty());
+        let has_host_name = host_gun_name.is_some();
+        let gun_name = host_gun_name
             .or_else(|| {
                 loaded.config.gun.as_deref().map(|id| {
                     gun_name_for_id(id)
@@ -1432,9 +1486,15 @@ impl Runtime {
             self.attachment_table.clone(),
             part_bounds,
         );
-        let list_allowed = self.mod_settings.gun_allowed(&gun_display);
-        self.gun_allowed = list_allowed;
-        user_settings::set_gun_allowed(list_allowed);
+        let list_allowed = if has_host_name {
+            // The editor runs on the real held gun; keep the window status line
+            // in sync without overwriting the runtime's resolved allow state.
+            let allowed = self.mod_settings.gun_allowed(&gun_display);
+            user_settings::set_gun_allowed(allowed);
+            allowed
+        } else {
+            self.gun_allowed
+        };
         session.mod_enabled = self.mod_enabled;
         session.gun_allowed = list_allowed;
         session.only_listed = self.mod_settings.only_listed;
@@ -1537,6 +1597,7 @@ impl Runtime {
             }
         } else {
             let restored = self.restore_stock(host, "F8");
+            let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
             host.log(
                 LogLevel::Info,
                 &format!("mod disabled by F8; {saved}; restored stock ({restored} weapon(s))"),
@@ -1600,6 +1661,7 @@ impl Runtime {
             self.prepared_sounds = None;
             self.sounds = None;
             self.sounds_loaded = false;
+            let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
         }
         self.gun_identity_seen = None;
         self.keys = load_keybinds(self.keys_path.as_deref());
@@ -1618,6 +1680,29 @@ impl Runtime {
             ),
         );
         if !self.mod_enabled {
+            // Keep the parsed loadout fresh while off so a later F8 enable uses
+            // edits made to config.toml during the off period.
+            match sets::load_set(self.set_index, self.root.as_deref()) {
+                Ok(loaded) => {
+                    self.resolved_gun_id = loaded.config.gun.clone();
+                    self.gun_identity_seen = None;
+                    if let Some(session) = self.editor_fallback.as_mut() {
+                        session.config = loaded.config.clone();
+                        session.mod_enabled = self.mod_enabled;
+                        session.gun_allowed = self.gun_allowed;
+                        session.only_listed = self.mod_settings.only_listed;
+                    }
+                    self.loadout = Some(loaded);
+                    self.swapped = None;
+                }
+                Err(why) => host.log(
+                    LogLevel::Error,
+                    &format!(
+                        "loadout set `{}`: {why}; keeping previous loadout",
+                        sets::SET_NAMES[self.set_index]
+                    ),
+                ),
+            }
             return;
         }
         self.ensure_hooks(host);
@@ -1670,47 +1755,54 @@ impl Runtime {
     }
 
     fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
+        // Parse the new config first: a broken file must leave the live
+        // loadout and its written weapon state untouched.
+        let loaded = match sets::load_set(self.set_index, self.root.as_deref()) {
+            Ok(loaded) => loaded,
+            Err(why) => {
+                host.log(
+                    LogLevel::Error,
+                    &format!(
+                        "loadout set `{}`: {why}; keeping previous loadout",
+                        sets::SET_NAMES[self.set_index]
+                    ),
+                );
+                return;
+            }
+        };
         // F3 / set reload: put every applied gun back to stock first, then
         // apply the reloaded loadout from a clean baseline.
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
         for weapon_id in applied_ids {
             self.restore_weapon(host, weapon_id);
         }
-        match sets::load_set(self.set_index, self.root.as_deref()) {
-            Ok(loaded) => {
-                if from_set {
-                    host.log(
-                        LogLevel::Info,
-                        &format!(
-                            "attachment set: {} ({})",
-                            sets::SET_NAMES[self.set_index],
-                            loaded.config.items_text()
-                        ),
-                    );
-                } else {
-                    host.log(LogLevel::Info, &reload_line(&loaded));
-                }
-                host.log(LogLevel::Info, &loadout_line(&loaded));
-                self.resolved_gun_id = loaded.config.gun.clone();
-                self.gun_identity_seen = None;
-                self.loadout = Some(loaded);
-                self.swapped = None;
-                self.sound_dirty = true;
-                self.resolve_gun(host);
-                if self.effects_active() {
-                    self.needs_apply = true;
-                    if host.has_weapon_hook() {
-                        self.apply_weapon(host);
-                    }
-                }
-            }
-            Err(why) => host.log(
-                LogLevel::Error,
+        if from_set {
+            host.log(
+                LogLevel::Info,
                 &format!(
-                    "loadout set `{}`: {why}; keeping previous loadout",
-                    sets::SET_NAMES[self.set_index]
+                    "attachment set: {} ({})",
+                    sets::SET_NAMES[self.set_index],
+                    loaded.config.items_text()
                 ),
-            ),
+            );
+        } else {
+            host.log(LogLevel::Info, &reload_line(&loaded));
+        }
+        host.log(LogLevel::Info, &loadout_line(&loaded));
+        self.resolved_gun_id = loaded.config.gun.clone();
+        self.gun_identity_seen = None;
+        if let Some(session) = self.editor_fallback.as_mut() {
+            session.config = loaded.config.clone();
+        }
+        self.loadout = Some(loaded);
+        self.swapped = None;
+        self.sound_dirty = true;
+        self.resolve_gun(host);
+        if self.effects_active() {
+            self.needs_apply = true;
+            if host.has_weapon_hook() {
+                self.apply_weapon(host);
+            }
         }
     }
 
@@ -2609,7 +2701,11 @@ impl Runtime {
     /// steady shot and reload ticks just index it.
     fn prepare_sounds(&mut self, host: &mut dyn Host) {
         self.sound_dirty = false;
-        if !self.effects_active() || self.sound_unsupported || !host.has_sound_hook() {
+        if !self.effects_active()
+            || self.sound_unsupported
+            || !settings::sounds()
+            || !host.has_sound_hook()
+        {
             self.prepared_sounds = None;
             return;
         }
@@ -2673,43 +2769,70 @@ impl Runtime {
                 source,
             })
         });
-        let prepared = PreparedSounds { shot, reload };
+        let mut prepared = PreparedSounds { shot, reload };
         let mut preload_count = 0usize;
         let mut summary: Vec<String> = Vec::new();
-        for (label, clip) in [
-            ("shot", prepared.shot.as_ref()),
-            ("reload", prepared.reload.as_ref()),
-        ] {
-            let Some(clip) = clip else {
-                continue;
-            };
-            for path in &clip.paths {
-                match host.sound_preload(path) {
-                    Ok(()) => preload_count += 1,
-                    Err(code) => {
-                        let key = format!("{label}:{}", path.display());
-                        if self.sound_preload_warned.insert(key) {
-                            host.log(
-                                LogLevel::Warn,
-                                &format!(
-                                    "sound preload failed for {} (code {code}); game keeps running",
-                                    path.display()
-                                ),
-                            );
-                        }
+        for (label, is_shot) in [("shot", true), ("reload", false)] {
+            let mut clear = false;
+            {
+                let clip_opt = if is_shot {
+                    prepared.shot.as_mut()
+                } else {
+                    prepared.reload.as_mut()
+                };
+                let Some(clip) = clip_opt else {
+                    continue;
+                };
+                let paths = std::mem::take(&mut clip.paths);
+                clip.paths = preload_clip_paths(
+                    host,
+                    label,
+                    paths,
+                    &mut self.sound_preload_warned,
+                    &mut preload_count,
+                );
+                if clip.paths.is_empty() && clip.source == "clip" {
+                    let fallback: Vec<PathBuf> = if is_shot {
+                        sounds.shot_paths(&clip.case_id)
+                    } else {
+                        sounds.reload_paths_for(Some(&clip.case_id))
+                    }
+                    .into_iter()
+                    .map(|path| std::path::absolute(&path).unwrap_or(path))
+                    .collect();
+                    clip.paths = preload_clip_paths(
+                        host,
+                        label,
+                        fallback,
+                        &mut self.sound_preload_warned,
+                        &mut preload_count,
+                    );
+                    if !clip.paths.is_empty() {
+                        clip.source = "recipe";
                     }
                 }
+                if clip.paths.is_empty() {
+                    clear = true;
+                } else {
+                    let names = clip
+                        .paths
+                        .iter()
+                        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    summary.push(format!(
+                        "{label} {} ({}) {names}",
+                        clip.case_id, clip.source
+                    ));
+                }
             }
-            let names = clip
-                .paths
-                .iter()
-                .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            summary.push(format!(
-                "{label} {} ({}) {names}",
-                clip.case_id, clip.source
-            ));
+            if clear {
+                if is_shot {
+                    prepared.shot = None;
+                } else {
+                    prepared.reload = None;
+                }
+            }
         }
         log_sound_cache_events(host);
         if !summary.is_empty() {
@@ -2829,6 +2952,7 @@ impl Runtime {
         if self.selfcheck.is_some() {
             return;
         }
+        let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
         let path = selfcheck::log_path(self.root.as_deref());
         let mut log = match SelfCheckLog::create(path) {
             Ok(log) => log,

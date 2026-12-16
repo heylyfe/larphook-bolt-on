@@ -322,21 +322,28 @@ impl EditorSession {
         self.pick_item(&id)
     }
 
-    /// Remove the chosen slot's part, saving config.toml. Stock slots stay
-    /// stock and clear any old explicit choice.
-    pub fn remove_selected_slot(&mut self) -> Result<(), String> {
+    /// Remove the chosen slot's part, saving config.toml. Returns true when
+    /// the config changed; stock slots stay stock without a write.
+    pub fn remove_selected_slot(&mut self) -> Result<bool, String> {
         let slot = self.selected_slot().to_string();
         let Some(path) = self.config_path.clone() else {
             let why = "config.toml path is not available; cannot save".to_string();
             self.notice = Some(why.clone());
             return Err(why);
         };
+        if let Some(path) = &self.config_path {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if let Ok(parsed) = config::parse_config(&text) {
+                    self.config = parsed;
+                }
+            }
+        }
         let mut candidate = self.config.items.clone();
         let removed = candidate.remove(&slot);
         if removed.is_none() {
             self.notice = Some(format!("{} is already stock", pretty_slot(&slot)));
             self.focused_part = 0;
-            return Ok(());
+            return Ok(false);
         }
         if let Err(why) = config::save_items_to_config(&path, &candidate) {
             self.notice = Some(why.clone());
@@ -345,7 +352,7 @@ impl EditorSession {
         self.config.items = candidate;
         self.notice = Some(format!("Removed {slot} from config.toml"));
         self.focused_part = 0;
-        Ok(())
+        Ok(true)
     }
 
     pub fn handle_key(&mut self, key: EditorKey) -> ActionOutcome {
@@ -371,8 +378,8 @@ impl EditorSession {
                 Err(_) => ActionOutcome::NoChange,
             },
             EditorKey::Backspace => match self.remove_selected_slot() {
-                Ok(()) => ActionOutcome::Changed,
-                Err(_) => ActionOutcome::NoChange,
+                Ok(true) => ActionOutcome::Changed,
+                Ok(false) | Err(_) => ActionOutcome::NoChange,
             },
             EditorKey::Escape => ActionOutcome::Close,
         }
@@ -526,6 +533,16 @@ impl EditorSession {
             self.notice = Some(why.clone());
             return Err(why);
         };
+        // The window can stay open while F3 reloads config.toml; refresh the
+        // items and family before checking conflicts so a save never drops
+        // changes made outside the editor.
+        if let Some(path) = &self.config_path {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if let Ok(parsed) = config::parse_config(&text) {
+                    self.config = parsed;
+                }
+            }
+        }
         if let Some(why) = self.item_blocked(id) {
             self.notice = Some(why.clone());
             return Err(why);

@@ -124,6 +124,11 @@ pub fn parse_settings(text: &str) -> IniSettings {
     let mut section = String::new();
     for (index, raw) in text.lines().enumerate() {
         let line_no = index + 1;
+        let raw = if index == 0 {
+            raw.strip_prefix('\u{feff}').unwrap_or(raw)
+        } else {
+            raw
+        };
         let clean = strip_comment(raw).trim();
         if clean.is_empty() {
             continue;
@@ -183,6 +188,10 @@ pub fn parse_settings(text: &str) -> IniSettings {
             }
             "guns" => match parse_value(value) {
                 Some(on) => {
+                    // Last entry wins even when two names differ only in case.
+                    settings
+                        .guns
+                        .retain(|existing, _| !existing.trim().eq_ignore_ascii_case(key));
                     settings.guns.insert(key.to_string(), on);
                 }
                 None => {
@@ -260,7 +269,12 @@ pub fn write_mod_enabled(path: &Path, enabled: bool) -> Result<(), String> {
 }
 
 fn replace_mod_enabled(text: &str, value: &str) -> String {
+    let (bom, text) = match text.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", text),
+    };
     let mut out = String::with_capacity(text.len() + 16);
+    out.push_str(bom);
     let mut section = String::new();
     let mut replaced = false;
     for raw in text.split_inclusive('\n') {
@@ -271,15 +285,18 @@ fn replace_mod_enabled(text: &str, value: &str) -> String {
             },
             None => (raw, ""),
         };
-        let clean = strip_comment(line).trim();
+        let without_comment = strip_comment(line);
+        let clean = without_comment.trim();
         if clean.starts_with('[') && clean.ends_with(']') && clean.len() >= 2 {
             section = clean[1..clean.len() - 1].trim().to_ascii_lowercase();
         }
-        if !replaced && section.is_empty() {
+        if section.is_empty() {
             if let Some((key, _)) = clean.split_once('=') {
                 if key.trim().eq_ignore_ascii_case("mod_enabled") {
+                    let comment = &line[without_comment.trim_end().len()..];
                     out.push_str("mod_enabled = ");
                     out.push_str(value);
+                    out.push_str(comment);
                     out.push_str(ending);
                     replaced = true;
                     continue;
@@ -291,7 +308,7 @@ fn replace_mod_enabled(text: &str, value: &str) -> String {
     }
     if !replaced {
         let prefix = format!("mod_enabled = {value}\n");
-        out = format!("{prefix}{out}");
+        out.insert_str(bom.len(), &prefix);
     }
     out
 }
@@ -330,6 +347,28 @@ mod tests {
                 .count(),
             3
         );
+    }
+
+    #[test]
+    fn duplicate_guns_and_mod_enabled_round_trip_last_value() {
+        let text = "mod_enabled = 1 # keep\nmod_enabled = 0\n[guns]\nDuke 556 = 1\nduke 556 = 0\n";
+        let parsed = parse_settings(text);
+        assert!(!parsed.mod_enabled);
+        assert!(!parsed.gun_allowed("Duke 556"));
+
+        let updated = replace_mod_enabled(text, "1");
+        assert_eq!(updated.matches("mod_enabled = 1").count(), 2);
+        assert!(updated.contains("mod_enabled = 1 # keep"));
+        let reparsed = parse_settings(&updated);
+        assert!(reparsed.mod_enabled);
+
+        let bom = "\u{feff}mod_enabled = 0\nonly_listed = 1\n";
+        let parsed_bom = parse_settings(bom);
+        assert!(!parsed_bom.mod_enabled);
+        assert!(parsed_bom.only_listed);
+        let updated_bom = replace_mod_enabled(bom, "1");
+        assert!(updated_bom.starts_with('\u{feff}'));
+        assert!(parse_settings(&updated_bom).mod_enabled);
     }
 
     #[test]
