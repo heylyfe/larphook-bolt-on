@@ -20,11 +20,13 @@ const read = (name) =>
 // keep both.
 const shrink = require("./pack.js");
 // The models go in as a smaller copy: no texture coordinates, positions in 16
-// bits. `models.js` says what that costs and why it cannot be seen.
-// `BOLT_ON_FULL=1` keeps the files as they are, for a picture of the page beside
-// a picture of the small one.
+// bits, and a 10-cell LOD so all 63 models fit inside the page size budget.
+// `models.js` says what that costs and why it cannot be seen. The files on disk
+// keep the full detail. `BOLT_ON_FULL=1` keeps the files as they are, for a
+// picture of the page beside a picture of the small one.
 const modelFile = require("./models.js");
 const keepFull = process.env.BOLT_ON_FULL === "1";
+const lodCells = 10;
 // A model that is already tight can come out a few bytes bigger once its views
 // are split, so the smaller of the two goes in.
 const smaller = (bytes) => {
@@ -32,7 +34,9 @@ const smaller = (bytes) => {
     return bytes;
   }
   const small = modelFile.compact(bytes);
-  return small.length <= bytes.length ? small : bytes;
+  const page = modelFile.lod(small, lodCells);
+  const best = page.length <= small.length ? page : small;
+  return best.length <= bytes.length ? best : bytes;
 };
 
 // A Windows checkout reads files with CRLF endings; read() normalizes them,

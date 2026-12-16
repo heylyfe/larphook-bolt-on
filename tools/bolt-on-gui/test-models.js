@@ -2,14 +2,13 @@
  *
  *   node test-models.js
  *
- * `models.js` takes the texture coordinates out of each part, writes its
- * positions in 16 bits and sets the scale on the node. This checks, for all 60
- * parts and the three rifles, that the small file holds the same number of
- * triangles, the same normals and colours, and a box in the same place to
- * within a hundredth of a millimetre. It also opens the built page and checks
- * that every model block in it is the small one and that the viewer reads it.
- *
- * No browser: the page blocks are read as text.
+ * `models.js` takes the texture coordinates out of each part and writes its
+ * positions in 16 bits. This checks, for all 60 parts and the three rifles,
+ * that the small file keeps the same triangles, normals and colours, and a box
+ * in the same place to within a hundredth of a millimetre. The built page then
+ * gets a 10-cell LOD so all models fit inside the page size budget; the page
+ * check confirms every block is a valid simplified copy with the same box,
+ * colours and fewer triangles. No browser: the page blocks are read as text.
  */
 
 "use strict";
@@ -114,19 +113,53 @@ if (fs.existsSync(page)) {
 
   let packedTriangles = 0;
   let bad = "";
+  let worstPackedBox = 0;
+  const colourSet = (mesh) => {
+    const colors = new Set();
+    for (let i = 0; i < mesh.colors.length; i += 3) {
+      colors.add(
+        [0, 1, 2]
+          .map((axis) => Number(mesh.colors[i + axis]).toFixed(4))
+          .join(",")
+      );
+    }
+    return [...colors].sort().join(";");
+  };
   for (const entry of index.models) {
     const text = blocks.get("model-" + entry.id);
     const bytes = Buffer.from(text, "base64");
     const gunzip = require("node:zlib").gunzipSync(bytes);
     const mesh = parseGlb(new Uint8Array(gunzip));
     const source = parseGlb(new Uint8Array(fs.readFileSync(path.join(root, "assets", "models", entry.file))));
-    if (mesh.indices.length !== source.indices.length) {
+    if (
+      mesh.indices.length === 0 ||
+      mesh.indices.length > source.indices.length ||
+      mesh.colors.length !== mesh.positions.length ||
+      mesh.normals.length !== mesh.positions.length ||
+      colourSet(mesh) !== colourSet(source)
+    ) {
       bad = entry.id;
       break;
     }
+    for (let axis = 0; axis < 3; axis += 1) {
+      worstPackedBox = Math.max(
+        worstPackedBox,
+        Math.abs(mesh.min[axis] - source.min[axis]),
+        Math.abs(mesh.max[axis] - source.max[axis])
+      );
+    }
     packedTriangles += mesh.indices.length / 3;
   }
-  check("every part in the page draws the same triangles", bad === "", bad || packedTriangles + " triangles");
+  check(
+    "every part in the page draws a simplified LOD with its colours",
+    bad === "",
+    bad || packedTriangles + " triangles"
+  );
+  check(
+    "the page LOD keeps every part in the same box",
+    worstPackedBox < 0.001,
+    "worst corner moved " + (worstPackedBox * 1000).toFixed(4) + " mm"
+  );
   // The page carries the small copy, not the file on disk: no block is bigger
   // than the .glb it came from.
   const zlib = require("node:zlib");
