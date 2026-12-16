@@ -61,6 +61,9 @@ const ENTRY_MODEL_REQ_HAS_LOADED: &[u8] =
     &[0x0F, 0xB6, 0x41, 0x14, 0x83, 0xF8, 0x01, 0x75, 0x09, 0x48];
 const RVA_STR_REQ_MODEL: usize = 0x007A_0F90;
 const ENTRY_STR_REQ_MODEL: &[u8] = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57];
+/// Slot names are fixed by the catalogue, but the cache still never keeps
+/// more than this many entries if a caller passes an unexpected slot.
+const MAX_BONE_TAGS: usize = 32;
 
 enum Ref16State {
     Pending,
@@ -97,6 +100,17 @@ impl Engine {
 
     pub fn base(&self) -> usize {
         self.base
+    }
+
+    fn bone_tag(&mut self, slot: &str) -> u32 {
+        if let Some(tag) = self.bone_tags.get(slot) {
+            return *tag;
+        }
+        let tag = attach::joaat32(&format!("attach:{slot}"));
+        if self.bone_tags.len() < MAX_BONE_TAGS {
+            self.bone_tags.insert(slot.to_string(), tag);
+        }
+        tag
     }
 
     /// Check a BBC-mods call entry before using its RVA. A mismatch is the
@@ -362,14 +376,7 @@ impl Engine {
         if skeleton < 0x1_0000 {
             return Err(AttachError::Code(4));
         }
-        let tag = match self.bone_tags.get(slot) {
-            Some(tag) => *tag,
-            None => {
-                let tag = attach::joaat32(&format!("attach:{slot}"));
-                self.bone_tags.insert(slot.to_string(), tag);
-                tag
-            }
-        };
+        let tag = self.bone_tag(slot);
         let bone_idx_call = self.verified_call(
             "GetBoneIdxFromTag",
             RVA_GET_BONE_IDX_FROM_TAG,
@@ -670,6 +677,19 @@ mod tests {
         assert!(engine.read_usize(0).is_none());
         assert!(engine.read_u64(0).is_none());
         assert!(engine.model_key_from_entity(0).is_none());
+    }
+
+    #[test]
+    fn bone_tag_lookup_cache_is_bounded() {
+        let mut engine = Engine::new(0);
+        for index in 0..10_000 {
+            let slot = format!("fuzz-slot-{index}");
+            let first = engine.bone_tag(&slot);
+            let second = engine.bone_tag(&slot);
+            assert_eq!(first, second);
+            assert!(engine.bone_tags.len() <= MAX_BONE_TAGS);
+        }
+        assert_eq!(engine.bone_tags.len(), MAX_BONE_TAGS);
     }
 
     #[test]

@@ -211,7 +211,7 @@ impl Default for StubLoader {
             spawns: Vec::new(),
             freed: Vec::new(),
             gun_names: None,
-            next_object: 0x5000,
+            next_object: 0x50_0000,
         }
     }
 }

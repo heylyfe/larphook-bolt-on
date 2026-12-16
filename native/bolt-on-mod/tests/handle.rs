@@ -139,7 +139,7 @@ impl FakeHost {
             gun_model: Some(test_gun_model()),
             gun_key: Some(0x1234_5678_9ABC_DEF0),
             attach_pose: Some(test_gun_pose([0.5, 0.0, 0.0])),
-            next_part: 0x5000,
+            next_part: 0x50_0000,
             ..Self::default()
         }
     }

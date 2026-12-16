@@ -159,6 +159,79 @@ struct SelfCheckRun {
     gun_key_at_start: Option<u64>,
 }
 
+/// Cap every persistent key set so host-supplied strings (family names,
+/// model keys, item ids) cannot grow memory without limit.
+const MAX_CACHED_KEYS: usize = 512;
+/// Log dedupe cache limits. A noisy slot gets a small per-slot budget, so it
+/// cannot fill the global cache or stop another slot from logging its error.
+const MAX_LOG_KEYS: usize = 256;
+const MAX_LOG_KEYS_PER_BUCKET: usize = 8;
+const MAX_LOG_BUCKETS: usize = 32;
+/// Objects whose free call failed are kept for a later retry, but never more
+/// than this many if the game keeps failing free.
+const MAX_ORPHAN_OBJECTS: usize = 1024;
+
+#[derive(Default)]
+struct BoundedKeys {
+    keys: BTreeSet<String>,
+}
+
+impl BoundedKeys {
+    fn from_keys(keys: BTreeSet<String>) -> Self {
+        let mut bounded = Self::default();
+        for key in keys {
+            if !bounded.insert(key) {
+                break;
+            }
+        }
+        bounded
+    }
+
+    fn insert(&mut self, key: String) -> bool {
+        if self.keys.contains(&key) {
+            return false;
+        }
+        if self.keys.len() >= MAX_CACHED_KEYS {
+            return false;
+        }
+        self.keys.insert(key);
+        true
+    }
+
+    fn clear(&mut self) {
+        self.keys.clear();
+    }
+}
+
+#[derive(Default)]
+struct LogLimiter {
+    seen: BTreeSet<String>,
+    buckets: BTreeMap<String, usize>,
+}
+
+impl LogLimiter {
+    fn allow(&mut self, bucket: &str, detail: &str) -> bool {
+        let key = format!("{bucket}\u{1f}{detail}");
+        if self.seen.contains(&key) {
+            return false;
+        }
+        if self.seen.len() >= MAX_LOG_KEYS {
+            return false;
+        }
+        let existing_bucket = self.buckets.contains_key(bucket);
+        if !existing_bucket && self.buckets.len() >= MAX_LOG_BUCKETS {
+            return false;
+        }
+        let count = self.buckets.get(bucket).copied().unwrap_or(0);
+        if count >= MAX_LOG_KEYS_PER_BUCKET {
+            return false;
+        }
+        self.seen.insert(key);
+        self.buckets.insert(bucket.to_string(), count + 1);
+        true
+    }
+}
+
 pub struct Runtime {
     pub root: Option<PathBuf>,
     pub keys_path: Option<PathBuf>,
@@ -175,8 +248,8 @@ pub struct Runtime {
     pub shot_variant: usize,
     pub reload_variant: usize,
     pub set_index: usize,
-    family_warned: BTreeSet<String>,
-    missing_nodes: BTreeSet<String>,
+    family_warned: BoundedKeys,
+    missing_nodes: BoundedKeys,
     model_unsupported: bool,
     model_warned: bool,
     sound_unsupported: bool,
@@ -185,17 +258,17 @@ pub struct Runtime {
     read_warned: bool,
     stats_warned: bool,
     parts: BTreeMap<String, SpawnedPart>,
-    attach_logged: BTreeSet<String>,
+    attach_logged: LogLimiter,
     attach_missing: BTreeSet<&'static str>,
-    attach_warned: BTreeSet<String>,
+    attach_warned: LogLimiter,
     resolved_gun_id: Option<String>,
     gun_identity_seen: Option<(u32, Option<String>, Option<u64>)>,
     matrix_logged: bool,
     handle_pool_logged: bool,
     handle_off_logged: bool,
-    part_no_model_logged: BTreeSet<String>,
-    attachment_fallback_logged: BTreeSet<String>,
-    model_size_warned: BTreeSet<String>,
+    part_no_model_logged: BoundedKeys,
+    attachment_fallback_logged: BoundedKeys,
+    model_size_warned: BoundedKeys,
     spawn_parts_on: bool,
     attach_disabled: bool,
     parts_dirty: bool,
@@ -466,15 +539,15 @@ impl Runtime {
         let active = settings::attachments();
         Runtime {
             parts: BTreeMap::new(),
-            attach_logged: BTreeSet::new(),
+            attach_logged: LogLimiter::default(),
             attach_missing: BTreeSet::new(),
-            attach_warned: BTreeSet::new(),
+            attach_warned: LogLimiter::default(),
             matrix_logged: false,
             handle_pool_logged: false,
             handle_off_logged: false,
-            part_no_model_logged: missing_models,
-            attachment_fallback_logged: BTreeSet::new(),
-            model_size_warned: BTreeSet::new(),
+            part_no_model_logged: BoundedKeys::from_keys(missing_models),
+            attachment_fallback_logged: BoundedKeys::default(),
+            model_size_warned: BoundedKeys::default(),
             spawn_parts_on: settings::spawn_parts(),
             attach_disabled: false,
             parts_dirty: true,
@@ -500,8 +573,8 @@ impl Runtime {
             shot_variant: 0,
             reload_variant: 0,
             set_index,
-            family_warned: BTreeSet::new(),
-            missing_nodes: BTreeSet::new(),
+            family_warned: BoundedKeys::default(),
+            missing_nodes: BoundedKeys::default(),
             model_unsupported: false,
             model_warned: false,
             sound_unsupported: false,
@@ -682,7 +755,7 @@ impl Runtime {
                     self.live_objects = self.live_objects.saturating_sub(1);
                     self.objects_freed += 1;
                 }
-                _ => self.orphan_objects.push(object),
+                _ => self.remember_orphan(object),
             }
         }
         let parts = self.parts.len();
@@ -695,7 +768,7 @@ impl Runtime {
                     self.live_objects = self.live_objects.saturating_sub(1);
                     self.objects_freed += 1;
                 }
-                _ => self.orphan_objects.push(object),
+                _ => self.remember_orphan(object),
             }
         }
         if parts > 0 || models > 0 {
@@ -1113,8 +1186,15 @@ impl Runtime {
         }
         if model.is_none() {
             if let Some(game_model) = host.gun_model(weapon_id) {
-                model = Some(game_model);
-                source = PreviewSource::GameBounds;
+                if game_model.bounds.is_sane() {
+                    model = Some(game_model);
+                    source = PreviewSource::GameBounds;
+                } else {
+                    host.log(
+                        LogLevel::Warn,
+                        "editor: gun model box has zero, negative or invalid size; preview stays empty",
+                    );
+                }
             }
         }
         let gun = EditorGun::new(family, gun_name, model_key, model, source, override_path);
@@ -1208,8 +1288,11 @@ impl Runtime {
                     root.join(model_key::ATTACHMENT_MODELS_FILE).display()
                 ),
             );
-            self.part_no_model_logged =
-                log_attachment_coverage(host, &self.game_models, &self.attachment_table);
+            self.part_no_model_logged = BoundedKeys::from_keys(log_attachment_coverage(
+                host,
+                &self.game_models,
+                &self.attachment_table,
+            ));
             let bank = SoundBank::load(&root, None);
             for warning in &bank.warnings {
                 host.log(LogLevel::Warn, &format!("sound: {warning}"));
@@ -1477,6 +1560,16 @@ impl Runtime {
             }
             return;
         };
+        if !model.bounds.is_sane() {
+            if !self.model_warned {
+                self.model_warned = true;
+                host.log(
+                    LogLevel::Warn,
+                    "model: gun bounding box has zero, negative or invalid size; part shapes skipped",
+                );
+            }
+            return;
+        }
 
         let (mut placements, missing_nodes) =
             shape::place_parts(&model.bounds, &model.nodes, items);
@@ -1689,8 +1782,8 @@ impl Runtime {
                 self.attach_disabled = true;
             }
             AttachError::Code(code) => {
-                let key = format!("{slot}:{code}");
-                if self.attach_warned.insert(key) {
+                let detail = code.to_string();
+                if self.attach_warned.allow(slot, &detail) {
                     host.log(
                         LogLevel::Warn,
                         &format!("attach: {slot} failed (code {code}); game keeps running"),
@@ -1792,8 +1885,7 @@ impl Runtime {
             let pieces: Vec<(u64, Option<String>, [f32; 3], [f32; 4], [f32; 3], [f32; 4])> =
                 if !placement.recipe.is_empty() {
                     if placement.recipe.len() > model_key::MAX_RECIPE_MODELS {
-                        let key = format!("{}:recipe-cap", placement.slot);
-                        if self.attach_warned.insert(key) {
+                        if self.attach_warned.allow(&placement.slot, "recipe-cap") {
                             host.log(
                                 LogLevel::Warn,
                                 &format!(
@@ -1825,7 +1917,7 @@ impl Runtime {
                     let model_key = match placement.model_key.or(fallback_key) {
                         Some(key) => key,
                         None => {
-                            if self.attach_warned.insert("model-key".to_string()) {
+                            if self.attach_warned.allow("attach", "model-key") {
                                 host.log(
                                     LogLevel::Warn,
                                     "attach: no stand-in model key available; part objects skipped",
@@ -1864,6 +1956,12 @@ impl Runtime {
                 let part_pose =
                     attach::place_local_on_bone(&pose, *local_origin, *rotation, *scale);
                 match host.attach_spawn(&placement.slot, *piece_key, &part_pose) {
+                    Ok(object) if object < 0x1_0000 => {
+                        // A null or tiny handle is not a game object. The host
+                        // reported success, but never track or free this value.
+                        spawn_error = Some(AttachError::Code(5));
+                        break;
+                    }
                     Ok(object) => {
                         self.live_objects += 1;
                         self.objects_spawned += 1;
@@ -1892,7 +1990,7 @@ impl Runtime {
                             self.objects_freed += 1;
                         }
                         Err(free_error) => {
-                            self.orphan_objects.push(model.object);
+                            self.remember_orphan(model.object);
                             self.note_attach_error(host, &placement.slot, free_error);
                         }
                     }
@@ -1912,13 +2010,8 @@ impl Runtime {
                     last_pose: None,
                 },
             );
-            let log_key = format!(
-                "{}:{}:{}",
-                placement.slot,
-                first_key,
-                placement.recipe.len()
-            );
-            if self.attach_logged.insert(log_key) {
+            let log_detail = format!("{first_key}:{}", placement.recipe.len());
+            if self.attach_logged.allow(&placement.slot, &log_detail) {
                 let base = match &first_name {
                     Some(name) => format!(
                         "attach: spawned {} model 0x{first_key:016X} ({name}) final scale {}",
@@ -2014,7 +2107,7 @@ impl Runtime {
                 }
                 Err(error) => {
                     all_ok = false;
-                    self.orphan_objects.push(model.object);
+                    self.remember_orphan(model.object);
                     self.note_attach_error(host, slot, error);
                 }
             }
@@ -2027,11 +2120,34 @@ impl Runtime {
         }
     }
 
+    fn remember_orphan(&mut self, object: usize) {
+        if self.orphan_objects.len() < MAX_ORPHAN_OBJECTS {
+            self.orphan_objects.push(object);
+        }
+    }
+
+    /// Retry any object whose free failed earlier. A later successful free
+    /// decrements the live count, so unequip returns tracked counts to zero
+    /// once the host recovers, without waiting for shutdown.
+    fn retry_orphans(&mut self, host: &mut dyn Host) {
+        let orphans = std::mem::take(&mut self.orphan_objects);
+        for object in orphans {
+            match catch_unwind(AssertUnwindSafe(|| host.attach_free(object))) {
+                Ok(Ok(())) => {
+                    self.live_objects = self.live_objects.saturating_sub(1);
+                    self.objects_freed += 1;
+                }
+                _ => self.remember_orphan(object),
+            }
+        }
+    }
+
     fn free_all_parts(&mut self, host: &mut dyn Host) {
         let slots: Vec<String> = self.parts.keys().cloned().collect();
         for slot in slots {
             self.free_part(host, &slot);
         }
+        self.retry_orphans(host);
         self.parts_dirty = true;
     }
 
@@ -2306,7 +2422,9 @@ impl Runtime {
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| format!("weapon {weapon_id}"));
         let gun_key = host.gun_model_key(weapon_id);
-        let model_opt = host.gun_model(weapon_id);
+        let model_opt = host
+            .gun_model(weapon_id)
+            .filter(|model| model.bounds.is_sane());
         let held_model_name = gun_key.and_then(|key| {
             self.game_models
                 .iter()
@@ -3625,4 +3743,31 @@ pub fn reload_line(loaded: &LoadedLoadout) -> String {
 #[allow(dead_code)]
 pub fn display_path(path: &Path) -> String {
     path.display().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_keys_and_log_limiter_stay_bounded_and_fair() {
+        let mut keys = BoundedKeys::default();
+        for index in 0..10_000 {
+            keys.insert(format!("key-{index}"));
+        }
+        assert_eq!(keys.keys.len(), MAX_CACHED_KEYS);
+
+        let mut limiter = LogLimiter::default();
+        for index in 0..10_000 {
+            limiter.allow("muzzle", &format!("code-{index}"));
+        }
+        assert!(limiter.seen.len() <= MAX_LOG_KEYS);
+        assert_eq!(
+            limiter.buckets.get("muzzle").copied(),
+            Some(MAX_LOG_KEYS_PER_BUCKET)
+        );
+        // One noisy slot cannot starve another slot's first error.
+        assert!(limiter.allow("barrel", "code-77"));
+        assert!(!limiter.allow("barrel", "code-77"));
+    }
 }

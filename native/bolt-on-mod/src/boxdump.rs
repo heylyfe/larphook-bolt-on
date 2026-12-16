@@ -41,16 +41,19 @@ impl DumpRow {
         timestamp: String,
     ) -> Self {
         match lookup {
-            Some(found) => Self {
-                name: name.to_string(),
-                key,
-                found: true,
-                min: found.bounds.map(|bounds| bounds.min),
-                max: found.bounds.map(|bounds| bounds.max),
-                model_index: Some(found.model_index),
-                handle: Some(found.handle),
-                timestamp,
-            },
+            Some(found) => {
+                let bounds = found.bounds.filter(|bounds| bounds.is_sane());
+                Self {
+                    name: name.to_string(),
+                    key,
+                    found: true,
+                    min: bounds.map(|bounds| bounds.min),
+                    max: bounds.map(|bounds| bounds.max),
+                    model_index: Some(found.model_index),
+                    handle: Some(found.handle),
+                    timestamp,
+                }
+            }
             None => Self {
                 name: name.to_string(),
                 key,

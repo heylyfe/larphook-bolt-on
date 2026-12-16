@@ -193,7 +193,7 @@ impl FakeHost {
             spawned_parts: Vec::new(),
             updated_parts: Vec::new(),
             freed_parts: Vec::new(),
-            next_part: 0x5000,
+            next_part: 0x50_0000,
         }
     }
 
