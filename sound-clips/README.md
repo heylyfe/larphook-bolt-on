@@ -38,8 +38,14 @@ What is here:
 
 The BBC-mods plugin indexes these clips by gun id without reading their WAV
 bytes at startup. All 970 recorded clips are trimmed of edge silence
-(-20 dB below each clip's peak), mono 16-bit PCM, normalized to a common peak
-of 16384 (-6.02 dBFS). A content pass lowers sample rate where it is safe:
+(-20 dB below each clip's peak), mono 16-bit PCM; stock shot and reload clips
+are normalized to a peak of 16384 (-6.02 dBFS). Attachment variants are
+gain-matched to the stock clip for the same gun: non-suppressor shot clips
+within 1 dB, brakes 1 to 2 dB louder, suppressors and oil cans 8 to 14 dB
+quieter, magazine reloads within 1 dB of stock; peaks stay at or below -1 dBFS.
+`python3 tools/sound_audit.py --fix` re-applies the loudness targets and only
+rewrites attachment variants, never stock clips. A content pass lowers sample
+rate where it is safe:
 215 clips at 22,050 Hz (proven-dull suppressor, oilcan, long-barrel and
 heavy-barrel variants with <=0.05% energy above 10 kHz), 670 at 32,000 Hz
 (all other clips below the bright threshold; never below 32 kHz for sharp

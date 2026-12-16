@@ -18,10 +18,15 @@ WAV bytes with least-recently-used eviction; each eviction logs
 Steady warm ticks allocate nothing. On the optimized layout the fake-host test that loads and plays all 970 clips measured a worst clip tick of **345.75 µs** and an average of **35.94 µs** (16 ms budget), with the cache holding 8,369,282 of 8,388,608 bytes (51 entries, 919 evictions, 970 disk reads). No runtime pitch/gain transform was added, so its tick cost is 0.
 
 All 970 recorded clips are mono 16-bit PCM. Each clip is trimmed of edge
-silence at -20 dB below its own peak, keeps 2 ms of leading pad, gets a 5 ms
-linear fade on the tail after the last audible frame, and is normalized to a
-common peak of 16384 (-6.02 dBFS, half scale). Trimming and normalization cut
-the recorded bank from 100,338,114 to 79,620,140 unpacked bytes (79.3%).
+silence at -20 dB below its own peak, keeps 2 ms of leading pad, and gets a 5 ms
+linear fade on the tail after the last audible frame. Stock shot and reload
+clips are normalized to a peak of 16384 (-6.02 dBFS, half scale) and are not
+changed by the loudness pass. Attachment variants are gain-matched to the
+stock clip for the same gun: non-suppressor shot clips stay within 1 dB, brakes
+sit 1 to 2 dB louder, suppressors and oil cans sit 8 to 14 dB quieter, and
+magazine reload clips stay within 1 dB of the stock reload. Their peaks stay at
+or below -1 dBFS, with no clipping. The trim pass cut the recorded bank from
+100,338,114 to 79,620,140 unpacked bytes (79.3%).
 
 A content pass then lowers the sample rate only where the spectrum allows it.
 Each clip's Hann-windowed spectrum is measured in 4096-sample frames (50%
@@ -38,8 +43,10 @@ overlap):
 
 Only the four dull variant families may go below 32,000 Hz, so every
 sharp-crack clip keeps at least 32 kHz. Resampled clips are re-trimmed and
-re-normalized to the common 16384 peak. Raw recorded bytes drop from
-79,620,140 to **59,454,748** bytes (saved **20,165,392 bytes, 25.3%**). The
+re-normalized to the common 16384 peak, then the loudness pass
+(`python3 tools/sound_audit.py --fix`) applies the per-part targets. Raw
+recorded bytes drop from 79,620,140 to **59,454,748** bytes (saved
+**20,165,392 bytes, 25.3%**). The
 built package is **63,918,535 bytes**, saving **15,661,197 bytes** from the
 previous 79,579,732-byte package. The pack limit is **79,000,000 bytes**,
 leaving **15,081,465 bytes (15.1 MB)** of headroom. `docs/SOUND-AUDIT.md` has
@@ -172,7 +179,7 @@ band. Every pair of the 16 parts must differ by at least 60 Hz in centroid and
 0.08 in spectral distance; every shot must differ from the base shot and every
 magazine from the base reload. Missing recorded variants can be filled from the
 base clips with `cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example generate_sound_clips`, then
-`cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example optimize_sound_clips` lowers any newly generated 44.1 kHz clip with the same content policy; `python3 tools/sound_audit.py` (or `python tools\sound_audit.py` on Windows) checks full coverage, the content-optimized sample-rate policy and the 16-bit format gate and writes `docs/SOUND-AUDIT.md`.
+`cargo run --release --manifest-path native/bolt-on-mod/Cargo.toml --example optimize_sound_clips` lowers any newly generated 44.1 kHz clip with the same content policy, then `python3 tools/sound_audit.py --fix` (or `python tools\sound_audit.py --fix` on Windows) re-applies the loudness targets to the attachment variants; `python3 tools/sound_audit.py` checks full coverage, the content-optimized sample-rate policy, the loudness rule and the 16-bit format gate and writes `docs/SOUND-AUDIT.md`.
 
 A user can also override a sound without touching the code: put your own WAVs
 in a `SideArmSounds` folder (shots) or a `PistolReloads` folder (reloads). Those

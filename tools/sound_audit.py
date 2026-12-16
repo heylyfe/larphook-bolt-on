@@ -5,7 +5,11 @@ Checks every WAV in sound-clips/ (54 shot, 53 reload, 863 attachment
 variants), requires 100% variant coverage for every sound slot supported by
 the config, enforces the content-optimized sample-rate policy (22,050 / 32,000
 / 44,100 Hz; never below 32 kHz for a non-dull clip), enforces the stock-gun
-sound rules, and writes docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
+sound rules, measures loudness against the stock clip for the same gun, and
+writes docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
+
+With `--fix`, it first gain-adjusts attachment variant clips to their loudness
+targets, then audits the result. Stock shot and reload clips are never changed.
 """
 
 from __future__ import annotations
@@ -59,11 +63,51 @@ MAX_DURATION_SECONDS = 10.0
 SILENCE_RMS_LSB = 10.0
 
 # Recorded clip gain and edge trim, matching sound::trim_and_normalize_clip.
+# Stock shot and reload clips stay at this peak; attachment variants are
+# gain-matched to the loudness rule below instead.
 CLIP_PEAK = 16384  # -6.02 dBFS, half scale
 CLIP_TRIM_RATIO = 0.1  # -20 dB below the clip's own peak
 CLIP_PAD_FRAMES = 88  # 2 ms leading pad
 CLIP_FADE_FRAMES = 220  # 5 ms trailing fade
 MAX_PACKAGE_BYTES = 79_000_000  # 79 MB hard pack limit; leaves about 15 MB headroom
+
+# Loudness rule for recorded attachment variants (K-weighted LUFS delta vs the
+# stock clip for the same gun). Suppressors and oil cans must be clearly quieter;
+# brakes a touch louder; all other shot variants and magazine reloads close to stock.
+SUPPRESSOR_VARIANTS = frozenset({"suppressor", "oilcan"})
+SUPPRESSOR_TARGET_DB = -11.0
+SUPPRESSOR_MIN_DB = -14.0
+SUPPRESSOR_MAX_DB = -8.0
+BRAKE_VARIANT = "brake"
+BRAKE_TARGET_DB = 1.5
+BRAKE_MIN_DB = 1.0
+BRAKE_MAX_DB = 2.0
+SHOT_TOLERANCE_DB = 1.0
+RELOAD_TOLERANCE_DB = 1.0
+STOCK_TARGET_DB = 0.0
+# Attachment variant peaks must stay below this ceiling; 0 dBFS is clipping.
+MAX_PEAK_DBFS = -1.0
+
+# Measured before the 2026-12-16 loudness pass (K-weighted LUFS delta vs stock:
+# min, mean, max). Kept for the before/after table in docs/SOUND-AUDIT.md.
+LOUDNESS_BEFORE: dict[str, tuple[float, float, float]] = {
+    "suppressor": (-4.48, 0.55, 5.52),
+    "oilcan": (-2.53, 0.99, 5.74),
+    "brake": (-1.89, 1.95, 5.49),
+    "compensator": (-2.51, 2.24, 7.36),
+    "flashhider": (-1.50, -0.14, 0.99),
+    "choke": (-2.63, 0.11, 3.28),
+    "long-barrel": (-1.61, 0.07, 2.77),
+    "short-barrel": (-2.46, 1.99, 6.52),
+    "match-barrel": (-1.46, 0.78, 3.49),
+    "heavy-barrel": (-2.12, 0.03, 2.85),
+    "light-barrel": (-2.88, -0.39, 3.03),
+    "extended-mag": (-2.97, -0.07, 1.03),
+    "drum": (-3.22, -0.37, 0.76),
+    "quickdraw": (-0.59, 0.56, 1.56),
+    "taped": (-0.27, 1.00, 2.44),
+    "belt": (-2.56, -0.18, 2.00),
+}
 
 
 def clip_stem(gun: str) -> str:
@@ -233,13 +277,203 @@ def read_wav(path: Path) -> dict:
         "duration": duration,
         "peak": peak,
         "full_scale": full_scale,
+        "peak_db": 20.0 * math.log10(max(peak, 1) / 32768.0),
         "rms": rms,
         "rms_ratio": rms / (1 << (bits - 1)),
+        "rms_db": 20.0 * math.log10(max(rms, 1e-9) / 32768.0),
+        "loudness_lu": k_weighted_loudness(samples, rate),
         "lead_frames": lead_frames,
         "trail_frames": trail_frames,
         "hash": hashlib.sha256(data).hexdigest(),
         "size": path.stat().st_size,
     }
+
+
+def k_weighted_loudness(samples, rate: float) -> float:
+    """Whole-clip K-weighted loudness in LUFS, matching sound.rs loudness_lu.
+
+    The two ITU-R BS.1770 filters are applied in one pass (shelf, then
+    high-pass). It is mono and ungated: clips shorter than 400 ms are dropped
+    by EBU R128 gating, but the whole-clip level is stable for those shots.
+    """
+    if not samples:
+        return -120.0
+    rate = float(rate)
+    shelf_f0 = 1681.974450955533
+    shelf_gain = 3.999843853973347
+    shelf_q = 0.7071752369554196
+    a = 10.0 ** (shelf_gain / 40.0)
+    w0 = 2.0 * math.pi * shelf_f0 / rate
+    cos_w0 = math.cos(w0)
+    sin_w0 = math.sin(w0)
+    alpha = sin_w0 / (2.0 * shelf_q)
+    sqrt_a = math.sqrt(a)
+    a0 = (a + 1.0) - (a - 1.0) * cos_w0 + 2.0 * sqrt_a * alpha
+    b0 = (a * ((a + 1.0) + (a - 1.0) * cos_w0 + 2.0 * sqrt_a * alpha)) / a0
+    b1 = (-2.0 * a * ((a - 1.0) + (a + 1.0) * cos_w0)) / a0
+    b2 = (a * ((a + 1.0) + (a - 1.0) * cos_w0 - 2.0 * sqrt_a * alpha)) / a0
+    a1 = (2.0 * ((a - 1.0) - (a + 1.0) * cos_w0)) / a0
+    a2 = ((a + 1.0) - (a - 1.0) * cos_w0 - 2.0 * sqrt_a * alpha) / a0
+
+    high_f0 = 38.13547087602444
+    high_q = 0.5003270373238773
+    w0 = 2.0 * math.pi * high_f0 / rate
+    cos_w0 = math.cos(w0)
+    sin_w0 = math.sin(w0)
+    alpha = sin_w0 / (2.0 * high_q)
+    a0 = 1.0 + alpha
+    hb0 = ((1.0 + cos_w0) / 2.0) / a0
+    hb1 = (-(1.0 + cos_w0)) / a0
+    hb2 = ((1.0 + cos_w0) / 2.0) / a0
+    ha1 = (-2.0 * cos_w0) / a0
+    ha2 = (1.0 - alpha) / a0
+
+    x1 = x2 = y1 = y2 = 0.0
+    hx1 = hx2 = hy1 = hy2 = 0.0
+    total = 0.0
+    for raw in samples:
+        y = b0 * raw + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        x2 = x1
+        x1 = raw
+        y2 = y1
+        y1 = y
+        z = hb0 * y + hb1 * hx1 + hb2 * hx2 - ha1 * hy1 - ha2 * hy2
+        hx2 = hx1
+        hx1 = y
+        hy2 = hy1
+        hy1 = z
+        total += z * z
+    mean = total / (len(samples) * 32768.0 * 32768.0)
+    return -0.691 + 10.0 * math.log10(max(mean, 1e-12))
+
+
+def loudness_target(source: str, suffix: str) -> float:
+    if source == "Shot":
+        if suffix in SUPPRESSOR_VARIANTS:
+            return SUPPRESSOR_TARGET_DB
+        if suffix == BRAKE_VARIANT:
+            return BRAKE_TARGET_DB
+    return STOCK_TARGET_DB
+
+
+def loudness_ok(source: str, suffix: str, delta_lu: float) -> bool:
+    if source == "Reload":
+        return abs(delta_lu) <= RELOAD_TOLERANCE_DB
+    if suffix in SUPPRESSOR_VARIANTS:
+        return SUPPRESSOR_MIN_DB <= delta_lu <= SUPPRESSOR_MAX_DB
+    if suffix == BRAKE_VARIANT:
+        return BRAKE_MIN_DB <= delta_lu <= BRAKE_MAX_DB
+    return abs(delta_lu) <= SHOT_TOLERANCE_DB
+
+
+def read_pcm16_mono(path: Path) -> tuple[int, list[int]]:
+    with wave.open(str(path), "rb") as w:
+        if w.getcomptype() != "NONE":
+            raise ValueError(f"compressed WAV ({w.getcomptype()})")
+        if w.getnchannels() != 1 or w.getsampwidth() != 2:
+            raise ValueError("wants 16-bit mono PCM")
+        rate = w.getframerate()
+        data = w.readframes(w.getnframes())
+    return rate, list(struct.unpack(f"<{len(data) // 2}h", data))
+
+
+def write_pcm16_mono(path: Path, rate: int, samples: list[int]) -> None:
+    values = array.array("h", samples)
+    if sys.byteorder != "little":
+        values.byteswap()
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(values.tobytes())
+
+
+def fix_loudness(
+    root: Path,
+    guns: dict[str, str],
+    stem_to_gun: dict[str, str],
+    spec_by_variant: dict[str, dict],
+) -> tuple[int, str]:
+    """Gain-adjust attachment variants to their loudness targets.
+
+    Only files in sound-clips/attachment_sounds are written. Stock shot and
+    reload clips are read as the reference and never changed.
+    """
+    clips_dir = root / "sound-clips"
+    if not clips_dir.is_dir():
+        return 0, "sound-clips folder not found"
+    root_by_gun: dict[str, Path] = {}
+    for path in sorted(clips_dir.iterdir()):
+        if path.is_file() and path.suffix.lower() == ".wav":
+            root_by_gun[stem_to_gun.get(path.stem, path.stem)] = path
+    reload_by_gun: dict[str, Path] = {}
+    reload_dir = clips_dir / "reloads"
+    if reload_dir.is_dir():
+        for path in sorted(reload_dir.glob("*.wav")):
+            reload_by_gun[stem_to_gun.get(path.stem, path.stem)] = path
+    variant_dir = clips_dir / "attachment_sounds"
+    if not variant_dir.is_dir():
+        return 0, "attachment_sounds folder not found"
+
+    base_cache: dict[Path, float] = {}
+
+    def base_loudness(path: Path) -> float:
+        if path not in base_cache:
+            rate, samples = read_pcm16_mono(path)
+            base_cache[path] = k_weighted_loudness(samples, rate)
+        return base_cache[path]
+
+    adjusted = 0
+    skipped = 0
+    max_boost = 0.0
+    max_cut = 0.0
+    ceiling = int(32768.0 * (10.0 ** (MAX_PEAK_DBFS / 20.0)))
+    for path in sorted(variant_dir.glob("*.wav")):
+        stem = path.stem
+        if "_" not in stem:
+            skipped += 1
+            continue
+        gun_stem, suffix = stem.rsplit("_", 1)
+        gun = stem_to_gun.get(gun_stem, gun_stem)
+        spec = spec_by_variant.get(suffix)
+        if spec is None:
+            skipped += 1
+            continue
+        source = spec["source"]
+        if source == "Shot":
+            base = root_by_gun.get(gun) or root_by_gun.get(FALLBACK_BASES.get(gun, ""))
+        else:
+            base = reload_by_gun.get(gun) or reload_by_gun.get(FALLBACK_BASES.get(gun, ""))
+        if base is None:
+            skipped += 1
+            continue
+        rate, samples = read_pcm16_mono(path)
+        current = k_weighted_loudness(samples, rate)
+        delta = current - base_loudness(base)
+        gain_db = loudness_target(source, suffix) - delta
+        if abs(gain_db) < 0.01:
+            continue
+        factor = 10.0 ** (gain_db / 20.0)
+        peak = max((abs(sample) for sample in samples), default=0)
+        if peak > 0 and peak * factor > ceiling:
+            factor = ceiling / peak
+            gain_db = 20.0 * math.log10(factor)
+        scaled = [
+            max(-32768, min(32767, int(round(sample * factor))))
+            for sample in samples
+        ]
+        write_pcm16_mono(path, rate, scaled)
+        adjusted += 1
+        if gain_db > max_boost:
+            max_boost = gain_db
+        if gain_db < max_cut:
+            max_cut = gain_db
+    message = f"adjusted {adjusted} attachment clip(s)"
+    if adjusted:
+        message += f" (gain {max_cut:+.2f} to {max_boost:+.2f} dB)"
+    if skipped:
+        message += f"; skipped {skipped} without a stock base or spec"
+    return adjusted, message
 
 
 def measure_package(root: Path, audit: "Audit") -> dict | None:
@@ -426,6 +660,13 @@ def pct(part: int, total: int) -> str:
     return f"{100.0 * part / max(total, 1):.1f}%"
 
 
+def fmt_delta(value: float) -> str:
+    """Signed dB/LU delta, with tiny values shown as +0.00, not -0.00."""
+    if abs(value) < 0.005:
+        value = 0.0
+    return f"{value:+.2f}"
+
+
 def build_report(
     root: Path,
     audit: Audit,
@@ -447,6 +688,7 @@ def build_report(
     near_duplicate_groups: list[list[str]],
     duplicate_groups: list[list[str]],
     semantic_checks: list[tuple[str, bool, str]],
+    loudness_rows: list[dict],
     missing_root: list[str],
     missing_reload: list[str],
     package_stats: dict | None,
@@ -645,13 +887,16 @@ def build_report(
         + ("FAIL" if mono_fail else "PASS")
         + " | Every clip is 1 channel |"
     )
-    gain_fail = [f for f in audit.failures if "normalized gain" in f[1]]
-    peaks = sorted({r["peak"] for r in records})
+    stock_peak_fail = [f for f in audit.failures if "stock clip peak" in f[1]]
+    ceiling_fail = [f for f in audit.failures if "dBFS ceiling" in f[1]]
+    peaks_db = [r["peak_db"] for r in records]
     out.append(
-        "| Common normalized gain | "
-        + ("FAIL" if gain_fail else "PASS")
-        + f" | Every clip peaks at {CLIP_PEAK} (-6.02 dBFS, half scale); "
-          f"peak value(s) seen: {min(peaks, default=0)}-{max(peaks, default=0)} |"
+        "| Peak headroom (no clipping) | "
+        + ("FAIL" if stock_peak_fail or ceiling_fail else "PASS")
+        + f" | Stock shot/reload clips peak at {CLIP_PEAK} (-6.02 dBFS); "
+          f"all clips stay at or below {MAX_PEAK_DBFS:.1f} dBFS "
+          f"(range {min(peaks_db, default=0):.2f} to {max(peaks_db, default=0):.2f} dBFS); "
+          "attachment variants vary in level to follow the loudness rule |"
     )
     trim_fail = [f for f in audit.failures if "edge silence" in f[1]]
     leads = [r.get("lead_frames", 0) for r in records]
@@ -701,6 +946,178 @@ def build_report(
         + ". No default stock id appears in `SOUND_TABLE`; empty items and default "
           "items select neither a shot spec nor a reload spec."
     )
+    out.append("")
+
+    out.append("## Loudness checks")
+    out.append("")
+    out.append(
+        "Rule: a gun with no fitted part keeps the game's stock sound. A fitted "
+        "compensator, flash hider, choke or non-suppressor barrel clip must stay "
+        f"within **{SHOT_TOLERANCE_DB:g} dB** of the stock shot for the same gun. "
+        f"A brake must sit **+{BRAKE_MIN_DB:g} to +{BRAKE_MAX_DB:g} dB** louder than "
+        f"stock. A suppressor or oil can must sit **{SUPPRESSOR_MIN_DB:g} to "
+        f"{SUPPRESSOR_MAX_DB:g} dB** (8 to 14 dB under stock). A magazine reload clip "
+        f"must stay within **{RELOAD_TOLERANCE_DB:g} dB** of the stock reload. "
+        "Stock shot and reload clips are never changed."
+    )
+    out.append("")
+    out.append(
+        "Measured as K-weighted loudness (LUFS, mono, whole clip, matching "
+        "`loudness_lu` in `sound.rs`) plus sample peak in dBFS. Delta is the clip "
+        "minus the stock clip for the same gun, or the class-equivalent fallback "
+        "base for the five guns with no own base recording. EBU R128 gating in "
+        "ffmpeg `ebur128` drops clips shorter than 400 ms, so the audit uses the "
+        "whole-clip K-weighted mean and reports the peak for every clip."
+    )
+    out.append("")
+    if root_by_name:
+        shot_lu = [r["loudness_lu"] for r in root_by_name.values()]
+        shot_pk = [r["peak_db"] for r in root_by_name.values()]
+        peak_text = (
+            f"{min(shot_pk):.2f} dBFS"
+            if abs(max(shot_pk) - min(shot_pk)) < 0.005
+            else f"{min(shot_pk):.2f} to {max(shot_pk):.2f} dBFS"
+        )
+        out.append(
+            f"- Stock shot clips ({len(root_by_name)}): K-weighted loudness "
+            f"{min(shot_lu):.2f} to {max(shot_lu):.2f} LUFS "
+            f"(mean {sum(shot_lu) / len(shot_lu):.2f}); peak {peak_text}."
+        )
+    if reload_by_name:
+        reload_lu = [r["loudness_lu"] for r in reload_by_name.values()]
+        reload_pk = [r["peak_db"] for r in reload_by_name.values()]
+        peak_text = (
+            f"{min(reload_pk):.2f} dBFS"
+            if abs(max(reload_pk) - min(reload_pk)) < 0.005
+            else f"{min(reload_pk):.2f} to {max(reload_pk):.2f} dBFS"
+        )
+        out.append(
+            f"- Stock reload clips ({len(reload_by_name)}): K-weighted loudness "
+            f"{min(reload_lu):.2f} to {max(reload_lu):.2f} LUFS "
+            f"(mean {sum(reload_lu) / len(reload_lu):.2f}); peak {peak_text}."
+        )
+    out.append("")
+    out.append(
+        "Before is the measurement before the 2026-12-16 loudness pass; After is "
+        "this run. Values are LUFS delta vs the stock clip (mean, min to max)."
+    )
+    out.append("")
+    rows_by_suffix: dict[str, list[dict]] = defaultdict(list)
+    for row in loudness_rows:
+        rows_by_suffix[row["suffix"]].append(row)
+    part_by_suffix = {
+        spec["clip_variant"]: spec["part"]
+        for spec in specs
+        if spec.get("clip_variant")
+    }
+    suffix_order: list[str] = []
+    for spec in specs:
+        suffix = spec.get("clip_variant")
+        if suffix and suffix not in suffix_order:
+            suffix_order.append(suffix)
+    out.append(
+        "| Variant family | Part | Kind | Clips | Target | Allowed | "
+        "Before mean (min to max) LU | After mean (min to max) LU | "
+        "After peak (dBFS) | Result |"
+    )
+    out.append("| --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |")
+    for suffix in suffix_order:
+        rows = rows_by_suffix.get(suffix, [])
+        if not rows:
+            continue
+        kind = rows[0]["kind"]
+        values = [r["delta_lu"] for r in rows]
+        peaks = [r["peak_db"] for r in rows]
+        before = LOUDNESS_BEFORE.get(suffix)
+        before_text = (
+            f"{before[1]:+.2f} ({before[0]:+.2f} to {before[2]:+.2f})"
+            if before else "-"
+        )
+        ok = all(loudness_ok(r["kind"], suffix, r["delta_lu"]) for r in rows)
+        if kind == "Reload":
+            target_text = "stock reload (0 dB)"
+            allowed_text = f"±{RELOAD_TOLERANCE_DB:g} dB"
+        elif suffix in SUPPRESSOR_VARIANTS:
+            target_text = f"{SUPPRESSOR_TARGET_DB:+g} dB"
+            allowed_text = (
+                f"{SUPPRESSOR_MIN_DB:g} to {SUPPRESSOR_MAX_DB:g} dB (8-14 dB under)"
+            )
+        elif suffix == BRAKE_VARIANT:
+            target_text = f"{BRAKE_TARGET_DB:+g} dB"
+            allowed_text = f"+{BRAKE_MIN_DB:g} to +{BRAKE_MAX_DB:g} dB"
+        else:
+            target_text = "0 dB (stock)"
+            allowed_text = f"±{SHOT_TOLERANCE_DB:g} dB"
+        out.append(
+            f"| {suffix} | `{part_by_suffix.get(suffix, '?')}` | {kind} | {len(rows)} | "
+            f"{target_text} | {allowed_text} | {before_text} | "
+            f"{fmt_delta(sum(values) / len(values))} "
+            f"({fmt_delta(min(values))} to {fmt_delta(max(values))}) | "
+            f"{min(peaks):.2f} to {max(peaks):.2f} | {'PASS' if ok else 'FAIL'} |"
+        )
+    out.append("")
+    shot_suffixes = [
+        suffix for suffix in suffix_order
+        if any(r["kind"] == "Shot" for r in rows_by_suffix.get(suffix, []))
+    ]
+    reload_suffixes = [
+        suffix for suffix in suffix_order
+        if any(r["kind"] == "Reload" for r in rows_by_suffix.get(suffix, []))
+    ]
+    by_gun_shot: dict[str, dict[str, dict]] = defaultdict(dict)
+    by_gun_reload: dict[str, dict[str, dict]] = defaultdict(dict)
+    for row in loudness_rows:
+        if row["kind"] == "Shot":
+            by_gun_shot[row["gun"]][row["suffix"]] = row
+        else:
+            by_gun_reload[row["gun"]][row["suffix"]] = row
+    out.append("### Shot variant gaps by gun (after, LUFS vs stock shot)")
+    out.append("")
+    out.append(
+        "| Gun | Stock base | " + " | ".join(shot_suffixes) + " | Max peak |"
+    )
+    out.append(
+        "| --- | --- | " + " | ".join("---:" for _ in shot_suffixes) + " | ---: |"
+    )
+    for gun in guns:
+        gun_rows = by_gun_shot.get(gun)
+        if not gun_rows:
+            continue
+        base_gun = next(iter(gun_rows.values()))["base_gun"]
+        base_text = "own clip" if base_gun == gun else f"`{base_gun}` fallback"
+        cells = [
+            fmt_delta(gun_rows[suffix]["delta_lu"]) if suffix in gun_rows else "-"
+            for suffix in shot_suffixes
+        ]
+        peaks = [row["peak_db"] for row in gun_rows.values()]
+        out.append(
+            f"| {gun} | {base_text} | " + " | ".join(cells)
+            + f" | {max(peaks):.2f} |"
+        )
+    out.append("")
+    out.append("### Reload variant gaps by gun (after, LUFS vs stock reload)")
+    out.append("")
+    out.append(
+        "| Gun | Stock base | " + " | ".join(reload_suffixes) + " | Max peak |"
+    )
+    out.append(
+        "| --- | --- | " + " | ".join("---:" for _ in reload_suffixes) + " | ---: |"
+    )
+    for gun in guns:
+        gun_rows = by_gun_reload.get(gun)
+        if not gun_rows:
+            continue
+        base_gun = next(iter(gun_rows.values()))["base_gun"]
+        base_text = "own clip" if base_gun == gun else f"`{base_gun}` fallback"
+        cells = [
+            fmt_delta(gun_rows[suffix]["delta_lu"]) if suffix in gun_rows else "-"
+            for suffix in reload_suffixes
+        ]
+        peaks = [row["peak_db"] for row in gun_rows.values()]
+        out.append(
+            f"| {gun} | {base_text} | " + " | ".join(cells)
+            + f" | {max(peaks):.2f} |"
+        )
     out.append("")
 
     out.append("## Recorded clip coverage")
@@ -893,7 +1310,14 @@ def build_report(
     out.append("")
     out.append("```powershell")
     out.append("python tools\\sound_audit.py")
+    out.append("python tools\\sound_audit.py --fix")
     out.append("```")
+    out.append("")
+    out.append(
+        "`--fix` gain-adjusts the attachment variants in `sound-clips/attachment_sounds/` "
+        "to the loudness targets (stock shot or reload reference per gun), then runs "
+        "the full audit. Stock shot and reload clips are never changed."
+    )
     out.append("")
     out.append(
         "The script exits 1 on any hard failure (unreadable WAV, wrong bit depth, "
@@ -901,11 +1325,15 @@ def build_report(
         "that is not a dull suppressor/barrel variant, a missing variant for any gun "
         "and supported part, a catalogue sound-slot part without a SOUND_TABLE "
         "row, a recipe-only part with no recorded variant, length outside the "
-        "margin, clipping, silence, non-mono audio, a clip peak other than the "
-        "common 16384 level, leading/trailing edge silence above the pad/fade "
-        f"limits, duplicate or near-identical audio, inventory mismatch, "
-        f"coverage/table mismatch, a package over {fmt_bytes(MAX_PACKAGE_BYTES)} "
-        f"bytes ({limit_label()}), or any stock-gun sound rule failure)."
+        "margin, clipping, silence, non-mono audio, a stock clip peak other than "
+        "16384 (-6.02 dBFS), an attachment variant peak above -1 dBFS, "
+        "leading/trailing edge silence above the pad/fade limits, duplicate or "
+        "near-identical audio, inventory mismatch, coverage/table mismatch, a "
+        "loudness rule failure (non-suppressor shot > 1 dB from stock, brake "
+        "outside +1 to +2 dB, suppressor/oil can outside 14 to 8 dB under stock, "
+        "magazine reload > 1 dB from stock reload), a package over "
+        f"{fmt_bytes(MAX_PACKAGE_BYTES)} bytes ({limit_label()}), or any stock-gun "
+        "sound rule failure)."
     )
     out.append("")
     return "\n".join(out)
@@ -924,6 +1352,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="report path (default: <root>/docs/SOUND-AUDIT.md)",
+    )
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="gain-adjust attachment variants to the loudness targets before auditing",
     )
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -1022,6 +1455,10 @@ def main(argv: list[str] | None = None) -> int:
             + (f"; extra in clip table: {extra}" if extra else ""),
         )
 
+    if args.fix:
+        _adjusted, message = fix_loudness(root, guns, stem_to_gun, spec_by_variant)
+        print(f"sound loudness: {message}")
+
     # ---- Collect files -------------------------------------------------
     if not clips_dir.is_dir():
         audit.fail("inventory", f"sound-clips folder not found at {clips_dir}")
@@ -1117,11 +1554,17 @@ def main(argv: list[str] | None = None) -> int:
                 "clip",
                 f"{label} has {rec['channels']} channels, expected mono (1 channel)",
             )
-        if rec["peak"] != CLIP_PEAK:
+        if kind in ("root", "reload") and rec["peak"] != CLIP_PEAK:
             audit.fail(
                 "clip",
-                f"{label} normalized gain peak is {rec['peak']}, expected {CLIP_PEAK} "
-                "(-6.02 dBFS common level)",
+                f"{label} stock clip peak is {rec['peak']}, expected {CLIP_PEAK} "
+                "(-6.02 dBFS half scale)",
+            )
+        if kind == "attachment" and rec["peak_db"] > MAX_PEAK_DBFS + 1e-9:
+            audit.fail(
+                "clip",
+                f"{label} peak {rec['peak_db']:.2f} dBFS is above the "
+                f"{MAX_PEAK_DBFS:.1f} dBFS ceiling",
             )
         if rec["lead_frames"] > CLIP_PAD_FRAMES:
             audit.fail(
@@ -1277,6 +1720,37 @@ def main(argv: list[str] | None = None) -> int:
             f"catalogue sound-slot part {item['id']} has no SOUND_TABLE row",
         )
 
+    # ---- Loudness rows ------------------------------------------------
+    loudness_rows: list[dict] = []
+    for (gun, suffix), rec in sorted(variants.items()):
+        spec = spec_by_variant.get(suffix)
+        if spec is None:
+            continue
+        source = spec["source"]
+        if source == "Shot":
+            base_gun = gun if gun in root_by_name else FALLBACK_BASES.get(gun)
+            base = root_by_name.get(base_gun) if base_gun else None
+        else:
+            base_gun = gun if gun in reload_by_name else FALLBACK_BASES.get(gun)
+            base = reload_by_name.get(base_gun) if base_gun else None
+        if base is None:
+            audit.fail(
+                "loudness",
+                f"{rec['label']} has no stock "
+                f"{'shot' if source == 'Shot' else 'reload'} clip to compare against",
+            )
+            continue
+        loudness_rows.append(
+            {
+                "gun": gun,
+                "suffix": suffix,
+                "kind": source,
+                "base_gun": base_gun,
+                "delta_lu": rec["loudness_lu"] - base["loudness_lu"],
+                "peak_db": rec["peak_db"],
+            }
+        )
+
     # ---- Semantic sound rules -----------------------------------------
     semantic_checks: list[tuple[str, bool, str]] = []
 
@@ -1407,6 +1881,87 @@ def main(argv: list[str] | None = None) -> int:
             "class default loadout returns no Shot spec",
         )
 
+    # 4. Loudness rule relative to the stock clip for the same gun.
+    suppressor_problems: list[str] = []
+    brake_problems: list[str] = []
+    other_shot_problems: list[str] = []
+    reload_problems: list[str] = []
+    for row in loudness_rows:
+        delta = row["delta_lu"]
+        if row["kind"] == "Reload":
+            if abs(delta) > RELOAD_TOLERANCE_DB:
+                reload_problems.append(
+                    f"{row['gun']} {row['suffix']}: {delta:+.2f} dB vs stock reload"
+                )
+        elif row["suffix"] in SUPPRESSOR_VARIANTS:
+            if not (SUPPRESSOR_MIN_DB <= delta <= SUPPRESSOR_MAX_DB):
+                suppressor_problems.append(
+                    f"{row['gun']} {row['suffix']}: {delta:+.2f} dB vs stock shot"
+                )
+        elif row["suffix"] == BRAKE_VARIANT:
+            if not (BRAKE_MIN_DB <= delta <= BRAKE_MAX_DB):
+                brake_problems.append(
+                    f"{row['gun']} {row['suffix']}: {delta:+.2f} dB vs stock shot"
+                )
+        elif abs(delta) > SHOT_TOLERANCE_DB:
+            other_shot_problems.append(
+                f"{row['gun']} {row['suffix']}: {delta:+.2f} dB vs stock shot"
+            )
+
+    def record_loudness_rule(name: str, problems: list[str], ok_evidence: str) -> None:
+        if problems:
+            audit.fail("loudness", f"{name}: " + "; ".join(problems[:4]))
+            semantic_checks.append((name, False, "; ".join(problems[:4])))
+        else:
+            semantic_checks.append((name, True, ok_evidence))
+
+    def mean_delta(rows: list[dict]) -> float:
+        return sum(r["delta_lu"] for r in rows) / max(1, len(rows))
+
+    suppressor_rows = [
+        r for r in loudness_rows
+        if r["kind"] == "Shot" and r["suffix"] in SUPPRESSOR_VARIANTS
+    ]
+    brake_rows = [
+        r for r in loudness_rows
+        if r["kind"] == "Shot" and r["suffix"] == BRAKE_VARIANT
+    ]
+    other_shot_rows = [
+        r for r in loudness_rows
+        if r["kind"] == "Shot"
+        and r["suffix"] not in SUPPRESSOR_VARIANTS
+        and r["suffix"] != BRAKE_VARIANT
+    ]
+    reload_rows = [r for r in loudness_rows if r["kind"] == "Reload"]
+    record_loudness_rule(
+        "Suppressor and oil can shot clips are 8 to 14 dB under stock",
+        suppressor_problems,
+        f"{len(suppressor_rows)} clips: mean {fmt_delta(mean_delta(suppressor_rows))} dB vs "
+        f"stock shot, range "
+        f"{fmt_delta(min((r['delta_lu'] for r in suppressor_rows), default=0))} to "
+        f"{fmt_delta(max((r['delta_lu'] for r in suppressor_rows), default=0))} dB",
+    )
+    record_loudness_rule(
+        "Brake shot clips are 1 to 2 dB louder than stock",
+        brake_problems,
+        f"{len(brake_rows)} clips: mean {fmt_delta(mean_delta(brake_rows))} dB vs stock "
+        f"shot, range "
+        f"{fmt_delta(min((r['delta_lu'] for r in brake_rows), default=0))} to "
+        f"{fmt_delta(max((r['delta_lu'] for r in brake_rows), default=0))} dB",
+    )
+    record_loudness_rule(
+        f"Non-suppressor shot clips stay within {SHOT_TOLERANCE_DB:g} dB of stock",
+        other_shot_problems,
+        f"{len(other_shot_rows)} clips: max drift "
+        f"{max((abs(r['delta_lu']) for r in other_shot_rows), default=0):.2f} dB",
+    )
+    record_loudness_rule(
+        f"Magazine reload clips stay within {RELOAD_TOLERANCE_DB:g} dB of stock reload",
+        reload_problems,
+        f"{len(reload_rows)} clips: max drift "
+        f"{max((abs(r['delta_lu']) for r in reload_rows), default=0):.2f} dB",
+    )
+
     # ---- Package size --------------------------------------------------
     package_stats = measure_package(root, audit)
 
@@ -1432,6 +1987,7 @@ def main(argv: list[str] | None = None) -> int:
         near_duplicate_groups,
         duplicate_groups,
         semantic_checks,
+        loudness_rows,
         missing_root,
         missing_reload,
         package_stats,
@@ -1462,6 +2018,12 @@ def main(argv: list[str] | None = None) -> int:
         f"{len(recipe_only)} recipe-only parts; {len(no_table_parts)} sound-slot "
         "part(s) without a SOUND_TABLE row"
     )
+    loudness_failures = [f for f in audit.failures if f[0] == "loudness"]
+    if loudness_rows:
+        print(
+            f"sound audit: loudness checked {len(loudness_rows)} attachment variants "
+            f"against stock ({len(loudness_failures)} failure(s))"
+        )
     if audit.failures:
         for area, message in audit.failures[:20]:
             print(f"sound audit: FAIL [{area}] {message}")

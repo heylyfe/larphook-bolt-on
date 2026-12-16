@@ -13,7 +13,7 @@
 - **53 add-on parts across 9 slots:** muzzle, barrel, optic, underbarrel, magazine, stock, ammo, charm and paint.
 - **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it.
 - **Attachment models:** every add-on part maps to one or more game models in `config-attachment-models.toml`. The offline viewer shows the GLB models and lets you tune fit.
-- **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds.
+- **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [docs/SOUND-AUDIT.md](docs/SOUND-AUDIT.md).
 - **F5 self-check:** walks all 53 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
 - **Optional stream override:** off by default. It can show our cooked `.zdr` meshes instead of stock attachment models. See [docs/STREAM-OVERRIDE.md](docs/STREAM-OVERRIDE.md).
 

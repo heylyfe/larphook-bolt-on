@@ -21,7 +21,7 @@ One line per file in `docs/`.
 | [SETTINGS.md](SETTINGS.md) | `settings.ini`: master switch, `only_listed`, per-gun allow list, F8 toggle and F3 reload. |
 | [STATS.md](STATS.md) | Gun stats, verified memory fields, part effects and editor stat preview. |
 | [STREAM-OVERRIDE.md](STREAM-OVERRIDE.md) | How Bolt-On's optional stream override replaces a stock attachment model with our own mesh: VISE source findings, config keys and limits. |
-| [SOUND-AUDIT.md](SOUND-AUDIT.md) | Generated clip audit: 863/863 supported-slot coverage, format gate, stock-sound rules and remaining base-clip gaps. |
+| [SOUND-AUDIT.md](SOUND-AUDIT.md) | Generated clip audit: 863/863 supported-slot coverage, format gate, stock-sound rules, loudness rule table and remaining base-clip gaps. |
 | [SOUNDS.md](SOUNDS.md) | Shot and reload sound clips, filter recipes and how to change one. |
 | [TEST-PLAN.md](TEST-PLAN.md) | First-run test plan: START-HERE.ps1, editor, fallback, self-check and model box dump. |
 | [preview/readme-header.png](preview/readme-header.png) | Wide README banner composed from the offline fitted-rifle render. |

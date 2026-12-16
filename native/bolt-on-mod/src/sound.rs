@@ -16,7 +16,8 @@ use crate::model_key::model_key64;
 
 /// Peak ceiling for every generated sound, in dBFS.
 pub const PEAK_CEILING_DB: f32 = -1.0;
-/// Recorded clips are normalized so every clip peaks at -6.02 dBFS (half scale).
+/// Stock recorded shot and reload clips peak at -6.02 dBFS (half scale).
+/// Attachment variants may peak lower or higher to follow the loudness rule.
 pub const RECORDED_CLIP_PEAK: i16 = 16384;
 /// Samples at or below -20 dB below the clip's own peak count as edge silence.
 pub const RECORDED_CLIP_TRIM_RATIO: f64 = 0.1;
