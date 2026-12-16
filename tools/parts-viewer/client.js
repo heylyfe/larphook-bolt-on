@@ -1,0 +1,662 @@
+(function () {
+  "use strict";
+
+  var DATA = JSON.parse(document.getElementById("viewer-data").textContent);
+  var byId = {};
+  DATA.parts.forEach(function (part) { byId[part.id] = part; });
+  var partsBySlot = {};
+  DATA.slots.forEach(function (slot) { partsBySlot[slot] = []; });
+  DATA.parts.forEach(function (part) {
+    if (!partsBySlot[part.slot]) partsBySlot[part.slot] = [];
+    partsBySlot[part.slot].push(part);
+  });
+
+  var defaultStarter = DATA.starterBuilds.filter(function (build) {
+    return build.id === DATA.defaultStarter;
+  })[0] || DATA.starterBuilds[0] || { items: {} };
+
+  var state = {
+    tab: "parts",
+    filterSlot: "all",
+    query: "",
+    partId: "barrel.long",
+    detailFamily: "rifle",
+    gunId: DATA.defaultGun,
+    loadout: Object.assign({}, defaultStarter.items || {})
+  };
+  if (!byId[state.partId]) state.partId = DATA.parts[0].id;
+
+  function esc(value) {
+    return String(value === undefined || value === null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function zeroSmall(value) {
+    return Math.abs(value) < 1e-9 ? 0 : value;
+  }
+
+  function fmtNum(value, digits) {
+    return zeroSmall(value).toFixed(digits);
+  }
+
+  function fmtM(value, digits) {
+    return fmtNum(value, digits === undefined ? 3 : digits) + " m";
+  }
+
+  function fmtMm(value, digits) {
+    return fmtNum(value * 1000, digits === undefined ? 1 : digits) + " mm";
+  }
+
+  function vecMm(vec) {
+    return vec.map(function (value) { return fmtMm(value, 1); }).join(", ");
+  }
+
+  function vecM(vec) {
+    return "[" + vec.map(function (value) { return fmtNum(value, 3); }).join(", ") + "]";
+  }
+
+  function vecShortMm(vec) {
+    return "[" + vec.map(function (value) { return fmtNum(value * 1000, 0); }).join(", ") + "] mm";
+  }
+
+  function colorRgba(hex, alpha) {
+    var clean = String(hex || "#888888").replace("#", "");
+    if (clean.length === 3) {
+      clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+    }
+    var r = parseInt(clean.slice(0, 2), 16);
+    var g = parseInt(clean.slice(2, 4), 16);
+    var b = parseInt(clean.slice(4, 6), 16);
+    return "rgba(" + r + "," + g + "," + b + "," + alpha + ")";
+  }
+
+  function tintHex(tint) {
+    var channels = [tint[0], tint[1], tint[2]].map(function (value) {
+      return Math.round(Math.max(0, Math.min(1, value)) * 255)
+        .toString(16)
+        .padStart(2, "0");
+    });
+    return "#" + channels.join("");
+  }
+
+  function getGun(id) {
+    for (var i = 0; i < DATA.guns.length; i += 1) {
+      if (DATA.guns[i].id === id) return DATA.guns[i];
+    }
+    return DATA.guns.filter(function (gun) { return gun.id === DATA.defaultGun; })[0] || DATA.guns[0];
+  }
+
+  function allowedPart(part, gun) {
+    return Boolean(part && gun && gun.slots.indexOf(part.slot) !== -1 && gun.deny.indexOf(part.id) === -1);
+  }
+
+  function sanitizeLoadout(gun, loadout) {
+    var out = {};
+    Object.keys(loadout).forEach(function (slot) {
+      var part = byId[loadout[slot]];
+      if (part && allowedPart(part, gun)) out[slot] = part.id;
+    });
+    return out;
+  }
+
+  function syntheticFamilyGun(family) {
+    var fam = DATA.families[family];
+    return {
+      id: "family-" + family,
+      name: fam.label + " proxy",
+      className: "proxy",
+      classLabel: "Fit family proxy",
+      family: family,
+      familyIsProxy: true,
+      slots: DATA.slots.slice(),
+      deny: []
+    };
+  }
+
+  function loadoutEntries(gun, loadout) {
+    var out = [];
+    DATA.slots.forEach(function (slot) {
+      if (gun.slots.indexOf(slot) === -1) return;
+      var part = byId[loadout[slot]];
+      if (!part || !allowedPart(part, gun)) return;
+      var fit = part.fits[gun.family];
+      if (fit && fit.ok) out.push({ slot: slot, part: part, fit: fit });
+    });
+    return out;
+  }
+
+  /* Plain gun silhouette boxes, derived only from the proxy gun bounds. */
+  function gunShapes(family) {
+    var b = DATA.families[family] || DATA.families.rifle;
+    var min = b.min;
+    var max = b.max;
+    var L = max[0] - min[0];
+    var H = max[1] - min[1];
+    var W = max[2] - min[2];
+    var zc = (min[2] + max[2]) / 2;
+    function box(x0, x1, y0, y1, z0, z1) {
+      return {
+        min: [min[0] + x0 * L, min[1] + y0 * H, zc + z0 * W],
+        max: [min[0] + x1 * L, min[1] + y1 * H, zc + z1 * W]
+      };
+    }
+    var shapes = [
+      box(0.22, 0.68, 0.34, 0.78, -0.36, 0.36),
+      box(0.68, 1.00, 0.43, 0.57, -0.14, 0.14),
+      box(0.34, 0.64, 0.78, 1.00, -0.16, 0.16),
+      box(0.26, 0.38, 0.00, 0.34, -0.25, 0.25),
+      box(0.50, 0.68, 0.00, 0.10, -0.20, 0.20),
+      box(0.54, 0.68, 0.20, 0.40, -0.26, 0.26)
+    ];
+    if (family !== "shotgun") {
+      shapes.push(box(0.42, 0.52, 0.00, 0.36, -0.22, 0.22));
+    }
+    if (family !== "pistol") {
+      shapes.push(box(0.00, 0.22, 0.30, 0.72, -0.26, 0.26));
+    }
+    return shapes;
+  }
+
+  function boundsCorners(box) {
+    var out = [];
+    [box.min[0], box.max[0]].forEach(function (x) {
+      [box.min[1], box.max[1]].forEach(function (y) {
+        [box.min[2], box.max[2]].forEach(function (z) {
+          out.push([x, y, z]);
+        });
+      });
+    });
+    return out;
+  }
+
+  var EDGES = [
+    [0, 1], [2, 3], [4, 5], [6, 7],
+    [0, 2], [1, 3], [4, 6], [5, 7],
+    [0, 4], [1, 5], [2, 6], [3, 7]
+  ];
+
+  var VIEWS = {
+    side: { label: "Left side", axes: "X forward, Y up", u: function (p) { return p[0]; }, v: function (p) { return -p[1]; } },
+    top: { label: "Top", axes: "X forward, Z width", u: function (p) { return p[0]; }, v: function (p) { return p[2]; } },
+    front: { label: "Front", axes: "Z width, Y up", u: function (p) { return p[2]; }, v: function (p) { return -p[1]; } }
+  };
+
+  function hull2d(points) {
+    if (points.length <= 2) return points.slice();
+    var pts = points.map(function (p) { return [p[0], p[1]]; });
+    pts.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var dedup = [];
+    pts.forEach(function (p) {
+      if (!dedup.length || dedup[dedup.length - 1][0] !== p[0] || dedup[dedup.length - 1][1] !== p[1]) dedup.push(p);
+    });
+    if (dedup.length <= 2) return dedup;
+    var cross = function (o, a, b) {
+      return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    };
+    var lower = [];
+    dedup.forEach(function (p) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+      lower.push(p);
+    });
+    var upper = [];
+    for (var i = dedup.length - 1; i >= 0; i -= 1) {
+      var p = dedup[i];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+      upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    return lower.concat(upper);
+  }
+
+  function pointsAttr(points) {
+    return points.map(function (p) {
+      return fmtNum(p[0], 2) + "," + fmtNum(p[1], 2);
+    }).join(" ");
+  }
+
+  function renderScene(options) {
+    var view = VIEWS[options.view] || VIEWS.side;
+    var family = options.family || "rifle";
+    var parts = options.parts || [];
+    var shapes = gunShapes(family);
+    var allPoints = [];
+    shapes.forEach(function (box) {
+      boundsCorners(box).forEach(function (p) { allPoints.push(p); });
+    });
+    parts.forEach(function (entry) {
+      if (!entry.fit || !entry.fit.models) return;
+      entry.fit.models.forEach(function (model) {
+        model.corners.forEach(function (p) { allPoints.push(p); });
+      });
+    });
+    var us = allPoints.map(view.u);
+    var vs = allPoints.map(view.v);
+    var minU = Math.min.apply(null, us);
+    var maxU = Math.max.apply(null, us);
+    var minV = Math.min.apply(null, vs);
+    var maxV = Math.max.apply(null, vs);
+    var spanU = Math.max(maxU - minU, 0.01);
+    var spanV = Math.max(maxV - minV, 0.01);
+    var pad = options.thumb ? 13 : 20;
+    var width = options.thumb ? 300 : 360;
+    var height = options.thumb ? 180 : 220;
+    var scale = Math.min((width - pad * 2) / spanU, (height - pad * 2) / spanV);
+    var midU = (minU + maxU) / 2;
+    var midV = (minV + maxV) / 2;
+    function screen(point) {
+      var u = view.u(point);
+      var v = view.v(point);
+      return [
+        width / 2 + (u - midU) * scale,
+        height / 2 + (v - midV) * scale
+      ];
+    }
+    var out = [];
+    out.push('<svg viewBox="0 0 ' + width + " " + height + '" role="img" aria-label="' + esc(options.label || (view.label + " view")) + '">');
+
+    shapes.forEach(function (box) {
+      var projected = boundsCorners(box).map(screen);
+      var hull = hull2d(projected);
+      out.push('<polygon points="' + pointsAttr(hull) + '" fill="' +
+        (options.stock ? "rgba(148,163,184,0.30)" : "rgba(148,163,184,0.10)") +
+        '" stroke="' + (options.stock ? "#a8b7ca" : "#607089") + '" stroke-width="' + (options.thumb ? 1.1 : 1.3) + '" stroke-linejoin="round"/>');
+      if (!options.thumb) {
+        EDGES.forEach(function (edge) {
+          var a = projected[edge[0]];
+          var b = projected[edge[1]];
+          out.push('<line x1="' + fmtNum(a[0], 2) + '" y1="' + fmtNum(a[1], 2) + '" x2="' + fmtNum(b[0], 2) + '" y2="' + fmtNum(b[1], 2) + '" stroke="rgba(148,163,184,0.18)" stroke-width="0.8"/>');
+        });
+      }
+    });
+
+    parts.forEach(function (entry) {
+      if (!entry.fit || !entry.fit.ok) return;
+      var color = DATA.slotColors[entry.part.slot] || "#a9b4c2";
+      entry.fit.models.forEach(function (model, index) {
+        var projected = model.corners.map(screen);
+        var hull = hull2d(projected);
+        var alpha = entry.highlighted ? 0.72 : 0.52;
+        if (options.thumb) alpha = 0.78;
+        out.push('<polygon points="' + pointsAttr(hull) + '" fill="' + colorRgba(color, alpha) + '" stroke="' + color + '" stroke-width="' + (options.thumb ? 1.2 : 1.8) + '" stroke-linejoin="round"/>');
+        if (!options.thumb) {
+          EDGES.forEach(function (edge) {
+            var a = projected[edge[0]];
+            var b = projected[edge[1]];
+            out.push('<line x1="' + fmtNum(a[0], 2) + '" y1="' + fmtNum(a[1], 2) + '" x2="' + fmtNum(b[0], 2) + '" y2="' + fmtNum(b[1], 2) + '" stroke="rgba(255,255,255,0.42)" stroke-width="0.9"/>');
+          });
+        }
+        if (!options.thumb && entry.fit.models.length > 1) {
+          var cx = 0;
+          var cy = 0;
+          projected.forEach(function (p) { cx += p[0]; cy += p[1]; });
+          cx /= projected.length;
+          cy /= projected.length;
+          out.push('<circle cx="' + fmtNum(cx, 2) + '" cy="' + fmtNum(cy, 2) + '" r="8" fill="#0d1117" stroke="' + color + '" stroke-width="1.4"/>');
+          out.push('<text x="' + fmtNum(cx, 2) + '" y="' + fmtNum(cy + 3.5, 2) + '" text-anchor="middle" font-size="10" font-family="system-ui,sans-serif" font-weight="700" fill="#e7edf5">' + (index + 1) + "</text>");
+        }
+      });
+      if (!options.thumb && entry.fit.anchor) {
+        var a = screen(entry.fit.anchor);
+        out.push('<circle cx="' + fmtNum(a[0], 2) + '" cy="' + fmtNum(a[1], 2) + '" r="3" fill="none" stroke="' + color + '" stroke-width="1.6"/>');
+        out.push('<line x1="' + fmtNum(a[0] - 6, 2) + '" y1="' + fmtNum(a[1], 2) + '" x2="' + fmtNum(a[0] + 6, 2) + '" y2="' + fmtNum(a[1], 2) + '" stroke="' + color + '" stroke-width="1"/>');
+        out.push('<line x1="' + fmtNum(a[0], 2) + '" y1="' + fmtNum(a[1] - 6, 2) + '" x2="' + fmtNum(a[0], 2) + '" y2="' + fmtNum(a[1] + 6, 2) + '" stroke="' + color + '" stroke-width="1"/>');
+      }
+    });
+    out.push("</svg>");
+    return out.join("");
+  }
+
+  function partScene(part, family, view, thumb) {
+    var fit = part.fits[family];
+    if (!fit || !fit.ok) {
+      return '<svg viewBox="0 0 360 200" role="img"><text x="180" y="104" text-anchor="middle" fill="#9aa9bd" font-size="13">Fit failed: ' + esc(fit ? fit.error : "no data") + "</text></svg>";
+    }
+    return renderScene({
+      family: family,
+      view: view,
+      thumb: Boolean(thumb),
+      label: part.id + " " + VIEWS[view].label.toLowerCase() + " view on " + family + " proxy gun",
+      parts: [{ part: part, fit: fit, highlighted: true }]
+    });
+  }
+
+  function loadoutScene(gun, loadout, view, stock) {
+    var entries = stock ? [] : loadoutEntries(gun, loadout);
+    return renderScene({
+      family: gun.family,
+      view: view,
+      stock: stock,
+      label: stock ? ("Stock " + gun.name + " silhouette") : ("Fitted " + gun.name + " " + VIEWS[view].label.toLowerCase() + " view"),
+      parts: entries
+    });
+  }
+
+  function slotChip(slot) {
+    var color = DATA.slotColors[slot] || "#a9b4c2";
+    return '<span class="chip" style="color:' + color + '"><span class="dot"></span>' + esc(slot) + "</span>";
+  }
+
+  function modelSummary(part) {
+    var first = part.recipes[0].model;
+    if (part.recipes.length === 1) return first;
+    return first + " +" + (part.recipes.length - 1) + " more";
+  }
+
+  function fitMini(part, family) {
+    var fit = part.fits[family];
+    if (!fit || !fit.ok) return "no fit data";
+    return "×" + fmtNum(fit.uniformScale, 2) + " · Δ " + vecShortMm(fit.localOrigin) +
+      " · flush " + fmtNum(fit.flushDistance * 1000, 2) + " mm";
+  }
+
+  function fitReadoutPanel(part, family) {
+    var fit = part.fits[family];
+    if (!fit || !fit.ok) {
+      return '<div class="panel readout"><h3>Fit readout</h3><p class="note">No fit: ' + esc(fit ? fit.error : "missing data") + "</p></div>";
+    }
+    var sourceCounts = { proxy: 0, real: 0 };
+    part.recipes.forEach(function (spec) {
+      var entry = DATA.modelCatalog[spec.model];
+      if (entry && entry.source === "real") sourceCounts.real += 1;
+      else sourceCounts.proxy += 1;
+    });
+    var axisName = fit.flushAxis === 0 ? "X (mount axis)" : "Y (mount axis)";
+    var html = '<aside class="panel readout" aria-label="Fit readout">';
+    html += "<h3>Fit readout</h3>";
+    html += '<div class="readout-grid">';
+    html += '<div class="stat"><div class="label">Scale</div><div class="value">×' + fmtNum(fit.uniformScale, 4) + "</div><div class=\"detail\">raw ×" + fmtNum(fit.rawScale, 4) +
+      " · clamp " + fmtNum(fit.lowScale, 2) + "–" + fmtNum(fit.highScale, 2) + (fit.clamped ? " · clamped" : " · inside clamp") + "</div></div>";
+    html += '<div class="stat"><div class="label">Offset from anchor</div><div class="value">' + vecMm(fit.localOrigin) + "</div><div class=\"detail\">" + vecM(fit.localOrigin) + "</div></div>";
+    html += '<div class="stat"><div class="label">Flush distance</div><div class="value">' + fmtNum(fit.flushDistance * 1000, 3) + " mm</div><div class=\"detail\">mounting face gap on " + axisName + "</div></div>";
+    html += "</div>";
+    html += '<p class="mini" style="color:var(--muted);font-size:0.74rem;margin:0">Family: <strong>' + esc(DATA.families[family].label) + " proxy</strong>. Anchor [" + fit.anchor.map(function (v) { return fmtNum(v, 3); }).join(", ") +
+      "] m. Bounds: " + (sourceCounts.proxy ? sourceCounts.proxy + " proxy" : "") + (sourceCounts.proxy && sourceCounts.real ? " + " : "") + (sourceCounts.real ? sourceCounts.real + " real" : "") + " model box(es).</p>";
+    html += "</aside>";
+    return html;
+  }
+
+  function modelCards(part, family) {
+    var fit = part.fits[family];
+    var html = '<div class="model-block"><h3>Recipe models and fitted boxes</h3><div class="model-list">';
+    if (!fit || !fit.ok) {
+      html += '<p class="empty">No model fit data for this family.</p></div></div>';
+      return html;
+    }
+    fit.models.forEach(function (model, index) {
+      var spec = part.recipes[index];
+      var box = DATA.modelCatalog[model.name] || {};
+      var source = box.source || model.boundsSource || "proxy";
+      html += '<article class="model-card">';
+      html += "<h4>" + (index + 1) + ". " + esc(model.name) + ' <span class="badge ' + esc(source) + '">' + esc(source) + " box</span></h4>";
+      html += '<div class="mono" style="color:var(--muted)">key 0x' + esc(model.key) + " · " + esc(box.group || "?") + " / " + esc(box.runtimeGroup || "?") + "</div>";
+      html += "<dl>";
+      html += "<dt>Catalog box</dt><dd>" + esc((box.dims || []).map(function (v) { return fmtNum(v, 3); }).join(" × ")) + " m" +
+        "<br>min [" + (box.min || []).map(function (v) { return fmtNum(v, 3); }).join(", ") + "] max [" + (box.max || []).map(function (v) { return fmtNum(v, 3); }).join(", ") + "]</dd>";
+      html += "<dt>Input offset</dt><dd>" + vecM(spec.offset) + " (" + vecMm(spec.offset) + ")</dd>";
+      html += "<dt>Input rotation</dt><dd>[" + spec.rotation.map(function (v) { return fmtNum(v, 6); }).join(", ") + "]</dd>";
+      html += "<dt>Recipe scale</dt><dd>×" + fmtNum(spec.scale, 4) + "</dd>";
+      html += "<dt>Fitted scale</dt><dd>×" + fmtNum(model.scale[0], 4) + " (uniform × recipe scale)</dd>";
+      html += "<dt>Tint</dt><dd><span class=\"swatch\" style=\"background:" + tintHex(spec.tint) + "\"></span>[" + spec.tint.map(function (v) { return fmtNum(v, 2); }).join(", ") + "]</dd>";
+      html += "<dt>Fitted origin</dt><dd>" + vecMm(model.localOrigin) + " from anchor</dd>";
+      html += "<dt>World box</dt><dd>min [" + model.worldMin.map(function (v) { return fmtNum(v, 3); }).join(", ") + "] max [" + model.worldMax.map(function (v) { return fmtNum(v, 3); }).join(", ") + "] m</dd>";
+      html += "</dl></article>";
+    });
+    html += "</div></div>";
+    return html;
+  }
+
+  function renderPartsPage() {
+    var app = document.getElementById("app");
+    var counts = {};
+    DATA.parts.forEach(function (part) { counts[part.slot] = (counts[part.slot] || 0) + 1; });
+    var chips = '<button type="button" class="filter-chip" data-slot="all" aria-pressed="' + (state.filterSlot === "all") + '">All ' + DATA.parts.length + "</button>";
+    DATA.slots.forEach(function (slot) {
+      chips += '<button type="button" class="filter-chip" data-slot="' + esc(slot) + '" aria-pressed="' + (state.filterSlot === slot) + '" style="color:' + DATA.slotColors[slot] + '">' + esc(slot) + " " + (counts[slot] || 0) + "</button>";
+    });
+    app.innerHTML =
+      '<div class="page-head"><div><h2>All 53 parts</h2><p class="sub">One thumbnail per fitted part on a plain rifle proxy outline. Press a card for three views, the assembled loadout and the full fit readout.</p></div></div>' +
+      '<p class="note">Boxes are proxies unless a model card says real. Fit maths ports shape.rs line for line (float64 vs the game\'s float32); the input boxes and gun boxes are not in-game bounds, so scale, offset and flush readouts are indicative.</p>' +
+      '<div class="filters" role="search"><input type="search" id="part-search" value="' + esc(state.query) + '" placeholder="Search part id, model, slot…" aria-label="Search parts">' + chips + "</div>" +
+      '<div class="parts-grid" id="parts-grid"></div>';
+    var grid = document.getElementById("parts-grid");
+    var resultCount = document.createElement("p");
+    resultCount.className = "sub";
+    resultCount.id = "parts-count";
+    app.insertBefore(resultCount, grid);
+
+    function fillGrid() {
+      var query = state.query.trim().toLowerCase();
+      var visible = DATA.parts.filter(function (part) {
+        if (state.filterSlot !== "all" && part.slot !== state.filterSlot) return false;
+        if (!query) return true;
+        var haystack = [part.id, part.slot, part.displayName, part.description].concat(
+          part.recipes.map(function (spec) { return spec.model; })
+        ).join(" ").toLowerCase();
+        return haystack.indexOf(query) !== -1;
+      });
+      resultCount.textContent = visible.length + " of " + DATA.parts.length + " parts" + (state.filterSlot === "all" ? "" : " · " + state.filterSlot);
+      if (!visible.length) {
+        grid.innerHTML = '<p class="empty">No part matches that search.</p>';
+        return;
+      }
+      grid.innerHTML = visible.map(function (part) {
+        var color = DATA.slotColors[part.slot];
+        var fit = part.fits.rifle;
+        return '<a class="card" href="#part/' + encodeURIComponent(part.id) + '" title="' + esc(part.slot + " · " + part.id + " · " + part.recipes.map(function (spec) { return spec.model; }).join(", ")) + '">' +
+          '<div class="thumb">' + partScene(part, "rifle", "side", true) + "</div>" +
+          '<div class="card-body"><div class="row">' + slotChip(part.slot) + '<span class="count">' + part.recipes.length + (part.recipes.length === 1 ? " model" : " models") + "</span></div>" +
+          '<div class="pid">' + esc(part.id) + "</div>" +
+          '<div class="model">' + esc(modelSummary(part)) + "</div>" +
+          '<div class="mini" style="color:' + color + '">×' + (fit && fit.ok ? fmtNum(fit.uniformScale, 2) : "?") + " · flush " + (fit && fit.ok ? fmtNum(fit.flushDistance * 1000, 2) : "?") + " mm</div>" +
+          '<div class="mini">' + (fit && fit.ok ? "Δ " + vecShortMm(fit.localOrigin) : "no fit") + "</div>" +
+          "</div></a>";
+      }).join("");
+    }
+    fillGrid();
+
+    var search = document.getElementById("part-search");
+    search.addEventListener("input", function () {
+      state.query = search.value;
+      fillGrid();
+    });
+    Array.prototype.forEach.call(app.querySelectorAll(".filter-chip"), function (button) {
+      button.addEventListener("click", function () {
+        state.filterSlot = button.getAttribute("data-slot");
+        Array.prototype.forEach.call(app.querySelectorAll(".filter-chip"), function (other) {
+          other.setAttribute("aria-pressed", other === button ? "true" : "false");
+        });
+        fillGrid();
+      });
+    });
+  }
+
+  function renderPartDetail() {
+    var part = byId[state.partId] || DATA.parts[0];
+    var family = state.detailFamily;
+    if (!DATA.families[family]) family = "rifle";
+    state.detailFamily = family;
+    var gun = getGun(state.gunId);
+    var assembledGun = gun;
+    if (!allowedPart(part, gun) || !part.fits[gun.family] || !part.fits[gun.family].ok) {
+      assembledGun = syntheticFamilyGun(family);
+    }
+    var assembledLoadout = {};
+    loadoutEntries(assembledGun, state.loadout).forEach(function (entry) {
+      assembledLoadout[entry.slot] = entry.part.id;
+    });
+    if (allowedPart(part, assembledGun)) {
+      assembledLoadout[part.slot] = part.id;
+    } else if (assembledGun.id !== gun.id && assembledGun.slots.indexOf(part.slot) !== -1) {
+      assembledLoadout[part.slot] = part.id;
+    }
+    var familyOptions = Object.keys(DATA.families).map(function (name) {
+      return '<option value="' + esc(name) + '"' + (name === family ? " selected" : "") + ">" + esc(DATA.families[name].label) + "</option>";
+    }).join("");
+    var modelNames = part.recipes.map(function (spec) { return spec.model; }).join(", ");
+    var partLabel = part.slot + " · " + part.id + " · " + modelNames;
+    var views = ["side", "top", "front"].map(function (viewKey) {
+      var view = VIEWS[viewKey];
+      return '<figure class="view"><div class="canvas">' + partScene(part, family, viewKey, false) + "</div>" +
+        "<figcaption><strong>" + esc(view.label) + "</strong><span>" + esc(view.axes) + "</span></figcaption>" +
+        '<div class="view-meta">' + esc(partLabel) + "</div></figure>";
+    }).join("");
+    var assembledModels = loadoutEntries(assembledGun, assembledLoadout).map(function (entry) {
+      return entry.part.id + " (" + entry.part.recipes.map(function (spec) { return spec.model; }).join(" + ") + ")";
+    }).join(" · ");
+
+    var app = document.getElementById("app");
+    app.innerHTML =
+      '<div class="breadcrumb"><a href="#parts">All parts</a> / ' + esc(part.id) + "</div>" +
+      '<div class="page-head"><div><h2>' + esc(part.displayName) + ' <span class="mono" style="font-weight:400;color:var(--muted)">' + esc(part.id) + "</span></h2>" +
+      '<div class="part-head">' + slotChip(part.slot) + '<span class="count">' + part.recipes.length + (part.recipes.length === 1 ? " model" : " models") + "</span>" +
+      '<span class="badge proxy">proxy boxes</span></div>' +
+      '<p class="part-desc">' + esc(part.description || "") + "</p></div></div>" +
+      '<div class="controls-row"><label for="family-select">Preview family</label><select id="family-select">' + familyOptions + "</select>" +
+      '<span class="sub">Fit rule: ' + esc(family) + " proxy gun box · " + esc(part.recipes.length) + " recipe model(s)</span></div>" +
+      '<div class="part-layout"><div>' +
+      '<div class="view-grid">' + views +
+      '<figure class="view assembled"><div class="canvas">' + loadoutScene(assembledGun, assembledLoadout, "side", false) + "</div>" +
+      '<figcaption><strong>Assembled loadout on ' + esc(assembledGun.name) + "</strong><span>" +
+      (assembledGun.id === gun.id ? "whole selected loadout, this part included" : "this part does not fit " + esc(gun.name) + "; using " + esc(family) + " family proxy") +
+      ' · <a href="#gun">open fitted gun</a></span></figcaption>' +
+      '<div class="view-meta">Loadout: ' + esc(assembledModels) + "</div></figure>" +
+      "</div>" + modelCards(part, family) + "</div>" +
+      fitReadoutPanel(part, family) + "</div>";
+
+    var familySelect = document.getElementById("family-select");
+    familySelect.addEventListener("change", function () {
+      state.detailFamily = familySelect.value;
+      renderPartDetail();
+    });
+  }
+
+  function renderGunPage() {
+    var gun = getGun(state.gunId);
+    state.loadout = sanitizeLoadout(gun, state.loadout);
+    var slotOptions = DATA.slots.filter(function (slot) {
+      return gun.slots.indexOf(slot) !== -1;
+    }).map(function (slot) {
+      var current = state.loadout[slot] || "";
+      var options = '<option value="">Stock / none</option>' + partsBySlot[slot].filter(function (part) {
+        return allowedPart(part, gun);
+      }).map(function (part) {
+        return '<option value="' + esc(part.id) + '"' + (part.id === current ? " selected" : "") + ">" + esc(part.id) + " — " + esc(part.displayName) + "</option>";
+      }).join("");
+      return '<div class="slot-pick"><label for="pick-' + esc(slot) + '">' + slotChip(slot) + "</label>" +
+        '<select id="pick-' + esc(slot) + '" data-slot="' + esc(slot) + '">' + options + "</select></div>";
+    }).join("");
+
+    var classGroups = {};
+    DATA.guns.forEach(function (entry) {
+      if (!classGroups[entry.classLabel]) classGroups[entry.classLabel] = [];
+      classGroups[entry.classLabel].push(entry);
+    });
+    var gunOptions = Object.keys(classGroups).map(function (label) {
+      return '<optgroup label="' + esc(label) + '">' + classGroups[label].map(function (entry) {
+        return '<option value="' + esc(entry.id) + '"' + (entry.id === gun.id ? " selected" : "") + ">" + esc(entry.name) + "</option>";
+      }).join("") + "</optgroup>";
+    }).join("");
+
+    var entries = loadoutEntries(gun, state.loadout);
+    var summary = entries.map(function (entry) {
+      return '<a class="summary-card" href="#part/' + encodeURIComponent(entry.part.id) + '">' +
+        '<div class="row">' + slotChip(entry.slot) + "</div>" +
+        '<div class="id">' + esc(entry.part.id) + "</div>" +
+        '<div class="nums">' + esc(entry.part.recipes.map(function (spec) { return spec.model; }).join(", ")) + "</div>" +
+        '<div class="nums">' + esc(fitMini(entry.part, gun.family)) + " · " + entry.fit.models.length + " box(es)</div></a>";
+    }).join("");
+
+    var stockTopFront = ["top", "front"].map(function (viewKey) {
+      return '<figure class="view"><div class="canvas">' + loadoutScene(gun, state.loadout, viewKey, false) + "</div>" +
+        '<figcaption><strong>Fitted ' + esc(VIEWS[viewKey].label.toLowerCase()) + '</strong><span>whole loadout</span></figcaption></figure>' +
+        '<figure class="view"><div class="canvas">' + loadoutScene(gun, {}, viewKey, true) + "</div>" +
+        '<figcaption><strong>Stock ' + esc(VIEWS[viewKey].label.toLowerCase()) + '</strong><span>silhouette</span></figcaption></figure>';
+    }).join("");
+
+    var app = document.getElementById("app");
+    app.innerHTML =
+      '<div class="page-head"><div><h2>Fitted gun beside stock silhouette</h2>' +
+      '<p class="sub">Pick any of the 59 guns, choose its fitted parts, and compare the whole loadout with the stock outline.</p></div></div>' +
+      '<p class="note">Gun class and slot fit come from <code>assets/guns/guns.json</code>. The outline and bounds are proxy boxes; a launcher has no fit family and uses the shotgun proxy, and the stun gun uses the pistol proxy. No stock part is drawn on the stock silhouette.</p>' +
+      '<div class="gun-layout">' +
+      '<section class="panel"><div class="gun-picker-row"><label for="gun-select"><strong>Gun</strong></label>' +
+      '<select id="gun-select">' + gunOptions + "</select>" +
+      '<span class="sub">' + esc(gun.classLabel) + " · fit family " + esc(DATA.families[gun.family].label) + (gun.familyIsProxy ? " (proxy for this class)" : "") + "</span></div></section>" +
+      '<div class="compare-grid">' +
+      '<figure class="view"><div class="canvas">' + loadoutScene(gun, state.loadout, "side", false) + "</div>" +
+      '<figcaption><strong>Fitted loadout</strong><span>' + esc(gun.name) + " · " + entries.length + " part(s)</span></figcaption></figure>" +
+      '<figure class="view"><div class="canvas">' + loadoutScene(gun, {}, "side", true) + "</div>" +
+      '<figcaption><strong>Stock gun silhouette</strong><span>' + esc(gun.name) + " · no parts</span></figcaption></figure>" +
+      "</div>" +
+      '<section class="panel"><h3>Fitted set (' + esc(gun.name) + ")</h3>" +
+      '<div class="loadout-grid">' + slotOptions + "</div>" +
+      '<div class="summary-list" style="margin-top:12px">' + (summary || '<p class="empty">No fitted parts selected. Choose parts above.</p>') + "</div></section>" +
+      '<section><h3>Top and front comparison</h3><div class="compare-grid">' + stockTopFront + "</div></section>" +
+      "</div>";
+
+    var gunSelect = document.getElementById("gun-select");
+    gunSelect.addEventListener("change", function () {
+      state.gunId = gunSelect.value;
+      state.loadout = sanitizeLoadout(getGun(state.gunId), state.loadout);
+      renderGunPage();
+    });
+    Array.prototype.forEach.call(app.querySelectorAll(".slot-pick select"), function (select) {
+      select.addEventListener("change", function () {
+        var slot = select.getAttribute("data-slot");
+        if (select.value) state.loadout[slot] = select.value;
+        else delete state.loadout[slot];
+        renderGunPage();
+      });
+    });
+  }
+
+  function parseHash() {
+    var hash = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+    if (hash.indexOf("part/") === 0) {
+      state.tab = "part";
+      var id = hash.slice(5);
+      if (byId[id]) state.partId = id;
+    } else if (hash.indexOf("gun") === 0) {
+      state.tab = "gun";
+    } else {
+      state.tab = "parts";
+    }
+  }
+
+  function updateChrome() {
+    Array.prototype.forEach.call(document.querySelectorAll(".nav a"), function (link) {
+      var target = link.getAttribute("data-nav");
+      var current = state.tab === "part" ? "parts" : state.tab;
+      if (target === current) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    var proxyCount = 0;
+    var realCount = 0;
+    Object.keys(DATA.modelCatalog).forEach(function (name) {
+      if (DATA.modelCatalog[name].source === "real") realCount += 1;
+      else proxyCount += 1;
+    });
+    document.getElementById("accuracy-note").textContent =
+      "Accuracy: " + realCount + " real and " + proxyCount + " proxy game-model box(es); all 6 gun boxes are proxies. Fit uses the mod's shape.rs maths, but scale, offset and flush readouts are not in-game measurements. Tint is preview-only; the game has no verified tint call.";
+    document.getElementById("foot").innerHTML =
+      "Built offline from <code>config-attachment-models.toml</code>, <code>model_key.rs</code> and <code>shape.rs</code>. " +
+      DATA.parts.length + " parts · " + DATA.parts.reduce(function (sum, part) { return sum + part.recipes.length; }, 0) +
+      " recipe models · " + DATA.guns.length + " guns. No network, no CDN, no server.";
+  }
+
+  function render() {
+    parseHash();
+    updateChrome();
+    if (state.tab === "part") renderPartDetail();
+    else if (state.tab === "gun") renderGunPage();
+    else renderPartsPage();
+  }
+
+  window.addEventListener("hashchange", render);
+  if (!location.hash) location.hash = "#parts";
+  render();
+})();

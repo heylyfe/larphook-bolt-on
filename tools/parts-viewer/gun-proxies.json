@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "about": "Plain gun proxy boxes for the six fit families. These are not game gun boxes: the repo has no exported gun bounds, so the viewer uses these readable outlines and feeds the same boxes to the runtime fit rule. Inches are avoided: every number is metres, X forward, Y up, Z width.",
+  "families": {
+    "pistol": { "min": [-0.090, -0.070, -0.016], "max": [0.110, 0.045, 0.016], "label": "Pistol" },
+    "smg": { "min": [-0.170, -0.120, -0.026], "max": [0.280, 0.095, 0.026], "label": "SMG" },
+    "rifle": { "min": [-0.330, -0.170, -0.028], "max": [0.570, 0.130, 0.028], "label": "Rifle" },
+    "sniper": { "min": [-0.420, -0.170, -0.030], "max": [0.780, 0.150, 0.030], "label": "Sniper" },
+    "lmg": { "min": [-0.380, -0.210, -0.045], "max": [0.720, 0.150, 0.045], "label": "LMG" },
+    "shotgun": { "min": [-0.360, -0.160, -0.028], "max": [0.690, 0.120, 0.028], "label": "Shotgun" }
+  }
+}
