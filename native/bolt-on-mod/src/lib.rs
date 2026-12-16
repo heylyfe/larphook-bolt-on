@@ -240,13 +240,12 @@ fn init_impl(base: usize, tls_index: u32) {
         ));
         return;
     };
-    sdk.log(
-        LogLevel::Info,
-        &format!(
-            "Bolt-On plugin {} starting as a BBC-mods plugin (base={base:#x}, tls_index={tls_index})",
-            env!("CARGO_PKG_VERSION")
-        ),
+    let startup = format!(
+        "Bolt-On plugin {} starting as a BBC-mods plugin (base={base:#x}, tls_index={tls_index})",
+        env!("CARGO_PKG_VERSION")
     );
+    sdk.log(LogLevel::Info, &startup);
+    append_log(&startup);
 
     settings::register(&mut sdk);
 
@@ -256,18 +255,17 @@ fn init_impl(base: usize, tls_index: u32) {
         .map(|spec| hooks::hook_address(spec.name))
         .collect();
     let report = hooks::verify_and_install(&mut sdk, &image, base, hooks::SPECS, &hook_addrs);
-    sdk.log(
-        LogLevel::Info,
-        &format!(
-            "Bolt-On: hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
-            report.patched.len(),
-            hooks::SPECS.iter().filter(|spec| spec.verified).count(),
-            report.failed.len() + report.mismatched.len(),
-            report.feature_ready(hooks::FEATURE_ATTACHMENTS),
-            report.feature_ready(hooks::FEATURE_SOUND_EVENTS),
-            report.feature_ready(hooks::FEATURE_MODEL)
-        ),
+    let hooks_line = format!(
+        "hooks placed {}/{}, scan failures {}, features weapon={} events={} model={}; game keeps running",
+        report.patched.len(),
+        hooks::SPECS.iter().filter(|spec| spec.verified).count(),
+        report.failed.len() + report.mismatched.len(),
+        report.feature_ready(hooks::FEATURE_ATTACHMENTS),
+        report.feature_ready(hooks::FEATURE_SOUND_EVENTS),
+        report.feature_ready(hooks::FEATURE_MODEL)
     );
+    sdk.log(LogLevel::Info, &format!("Bolt-On: {hooks_line}"));
+    append_log(&hooks_line);
 
     let root = resolve_asset_root();
     let keys_path = resolve_keys_path(root.as_deref());

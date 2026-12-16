@@ -136,6 +136,8 @@ try {
             $result.Text -match "Press F1 for the editor" -and
             $result.Text -match "Log files:" -and
             $result.Text -match "bolt-on\.log" -and
+            $result.Text -match "acceptance\.ps1" -and
+            $result.Text -match "bolt-on-acceptance\.txt" -and
             $result.Text -match "START-HERE: ok - Bolt-On is installed"
         ) ("exit " + $result.Code)
         if ($result.Code -ne 0) {

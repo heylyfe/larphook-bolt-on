@@ -630,7 +630,7 @@ impl Runtime {
             return;
         }
         if settings::take_editor_request() {
-            self.open_editor(host);
+            self.open_editor(host, "Mod Settings");
         }
         self.handle_editor_fallback(host);
         let attachments_on = settings::attachments();
@@ -843,7 +843,7 @@ impl Runtime {
             return;
         }
         if pressed[ACTION_OPEN_EDITOR] {
-            self.open_editor(host);
+            self.open_editor(host, "F1 key");
         }
         if pressed[ACTION_TOGGLE] {
             self.toggle(host);
@@ -978,7 +978,11 @@ impl Runtime {
         }
     }
 
-    fn open_editor(&mut self, host: &mut dyn Host) {
+    fn open_editor(&mut self, host: &mut dyn Host, source: &str) {
+        host.log(
+            LogLevel::Info,
+            &format!("editor: open requested from {source}"),
+        );
         match self.loadout.as_ref() {
             Some(loaded) => {
                 host.log(LogLevel::Info, &format!("editor: {}", loadout_line(loaded)));
@@ -1027,7 +1031,7 @@ impl Runtime {
                         host.log(
                             LogLevel::Info,
                             &format!(
-                                "editor: panel opened ({})",
+                                "editor: panel opened ({}; opened from {source})",
                                 crate::editor::KEY_HINTS
                             ),
                         );

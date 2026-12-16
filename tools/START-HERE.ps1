@@ -210,6 +210,7 @@ try {
     Write-Output "6. Press F5 for the self-check, then open logs\bolt-on-selfcheck.log. The last line should say self-check: ok."
     Write-Output "7. Read docs\TEST-PLAN.md for the full plan. For later checks run tools\doctor.ps1 -Root `"$Root`"."
     Write-Output "8. To test the built BoltOn.dll without starting LarpCity, run tools\windows-smoke.ps1 (or tools\windows-smoke.ps1 -OutDir dist-mod)."
+    Write-Output ("9. After the play session, run tools\acceptance.ps1 -Root `"" + $Root + "`"; it reads the logs and writes logs\bolt-on-acceptance.txt. Follow docs\ACCEPTANCE.md and send that file back.")
     Write-Output ""
     Write-Output "Log files:"
     Write-Output ("  " + (Join-Path $Root "logs\bbc-mods.log"))

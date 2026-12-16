@@ -4,6 +4,7 @@ One line per file in `docs/`.
 
 | File | What it is |
 |---|---|
+| [ACCEPTANCE.md](ACCEPTANCE.md) | One real play session for Nate, keys, what to look at and the report file to send back. |
 | [ASSET-CREDITS.md](ASSET-CREDITS.md) | Credits and licences for the attachment model assets and tools. |
 | [ASSET_GAPS.md](ASSET_GAPS.md) | What works on stock LarpCity with BBC-mods and what is still missing. |
 | [ATTACHMENTS.md](ATTACHMENTS.md) | How game model names are matched to part recipes and what missing keys do. |
@@ -15,6 +16,7 @@ One line per file in `docs/`.
 | [NATIVE-GAPS.md](NATIVE-GAPS.md) | What rhaihook and BBC-mods provide, and which named hooks do not exist. |
 | [PART-MODELS.md](PART-MODELS.md) | Model catalog groups, fit clamps, auto-fit rules and the offline fit editor. |
 | [README.md](README.md) | This index of the docs folder. |
+| [SOUND-AUDIT.md](SOUND-AUDIT.md) | Generated clip audit: integrity checks, stock-sound rules and 59-gun coverage. |
 | [SOUNDS.md](SOUNDS.md) | Shot and reload sound clips, filter recipes and how to change one. |
 | [TEST-PLAN.md](TEST-PLAN.md) | First-run test plan: START-HERE.ps1, editor, fallback, self-check and model box dump. |
 | [preview/editor-window-1280x720.png](preview/editor-window-1280x720.png) | Offscreen test screenshot of the in-game editor window at 1280x720. |

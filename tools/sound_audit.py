@@ -1,0 +1,1137 @@
+#!/usr/bin/env python3
+"""Audit the shipped sound clips against the clip table and 59-gun config.
+
+Checks every WAV in sound-clips/ (54 shot, 53 reload, 428 attachment
+variants), cross-checks coverage against config.toml, enforces the stock-gun
+sound rules, and writes docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import struct
+import sys
+import tomllib
+import wave
+from collections import Counter, defaultdict
+from pathlib import Path
+
+EXPECTED_ROOT_WAVS = 54
+EXPECTED_RELOAD_WAVS = 53
+EXPECTED_ATTACHMENT_WAVS = 428
+EXPECTED_TOTAL_WAVS = 535
+EXPECTED_GUNS = 59
+
+# A gun clip is a single base file; root and reload clips should share format.
+ALLOWED_BASE_RATES = {44100, 48000}
+BASE_BITS = 16
+
+# Attachment variants were rendered at 48 kHz from 44.1 kHz source clips. The
+# game plays them through PlaySoundW (which resamples); the clip README records
+# that 48 kHz frame counts keep the original duration. Report this as a warning
+# instead of a build failure, while any other rate mismatch is a failure.
+KNOWN_ATTACHMENT_RATE = 48000
+KNOWN_BASE_RATE = 44100
+
+MIN_DURATION_SECONDS = 0.02
+MAX_DURATION_SECONDS = 10.0
+SHOT_RATIO_MIN = 0.90
+SHOT_RATIO_MAX = 1.10
+MAG_RATIO_MIN = 0.95
+MAG_RATIO_MAX = 1.40
+MAG_EXTRA_MAX_SECONDS = 0.50
+# Silence threshold: peak zero, or RMS below 10 int16 LSB (~ -70.3 dBFS).
+SILENCE_RMS_LSB = 10.0
+
+
+def rel(root: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+class Audit:
+    def __init__(self) -> None:
+        self.failures: list[tuple[str, str]] = []
+        self.warnings: list[str] = []
+        self.notes: list[str] = []
+
+    def fail(self, area: str, message: str) -> None:
+        self.failures.append((area, message))
+
+    def warn(self, message: str) -> None:
+        self.warnings.append(message)
+
+    def note(self, message: str) -> None:
+        self.notes.append(message)
+
+
+def parse_sound_rs(path: Path) -> tuple[list[dict], list[tuple[str, str]]]:
+    text = path.read_text(encoding="utf-8")
+    table_match = re.search(
+        r"pub const SOUND_TABLE:\s*&\[SoundSpec\]\s*=\s*&\[(.*?)\n\];",
+        text,
+        re.S,
+    )
+    if not table_match:
+        return [], []
+    inner = table_match.group(1)
+    specs: list[dict] = []
+    pos = 0
+    while True:
+        start = inner.find("SoundSpec", pos)
+        if start < 0:
+            break
+        brace = inner.find("{", start)
+        if brace < 0:
+            break
+        depth = 0
+        end = brace
+        while end < len(inner):
+            if inner[end] == "{":
+                depth += 1
+            elif inner[end] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        body = inner[brace : end + 1]
+        pos = end + 1
+        part = re.search(r'\bpart:\s*"([^"]+)"', body)
+        case_id = re.search(r'\bcase_id:\s*"([^"]+)"', body)
+        clip = re.search(
+            r'\bclip_variant:\s*(Some\("([^"]+)"\)|None)', body
+        )
+        source = re.search(r"\bsource:\s*SourceKind::(\w+)", body)
+        if not (part and case_id and clip and source):
+            specs.append(
+                {
+                    "part": part.group(1) if part else "?",
+                    "case_id": case_id.group(1) if case_id else "?",
+                    "clip_variant": clip.group(2) if clip and clip.group(2) else None,
+                    "source": source.group(1) if source else "?",
+                    "parse_error": True,
+                }
+            )
+            continue
+        specs.append(
+            {
+                "part": part.group(1),
+                "case_id": case_id.group(1),
+                "clip_variant": clip.group(2) if clip.group(2) else None,
+                "source": source.group(1),
+                "slot": part.group(1).split(".", 1)[0],
+            }
+        )
+    names_match = re.search(
+        r"pub const GUN_CLIP_NAMES:\s*&\[\(&str,\s*&str\)\]\s*=\s*&\[(.*?)\];",
+        text,
+        re.S,
+    )
+    names: list[tuple[str, str]] = []
+    if names_match:
+        names = re.findall(
+            r'\("([^"]+)",\s*"([^"]+)"\)', names_match.group(1)
+        )
+    return specs, names
+
+
+def read_wav(path: Path) -> dict:
+    with wave.open(str(path), "rb") as w:
+        if w.getcomptype() != "NONE":
+            raise ValueError(f"compressed WAV ({w.getcomptype()})")
+        channels = w.getnchannels()
+        width = w.getsampwidth()
+        rate = w.getframerate()
+        frames = w.getnframes()
+        if channels < 1 or channels > 8:
+            raise ValueError(f"bad channel count {channels}")
+        if width not in (1, 2, 3, 4):
+            raise ValueError(f"unsupported sample width {width}")
+        if rate < 8000 or rate > 192000:
+            raise ValueError(f"bad sample rate {rate}")
+        if frames <= 0:
+            raise ValueError("no audio frames")
+        data = w.readframes(frames)
+        expected = frames * channels * width
+        if len(data) != expected:
+            raise ValueError(
+                f"data chunk is {len(data)} bytes, expected {expected}"
+            )
+    bits = width * 8
+    sample_count = len(data) // width
+    if width == 2:
+        samples = struct.unpack(f"<{sample_count}h", data)
+    elif width == 1:
+        samples = tuple(byte - 128 for byte in data)
+    elif width == 3:
+        samples_list = []
+        for offset in range(0, len(data), 3):
+            value = (
+                data[offset]
+                | (data[offset + 1] << 8)
+                | (data[offset + 2] << 16)
+            )
+            if value & 0x800000:
+                value -= 0x1000000
+            samples_list.append(value)
+        samples = tuple(samples_list)
+    else:
+        samples = struct.unpack(f"<{sample_count}i", data)
+    if not samples:
+        raise ValueError("no samples")
+    peak = max(abs(value) for value in samples)
+    rms = math.sqrt(sum(value * value for value in samples) / len(samples))
+    full_scale = (1 << (bits - 1)) - 1
+    duration = frames / rate
+    return {
+        "path": path,
+        "channels": channels,
+        "width": width,
+        "bits": bits,
+        "rate": rate,
+        "frames": frames,
+        "duration": duration,
+        "peak": peak,
+        "full_scale": full_scale,
+        "rms": rms,
+        "rms_ratio": rms / (1 << (bits - 1)),
+        "hash": hashlib.sha256(data).hexdigest(),
+        "size": path.stat().st_size,
+    }
+
+
+def parse_loadout_items(text: str) -> dict[str, str]:
+    items: dict[str, str] = {}
+    if not text or text.strip() == "none":
+        return items
+    for piece in text.split(","):
+        piece = piece.strip()
+        if "=" in piece:
+            slot, item = piece.split("=", 1)
+            items[slot.strip()] = item.strip()
+    return items
+
+
+def select_spec(specs: list[dict], items: dict[str, str], source: str) -> dict | None:
+    for spec in specs:
+        if spec["source"] != source:
+            continue
+        if any(item == spec["part"] for item in items.values()):
+            return spec
+    return None
+
+
+def fmt_seconds(value: float) -> str:
+    return f"{value:.3f}s"
+
+
+def build_report(
+    root: Path,
+    audit: Audit,
+    guns: dict[str, str],
+    gun_slots: dict[str, list[str]],
+    catalogue: dict,
+    specs: list[dict],
+    name_pairs: list[tuple[str, str]],
+    clips_dir: Path,
+    records: list[dict],
+    root_by_name: dict[str, dict],
+    reload_by_name: dict[str, dict],
+    variants: dict[tuple[str, str], dict],
+    missing_by_gun: dict[str, list[dict]],
+    missing_by_part: dict[str, list[str]],
+    recipe_only: list[dict],
+    no_table_parts: list[dict],
+    extra_variants: list[tuple[str, str]],
+    rate_mismatches: list[str],
+    duplicate_groups: list[list[str]],
+    semantic_checks: list[tuple[str, bool, str]],
+    missing_root: list[str],
+    missing_reload: list[str],
+) -> str:
+    total = len(records)
+    root_count = sum(1 for r in records if r["kind"] == "root")
+    reload_count = sum(1 for r in records if r["kind"] == "reload")
+    variant_count = sum(1 for r in records if r["kind"] == "attachment")
+    status = "PASS" if not audit.failures else "FAIL"
+    out: list[str] = []
+    out.append("# Sound clip audit")
+    out.append("")
+    out.append(
+        "Generated by `python3 tools/sound_audit.py` (or `python tools/sound_audit.py` "
+        "on Windows). It reads `sound-clips/`, `config.toml`, "
+        "`tools/bolt-on-gui/catalogue.json` and `SOUND_TABLE` in "
+        "`native/bolt-on-mod/src/sound.rs`."
+    )
+    out.append("")
+    out.append(f"**Status: {status}** — {len(audit.failures)} failure(s), "
+               f"{len(audit.warnings)} warning(s).")
+    out.append("")
+    out.append("## Summary")
+    out.append("")
+    out.append(f"- Clips checked: **{total}** "
+               f"({root_count} shot, {reload_count} reload, {variant_count} attachment variants)")
+    out.append(f"- Guns in `config.toml`: **{len(guns)}** "
+               f"(clip table names: {len(name_pairs)})")
+    out.append(f"- Guns missing recorded variants (recipe fallback): **{len(missing_by_gun)}**")
+    out.append(f"- Sound-table parts with a recorded variant: "
+               f"**{sum(1 for s in specs if s.get('clip_variant'))}**")
+    out.append(f"- Recipe-only sound parts: **{len(recipe_only)}**; "
+               f"catalogue sound-slot parts not in `SOUND_TABLE`: **{len(no_table_parts)}**")
+    out.append("")
+
+    if audit.failures:
+        out.append("## Build failures")
+        out.append("")
+        for area, message in audit.failures:
+            out.append(f"- **{area}**: {message}")
+        out.append("")
+    if audit.warnings:
+        out.append("## Warnings")
+        out.append("")
+        for message in audit.warnings:
+            out.append(f"- {message}")
+        out.append("")
+
+    out.append("## Clip integrity checks")
+    out.append("")
+    out.append("| Check | Result | Details |")
+    out.append("| --- | --- | --- |")
+    bad_read = [f for f in audit.failures if f[0].startswith("clip:")]
+    out.append(
+        "| Valid readable PCM WAV | "
+        + ("FAIL" if bad_read else "PASS")
+        + f" | {total} WAVs parsed; every file has a PCM fmt chunk and full data chunk |"
+    )
+    out.append(
+        "| Bit depth matches base clip | "
+        + ("PASS" if not any("bit depth" in f[1] for f in audit.failures) else "FAIL")
+        + f" | All clips are {BASE_BITS}-bit |"
+    )
+    rate_status = "WARN" if rate_mismatches else "PASS"
+    rate_detail = (
+        f"{len(rate_mismatches)} attachment variants are "
+        f"{KNOWN_ATTACHMENT_RATE} Hz while their base gun clip is "
+        f"{KNOWN_BASE_RATE} Hz; base shot/reload clips all share one rate and bit depth"
+        if rate_mismatches
+        else "Sample rate matches the base gun clip"
+    )
+    out.append(
+        "| Sample rate matches base clip | "
+        + rate_status
+        + " | "
+        + rate_detail
+        + " |"
+    )
+    out.append(
+        "| Length within margin of base clip | "
+        + ("FAIL" if any("length" in f[1] for f in audit.failures) else "PASS")
+        + f" | Shot variants within {SHOT_RATIO_MIN:.2f}-{SHOT_RATIO_MAX:.2f}x of root shot; "
+          f"mag variants {MAG_RATIO_MIN:.2f}-{MAG_RATIO_MAX:.2f}x of reload and at most "
+          f"+{MAG_EXTRA_MAX_SECONDS:.2f}s; base clips {MIN_DURATION_SECONDS:.2f}-{MAX_DURATION_SECONDS:.2f}s |"
+    )
+    out.append(
+        "| No full-scale clipping | "
+        + ("FAIL" if any("clipping" in f[1] for f in audit.failures) else "PASS")
+        + " | No sample reaches positive or negative full scale |"
+    )
+    out.append(
+        "| No silent file | "
+        + ("FAIL" if any("silent" in f[1].lower() for f in audit.failures) else "PASS")
+        + f" | Peak is non-zero and RMS is at least {SILENCE_RMS_LSB:.0f} int16 LSB |"
+    )
+    out.append(
+        "| No duplicate audio | "
+        + ("FAIL" if duplicate_groups else "PASS")
+        + f" | {len(records)} unique SHA-256 PCM hashes; "
+          f"{len(duplicate_groups)} duplicate group(s) |"
+    )
+    out.append("")
+
+    if rate_mismatches:
+        out.append(
+            "Sample-rate note: the clip README for `attachment_sounds/` records that "
+            "attachment variants were exported at 48 kHz so frame counts keep the "
+            "recording duration; the game plays WAVs through `PlaySoundW`, which "
+            "resamples. This is reported as a warning; changing the shipped 428 WAVs "
+            "was out of scope for this audit."
+        )
+        out.append("")
+
+    out.append("## Stock-gun and sound-rule checks")
+    out.append("")
+    out.append("| Rule | Result | Evidence |")
+    out.append("| --- | --- | --- |")
+    for name, ok, evidence in semantic_checks:
+        out.append(f"| {name} | {'PASS' if ok else 'FAIL'} | {evidence} |")
+    out.append("")
+    out.append(
+        "The stock defaults in `catalogue.json` are "
+        + ", ".join(
+            f"`{item['id']}`"
+            for item in catalogue.get("items", [])
+            if item.get("default")
+        )
+        + ". No default stock id appears in `SOUND_TABLE`; empty items and default "
+          "items select neither a shot spec nor a reload spec."
+    )
+    out.append("")
+
+    out.append("## Recorded clip coverage")
+    out.append("")
+    out.append(
+        f"- Root shot clips: **{len(root_by_name)}/{len(guns)}** guns "
+        f"({len(missing_root)} missing)"
+    )
+    out.append(
+        f"- Reload clips: **{len(reload_by_name)}/{len(guns)}** guns "
+        f"({len(missing_reload)} missing)"
+    )
+    out.append(
+        f"- Attachment variants: **{variant_count}** files across "
+        f"**{len({g for g, _ in variants})}** guns"
+    )
+    out.append("")
+    if missing_root:
+        out.append("Guns with no recorded root shot clip: " + ", ".join(
+            f"`{name}`" for name in missing_root) + ".")
+        out.append("")
+    if missing_reload:
+        out.append("Guns with no recorded reload clip: " + ", ".join(
+            f"`{name}`" for name in missing_reload) + ".")
+        out.append("")
+
+    out.append("## Per-gun coverage table")
+    out.append("")
+    out.append(
+        "Each gun is listed once. Shot variants mean the 8 recorded shot suffixes; "
+        "magazine variants mean `extended-mag` and `drum`. A dash means the config "
+        "family does not support a sound-changing slot, so no recorded variants are "
+        "expected. Missing recorded variants fall back to the filter recipe named "
+        "in the detailed list below."
+    )
+    out.append("")
+    out.append("| Gun | Class | Shot clip | Reload clip | Shot variants | Mag variants | Missing recorded variants |")
+    out.append("| --- | --- | --- | --- | --- | --- | --- |")
+    for gun, family in guns.items():
+        slots = gun_slots.get(family, [])
+        expected_shot = [
+            spec for spec in specs
+            if spec.get("clip_variant")
+            and spec["source"] == "Shot"
+            and spec["slot"] in slots
+        ]
+        expected_mag = [
+            spec for spec in specs
+            if spec.get("clip_variant")
+            and spec["source"] == "Reload"
+            and spec["slot"] in slots
+        ]
+        present_shot = sum(
+            1 for spec in expected_shot if (gun, spec["clip_variant"]) in variants
+        )
+        present_mag = sum(
+            1 for spec in expected_mag if (gun, spec["clip_variant"]) in variants
+        )
+        missing = missing_by_gun.get(gun, [])
+        if missing:
+            missing_text = "; ".join(
+                f"{spec['part']} -> {spec['case_id']}" for spec in missing
+            )
+        else:
+            extra = sorted(
+                suffix
+                for (g, suffix), _rec in variants.items()
+                if g == gun
+                and suffix not in {spec["clip_variant"] for spec in expected_shot + expected_mag}
+            )
+            missing_text = (
+                "none" if not extra else "none (unused extra: " + ", ".join(extra) + ")"
+            )
+        shot_cell = (
+            f"{present_shot}/{len(expected_shot)}"
+            if expected_shot else "-"
+        )
+        mag_cell = (
+            f"{present_mag}/{len(expected_mag)}"
+            if expected_mag else ("-" if not any(
+                (gun, spec["clip_variant"]) in variants
+                for spec in specs
+                if spec.get("clip_variant") and spec["source"] == "Reload"
+            ) else "0/0 +unused")
+        )
+        out.append(
+            f"| {gun} | {family} | "
+            f"{'yes' if gun in root_by_name else 'no'} | "
+            f"{'yes' if gun in reload_by_name else 'no'} | "
+            f"{shot_cell} | {mag_cell} | {missing_text} |"
+        )
+    out.append("")
+
+    out.append("## Guns missing recorded variants (recipe fallback)")
+    out.append("")
+    out.append(
+        f"{len(missing_by_gun)} guns have at least one supported sound-changing "
+        "part with no recorded variant. Each missing variant falls back to the "
+        "`SOUND_TABLE` filter recipe (`assets/sounds/generated/<case>.wav`)."
+    )
+    out.append("")
+    for gun in sorted(missing_by_gun):
+        missing = missing_by_gun[gun]
+        out.append(f"- **{gun}**: " + "; ".join(
+            f"`{spec['part']}` (recorded suffix `{spec['clip_variant']}`, fallback recipe `{spec['case_id']}`)"
+            for spec in missing
+        ))
+    out.append("")
+
+    out.append("## Parts with no variant on a gun that supports the slot")
+    out.append("")
+    out.append(
+        "Recorded-variant parts list the guns that support their slot but have no "
+        "matching clip file. Recipe-only parts have `clip_variant: None` in "
+        "`SOUND_TABLE`, so every supporting gun falls back to their recipe. "
+        "`muzzle.choke` is a catalogue part in a sound slot with no `SOUND_TABLE` "
+        "row, so it has no recorded variant and no recipe."
+    )
+    out.append("")
+    out.append("| Part | Slot | Recorded suffix | Recipe fallback | Guns supporting slot | Guns with variant | Guns missing variant |")
+    out.append("| --- | --- | --- | --- | --- | --- | --- |")
+    for spec in specs:
+        if not spec.get("clip_variant"):
+            continue
+        supporters = [
+            gun for gun, family in guns.items()
+            if spec["slot"] in gun_slots.get(family, [])
+        ]
+        missing = missing_by_part.get(spec["part"], [])
+        out.append(
+            f"| `{spec['part']}` | {spec['slot']} | `{spec['clip_variant']}` | "
+            f"`{spec['case_id']}` | {len(supporters)} | "
+            f"{len(supporters) - len(missing)} | "
+            f"{len(missing)}: " + (", ".join(missing) if missing else "none") + " |"
+        )
+    for spec in recipe_only:
+        supporters = [
+            gun for gun, family in guns.items()
+            if spec["slot"] in gun_slots.get(family, [])
+        ]
+        out.append(
+            f"| `{spec['part']}` | {spec['slot']} | none | "
+            f"`{spec['case_id']}` | {len(supporters)} | 0 | "
+            f"all {len(supporters)} (no recorded variant) |"
+        )
+    for item in no_table_parts:
+        supporters = [
+            gun for gun, family in guns.items()
+            if item["slot"] in gun_slots.get(family, [])
+        ]
+        out.append(
+            f"| `{item['id']}` | {item['slot']} | none | none (no sound change) | "
+            f"{len(supporters)} | 0 | all {len(supporters)} (no recorded variant) |"
+        )
+    out.append("")
+
+    if extra_variants:
+        out.append("## Unused recorded variants")
+        out.append("")
+        out.append(
+            "These files pass the clip checks but their slot is not listed for the "
+            "gun's config family, so the runtime will not select them:"
+        )
+        out.append("")
+        for gun, suffix in sorted(extra_variants):
+            out.append(f"- `{gun}`: `{suffix}`")
+        out.append("")
+
+    if audit.notes:
+        out.append("## Notes")
+        out.append("")
+        for note in audit.notes:
+            out.append(f"- {note}")
+        out.append("")
+
+    out.append("## How to run")
+    out.append("")
+    out.append("```powershell")
+    out.append("python tools\\sound_audit.py")
+    out.append("```")
+    out.append("")
+    out.append(
+        "The script exits 1 on any hard failure (unreadable WAV, wrong bit depth "
+        "or unexpected sample rate, length outside the margin, clipping, silence, "
+        "duplicate audio, inventory mismatch, coverage/table mismatch, or any "
+        "stock-gun sound rule failure). The known 48 kHz attachment-variant rate "
+        "difference is a warning."
+    )
+    out.append("")
+    return "\n".join(out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent,
+        help="repository root (default: parent of tools/)",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="report path (default: <root>/docs/SOUND-AUDIT.md)",
+    )
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    out_path = (
+        args.out.resolve()
+        if args.out
+        else root / "docs" / "SOUND-AUDIT.md"
+    )
+    clips_dir = root / "sound-clips"
+    audit = Audit()
+
+    # ---- Source tables -------------------------------------------------
+    try:
+        cfg = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
+    except Exception as error:
+        print(f"sound audit: FAIL - cannot read config.toml: {error}")
+        return 1
+    guns: dict[str, str] = dict(cfg.get("guns", {}))
+    gun_slots: dict[str, list[str]] = {
+        key: list(value) for key, value in cfg.get("gun_slots", {}).items()
+    }
+    if len(guns) != EXPECTED_GUNS:
+        audit.fail(
+            "config",
+            f"config.toml has {len(guns)} guns in [guns], expected {EXPECTED_GUNS}",
+        )
+    for name, family in guns.items():
+        if family not in gun_slots:
+            audit.fail(
+                "config",
+                f"gun {name!r} uses family {family!r}, which has no [gun_slots] row",
+            )
+    try:
+        catalogue = json.loads(
+            (root / "tools" / "bolt-on-gui" / "catalogue.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    except Exception as error:
+        print(f"sound audit: FAIL - cannot read catalogue.json: {error}")
+        return 1
+    catalogue_items: list[dict] = list(catalogue.get("items", []))
+    catalogue_by_id = {item["id"]: item for item in catalogue_items}
+    defaults = {
+        item["slot"]: item["id"]
+        for item in catalogue_items
+        if item.get("default")
+    }
+
+    specs, name_pairs = parse_sound_rs(
+        root / "native" / "bolt-on-mod" / "src" / "sound.rs"
+    )
+    if not specs:
+        audit.fail("table", "SOUND_TABLE was not found in sound.rs")
+    for spec in specs:
+        if spec.get("parse_error"):
+            audit.fail("table", f"cannot parse SOUND_TABLE row for {spec['part']}")
+        if spec["source"] not in ("Shot", "Reload"):
+            audit.fail(
+                "table",
+                f"{spec['part']} uses unknown sound source {spec['source']!r}",
+            )
+        if spec["slot"] not in ("muzzle", "barrel", "magazine"):
+            audit.fail(
+                "table",
+                f"sound part {spec['part']} is in non-sound slot {spec['slot']}",
+            )
+        if spec["slot"] not in catalogue_by_id.get(spec["part"], {}).get("slot", ""):
+            audit.fail(
+                "table",
+                f"sound part {spec['part']} is not in catalogue.json with the same slot",
+            )
+    spec_by_variant = {
+        spec["clip_variant"]: spec
+        for spec in specs
+        if spec.get("clip_variant")
+    }
+    if len(spec_by_variant) != sum(1 for spec in specs if spec.get("clip_variant")):
+        audit.fail("table", "two SOUND_TABLE rows share a clip_variant suffix")
+    if len({spec["part"] for spec in specs}) != len(specs):
+        audit.fail("table", "SOUND_TABLE has duplicate part rows")
+    if len(name_pairs) != EXPECTED_GUNS:
+        audit.fail(
+            "table",
+            f"GUN_CLIP_NAMES has {len(name_pairs)} entries, expected {EXPECTED_GUNS}",
+        )
+    clip_table_names = {name for _id, name in name_pairs}
+    if clip_table_names != set(guns):
+        missing = sorted(set(guns) - clip_table_names)
+        extra = sorted(clip_table_names - set(guns))
+        audit.fail(
+            "table",
+            "GUN_CLIP_NAMES and config.toml [guns] disagree"
+            + (f"; missing from clip table: {missing}" if missing else "")
+            + (f"; extra in clip table: {extra}" if extra else ""),
+        )
+
+    # ---- Collect files -------------------------------------------------
+    if not clips_dir.is_dir():
+        audit.fail("inventory", f"sound-clips folder not found at {clips_dir}")
+        root_wavs: list[Path] = []
+        reload_wavs: list[Path] = []
+        variant_wavs: list[Path] = []
+    else:
+        root_wavs = sorted(
+            p for p in clips_dir.iterdir()
+            if p.is_file() and p.suffix.lower() == ".wav"
+        )
+        reload_wavs = sorted(
+            p for p in (clips_dir / "reloads").glob("*.wav") if p.is_file()
+        ) if (clips_dir / "reloads").is_dir() else []
+        variant_wavs = sorted(
+            p for p in (clips_dir / "attachment_sounds").glob("*.wav") if p.is_file()
+        ) if (clips_dir / "attachment_sounds").is_dir() else []
+    if len(root_wavs) != EXPECTED_ROOT_WAVS:
+        audit.fail(
+            "inventory",
+            f"sound-clips root has {len(root_wavs)} WAVs, expected {EXPECTED_ROOT_WAVS}",
+        )
+    if len(reload_wavs) != EXPECTED_RELOAD_WAVS:
+        audit.fail(
+            "inventory",
+            f"sound-clips/reloads has {len(reload_wavs)} WAVs, expected {EXPECTED_RELOAD_WAVS}",
+        )
+    if len(variant_wavs) != EXPECTED_ATTACHMENT_WAVS:
+        audit.fail(
+            "inventory",
+            f"sound-clips/attachment_sounds has {len(variant_wavs)} WAVs, "
+            f"expected {EXPECTED_ATTACHMENT_WAVS}",
+        )
+    total_found = len(root_wavs) + len(reload_wavs) + len(variant_wavs)
+    if total_found != EXPECTED_TOTAL_WAVS:
+        audit.fail(
+            "inventory",
+            f"sound-clips has {total_found} WAVs, expected {EXPECTED_TOTAL_WAVS}",
+        )
+
+    records: list[dict] = []
+    root_by_name: dict[str, dict] = {}
+    reload_by_name: dict[str, dict] = {}
+    variants: dict[tuple[str, str], dict] = {}
+    failed_reads: set[Path] = set()
+
+    def read_clip(path: Path, kind: str, gun: str | None = None, suffix: str | None = None) -> None:
+        label = rel(root, path)
+        try:
+            rec = read_wav(path)
+        except Exception as error:
+            audit.fail("clip", f"{label} is not a readable PCM WAV: {error}")
+            failed_reads.add(path)
+            return
+        rec.update({"kind": kind, "label": label, "gun": gun, "suffix": suffix})
+        records.append(rec)
+        # Per-file clipping and silence checks.
+        if rec["peak"] >= rec["full_scale"]:
+            audit.fail(
+                "clip",
+                f"{label} has full-scale clipping (peak {rec['peak']} of {rec['full_scale']})",
+            )
+        if rec["peak"] == 0 or rec["rms_ratio"] < SILENCE_RMS_LSB / 32768.0:
+            audit.fail(
+                "clip",
+                f"{label} is silent (peak {rec['peak']}, RMS {rec['rms']:.2f} LSB)",
+            )
+        if rec["bits"] != BASE_BITS:
+            audit.fail(
+                "clip",
+                f"{label} bit depth is {rec['bits']}-bit, expected {BASE_BITS}-bit "
+                "to match its base gun clip",
+            )
+        if rec["duration"] < MIN_DURATION_SECONDS or rec["duration"] > MAX_DURATION_SECONDS:
+            audit.fail(
+                "length",
+                f"{label} length {fmt_seconds(rec['duration'])} is outside "
+                f"{MIN_DURATION_SECONDS:.2f}-{MAX_DURATION_SECONDS:.2f}s",
+            )
+        if kind == "root":
+            root_by_name[gun or path.stem] = rec
+        elif kind == "reload":
+            reload_by_name[gun or path.stem] = rec
+        elif kind == "attachment":
+            variants[(gun or "", suffix or "")] = rec
+
+    for path in root_wavs:
+        read_clip(path, "root", gun=path.stem)
+    for path in reload_wavs:
+        read_clip(path, "reload", gun=path.stem)
+    for path in variant_wavs:
+        stem = path.stem
+        if "_" not in stem:
+            audit.fail("clip", f"{rel(root, path)} has no _<variant> suffix")
+            failed_reads.add(path)
+            continue
+        gun, suffix = stem.rsplit("_", 1)
+        if gun not in guns:
+            audit.fail(
+                "coverage",
+                f"{rel(root, path)} names gun {gun!r}, which is not in config.toml [guns]",
+            )
+        if suffix not in spec_by_variant:
+            audit.fail(
+                "coverage",
+                f"{rel(root, path)} uses variant suffix {suffix!r}, which is not "
+                "a clip_variant in SOUND_TABLE",
+            )
+        read_clip(path, "attachment", gun=gun, suffix=suffix)
+
+    # Root/reload names and formats.
+    for name in root_by_name:
+        if name not in guns:
+            audit.fail(
+                "coverage",
+                f"root clip {name}.wav is not a gun in config.toml [guns]",
+            )
+    for name in reload_by_name:
+        if name not in guns:
+            audit.fail(
+                "coverage",
+                f"reload clip {name}.wav is not a gun in config.toml [guns]",
+            )
+    base_formats = {
+        (rec["rate"], rec["bits"])
+        for rec in list(root_by_name.values()) + list(reload_by_name.values())
+    }
+    if len(base_formats) > 1:
+        audit.fail(
+            "clip",
+            "base shot/reload clips do not share one sample rate and bit depth: "
+            + ", ".join(f"{r} Hz/{b}-bit" for r, b in sorted(base_formats)),
+        )
+    for name, rec in reload_by_name.items():
+        base = root_by_name.get(name)
+        if base is not None and (rec["rate"], rec["bits"]) != (base["rate"], base["bits"]):
+            audit.fail(
+                "clip",
+                f"{rec['label']} format {rec['rate']} Hz/{rec['bits']}-bit does not "
+                f"match its base gun clip {base['label']} "
+                f"({base['rate']} Hz/{base['bits']}-bit)",
+            )
+
+    rate_mismatches: list[str] = []
+    for (gun, suffix), rec in variants.items():
+        spec = spec_by_variant.get(suffix)
+        if spec is None:
+            continue
+        base = (
+            reload_by_name.get(gun)
+            if spec["source"] == "Reload"
+            else root_by_name.get(gun)
+        )
+        if base is None:
+            audit.fail(
+                "coverage",
+                f"{rec['label']} has no base "
+                f"{'reload' if spec['source'] == 'Reload' else 'shot'} clip for {gun}",
+            )
+            continue
+        if rec["bits"] != base["bits"]:
+            audit.fail(
+                "clip",
+                f"{rec['label']} bit depth {rec['bits']}-bit does not match "
+                f"base gun clip {base['label']} ({base['bits']}-bit)",
+            )
+        if rec["rate"] != base["rate"]:
+            if (
+                rec["rate"] == KNOWN_ATTACHMENT_RATE
+                and base["rate"] == KNOWN_BASE_RATE
+            ):
+                rate_mismatches.append(rec["label"])
+            else:
+                audit.fail(
+                    "clip",
+                    f"{rec['label']} sample rate {rec['rate']} Hz does not match "
+                    f"base gun clip {base['label']} ({base['rate']} Hz)",
+                )
+        if spec["source"] == "Reload":
+            ratio = rec["duration"] / base["duration"]
+            extra = rec["duration"] - base["duration"]
+            if (
+                ratio < MAG_RATIO_MIN
+                or ratio > MAG_RATIO_MAX
+                or extra > MAG_EXTRA_MAX_SECONDS
+            ):
+                audit.fail(
+                    "length",
+                    f"{rec['label']} length {fmt_seconds(rec['duration'])} vs reload base "
+                    f"{fmt_seconds(base['duration'])} (ratio {ratio:.3f}, extra "
+                    f"{extra:+.3f}s) is outside the magazine-variant margin",
+                )
+        else:
+            ratio = rec["duration"] / base["duration"]
+            if ratio < SHOT_RATIO_MIN or ratio > SHOT_RATIO_MAX:
+                audit.fail(
+                    "length",
+                    f"{rec['label']} length {fmt_seconds(rec['duration'])} vs shot base "
+                    f"{fmt_seconds(base['duration'])} (ratio {ratio:.3f}) is outside "
+                    f"{SHOT_RATIO_MIN:.2f}-{SHOT_RATIO_MAX:.2f}x",
+                )
+
+    if rate_mismatches:
+        audit.warn(
+            f"{len(rate_mismatches)} attachment variant clips are "
+            f"{KNOWN_ATTACHMENT_RATE} Hz while their base gun clips are "
+            f"{KNOWN_BASE_RATE} Hz (bit depth matches {BASE_BITS}-bit). "
+            "Reported as WARN; see the note in docs/SOUND-AUDIT.md."
+        )
+
+    # Duplicate audio between different files.
+    by_hash: dict[str, list[dict]] = defaultdict(list)
+    for rec in records:
+        by_hash[rec["hash"]].append(rec)
+    duplicate_groups = [
+        [rec["label"] for rec in group]
+        for group in by_hash.values()
+        if len(group) > 1
+    ]
+    for group in duplicate_groups:
+        audit.fail("duplicate", "identical PCM audio in " + ", ".join(group))
+
+    # ---- Coverage cross-check -----------------------------------------
+    missing_root = [gun for gun in guns if gun not in root_by_name]
+    missing_reload = [gun for gun in guns if gun not in reload_by_name]
+    missing_by_gun: dict[str, list[dict]] = {}
+    missing_by_part: dict[str, list[str]] = defaultdict(list)
+    extra_variants: list[tuple[str, str]] = []
+
+    for gun, family in guns.items():
+        slots = set(gun_slots.get(family, []))
+        gun_missing: list[dict] = []
+        for spec in specs:
+            if not spec.get("clip_variant"):
+                continue
+            if spec["slot"] not in slots:
+                continue
+            if (gun, spec["clip_variant"]) not in variants:
+                gun_missing.append(spec)
+                missing_by_part[spec["part"]].append(gun)
+        if gun_missing:
+            missing_by_gun[gun] = gun_missing
+
+    for (gun, suffix), rec in variants.items():
+        spec = spec_by_variant.get(suffix)
+        if spec is None:
+            continue
+        family = guns.get(gun)
+        if family is None:
+            continue
+        if spec["slot"] not in gun_slots.get(family, []):
+            extra_variants.append((gun, suffix))
+
+    recipe_only = [
+        spec for spec in specs if not spec.get("clip_variant")
+    ]
+    table_parts = {spec["part"] for spec in specs}
+    no_table_parts = [
+        item for item in catalogue_items
+        if item["slot"] in ("muzzle", "barrel", "magazine")
+        and not item.get("default")
+        and item["id"] not in table_parts
+    ]
+
+    # ---- Semantic sound rules -----------------------------------------
+    semantic_checks: list[tuple[str, bool, str]] = []
+
+    def record_rule(name: str, checks: list[str]) -> None:
+        if checks:
+            ok = False
+            evidence = "; ".join(checks[:4])
+            audit.fail("semantic", f"{name}: {evidence}")
+        else:
+            ok = True
+            evidence = "checked"
+        semantic_checks.append((name, ok, evidence))
+
+    # 1. No clip/spec for a gun with no attachment fitted.
+    stock_problems: list[str] = []
+    default_ids = set(defaults.values())
+    for spec in specs:
+        if spec["part"] in default_ids:
+            stock_problems.append(f"stock id {spec['part']} has a SOUND_TABLE row")
+        item = catalogue_by_id.get(spec["part"])
+        if item is None:
+            stock_problems.append(f"{spec['part']} is not a catalogue add-on part")
+        elif item.get("default"):
+            stock_problems.append(f"{spec['part']} is marked default in catalogue.json")
+    if select_spec(specs, {}, "Shot") is not None:
+        stock_problems.append("empty items select a shot spec")
+    if select_spec(specs, {}, "Reload") is not None:
+        stock_problems.append("empty items select a reload spec")
+    for family, slots in gun_slots.items():
+        default_items = {
+            slot: defaults[slot] for slot in slots if slot in defaults
+        }
+        if select_spec(specs, default_items, "Shot") is not None:
+            stock_problems.append(f"{family} stock defaults select a shot spec")
+        if select_spec(specs, default_items, "Reload") is not None:
+            stock_problems.append(f"{family} stock defaults select a reload spec")
+    record_rule(
+        "Gun with no attachment fitted gets no mod clip or spec",
+        stock_problems,
+    )
+    if not stock_problems:
+        semantic_checks[-1] = (
+            semantic_checks[-1][0],
+            True,
+            f"empty items and all {len(gun_slots)} class default loadouts select no "
+            f"shot/reload spec; none of the {len(default_ids)} stock ids appears in SOUND_TABLE",
+        )
+
+    # 2. Muzzle/barrel parts never change reload sound.
+    muzzle_barrel_problems: list[str] = []
+    for spec in specs:
+        if spec["slot"] not in ("muzzle", "barrel"):
+            continue
+        if spec["source"] == "Reload":
+            muzzle_barrel_problems.append(
+                f"{spec['part']} is a Reload spec"
+            )
+        alone = {spec["slot"]: spec["part"]}
+        if select_spec(specs, alone, "Reload") is not None:
+            muzzle_barrel_problems.append(
+                f"{spec['part']} selects a reload spec when fitted alone"
+            )
+        if select_spec(specs, alone, "Shot") is None:
+            muzzle_barrel_problems.append(
+                f"{spec['part']} selects no shot spec when fitted alone"
+            )
+        for family, slots in gun_slots.items():
+            if spec["slot"] not in slots:
+                continue
+            items = {
+                slot: defaults[slot] for slot in slots if slot in defaults
+            }
+            items[spec["slot"]] = spec["part"]
+            if select_spec(specs, items, "Reload") is not None:
+                muzzle_barrel_problems.append(
+                    f"{spec['part']} + {family} stock defaults select a reload spec"
+                )
+    record_rule(
+        "Muzzle or barrel part never changes reload sound",
+        muzzle_barrel_problems,
+    )
+    if not muzzle_barrel_problems:
+        count = sum(1 for spec in specs if spec["slot"] in ("muzzle", "barrel"))
+        semantic_checks[-1] = (
+            semantic_checks[-1][0],
+            True,
+            f"{count} muzzle/barrel rows are Shot-only; fitting any alone or over any "
+            "class default loadout returns no Reload spec",
+        )
+
+    # 3. Magazine parts never change shot sound.
+    magazine_problems: list[str] = []
+    for spec in specs:
+        if spec["slot"] != "magazine":
+            continue
+        if spec["source"] == "Shot":
+            magazine_problems.append(f"{spec['part']} is a Shot spec")
+        alone = {spec["slot"]: spec["part"]}
+        if select_spec(specs, alone, "Shot") is not None:
+            magazine_problems.append(
+                f"{spec['part']} selects a shot spec when fitted alone"
+            )
+        if select_spec(specs, alone, "Reload") is None:
+            magazine_problems.append(
+                f"{spec['part']} selects no reload spec when fitted alone"
+            )
+        for family, slots in gun_slots.items():
+            if spec["slot"] not in slots:
+                continue
+            items = {
+                slot: defaults[slot] for slot in slots if slot in defaults
+            }
+            items[spec["slot"]] = spec["part"]
+            if select_spec(specs, items, "Shot") is not None:
+                magazine_problems.append(
+                    f"{spec['part']} + {family} stock defaults select a shot spec"
+                )
+    record_rule(
+        "Magazine part never changes shot sound",
+        magazine_problems,
+    )
+    if not magazine_problems:
+        count = sum(1 for spec in specs if spec["slot"] == "magazine")
+        semantic_checks[-1] = (
+            semantic_checks[-1][0],
+            True,
+            f"{count} magazine rows are Reload-only; fitting any alone or over any "
+            "class default loadout returns no Shot spec",
+        )
+
+    # ---- Report --------------------------------------------------------
+    report = build_report(
+        root,
+        audit,
+        guns,
+        gun_slots,
+        catalogue,
+        specs,
+        name_pairs,
+        clips_dir,
+        records,
+        root_by_name,
+        reload_by_name,
+        variants,
+        missing_by_gun,
+        missing_by_part,
+        recipe_only,
+        no_table_parts,
+        extra_variants,
+        rate_mismatches,
+        duplicate_groups,
+        semantic_checks,
+        missing_root,
+        missing_reload,
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(report, encoding="utf-8")
+
+    # Short CI summary.
+    status = "PASS" if not audit.failures else "FAIL"
+    print(
+        f"sound audit: {status} - {len(records)} clips checked "
+        f"({len(root_by_name)} shot, {len(reload_by_name)} reload, "
+        f"{len(variants)} attachment variants); "
+        f"{len(audit.failures)} failed, {len(audit.warnings)} warning(s)"
+    )
+    for message in audit.warnings:
+        print(f"sound audit: warning: {message}")
+    print(
+        f"sound audit: {len(guns)} guns checked; {len(missing_by_gun)} have missing "
+        f"recorded variants and fall back to recipes; "
+        f"{len(recipe_only)} recipe-only parts; {len(no_table_parts)} sound-slot "
+        "part(s) without a SOUND_TABLE row"
+    )
+    if audit.failures:
+        for area, message in audit.failures[:20]:
+            print(f"sound audit: FAIL [{area}] {message}")
+        if len(audit.failures) > 20:
+            print(
+                f"sound audit: ... {len(audit.failures) - 20} more failure(s) in "
+                f"{rel(root, out_path)}"
+            )
+    print(f"sound audit: wrote {rel(root, out_path)}")
+    return 0 if not audit.failures else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
