@@ -4,7 +4,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack.ps1 -OutDir C:\temp\out
 #
 # The version comes from mod.toml. The package holds main.lua, mod.toml,
-# config.toml, assets/models/, assets/sounds/ and the recorded clips under
+# config.toml, settings.ini, assets/models/, assets/sounds/ and the recorded clips under
 # assets/ at its root. Clips come from sound-clips/ in the same layout:
 # shot WAVs at assets/ root, reloads/ and attachment_sounds/ beside them.
 # The zip has forward-slash names, sorted entries and fixed timestamps, so
@@ -175,6 +175,7 @@ public static class BoltOnPack
         files.Add("main.lua");
         files.Add("mod.toml");
         files.Add("config.toml");
+        files.Add("settings.ini");
         AddFolder(root, "assets/models", "assets/models", files);
         AddFolder(root, "assets/sounds", "assets/sounds", files);
         AddClipFolder(root, "", "assets", files);

@@ -26,6 +26,11 @@ It prints plain `OK`, `WARN` or `FAIL` lines for the game root, mod DLL and
 folders, config, keys, model and part counts, log size and recent `attach:`
 errors, with a fix hint for each WARN or FAIL.
 
+Settings live in `<Larp>\mods\BoltOn\settings.ini`: `mod_enabled` turns the
+whole mod on or off, `only_listed` and `[guns]` choose which guns can take
+attachments. Edit the file and press **F3** in game (or restart), or press
+**F8** to flip `mod_enabled` and save it. See [docs/SETTINGS.md](docs/SETTINGS.md).
+
 Follow the step-by-step check in [docs/TEST-PLAN.md](docs/TEST-PLAN.md). The
 docs index is [docs/README.md](docs/README.md).
 
@@ -75,12 +80,12 @@ Use these commands only if you want to run the steps by hand instead of
    ```
 
    Installs `C:\Larp\bin\mods\BoltOn.dll` and `C:\Larp\mods\BoltOn\config.toml`,
-   `config-attachment-models.toml`, `bolt-on-keys.ini` and `assets\`.
+   `config-attachment-models.toml`, `bolt-on-keys.ini`, `settings.ini` and `assets\`.
 3. **Start** LarpCity through BBC-mods. In the pause menu open **Mod Settings >
    Bolt-On**; start with the **Stock** set to hear normal gun sounds, then fit
    a part with the editor (F1) or edit `C:\Larp\mods\BoltOn\config.toml` and
-   press F3. F2 toggles attachments, F5 runs the self-check, F7 dumps model
-   boxes. Logs: `C:\Larp\logs\bbc-mods.log` and `C:\Larp\logs\bolt-on.log`.
+   press F3. F2 toggles attachments, F8 toggles `mod_enabled` in
+   `settings.ini`, F5 runs the self-check, F7 dumps model boxes. Logs: `C:\Larp\logs\bbc-mods.log` and `C:\Larp\logs\bolt-on.log`.
 
 Follow the step-by-step check in [docs/TEST-PLAN.md](docs/TEST-PLAN.md).
 
@@ -90,6 +95,7 @@ Follow the step-by-step check in [docs/TEST-PLAN.md](docs/TEST-PLAN.md).
 |---|---|
 | `native/bolt-on-mod/` | BBC-mods plugin DLL, runtime, editor, self-check and Rust tests |
 | `config.toml` | Shipped rifle loadout, 9 gun classes and 59 gun names |
+| `settings.ini` | Player settings: `mod_enabled`, `only_listed` and per-gun allow list |
 | `config-attachment-models.toml` | One explicit game-model recipe row per add-on part (53) |
 | `assets/models/` | Offline viewer/icons GLBs and `index.json` (in game uses game models) |
 | `assets/sounds/base/` | Base shot and reload WAVs for filtered recipes |

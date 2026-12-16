@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! User-facing `settings.ini`: master switch, `only_listed` mode and the
+//! per-gun allow list. Missing files and bad values fall back to enabled and
+//! never stop the mod.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// File name under the Bolt-On data folder (`<Larp>\mods\BoltOn`).
+pub const SETTINGS_FILE: &str = "settings.ini";
+
+static MOD_ENABLED: AtomicBool = AtomicBool::new(true);
+static GUN_ALLOWED: AtomicBool = AtomicBool::new(true);
+
+/// Current master switch for the stream override gate and the editor.
+pub fn mod_enabled() -> bool {
+    MOD_ENABLED.load(Ordering::Acquire)
+}
+
+pub fn set_mod_enabled(enabled: bool) {
+    MOD_ENABLED.store(enabled, Ordering::Release);
+}
+
+/// Whether the held gun is on the allow list (independent of `mod_enabled`).
+/// The editor reads this so it can show both states clearly.
+pub fn gun_allowed() -> bool {
+    GUN_ALLOWED.load(Ordering::Acquire)
+}
+
+pub fn set_gun_allowed(allowed: bool) {
+    GUN_ALLOWED.store(allowed, Ordering::Release);
+}
+
+/// Test helper: restore the default enabled state.
+pub fn reset() {
+    MOD_ENABLED.store(true, Ordering::Release);
+    GUN_ALLOWED.store(true, Ordering::Release);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IniSettings {
+    pub mod_enabled: bool,
+    pub only_listed: bool,
+    /// Gun names exactly as shown in `config.toml` and the player sees them.
+    pub guns: BTreeMap<String, bool>,
+    pub warnings: Vec<String>,
+    /// True when the file was found and read.
+    pub from_file: bool,
+}
+
+impl Default for IniSettings {
+    fn default() -> Self {
+        Self {
+            mod_enabled: true,
+            only_listed: false,
+            guns: BTreeMap::new(),
+            warnings: Vec::new(),
+            from_file: false,
+        }
+    }
+}
+
+impl IniSettings {
+    /// Per-gun allow list check. `only_listed = 1` means only guns set to 1
+    /// are allowed; `only_listed = 0` allows every gun except ones set to 0.
+    pub fn gun_allowed(&self, gun_name: &str) -> bool {
+        let name = gun_name.trim();
+        if name.is_empty() {
+            return !self.only_listed;
+        }
+        match self
+            .guns
+            .iter()
+            .find(|(key, _)| key.trim().eq_ignore_ascii_case(name))
+        {
+            Some((_, allowed)) => *allowed,
+            None => !self.only_listed,
+        }
+    }
+
+    /// True when the mod is enabled and the given gun is allowed.
+    pub fn active_for_gun(&self, gun_name: &str) -> bool {
+        self.mod_enabled && self.gun_allowed(gun_name)
+    }
+
+    pub fn allowed_gun_count(&self) -> usize {
+        self.guns.values().filter(|allowed| **allowed).count()
+    }
+}
+
+fn strip_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_quote = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' {
+            in_quote = !in_quote;
+        } else if !in_quote && (b == b';' || b == b'#') {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+fn parse_value(value: &str) -> Option<bool> {
+    match value.trim() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
+}
+
+/// Parse `settings.ini` text. Never fails: bad lines and bad values keep the
+/// safe default (enabled, all guns allowed) and add a warning.
+pub fn parse_settings(text: &str) -> IniSettings {
+    let mut settings = IniSettings {
+        from_file: true,
+        ..IniSettings::default()
+    };
+    let mut section = String::new();
+    for (index, raw) in text.lines().enumerate() {
+        let line_no = index + 1;
+        let clean = strip_comment(raw).trim();
+        if clean.is_empty() {
+            continue;
+        }
+        if clean.starts_with('[') {
+            if clean.ends_with(']') && clean.len() >= 2 {
+                section = clean[1..clean.len() - 1].trim().to_ascii_lowercase();
+            } else {
+                settings.warnings.push(format!(
+                    "settings.ini: line {line_no}: bad section header `{clean}`; ignored"
+                ));
+            }
+            continue;
+        }
+        let Some((key, value)) = clean.split_once('=') else {
+            settings.warnings.push(format!(
+                "settings.ini: line {line_no}: expected `name = value`; ignored"
+            ));
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if key.is_empty() {
+            settings
+                .warnings
+                .push(format!("settings.ini: line {line_no}: empty name; ignored"));
+            continue;
+        }
+        match section.as_str() {
+            "" => {
+                let lower = key.to_ascii_lowercase();
+                if lower == "mod_enabled" {
+                    match parse_value(value) {
+                        Some(on) => settings.mod_enabled = on,
+                        None => {
+                            settings.mod_enabled = true;
+                            settings.warnings.push(format!(
+                                "settings.ini: line {line_no}: bad value `{value}` for mod_enabled; using on (1)"
+                            ));
+                        }
+                    }
+                } else if lower == "only_listed" {
+                    match parse_value(value) {
+                        Some(on) => settings.only_listed = on,
+                        None => {
+                            settings.only_listed = false;
+                            settings.warnings.push(format!(
+                                "settings.ini: line {line_no}: bad value `{value}` for only_listed; using off (0)"
+                            ));
+                        }
+                    }
+                } else {
+                    settings.warnings.push(format!(
+                        "settings.ini: line {line_no}: unknown setting `{key}`; ignored"
+                    ));
+                }
+            }
+            "guns" => match parse_value(value) {
+                Some(on) => {
+                    settings.guns.insert(key.to_string(), on);
+                }
+                None => {
+                    settings.guns.insert(key.to_string(), true);
+                    settings.warnings.push(format!(
+                        "settings.ini: line {line_no}: bad value `{value}` for gun `{key}`; using on (1)"
+                    ));
+                }
+            },
+            other => {
+                settings.warnings.push(format!(
+                    "settings.ini: line {line_no}: unknown section `[{other}]`; ignored"
+                ));
+            }
+        }
+    }
+    settings
+}
+
+/// Read `settings.ini` from the Bolt-On data root. A missing or unreadable file
+/// falls back to enabled with all guns allowed and a warning.
+pub fn load_settings(root: Option<&Path>) -> IniSettings {
+    let Some(root) = root else {
+        let mut settings = IniSettings::default();
+        settings.warnings.push(
+            "settings.ini: data folder not found; using defaults (mod enabled, all guns allowed)"
+                .to_string(),
+        );
+        return settings;
+    };
+    let path = root.join(SETTINGS_FILE);
+    match fs::read_to_string(&path) {
+        Ok(text) => parse_settings(&text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut settings = IniSettings::default();
+            settings.warnings.push(format!(
+                "settings.ini: not found at {}; using defaults (mod enabled, all guns allowed)",
+                path.display()
+            ));
+            settings
+        }
+        Err(error) => {
+            let mut settings = IniSettings::default();
+            settings.warnings.push(format!(
+                "settings.ini: cannot read {} ({error}); using defaults (mod enabled, all guns allowed)",
+                path.display()
+            ));
+            settings
+        }
+    }
+}
+
+/// Write `mod_enabled` back to `settings.ini`, keeping comments and all other
+/// lines. A missing file is created with a short header.
+pub fn write_mod_enabled(path: &Path, enabled: bool) -> Result<(), String> {
+    let value = if enabled { "1" } else { "0" };
+    let existing = match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+    };
+    let output = match existing {
+        Some(text) => replace_mod_enabled(&text, value),
+        None => format!(
+            "; Bolt-On settings. Change a value, then press F3 in game or restart.\n; 1 = on, 0 = off\nmod_enabled = {value}\nonly_listed = 0\n\n[guns]\n"
+        ),
+    };
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+        }
+    }
+    fs::write(path, output).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+fn replace_mod_enabled(text: &str, value: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut section = String::new();
+    let mut replaced = false;
+    for raw in text.split_inclusive('\n') {
+        let (line, ending) = match raw.strip_suffix('\n') {
+            Some(without_newline) => match without_newline.strip_suffix('\r') {
+                Some(without_cr) => (without_cr, "\r\n"),
+                None => (without_newline, "\n"),
+            },
+            None => (raw, ""),
+        };
+        let clean = strip_comment(line).trim();
+        if clean.starts_with('[') && clean.ends_with(']') && clean.len() >= 2 {
+            section = clean[1..clean.len() - 1].trim().to_ascii_lowercase();
+        }
+        if !replaced && section.is_empty() {
+            if let Some((key, _)) = clean.split_once('=') {
+                if key.trim().eq_ignore_ascii_case("mod_enabled") {
+                    out.push_str("mod_enabled = ");
+                    out.push_str(value);
+                    out.push_str(ending);
+                    replaced = true;
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+        out.push_str(ending);
+    }
+    if !replaced {
+        let prefix = format!("mod_enabled = {value}\n");
+        out = format!("{prefix}{out}");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_comments_spaces_and_gun_names() {
+        let parsed = parse_settings(
+            "; comment\nmod_enabled = 1 # inline\nonly_listed = 1\n\n[guns]\n  Kozlov KZ-59 = 0 ; off\nDuke 556=1\nHawk & Little .38 = 1\nAdB PD-90 = 0 ; off\n",
+        );
+        assert!(parsed.mod_enabled);
+        assert!(parsed.only_listed);
+        assert!(!parsed.gun_allowed("Kozlov KZ-59"));
+        assert!(parsed.gun_allowed("  duke 556 "));
+        assert!(parsed.gun_allowed("Hawk & Little .38"));
+        assert!(!parsed.gun_allowed("AdB PD-90"));
+        assert!(!parsed.gun_allowed("Arras Flasher"));
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+    }
+
+    #[test]
+    fn bad_values_fall_back_enabled_with_warning() {
+        let parsed =
+            parse_settings("mod_enabled = maybe\nonly_listed = 2\n[guns]\nKozlov KZ-59 = yes\n");
+        assert!(parsed.mod_enabled);
+        assert!(!parsed.only_listed);
+        assert!(parsed.gun_allowed("Kozlov KZ-59"));
+        assert_eq!(
+            parsed
+                .warnings
+                .iter()
+                .filter(|line| line.contains("bad value"))
+                .count(),
+            3
+        );
+    }
+
+    #[test]
+    fn only_listed_off_allows_unlisted_guns() {
+        let parsed = parse_settings("only_listed = 0\n[guns]\nDuke 556 = 0\n");
+        assert!(!parsed.gun_allowed("Duke 556"));
+        assert!(parsed.gun_allowed("Arras Flasher"));
+        assert!(parsed.gun_allowed("not a real gun"));
+    }
+}

@@ -79,7 +79,7 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $assetRoot "assets\sounds\base") -Force | Out-Null
     New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
 
-    foreach ($name in @("config.toml", "config-attachment-models.toml", "bolt-on-keys.ini")) {
+    foreach ($name in @("config.toml", "config-attachment-models.toml", "bolt-on-keys.ini", "settings.ini")) {
         Copy-Item -LiteralPath (Join-Path $root $name) -Destination (Join-Path $assetRoot $name) -Force
     }
     foreach ($name in @("shot.wav", "reload.wav")) {

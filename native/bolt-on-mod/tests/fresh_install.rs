@@ -22,9 +22,7 @@ use bolt_on_mod::host::{
 use bolt_on_mod::model_key::NamedModel;
 use bolt_on_mod::shape::GunBounds;
 use bolt_on_mod::weapon::WeaponState;
-use bolt_on_mod::{
-    larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path,
-};
+use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -118,6 +116,7 @@ fn stage_shipped_data(larp: &Path) {
         "config.toml",
         "config-attachment-models.toml",
         "bolt-on-keys.ini",
+        "settings.ini",
     ] {
         copy_file(&repo.join(name), &data.join(name));
     }
@@ -260,12 +259,7 @@ impl Host for StubLoader {
         Ok(())
     }
 
-    fn sound_play(
-        &mut self,
-        path: &Path,
-        channel: SoundChannel,
-        _volume: f32,
-    ) -> Result<(), i32> {
+    fn sound_play(&mut self, path: &Path, channel: SoundChannel, _volume: f32) -> Result<(), i32> {
         self.sounds.push((path.to_path_buf(), channel));
         Ok(())
     }
@@ -386,7 +380,11 @@ fn fresh_install_walk_with_stub_loader() {
             "{log}"
         );
         assert!(log.contains("using defaults"), "{log}");
-        assert!(host.sounds.is_empty(), "empty case played {:?}", host.sounds);
+        assert!(
+            host.sounds.is_empty(),
+            "empty case played {:?}",
+            host.sounds
+        );
         assert!(host.spawns.is_empty(), "empty case spawned parts");
         assert!(host.models.iter().all(|model| model.placements.is_empty()));
         stock_write(&host, "empty");
@@ -463,6 +461,18 @@ fn fresh_install_walk_with_stub_loader() {
         let config_text = fs::read_to_string(data.join("config.toml")).unwrap();
         let config = parse_config(&config_text).unwrap();
         assert_eq!(config.guns.len(), 59);
+        let settings_path = data.join("settings.ini");
+        assert!(
+            settings_path.is_file(),
+            "settings.ini missing after staged install"
+        );
+        let settings_text = fs::read_to_string(&settings_path).unwrap();
+        let ini = bolt_on_mod::user_settings::parse_settings(&settings_text);
+        assert!(ini.mod_enabled);
+        assert!(!ini.only_listed);
+        assert_eq!(ini.guns.len(), 59);
+        assert!(ini.guns.values().all(|allowed| *allowed));
+        assert!(ini.warnings.is_empty(), "{:?}", ini.warnings);
         let gun_names = config.guns.iter().map(|gun| gun.name.clone()).collect();
 
         let mut host = StubLoader::default();
@@ -471,13 +481,19 @@ fn fresh_install_walk_with_stub_loader() {
         runtime.tick(&mut host);
         let log = host.log_text();
         assert!(log.contains("keys: keybind file"), "{log}");
+        assert!(log.contains("settings.ini: mod enabled"), "{log}");
         assert!(log.contains("loadout: family rifle"), "{log}");
         assert!(log.contains("guns: 59 of 59 matched"), "{log}");
         assert!(
-            log.contains("attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"),
+            log.contains(
+                "attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"
+            ),
             "{log}"
         );
-        assert!(log.contains("sound clip: matched Duke 556 -> duke-556"), "{log}");
+        assert!(
+            log.contains("sound clip: matched Duke 556 -> duke-556"),
+            "{log}"
+        );
         assert!(log.contains("model swap: weapon 7 fitted"), "{log}");
         assert!(!host.spawns.is_empty(), "shipped files spawned no parts");
         assert!(!host.writes.is_empty(), "shipped files wrote no state");

@@ -9,6 +9,7 @@
 #   <Larp>\mods\BoltOn\config.toml      active loadout (set 0 "Config file")
 #   <Larp>\mods\BoltOn\config-attachment-models.toml  part -> game model table
 #   <Larp>\mods\BoltOn\bolt-on-keys.ini plain keybinds (F1/F2/F3/F5)
+#   <Larp>\mods\BoltOn\settings.ini  mod switch, only_listed and per-gun allow list (F8 toggles mod_enabled)
 #   <Larp>\mods\BoltOn\assets\sounds\base\  one base shot + one base reload WAV
 #   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
 #   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips
@@ -32,6 +33,7 @@ param(
     [string]$Root = "C:\Larp",
     [string]$Dll,
     [string]$Keys,
+    [string]$Settings,
     [string]$Config,
     [string]$AttachmentModels,
     [switch]$Force
@@ -108,6 +110,17 @@ try {
         throw "keybind file not found: $Keys"
     }
 
+    if (-not $Settings) {
+        $Settings = Join-Path $repo "settings.ini"
+    }
+    if (-not [System.IO.Path]::IsPathRooted($Settings)) {
+        $Settings = Join-Path (Get-Location).ProviderPath $Settings
+    }
+    $Settings = [System.IO.Path]::GetFullPath($Settings)
+    if (-not (Test-Path -LiteralPath $Settings -PathType Leaf)) {
+        throw "settings.ini not found: $Settings"
+    }
+
     if (-not $Config) {
         $Config = Join-Path $repo "config.toml"
     }
@@ -175,6 +188,15 @@ try {
         Write-Output "installed $targetKeys"
     } else {
         Write-Output "kept existing $targetKeys (add -Force to replace it)"
+    }
+
+    $targetSettings = Join-Path $data "settings.ini"
+    if (-not (Test-Path -LiteralPath $targetSettings) -or $Force) {
+        Backup-Existing $targetSettings
+        Copy-Item -LiteralPath $Settings -Destination $targetSettings -Force
+        Write-Output "installed $targetSettings"
+    } else {
+        Write-Output "kept existing $targetSettings (add -Force to replace it)"
     }
 
     $targetConfig = Join-Path $data "config.toml"

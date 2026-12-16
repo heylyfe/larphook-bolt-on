@@ -189,6 +189,7 @@ pub fn take_box_dump_stop() -> bool {
 }
 
 pub fn reset() {
+    crate::user_settings::reset();
     ATTACHMENTS.store(true, Ordering::Release);
     SPAWN_PARTS.store(true, Ordering::Release);
     SOUNDS.store(true, Ordering::Release);

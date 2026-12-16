@@ -158,6 +158,13 @@ try {
     $modelsConfig = Join-Path $fake "mods\BoltOn\config-attachment-models.toml"
     Check "mods\Bolt-On\config-attachment-models.toml exists" (Test-Path -LiteralPath $modelsConfig -PathType Leaf)
 
+    $settingsPath = Join-Path $fake "mods\BoltOn\settings.ini"
+    Check "mods\Bolt-On\settings.ini exists with mod_enabled and [guns]" (
+        (Test-Path -LiteralPath $settingsPath -PathType Leaf) -and
+        ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^mod_enabled\s*=\s*1") -and
+        ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^\[guns\]")
+    )
+
     $installedModels = Count-Glbs (Join-Path $fake "mods\BoltOn\assets\models")
     $sourceModels = Count-Glbs (Join-Path $repo "assets\models")
     Check "mods\Bolt-On\assets\models\ has 60 GLB files" (

@@ -87,7 +87,7 @@ function collectClipFolder(root, sub, prefix, files) {
 }
 
 function collectFiles(root) {
-  const files = ["main.lua", "mod.toml", "config.toml"];
+  const files = ["main.lua", "mod.toml", "config.toml", "settings.ini"];
   for (const folder of ["assets/models", "assets/sounds"]) {
     const full = path.join(root, ...folder.split("/"));
     if (!fs.existsSync(full)) {

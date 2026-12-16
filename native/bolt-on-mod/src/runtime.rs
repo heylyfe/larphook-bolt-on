@@ -31,9 +31,13 @@ use crate::sound::{
     gun_name_for_id, match_gun_identity, reload_spec_for_items, shot_spec_for_items, SoundBank,
     GUN_CLIP_NAMES,
 };
+use crate::user_settings::{self, IniSettings};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
 };
+
+/// Fixed key for the master switch: F8. F1/F2/F3/F5/F7 are the keybind actions.
+const KEY_MOD_TOGGLE: u32 = 0x77;
 
 #[derive(Clone, Debug)]
 struct SpawnedModel {
@@ -255,6 +259,10 @@ pub struct Runtime {
     game_models: Vec<NamedModel>,
     attachment_table: BTreeMap<String, String>,
     pub active: bool,
+    pub mod_enabled: bool,
+    pub gun_allowed: bool,
+    mod_settings: IniSettings,
+    f8_prev: bool,
     pub needs_apply: bool,
     pub baselines: BTreeMap<u32, WeaponState>,
     pub applied: BTreeSet<u32>,
@@ -398,6 +406,27 @@ impl Runtime {
                 env!("CARGO_PKG_VERSION")
             ),
         );
+
+        let mod_settings = user_settings::load_settings(root.as_deref());
+        for warning in &mod_settings.warnings {
+            host.log(LogLevel::Warn, warning);
+        }
+        let mod_enabled = mod_settings.mod_enabled;
+        user_settings::set_mod_enabled(mod_enabled);
+        user_settings::set_gun_allowed(true);
+        if mod_enabled {
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "settings.ini: mod enabled; only_listed={}; {} of {} guns allowed",
+                    if mod_settings.only_listed { 1 } else { 0 },
+                    mod_settings.allowed_gun_count(),
+                    mod_settings.guns.len()
+                ),
+            );
+        } else {
+            host.log(LogLevel::Info, "mod disabled by settings.ini");
+        }
 
         let keys = load_keybinds(keys_path.as_deref());
         for warning in &keys.warnings {
@@ -584,6 +613,10 @@ impl Runtime {
             root,
             keys_path,
             keys,
+            mod_settings,
+            mod_enabled,
+            gun_allowed: true,
+            f8_prev: false,
             loadout,
             sounds,
             game_models,
@@ -591,7 +624,7 @@ impl Runtime {
             resolved_gun_id,
             gun_identity_seen: None,
             active,
-            needs_apply: active,
+            needs_apply: active && mod_enabled,
             baselines: BTreeMap::new(),
             applied: BTreeSet::new(),
             swapped: None,
@@ -645,6 +678,11 @@ impl Runtime {
                 self.start_box_dump(host);
             }
         }
+        let f8_down = host.key_down(KEY_MOD_TOGGLE);
+        if f8_down && !self.f8_prev {
+            self.toggle_mod_enabled(host);
+        }
+        self.f8_prev = f8_down;
         if settings::keybinds() {
             self.handle_keys(host);
         } else {
@@ -659,6 +697,11 @@ impl Runtime {
         }
         if settings::take_editor_request() {
             self.open_editor(host, "Mod Settings");
+        }
+        if let Some(session) = self.editor_fallback.as_mut() {
+            session.mod_enabled = self.mod_enabled;
+            session.gun_allowed = self.gun_allowed;
+            session.only_listed = self.mod_settings.only_listed;
         }
         self.handle_editor_fallback(host);
         let attachments_on = settings::attachments();
@@ -744,7 +787,7 @@ impl Runtime {
             if self.sound_dirty {
                 self.prepare_sounds(host);
             }
-            if settings::sounds() {
+            if settings::sounds() && self.effects_active() {
                 if events & EVENT_SHOT != 0 {
                     self.play_shot(host);
                 }
@@ -761,10 +804,10 @@ impl Runtime {
             }
         }
 
-        if self.active && self.needs_apply {
+        if self.effects_active() && self.needs_apply {
             self.apply_weapon(host);
         }
-        if settings::spawn_parts() {
+        if settings::spawn_parts() && self.effects_active() {
             if self.parts_dirty && host.now_ms() >= self.next_sync_ms {
                 if let Some((weapon_id, plan)) = self.swapped.clone() {
                     let complete = self.sync_parts(host, weapon_id, &plan.placements);
@@ -1256,6 +1299,7 @@ impl Runtime {
                 }
             }
         }
+        let gun_display = gun_name.clone();
         let gun = EditorGun::new(family, gun_name, model_key, model, source, override_path);
         let mut part_bounds = BTreeMap::new();
         for item in crate::catalogue::ITEMS {
@@ -1281,14 +1325,128 @@ impl Runtime {
                 }
             }
         }
-        Ok(EditorSession::new(
+        let mut session = EditorSession::new(
             loaded.config,
             Some(config_path),
             gun,
             self.game_models.clone(),
             self.attachment_table.clone(),
             part_bounds,
-        ))
+        );
+        let list_allowed = self.mod_settings.gun_allowed(&gun_display);
+        self.gun_allowed = list_allowed;
+        user_settings::set_gun_allowed(list_allowed);
+        session.mod_enabled = self.mod_enabled;
+        session.gun_allowed = list_allowed;
+        session.only_listed = self.mod_settings.only_listed;
+        Ok(session)
+    }
+
+    fn effects_active(&self) -> bool {
+        self.active && self.mod_enabled && self.gun_allowed
+    }
+
+    /// Free parts and restore every changed weapon, model and sound state.
+    fn restore_stock(&mut self, host: &mut dyn Host, _reason: &str) -> usize {
+        self.free_all_parts(host);
+        self.swapped = None;
+        self.parts_dirty = false;
+        let ids: Vec<u32> = self.applied.iter().copied().collect();
+        for weapon_id in &ids {
+            self.restore_weapon(host, *weapon_id);
+        }
+        self.swapped = None;
+        self.prepared_sounds = None;
+        self.sound_dirty = true;
+        self.needs_apply = false;
+        ids.len()
+    }
+
+    fn update_gun_allowed(&mut self, host: &mut dyn Host, gun_name: &str) {
+        let new_allowed = self.mod_settings.gun_allowed(gun_name);
+        let was_effective = self.mod_enabled && self.gun_allowed;
+        let changed = new_allowed != self.gun_allowed;
+        self.gun_allowed = new_allowed;
+        user_settings::set_gun_allowed(new_allowed);
+        let now_effective = self.mod_enabled && new_allowed;
+        if was_effective && !now_effective {
+            let restored = self.restore_stock(host, "settings.ini gun off");
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "settings.ini: gun \"{gun_name}\" is not allowed; stock restored ({restored} weapon(s))"
+                ),
+            );
+        } else if !was_effective && now_effective {
+            self.sound_dirty = true;
+            self.needs_apply = true;
+            host.log(
+                LogLevel::Info,
+                &format!("settings.ini: gun \"{gun_name}\" is allowed; attachments on"),
+            );
+        } else if changed && !new_allowed {
+            host.log(
+                LogLevel::Info,
+                &format!("settings.ini: gun \"{gun_name}\" is not allowed; stays stock"),
+            );
+        } else if changed && new_allowed && self.mod_enabled {
+            host.log(
+                LogLevel::Info,
+                &format!("settings.ini: gun \"{gun_name}\" is allowed"),
+            );
+        }
+    }
+
+    fn toggle_mod_enabled(&mut self, host: &mut dyn Host) {
+        let enabled = !self.mod_enabled;
+        self.mod_enabled = enabled;
+        self.mod_settings.mod_enabled = enabled;
+        user_settings::set_mod_enabled(enabled);
+        let saved = match self.root.clone() {
+            Some(root) => {
+                let path = root.join(user_settings::SETTINGS_FILE);
+                match user_settings::write_mod_enabled(&path, enabled) {
+                    Ok(()) => format!("saved {}", path.display()),
+                    Err(why) => {
+                        host.log(
+                            LogLevel::Warn,
+                            &format!("settings.ini: write failed: {why}"),
+                        );
+                        "settings.ini write failed".to_string()
+                    }
+                }
+            }
+            None => {
+                host.log(
+                    LogLevel::Warn,
+                    "settings.ini: data folder not found; change kept in memory only",
+                );
+                "settings.ini not written".to_string()
+            }
+        };
+        if enabled {
+            host.log(LogLevel::Info, &format!("mod enabled by F8; {saved}"));
+            self.gun_identity_seen = None;
+            self.sound_dirty = true;
+            self.needs_apply = true;
+            if host.has_weapon_hook() {
+                self.resolve_gun(host);
+            }
+            if self.effects_active() && host.has_weapon_hook() {
+                self.apply_weapon(host);
+            }
+        } else {
+            let restored = self.restore_stock(host, "F8");
+            host.log(
+                LogLevel::Info,
+                &format!("mod disabled by F8; {saved}; restored stock ({restored} weapon(s))"),
+            );
+        }
+        if let Some(session) = self.editor_fallback.as_mut() {
+            session.mod_enabled = enabled;
+            session.gun_allowed = self.gun_allowed;
+            session.only_listed = self.mod_settings.only_listed;
+        }
     }
 
     fn toggle(&mut self, host: &mut dyn Host) {
@@ -1317,6 +1475,30 @@ impl Runtime {
     }
 
     fn reload(&mut self, host: &mut dyn Host) {
+        let loaded_settings = user_settings::load_settings(self.root.as_deref());
+        for warning in &loaded_settings.warnings {
+            host.log(LogLevel::Warn, warning);
+        }
+        self.mod_settings = loaded_settings;
+        self.mod_enabled = self.mod_settings.mod_enabled;
+        user_settings::set_mod_enabled(self.mod_enabled);
+        if self.mod_enabled {
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "settings.ini: reload; mod enabled; only_listed={}; {} of {} guns allowed",
+                    if self.mod_settings.only_listed { 1 } else { 0 },
+                    self.mod_settings.allowed_gun_count(),
+                    self.mod_settings.guns.len()
+                ),
+            );
+            self.sound_dirty = true;
+        } else {
+            host.log(LogLevel::Info, "mod disabled by settings.ini");
+            self.restore_stock(host, "settings.ini reload");
+            self.needs_apply = false;
+        }
+        self.gun_identity_seen = None;
         self.keys = load_keybinds(self.keys_path.as_deref());
         for warning in &self.keys.warnings {
             host.log(LogLevel::Warn, warning);
@@ -1401,7 +1583,7 @@ impl Runtime {
                 self.swapped = None;
                 self.sound_dirty = true;
                 self.resolve_gun(host);
-                if self.active {
+                if self.effects_active() {
                     self.needs_apply = true;
                     if host.has_weapon_hook() {
                         self.apply_weapon(host);
@@ -1419,6 +1601,10 @@ impl Runtime {
     }
 
     fn apply_weapon(&mut self, host: &mut dyn Host) {
+        if !self.effects_active() {
+            self.needs_apply = false;
+            return;
+        }
         if !host.has_weapon_hook() {
             self.needs_apply = false;
             return;
@@ -2232,11 +2418,15 @@ impl Runtime {
         };
         let weapon_id = state.weapon_id;
         if let Some(override_id) = loaded.config.gun.clone() {
+            let display = gun_name_for_id(&override_id)
+                .map(str::to_string)
+                .unwrap_or_else(|| override_id.clone());
             if self.resolved_gun_id.as_deref() != Some(override_id.as_str()) {
                 self.resolved_gun_id = Some(override_id);
                 self.sound_dirty = true;
             }
             self.gun_identity_seen = Some((weapon_id, None, None));
+            self.update_gun_allowed(host, &display);
             return;
         }
         let mut game_name = host.gun_name(weapon_id);
@@ -2275,6 +2465,7 @@ impl Runtime {
                     LogLevel::Info,
                     &format!("sound clip: matched {display} -> {gun_id}"),
                 );
+                self.update_gun_allowed(host, &display);
                 if self.resolved_gun_id.as_deref() != Some(gun_id.as_str()) {
                     self.resolved_gun_id = Some(gun_id);
                     self.sound_dirty = true;
@@ -2289,6 +2480,7 @@ impl Runtime {
                     LogLevel::Info,
                     &format!("sound clip: no gun match for \"{display}\", using recipes"),
                 );
+                self.update_gun_allowed(host, &display);
                 if self.resolved_gun_id.is_some() {
                     self.resolved_gun_id = None;
                     self.sound_dirty = true;
@@ -2304,7 +2496,7 @@ impl Runtime {
     /// steady shot and reload ticks just index it.
     fn prepare_sounds(&mut self, host: &mut dyn Host) {
         self.sound_dirty = false;
-        if !self.active || self.sound_unsupported || !host.has_sound_hook() {
+        if !self.effects_active() || self.sound_unsupported || !host.has_sound_hook() {
             self.prepared_sounds = None;
             return;
         }
@@ -2419,7 +2611,11 @@ impl Runtime {
     }
 
     fn play_shot(&mut self, host: &mut dyn Host) {
-        if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
+        if !host.has_sound_hook()
+            || self.sound_unsupported
+            || !settings::sounds()
+            || !self.effects_active()
+        {
             return;
         }
         let variant = self.shot_variant.wrapping_add(1);
@@ -2455,11 +2651,19 @@ impl Runtime {
     }
 
     fn play_reload(&mut self, host: &mut dyn Host) {
-        if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
+        if !host.has_sound_hook()
+            || self.sound_unsupported
+            || !settings::sounds()
+            || !self.effects_active()
+        {
             return;
         }
         let variant = self.reload_variant.wrapping_add(1);
-        let Some(clip) = self.prepared_sounds.as_ref().and_then(|p| p.reload.as_ref()) else {
+        let Some(clip) = self
+            .prepared_sounds
+            .as_ref()
+            .and_then(|p| p.reload.as_ref())
+        else {
             return;
         };
         if clip.paths.is_empty() {

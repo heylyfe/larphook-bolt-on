@@ -39,11 +39,12 @@ pub mod runtime;
 pub mod sdk;
 pub mod selfcheck;
 pub mod sets;
-pub mod stream;
 pub mod settings;
 pub mod shape;
 pub mod smoke;
 pub mod sound;
+pub mod stream;
+pub mod user_settings;
 pub mod weapon;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -268,6 +269,12 @@ fn init_impl(base: usize, tls_index: u32) {
     );
     sdk.log(LogLevel::Info, &format!("Bolt-On: {hooks_line}"));
     append_log(&hooks_line);
+
+    // Read settings.ini before the stream hook can run, so `mod_enabled = 0`
+    // keeps the detour passing every stock handle through untouched.
+    let startup_settings = user_settings::load_settings(root.as_deref());
+    user_settings::set_mod_enabled(startup_settings.mod_enabled);
+    user_settings::set_gun_allowed(true);
 
     // Optional stock-model stream override. Off by default; a missing pattern
     // or a failed patch logs one line and never stops the rest of the mod.

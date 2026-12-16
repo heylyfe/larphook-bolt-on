@@ -2290,7 +2290,10 @@ fn fake_host_loads_and_plays_all_970_clips_within_tick_budget() {
     assert_eq!(host.sound_play_count, 970);
     assert_eq!(cache.disk_reads(), 970);
     assert!(cache.evictions() > 0, "cache did not evict any clip");
-    assert!(held <= budget, "cache holds {held} bytes over budget {budget}");
+    assert!(
+        held <= budget,
+        "cache holds {held} bytes over budget {budget}"
+    );
     assert!(budget <= WAV_CACHE_BUDGET_BYTES);
     assert!(saw_eviction, "no eviction log line");
     let average = Duration::from_nanos((total_nanos / clips.len() as u128) as u64);
@@ -2358,9 +2361,7 @@ fn fitted_parts_preload_clips_before_the_firing_tick() {
         "Duke 556_extended-mag.wav",
     ] {
         fs::copy(
-            repo_root()
-                .join("sound-clips/attachment_sounds")
-                .join(name),
+            repo_root().join("sound-clips/attachment_sounds").join(name),
             clip_dir.join(name),
         )
         .unwrap();
@@ -2370,11 +2371,7 @@ fn fitted_parts_preload_clips_before_the_firing_tick() {
             "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"{muzzle}\"\nmagazine = \"magazine.extended\"\n"
         )
     };
-    fs::write(
-        temp.path().join("config.toml"),
-        config("muzzle.suppressor"),
-    )
-    .unwrap();
+    fs::write(temp.path().join("config.toml"), config("muzzle.suppressor")).unwrap();
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
     host.sound_cache = Some(WavCache::default());
     host.silent_sounds = true;
@@ -2388,7 +2385,10 @@ fn fitted_parts_preload_clips_before_the_firing_tick() {
     assert!(log.contains("Duke 556_suppressor.wav"), "{log}");
     assert!(log.contains("Duke 556_extended-mag.wav"), "{log}");
     let reads_after_attach = host.sound_cache.as_ref().unwrap().disk_reads();
-    assert!(reads_after_attach >= 2, "preload reads: {reads_after_attach}");
+    assert!(
+        reads_after_attach >= 2,
+        "preload reads: {reads_after_attach}"
+    );
 
     for event in [EVENT_SHOT, EVENT_RELOAD] {
         host.events.push_back(event);
@@ -3568,4 +3568,299 @@ fn composite_recipes_leave_a_stock_gun_shape_and_sounds_untouched() {
     assert!(host
         .log_text()
         .contains("sound clip: matched Duke 556 -> duke-556"));
+}
+
+#[test]
+fn settings_parsing_missing_bad_values_comments_and_gun_names() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings-parse");
+    let missing = bolt_on_mod::user_settings::load_settings(Some(temp.path()));
+    assert!(missing.mod_enabled);
+    assert!(!missing.only_listed);
+    assert!(missing.gun_allowed("Duke 556"));
+    assert!(missing
+        .warnings
+        .iter()
+        .any(|line| line.contains("settings.ini") && line.contains("using defaults")));
+
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = maybe\nonly_listed = 2\n[guns]\nKozlov KZ-59 = yes\n",
+    )
+    .unwrap();
+    let bad = bolt_on_mod::user_settings::load_settings(Some(temp.path()));
+    assert!(bad.mod_enabled, "bad mod_enabled must fall back to on");
+    assert!(!bad.only_listed);
+    assert!(bad.gun_allowed("Kozlov KZ-59"));
+    assert!(bad.warnings.iter().any(|line| line.contains("bad value")));
+
+    let parsed = bolt_on_mod::user_settings::parse_settings(
+        "; comment\nmod_enabled = 0 # inline\nonly_listed = 1\n\n[guns]\n  Hawk & Little .38 = 0 ; off\nKozlov KZ-59=1\nDuke 556 = 1\n",
+    );
+    assert!(!parsed.mod_enabled);
+    assert!(parsed.only_listed);
+    assert!(!parsed.gun_allowed("Hawk & Little .38"));
+    assert!(parsed.gun_allowed("Kozlov KZ-59"));
+    assert!(parsed.gun_allowed("duke 556"));
+    assert!(!parsed.gun_allowed("Arras Flasher"));
+    assert!(!parsed.active_for_gun("Arras Flasher"));
+}
+
+#[test]
+fn settings_mod_disabled_at_load_does_nothing() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings-off");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 0\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\nKozlov KZ-59 = 1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(log.contains("mod disabled by settings.ini"), "{log}");
+    assert!(host.writes.is_empty(), "writes: {:?}", host.writes);
+    assert!(host.models.is_empty(), "models: {:?}", host.models);
+    assert!(
+        host.spawned_parts.is_empty(),
+        "parts: {:?}",
+        host.spawned_parts
+    );
+    assert!(host.sounds.is_empty(), "sounds: {:?}", host.sounds);
+    assert!(host.restores.is_empty(), "restores: {:?}", host.restores);
+}
+
+#[test]
+fn settings_per_gun_off_stays_stock_and_f3_reload_applies_edit() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings-gun-off");
+    make_package(temp.path());
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\nKozlov KZ-59 = 0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Kozlov KZ-59".to_string());
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert!(host.writes.is_empty());
+    assert!(host.models.is_empty());
+    assert!(host.spawned_parts.is_empty());
+    assert!(host.sounds.is_empty());
+    assert!(host
+        .log_text()
+        .contains("settings.ini: gun \"Kozlov KZ-59\" is not allowed"));
+
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[guns]\nKozlov KZ-59 = 1\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    assert!(
+        !host.writes.is_empty(),
+        "F3 reload did not apply allowed gun"
+    );
+    assert!(!host.models.is_empty(), "F3 reload did not swap model");
+    assert!(
+        !host.spawned_parts.is_empty(),
+        "F3 reload did not spawn parts"
+    );
+    assert!(host
+        .log_text()
+        .contains("settings.ini: reload; mod enabled"));
+}
+
+#[test]
+fn settings_only_listed_blocks_unlisted_gun_and_restores_stock() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings-only-listed");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 1\n\n[guns]\nDuke 556 = 1\nKozlov KZ-59 = 0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!host.writes.is_empty());
+    assert!(!host.spawned_parts.is_empty());
+    let writes_before = host.writes.len();
+
+    // Switch to a gun that is not set to 1 in [guns]. It must behave stock,
+    // and the previously allowed gun is restored right away.
+    host.equipped = Some(WeaponState::stock(8, 30));
+    host.gun_name = Some("Arras Flasher".to_string());
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(host.restores.contains(&7), "restores: {:?}", host.restores);
+    assert_eq!(host.writes.len(), writes_before, "blocked gun was written");
+    assert!(active_objects(&host).is_empty(), "parts still active");
+    let models_before = host.models.len();
+    host.sounds.clear();
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.models.len(),
+        models_before,
+        "blocked gun swapped model"
+    );
+    assert!(host.sounds.is_empty(), "blocked gun played mod sounds");
+    assert!(host
+        .log_text()
+        .contains("settings.ini: gun \"Arras Flasher\" is not allowed"));
+}
+
+#[test]
+fn settings_f8_toggle_writes_file_and_restores_stock() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings-f8");
+    make_package(temp.path());
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "; keep this comment\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!host.writes.is_empty());
+    assert!(!host.spawned_parts.is_empty());
+    let writes_before = host.writes.len();
+
+    // F8 flips mod_enabled off, writes settings.ini and restores stock.
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    let text = fs::read_to_string(&settings_path).unwrap();
+    assert!(text.contains("mod_enabled = 0"), "{text}");
+    assert!(text.contains("; keep this comment"), "{text}");
+    assert!(host.restores.contains(&7), "restores: {:?}", host.restores);
+    assert!(active_objects(&host).is_empty(), "parts still active");
+    assert_eq!(host.writes.len(), writes_before, "F8 off wrote a weapon");
+    assert!(host.log_text().contains("mod disabled by F8"));
+    host.sounds.clear();
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert!(
+        host.sounds.is_empty(),
+        "sounds after F8 off: {:?}",
+        host.sounds
+    );
+
+    // F8 flips it back on and writes 1 again.
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    let text = fs::read_to_string(&settings_path).unwrap();
+    assert!(text.contains("mod_enabled = 1"), "{text}");
+    assert!(host.writes.len() > writes_before, "F8 on did not re-apply");
+    assert!(!active_objects(&host).is_empty(), "F8 on spawned no parts");
+    assert!(host.log_text().contains("mod enabled by F8"));
+}
+
+#[test]
+fn settings_f3_reload_picks_up_master_switch_edit() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings-f3");
+    make_package(temp.path());
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!host.writes.is_empty());
+    let writes_before = host.writes.len();
+
+    fs::write(
+        &settings_path,
+        "mod_enabled = 0\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    assert!(host.log_text().contains("mod disabled by settings.ini"));
+    assert!(host.restores.contains(&7));
+    assert!(active_objects(&host).is_empty());
+    assert_eq!(host.writes.len(), writes_before);
+
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    assert!(
+        host.writes.len() > writes_before,
+        "F3 reload did not re-enable"
+    );
+    assert!(!active_objects(&host).is_empty());
+}
+
+#[test]
+fn settings_editor_session_shows_mod_and_gun_allowed_state() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("settings-editor");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 0\nonly_listed = 1\n\n[guns]\nDuke 556 = 0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    assert!(!session.mod_enabled);
+    assert!(!session.gun_allowed);
+    assert!(session.only_listed);
+    let status = session.status_line();
+    assert!(status.contains("Mod OFF"), "{status}");
+    assert!(status.contains("blocked"), "{status}");
+
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    assert!(session.mod_enabled);
+    assert!(!session.gun_allowed);
+    let status = session.status_line();
+    assert!(status.contains("Mod ON"), "{status}");
+    assert!(status.contains("blocked"), "{status}");
 }

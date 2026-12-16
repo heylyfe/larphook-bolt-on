@@ -21,6 +21,21 @@ use crate::weapon::STAT_NAMES;
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
 pub const KEY_HINTS: &str =
     "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  Esc: close";
+
+/// Short editor header status for `settings.ini` state.
+pub fn settings_status_line(mod_enabled: bool, gun_allowed: bool) -> String {
+    let mod_text = if mod_enabled {
+        "Mod ON (F8 off)"
+    } else {
+        "Mod OFF (F8 on)"
+    };
+    let gun_text = if gun_allowed {
+        "gun allowed"
+    } else {
+        "gun blocked by settings.ini"
+    };
+    format!("{mod_text}  ·  {gun_text}")
+}
 pub const NO_BOX_NOTE: &str = "No model box yet: marker in slot place";
 pub const WINDOW_PREFERRED_WIDTH: i32 = 1200;
 pub const WINDOW_PREFERRED_HEIGHT: i32 = 680;
@@ -190,6 +205,9 @@ pub struct EditorSession {
     pub selected_slot: usize,
     pub focused_part: usize,
     pub notice: Option<String>,
+    pub mod_enabled: bool,
+    pub gun_allowed: bool,
+    pub only_listed: bool,
 }
 
 impl EditorSession {
@@ -215,7 +233,14 @@ impl EditorSession {
             selected_slot: 0,
             focused_part: 0,
             notice: None,
+            mod_enabled: true,
+            gun_allowed: true,
+            only_listed: false,
         }
+    }
+
+    pub fn status_line(&self) -> String {
+        settings_status_line(self.mod_enabled, self.gun_allowed)
     }
 
     pub fn selected_slot(&self) -> &'static str {

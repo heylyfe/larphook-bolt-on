@@ -225,7 +225,7 @@ function verify(file, root) {
   if (names.join("\n") !== [...names].sort().join("\n")) {
     errors.push("entries are not in sorted order");
   }
-  for (const required of ["main.lua", "mod.toml", "config.toml"]) {
+  for (const required of ["main.lua", "mod.toml", "config.toml", "settings.ini"]) {
     if (!seen.has(required)) {
       errors.push("missing root file: " + required);
     }

@@ -775,7 +775,7 @@ mod windows_impl {
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             let gun_line = format!(
-                "{}  ·  {}  ·  {}{}",
+                "{}  ·  {}  ·  {}{}  ·  {}",
                 session.gun.name,
                 session.gun.family,
                 session.gun.source.label(),
@@ -783,7 +783,11 @@ mod windows_impl {
                     .gun
                     .model_key
                     .map(|key| format!("  ·  0x{key:016X}"))
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                crate::editor::settings_status_line(
+                    crate::user_settings::mod_enabled(),
+                    crate::user_settings::gun_allowed()
+                )
             );
             draw_text(
                 hdc,

@@ -69,6 +69,7 @@ try {
         "mods\BoltOn\config.toml",
         "mods\BoltOn\config-attachment-models.toml",
         "mods\BoltOn\bolt-on-keys.ini",
+        "mods\BoltOn\settings.ini",
         "mods\BoltOn\assets\sounds\base\shot.wav",
         "mods\BoltOn\assets\sounds\base\reload.wav",
         "mods\BoltOn\assets\models\muzzle.suppressor.glb",

@@ -154,6 +154,7 @@ try {
         "mods\BoltOn\config.toml",
         "mods\BoltOn\config-attachment-models.toml",
         "mods\BoltOn\bolt-on-keys.ini",
+        "mods\BoltOn\settings.ini",
         "mods\BoltOn\assets\sounds\base\shot.wav",
         "mods\BoltOn\assets\sounds\base\reload.wav",
         "mods\BoltOn\assets\models\index.json",
@@ -205,7 +206,8 @@ try {
     Write-Output "1. Start LarpCity through BBC-mods (bin\xinput1_4.dll + bin\bbc_mods.dll), not larp.exe directly. Use windowed or borderless mode."
     Write-Output "2. Hold a rifle. Open Pause menu > Mod Settings > Bolt-On."
     Write-Output "3. Turn on Stock, fire one shot and reload. You should hear the normal game sound with no extra part."
-    Write-Output "4. Press F1 for the editor. Up/Down: slot; Left/Right: part; Enter: stage; Backspace: remove; Esc: close."
+    Write-Output "4. Press F1 for the editor. Up/Down: slot; Left/Right: part; Enter: stage; Backspace: remove; Esc: close. Editor header shows Mod ON/OFF and whether the held gun is allowed."
+    Write-Output "   Settings file: mods\BoltOn\settings.ini. Edit mod_enabled, only_listed or [guns], then press F3 in game or restart. F8 flips mod_enabled and saves it."
     Write-Output "5. Choose Muzzle, choose Suppressor, press Enter, press Esc. Hold the rifle: the suppressor sits on the muzzle and the shot sound changes."
     Write-Output "6. Press F5 for the self-check, then open logs\bolt-on-selfcheck.log. The last line should say self-check: ok."
     Write-Output "7. Read docs\TEST-PLAN.md for the full plan. For later checks run tools\doctor.ps1 -Root `"$Root`"."

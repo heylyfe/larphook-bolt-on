@@ -27,9 +27,9 @@
 //! engine RVAs and vtable offsets are from `plugins/vise-vfs/src/stream_hook.cpp`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 #[cfg(windows)]
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use crate::host::LogLevel;
 use crate::model_key::NamedModel;
@@ -272,9 +272,9 @@ pub fn parse_stream_settings(text: &str) -> Result<StreamSettings, String> {
                 for name in list {
                     let clean = name.trim().to_ascii_lowercase();
                     if clean.is_empty() {
-                        settings
-                            .warnings
-                            .push("stream override: empty model name in models list ignored".into());
+                        settings.warnings.push(
+                            "stream override: empty model name in models list ignored".into(),
+                        );
                         continue;
                     }
                     if !settings.models.contains(&clean) {
@@ -331,9 +331,8 @@ pub fn build_plan(
         return plan;
     }
     let Some(root) = root else {
-        plan.warnings.push(
-            "stream override: Bolt-On data folder not found; nothing will be hooked".into(),
-        );
+        plan.warnings
+            .push("stream override: Bolt-On data folder not found; nothing will be hooked".into());
         return plan;
     };
     let dir = root.join(STREAM_DIR_NAME);
@@ -496,8 +495,12 @@ fn place_stream_hook(
         return HookOutcome::InstallFailed;
     }
     let target = base.wrapping_add(RVA_REGISTER_STREAMING_FILE);
-    let detour_plan = match crate::detour::plan_window(&window, target, REGISTER_PROLOGUE.len(), REGISTER_PROLOGUE.len())
-    {
+    let detour_plan = match crate::detour::plan_window(
+        &window,
+        target,
+        REGISTER_PROLOGUE.len(),
+        REGISTER_PROLOGUE.len(),
+    ) {
         Ok(detour_plan) => detour_plan,
         Err(why) => {
             api.log(
@@ -566,19 +569,14 @@ pub fn install_for_root(
 ) -> HookOutcome {
     let settings = match root
         .map(|dir| dir.join("config.toml"))
-        .and_then(|path| {
-            std::fs::read_to_string(&path)
-                .ok()
-                .map(|text| (path, text))
-        }) {
+        .and_then(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+    {
         Some((_, text)) => match parse_stream_settings(&text) {
             Ok(settings) => settings,
             Err(why) => {
                 api.log(
                     LogLevel::Warn,
-                    &format!(
-                        "Bolt-On: stream override: {why}; override off, mod keeps running"
-                    ),
+                    &format!("Bolt-On: stream override: {why}; override off, mod keeps running"),
                 );
                 return HookOutcome::Off;
             }
@@ -622,14 +620,20 @@ pub fn selfcheck_line(model_name: &str, model_key: u64) -> String {
                 .requested
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(model_name)),
-            state.entries.iter().any(|entry| entry.model_key == model_key),
+            state
+                .entries
+                .iter()
+                .any(|entry| entry.model_key == model_key),
         ),
         None => (HookOutcome::Off, false, false, false),
     };
     let installed = outcome.installed();
-    let uses = installed && present;
+    let mod_on = crate::user_settings::mod_enabled();
+    let uses = installed && present && mod_on;
     let reason = if uses {
         ""
+    } else if !mod_on {
+        " (mod disabled by settings.ini)"
     } else if !enabled {
         " (override off in config.toml)"
     } else if !listed {
@@ -667,7 +671,8 @@ mod win {
     use std::sync::atomic::AtomicUsize;
 
     type RegisterStreamingFileFn = unsafe extern "system" fn(*mut u32, u32) -> *mut u32;
-    type GetCollectionFn = unsafe extern "system" fn(*mut std::ffi::c_void, u32) -> *mut std::ffi::c_void;
+    type GetCollectionFn =
+        unsafe extern "system" fn(*mut std::ffi::c_void, u32) -> *mut std::ffi::c_void;
     type GetEntryIndexFn = unsafe extern "system" fn(*mut std::ffi::c_void, *const i8) -> u16;
     type GetHash32Fn = unsafe extern "system" fn(*mut std::ffi::c_void, u32) -> u32;
     type GetHash64Fn = unsafe extern "system" fn(*mut std::ffi::c_void, u32) -> u64;
@@ -774,7 +779,10 @@ mod win {
         let mut effective = handle;
         // Only packfile handles (collection id above 16) are looked up in the
         // stock collections; RawStreamer handles (collection 0) pass through.
-        if (handle >> 16) != 0 && ACTIVE.load(Ordering::Acquire) {
+        if (handle >> 16) != 0
+            && ACTIVE.load(Ordering::Acquire)
+            && crate::user_settings::mod_enabled()
+        {
             if let Some(raw) = unsafe { intercept_handle(handle) } {
                 effective = raw;
             }
@@ -855,8 +863,7 @@ mod win {
         if vtable != base.wrapping_add(RVA_RAW_STREAMER_VTABLE) {
             return;
         }
-        let Some(get_entry): Option<GetEntryIndexFn> =
-            vtable_fn(vtable, VTABLE_GET_ENTRY_INDEX)
+        let Some(get_entry): Option<GetEntryIndexFn> = vtable_fn(vtable, VTABLE_GET_ENTRY_INDEX)
         else {
             return;
         };
@@ -866,8 +873,7 @@ mod win {
         let Some(get_hash64): Option<GetHash64Fn> = vtable_fn(vtable, VTABLE_GET_HASH64) else {
             return;
         };
-        let Some(get_type_id): Option<GetFileTypeIdFn> =
-            vtable_fn(vtable, VTABLE_GET_FILE_TYPE_ID)
+        let Some(get_type_id): Option<GetFileTypeIdFn> = vtable_fn(vtable, VTABLE_GET_FILE_TYPE_ID)
         else {
             return;
         };
@@ -1055,7 +1061,11 @@ muzzle = "muzzle.suppressor"
     fn maps_a_stream_file_to_its_stock_model_key() {
         let root = temp_root("map");
         write_stream(&root, "w_at_pi_suppressor_01.zdr", b"RSC8data");
-        let plan = build_plan(Some(&root), &enabled(&["w_at_pi_suppressor_01"]), &catalog());
+        let plan = build_plan(
+            Some(&root),
+            &enabled(&["w_at_pi_suppressor_01"]),
+            &catalog(),
+        );
         assert_eq!(plan.state(), PlanState::Ready);
         assert_eq!(plan.entries.len(), 1);
         assert_eq!(plan.entries[0].model_name, "w_at_pi_suppressor_01");
@@ -1070,21 +1080,28 @@ muzzle = "muzzle.suppressor"
     #[test]
     fn off_and_empty_folder_do_nothing() {
         let root = temp_root("empty");
-        let off = build_plan(
-            Some(&root),
-            &StreamSettings::default(),
-            &catalog(),
-        );
+        let off = build_plan(Some(&root), &StreamSettings::default(), &catalog());
         assert_eq!(off.state(), PlanState::Disabled);
 
-        let plan = build_plan(Some(&root), &enabled(&["w_at_pi_suppressor_01"]), &catalog());
+        let plan = build_plan(
+            Some(&root),
+            &enabled(&["w_at_pi_suppressor_01"]),
+            &catalog(),
+        );
         assert_eq!(plan.state(), PlanState::NothingToInstall);
         assert!(plan.entries.is_empty());
-        assert!(plan.warnings.iter().any(|w| w.contains("no replacement file")));
+        assert!(plan
+            .warnings
+            .iter()
+            .any(|w| w.contains("no replacement file")));
 
         let missing_dir = temp_root("nodir");
         std::fs::remove_dir_all(missing_dir.join(STREAM_DIR_NAME)).unwrap();
-        let plan = build_plan(Some(&missing_dir), &enabled(&["w_at_pi_suppressor_01"]), &catalog());
+        let plan = build_plan(
+            Some(&missing_dir),
+            &enabled(&["w_at_pi_suppressor_01"]),
+            &catalog(),
+        );
         assert_eq!(plan.state(), PlanState::NothingToInstall);
         assert!(plan.warnings.iter().any(|w| w.contains("does not exist")));
         let _ = std::fs::remove_dir_all(root);
@@ -1110,8 +1127,14 @@ muzzle = "muzzle.suppressor"
         assert_eq!(plan.entries.len(), 1);
         assert_eq!(plan.entries[0].model_name, "w_at_pi_suppressor_01");
         let joined = plan.warnings.join("\n");
-        assert!(joined.contains("w_at_pi_muzzle_01.zdr is empty"), "{joined}");
-        assert!(joined.contains("does not match a known stock model"), "{joined}");
+        assert!(
+            joined.contains("w_at_pi_muzzle_01.zdr is empty"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("does not match a known stock model"),
+            "{joined}"
+        );
         assert!(joined.contains("foo.glb"), "{joined}");
         assert!(!joined.contains("notes.txt"), "{joined}");
 
@@ -1140,7 +1163,11 @@ muzzle = "muzzle.suppressor"
     fn right_pattern_places_one_detour_and_wrong_pattern_disables_only_override() {
         let root = temp_root("pattern");
         write_stream(&root, "w_at_pi_suppressor_01.zdr", b"RSC8");
-        let plan = build_plan(Some(&root), &enabled(&["w_at_pi_suppressor_01"]), &catalog());
+        let plan = build_plan(
+            Some(&root),
+            &enabled(&["w_at_pi_suppressor_01"]),
+            &catalog(),
+        );
         let base = 0x1_4000_0000usize;
 
         let good = image_with(&REGISTER_PROLOGUE);
@@ -1155,8 +1182,11 @@ muzzle = "muzzle.suppressor"
         #[cfg(not(windows))]
         {
             assert_eq!(outcome, HookOutcome::Installed);
-            assert_eq!(api.detours, vec![(base + RVA_REGISTER_STREAMING_FILE, 0x5000)]);
-                        assert!(api
+            assert_eq!(
+                api.detours,
+                vec![(base + RVA_REGISTER_STREAMING_FILE, 0x5000)]
+            );
+            assert!(api
                 .logs
                 .iter()
                 .any(|line| line.contains("stream override hook placement")));
@@ -1195,14 +1225,21 @@ muzzle = "muzzle.suppressor"
         };
         let outcome = install_with(&mut api, &slice, base, &plan, 0x5000);
         assert_eq!(outcome, HookOutcome::InstallFailed);
-        assert!(api.logs.iter().any(|line| line.contains("mod keeps running")));
+        assert!(api
+            .logs
+            .iter()
+            .any(|line| line.contains("mod keeps running")));
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn enabled_with_no_files_never_places_a_hook() {
         let root = temp_root("nofiles");
-        let plan = build_plan(Some(&root), &enabled(&["w_at_pi_suppressor_01"]), &catalog());
+        let plan = build_plan(
+            Some(&root),
+            &enabled(&["w_at_pi_suppressor_01"]),
+            &catalog(),
+        );
         let image = image_with(&REGISTER_PROLOGUE);
         let slice = SliceImage { bytes: &image };
         let mut api = FakeStreamApi::default();
@@ -1217,7 +1254,11 @@ muzzle = "muzzle.suppressor"
         // Pure state descriptions, independent of any live hook.
         let root = temp_root("describe");
         write_stream(&root, "w_at_pi_suppressor_01.zdr", b"RSC8");
-        let plan = build_plan(Some(&root), &enabled(&["w_at_pi_suppressor_01"]), &catalog());
+        let plan = build_plan(
+            Some(&root),
+            &enabled(&["w_at_pi_suppressor_01"]),
+            &catalog(),
+        );
         let image = image_with(&REGISTER_PROLOGUE);
         let slice = SliceImage { bytes: &image };
         let mut api = FakeStreamApi::default();
