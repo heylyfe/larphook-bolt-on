@@ -16,11 +16,13 @@ the window fails. It reads the plain keybind file, plans
 loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
 editor, loads one base shot and one base reload and builds the attachment
 variants with Rust filters, checks game function bytes and places the verified
-detours with branch relocation and other threads frozen, and loads the
-high-detail Sketchfab GLBs in `assets/models/<id>.glb` for the 47 modelled
-parts, fitting them flush to the real gun box read from the last
-`LookupModelByKey` result. Code shapes are only the fallback for a missing or
-invalid GLB (the six paint items remain code shapes). The
+detours with branch relocation and other threads frozen. In game it resolves
+every add-on part to the game model keys in `config-attachment-models.toml`
+and fits those game model boxes flush to the real gun box read from the last
+`LookupModelByKey` result. The 47 Sketchfab GLBs and six paint code shapes in
+`assets/models/<id>.glb` are offline-only assets for the viewer, icons and
+`docs/MODEL-AUDIT.md`; they are not spawned or drawn in game. Code shapes are
+only the fallback for a missing or invalid game model recipe. The
 weapon hook places and reads the equipped id; the `CWeaponInfo` slot/stat
 offsets are still unverified, so those writes stay off with a plain log line.
 The `EntityRef16 -> CEntity*` inverse is derived at runtime from the verified
@@ -82,9 +84,9 @@ works on its own without the game.
   with a per-slot clamp, slot rotation, and the mount face kept flush. The
   reviewed catalogue and every recipe model row are in `docs/PART-MODELS.md`.
   The in-game editor draws every recipe model with the same local offsets and
-  fitted bounds. The 47 high-detail Sketchfab GLBs and six paint
-  swatches stay for the offline browser viewer, icons and asset report; they
-  are not used in game. On the real host there are no verified `attach:<slot>`
+  fitted bounds. The 53 add-on models (47 Sketchfab GLBs and six paint code shapes) stay for
+  the offline browser viewer, icons and `docs/MODEL-AUDIT.md`; they are not
+  spawned or drawn in game. On the real host there are no verified `attach:<slot>`
   nodes, so every part uses the box edge and logs it. An empty model-table row
   returns to the code shape. `docs/ASSET-CREDITS.md` lists authors and
   licences, including the CC-BY-SA `underbarrel.angled` model. An optional old

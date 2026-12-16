@@ -34,11 +34,10 @@ const guns = JSON.parse(
   fs.readFileSync(path.join(root, "assets", "models", "guns", "index.json"), "utf8"),
 );
 
-const previewDir = path.join(root, "tools", "bolt-on-models", "preview");
 const files = [
   ...index.models.map((entry) => ({
     id: entry.id,
-    file: path.join(previewDir, entry.file),
+    file: path.join(root, "assets", "models", entry.file),
   })),
   ...guns.rifles.map((rifle) => ({
     id: "gun:" + rifle.id,
@@ -120,7 +119,7 @@ if (fs.existsSync(page)) {
     const bytes = Buffer.from(text, "base64");
     const gunzip = require("node:zlib").gunzipSync(bytes);
     const mesh = parseGlb(new Uint8Array(gunzip));
-    const source = parseGlb(new Uint8Array(fs.readFileSync(path.join(previewDir, entry.file))));
+    const source = parseGlb(new Uint8Array(fs.readFileSync(path.join(root, "assets", "models", entry.file))));
     if (mesh.indices.length !== source.indices.length) {
       bad = entry.id;
       break;
@@ -136,7 +135,7 @@ if (fs.existsSync(page)) {
   for (const entry of index.models) {
     const packed = Buffer.from(blocks.get("model-" + entry.id), "base64");
     const inside = zlib.gunzipSync(packed).length;
-    const disk = fs.statSync(path.join(previewDir, entry.file)).size;
+    const disk = fs.statSync(path.join(root, "assets", "models", entry.file)).size;
     biggest = Math.max(biggest, inside);
     if (inside > disk) {
       swollen = entry.id;

@@ -15,8 +15,10 @@
  *   var point = viewer.project("optic");
  *
  * Space: +X forward, +Y up, +Z right, 1 unit = 1 metre, the same space the
- * Blender exporter writes the part models in. A part's origin is its mounting
- * datum, so a mount is a position and a rotation and nothing else.
+ * Blender exporter writes the part models in. Every shipped part GLB is
+ * centred on its attachment origin; the viewer seats its mounting face at the
+ * slot mount using the slot rule (muzzle/barrel min X, stock max X, optic min
+ * Y, underbarrel/magazine/ammo/charm max Y).
  */
 
 (function (root) {
@@ -863,14 +865,39 @@
       };
     }
 
+    // The shipped GLBs are centred on their attachment origin. Move the
+    // mounting face to the slot mount so the part sits flush on the gun.
+    function seatOffset(slot, mesh) {
+      var offset = [0, 0, 0];
+      if (!mesh) {
+        return offset;
+      }
+      if (slot === "muzzle" || slot === "barrel") {
+        offset[0] = -mesh.min[0];
+      } else if (slot === "stock") {
+        offset[0] = -mesh.max[0];
+      } else if (slot === "optic" || slot === "paint") {
+        offset[1] = -mesh.min[1];
+      } else {
+        offset[1] = -mesh.max[1];
+      }
+      return offset;
+    }
+
     function modelMatrixFor(slot) {
       var point = mountFor(slot);
       if (!point) {
         return null;
       }
+      var id = state.fitted[slot];
+      var mesh = id ? state.models[id] : null;
+      var seat = seatOffset(slot, mesh);
       return mat4Multiply(
         mat4Translate(point.offset[0], point.offset[1], point.offset[2]),
-        mat4FromEuler(point.rotation)
+        mat4Multiply(
+          mat4FromEuler(point.rotation),
+          mat4Translate(seat[0], seat[1], seat[2])
+        )
       );
     }
 

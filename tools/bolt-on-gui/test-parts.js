@@ -75,7 +75,7 @@ for (const item of catalogue.items) {
   const mesh = parseGlb(fs.readFileSync(file));
   assert.ok(mesh.triangles > 0, item.id + " has no triangles");
   assert.strictEqual(mesh.positions.length, mesh.normals.length, item.id + ": normals");
-  // Every part is measured from its mounting datum, so it sits near the origin.
+  // Every part is centred on its attachment origin, so it sits near the origin.
   const reach = Math.max(
     ...mesh.max.map((value) => Math.abs(value)),
     ...mesh.min.map((value) => Math.abs(value))

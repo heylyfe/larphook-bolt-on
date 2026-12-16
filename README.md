@@ -51,7 +51,8 @@ docs index is [docs/README.md](docs/README.md).
   editor window and live hooks are untested in LarpCity.
 
 Details: [docs/BBC-MODS.md](docs/BBC-MODS.md), [docs/INGAME.md](docs/INGAME.md),
-[docs/NATIVE-GAPS.md](docs/NATIVE-GAPS.md), [docs/PART-MODELS.md](docs/PART-MODELS.md).
+[docs/NATIVE-GAPS.md](docs/NATIVE-GAPS.md), [docs/PART-MODELS.md](docs/PART-MODELS.md),
+[docs/MODEL-AUDIT.md](docs/MODEL-AUDIT.md).
 
 ## Manual build, install, start
 

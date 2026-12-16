@@ -196,7 +196,7 @@ fn every_mapped_part_resolves_to_a_valid_shipped_glb() {
         let center = bounds.center();
         for axis in 0..3 {
             assert!(
-                center[axis].abs() < 0.05,
+                center[axis].abs() < 0.002,
                 "{item}: not centred on axis {axis}: {center:?}"
             );
         }
@@ -206,9 +206,34 @@ fn every_mapped_part_resolves_to_a_valid_shipped_glb() {
             bounds.max[2] - bounds.min[2],
         ];
         let longest = spans.iter().copied().fold(0.0f32, f32::max);
+        let slot = item.split('.').next().unwrap();
+        let (low, high) = match slot {
+            "muzzle" => (0.04, 0.30),
+            "barrel" => (0.15, 0.60),
+            "optic" => (0.03, 0.45),
+            "underbarrel" => (0.04, 0.20),
+            "magazine" => (0.08, 0.22),
+            "stock" => (0.12, 0.30),
+            "ammo" => (0.02, 0.09),
+            "charm" => (0.03, 0.09),
+            other => panic!("{item}: unexpected slot {other}"),
+        };
         assert!(
-            (longest - 1.0).abs() < 0.05,
-            "{item}: normalized longest span is {longest}"
+            longest >= low && longest <= high,
+            "{item}: longest span {longest} outside realistic slot range [{low}, {high}]"
+        );
+        let expected_axis = match item {
+            "underbarrel.vertical" | "underbarrel.sling" | "magazine.extended"
+            | "magazine.drum" | "magazine.quickdraw" | "magazine.taped" | "magazine.belt"
+            | "ammo.ap" | "ammo.hollow" | "ammo.tracer" | "ammo.rubber" | "ammo.subsonic"
+            | "charm.brass-olive" | "charm.spent-case" | "charm.paracord" | "charm.dogtag"
+            | "charm.medal" | "charm.shell" => 1,
+            _ => 0,
+        };
+        let dominant = (0..3).max_by(|&a, &b| spans[a].partial_cmp(&spans[b]).unwrap()).unwrap();
+        assert_eq!(
+            dominant, expected_axis,
+            "{item}: dominant axis {dominant} is not the slot axis {expected_axis}: {spans:?}"
         );
     }
 }

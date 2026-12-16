@@ -13,6 +13,7 @@ One line per file in `docs/`.
 | [GUNS.md](GUNS.md) | The 59-gun registry, classes, allowed slots and stand-in models. |
 | [INGAME.md](INGAME.md) | Player view: what Bolt-On does in game and what still waits on game offsets. |
 | [LOADING.md](LOADING.md) | Load-time measurements for the offline 3D page and what made it faster. |
+| [MODEL-AUDIT.md](MODEL-AUDIT.md) | Full audit of all 53 add-on models, chosen variants, runtime game keys and fixed gaps. |
 | [NATIVE-GAPS.md](NATIVE-GAPS.md) | What rhaihook and BBC-mods provide, and which named hooks do not exist. |
 | [PART-MODELS.md](PART-MODELS.md) | Model catalog groups, fit clamps, auto-fit rules and the offline fit editor. |
 | [README.md](README.md) | This index of the docs folder. |

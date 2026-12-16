@@ -170,7 +170,11 @@ function compact(glb) {
     }
     views.push(view);
     chunks.push(bytes);
-    cursor += bytes.length + ((4 - (bytes.length % 4)) % 4);
+    const pad = (4 - (bytes.length % 4)) % 4;
+    if (pad) {
+      chunks.push(Buffer.alloc(pad));
+    }
+    cursor += bytes.length + pad;
     return views.length - 1;
   };
 

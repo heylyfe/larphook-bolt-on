@@ -2,6 +2,18 @@
 Checked on 15 December 2026 without the game running. No LarpCity game
 file was read or changed.
 
+## Offline model assets
+
+All 53 add-on parts have one model in `assets/models/<part id>.glb`: 47
+third-party Sketchfab derivatives and 6 paint code shapes. Each third-party
+GLB is centred on its attachment origin, oriented to its slot axis and scaled
+to a realistic size for the slot; multi-variant source packs keep exactly one
+chosen variant. These GLBs are used by the offline 3D viewer, the icon sheet
+and `docs/MODEL-AUDIT.md`. They are **not** spawned or drawn in game: the
+runtime, editor preview and self-check use the game model keys and fitted game
+model boxes described below. See `docs/MODEL-AUDIT.md` for the per-part table,
+chosen variants and audit totals.
+
 ## Where the model names come from
 
 - The 76 attachment and ammo names in `native/bolt-on-mod/src/model_key.rs`.

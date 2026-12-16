@@ -137,11 +137,10 @@ const stamp = info.text();
 const index = JSON.parse(
   fs.readFileSync(path.join(root, "assets", "models", "index.json"), "utf8"),
 );
-const previewDir = path.join(root, "tools", "bolt-on-models", "preview");
 const models = {};
 let bytes = 0;
 for (const entry of index.models) {
-  const file = path.join(previewDir, entry.file);
+  const file = path.join(root, "assets", "models", entry.file);
   const data = smaller(fs.readFileSync(file));
   bytes += data.length;
   models[entry.id] = data.toString("base64");
