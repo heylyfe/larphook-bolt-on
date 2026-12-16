@@ -101,7 +101,40 @@ Hold a gun with no fitted parts, fire one shot and reload.
      `C:\Larp\logs\bolt-on-selfcheck.log`; it should end with
      `summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors`.
 
-## 5. Keys and switches
+## 5. Auto-fit from the model box dump
+
+Use this when you want the editor to work out model offsets, rotation and scale
+instead of dragging the sliders.
+
+1. In game, press **F7** to start the model box dump, then press **F7** again to
+   stop it. This writes `C:\Larp\logs\bolt-on-model-boxes.json`.
+2. In the Bolt-On repo, run:
+
+   ```powershell
+   node tools\import-model-boxes.js "C:\Larp\logs\bolt-on-model-boxes.json"
+   ```
+
+   Expected: imported rows and `rebuilt tools\parts-viewer\out\index.html` with
+   a real/proxy box count. Rows with no dump box stay proxy and are called
+   guesses.
+3. Open `tools\parts-viewer\out\index.html` by double-clicking it. Press the
+   **Fit editor** tab, choose the gun preview family, choose a part and press
+   **Auto-fit**. Check the side, top and front views, the readout and the
+   warnings. The readout says whether the boxes are real or proxy; a proxy box
+   is a guess until the dump covers it. Press **Keep it** to fill the sliders,
+   then adjust by hand if needed. **Discard** changes nothing.
+4. To tune all 53 parts, press **Auto-fit all parts**. The table lists each
+   part, slot, real or proxy boxes, any clamp hit and any warning. Press
+   **Download tuned config-attachment-models.toml** (or the sidebar download).
+5. Put the downloaded `config-attachment-models.toml` in
+   `C:\Larp\mods\BoltOn\`, then restart LarpCity or press **F3** in game. If
+   the download also gave `config.toml`, put it in the same folder.
+6. Hold a rifle and look at the fitted part. The log should show
+   `attach: spawned <slot> model 0x...` and, for a recipe,
+   `recipe model 1/3: PASS ...`. If a part overlaps or floats, re-run
+   **Auto-fit** after importing the dump and check the warning column.
+
+## 6. Keys and switches
 
 | Control | What it does |
 |---|---|
@@ -116,7 +149,7 @@ Key names come from `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (defaults
 F1/F2/F3/F5/F7). If a key does nothing, check `bolt_on.keybinds` is on and
 `keys: keybind file` or `keys: defaults` in the log.
 
-## 6. If it does not work, send this back
+## 7. If it does not work, send this back
 
 - `C:\Larp\logs\bbc-mods.log` and `C:\Larp\logs\bolt-on.log`
 - `C:\Larp\logs\bolt-on-selfcheck.log` if you ran F5

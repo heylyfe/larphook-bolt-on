@@ -85,6 +85,39 @@ and front views, and the values update while you drag.
   downloaded it) in `<Larp>\mods\BoltOn\`, then restart the game. In game,
   pressing F3 with keybinds on reads the files again without a restart.
 
+### Auto-fit
+
+The **Auto-fit** button works out the offset, rotation and scale for each model
+in the chosen recipe. It uses the real model box from the in-game dump when one
+exists, and a proxy box only when none exists. Each model is turned the way its
+slot asks for: muzzle on the barrel end, barrel along the bore, optic on the top
+rail centred in width, underbarrel under the front, magazine under the receiver,
+stock at the rear, and charm hanging near the sling point. The models are
+placed in a flush chain from the slot fit point with no gap and no overlap, and
+every value is kept inside the shared slot clamps.
+
+Auto-fit shows a preview in the side, top and front views with the same overlap
+and distance warnings before it changes anything. **Keep it** fills the sliders
+so you can still adjust by hand; **Discard** leaves the recipe unchanged. The
+readout says plainly when a model uses a proxy box, because that fit is a guess
+until the dump covers it.
+
+**Auto-fit all parts** runs the same rule for all 53 parts on the chosen gun
+preview family and shows a table with the part, slot, real or proxy box, any
+clamp hit and any warning. **Download tuned config-attachment-models.toml**
+writes the whole table with every tuned recipe.
+
+To use real model boxes:
+
+```powershell
+node tools\import-model-boxes.js "C:\Larp\logs\bolt-on-model-boxes.json"
+```
+
+This fills `tools/parts-viewer/model-catalog.json` with the real boxes found in
+the dump and rebuilds `tools/parts-viewer/out/index.html`. Open that page, press
+**Fit editor**, choose the gun preview family, then use **Auto-fit** or
+**Auto-fit all parts**.
+
 ## How a recipe row works
 
 `config-attachment-models.toml` holds one row per part id. A single string is a

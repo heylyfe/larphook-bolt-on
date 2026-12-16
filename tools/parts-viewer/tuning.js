@@ -525,6 +525,335 @@ function warningsForFit(fit, family, data) {
   return warnings;
 }
 
+/* ----------------------------------------------------------------- Auto-fit */
+
+function copyRecipe(recipe) {
+  return (recipe || []).map((spec) => ({
+    model: String(spec.model || ""),
+    offset: [0, 1, 2].map((axis) => Number(spec.offset && spec.offset[axis]) || 0),
+    rotation: [0, 1, 2, 3].map((axis) => Number(spec.rotation && spec.rotation[axis]) || 0),
+    scale: Number(spec.scale) || 1,
+    tint: [0, 1, 2, 3].map((axis) => {
+      const value = Number(spec.tint && spec.tint[axis]);
+      return Number.isFinite(value) ? clamp(value, 0, 1) : axis === 3 ? 1 : 0;
+    }),
+  }));
+}
+
+/* Where a recipe gets its boxes: real boxes from the game dump, proxy
+ * estimates, or a mix. A proxy box is always called a guess. */
+function boxSource(recipe, data) {
+  const catalog = (data && data.modelCatalog) || {};
+  let real = 0;
+  let proxy = 0;
+  const proxyModels = [];
+  (recipe || []).forEach((spec) => {
+    const entry = catalog[spec.model];
+    if (entry && entry.source === "real") {
+      real += 1;
+    } else {
+      proxy += 1;
+      if (proxyModels.indexOf(spec.model) === -1) proxyModels.push(spec.model);
+    }
+  });
+  const total = real + proxy;
+  const kind = proxy === 0 ? "real" : real === 0 ? "proxy" : "mixed";
+  let label = "Real boxes";
+  let note = "All model boxes are real boxes from the in-game dump.";
+  if (kind === "proxy") {
+    label = "Proxy boxes (guess)";
+    note =
+      "Proxy box for " +
+      proxyModels.join(", ") +
+      ": this fit is a guess until the dump covers " +
+      (proxyModels.length === 1 ? "it" : "them") +
+      ".";
+  } else if (kind === "mixed") {
+    label = "Mixed: " + real + " real, " + proxy + " proxy (guess)";
+    note =
+      "Proxy box for " +
+      proxyModels.join(", ") +
+      " (" +
+      proxy +
+      " of " +
+      total +
+      " models): those fits are guesses until the dump covers them.";
+  }
+  return {
+    kind,
+    real,
+    proxy,
+    total,
+    proxyModels,
+    label,
+    note,
+    guess: proxy > 0,
+  };
+}
+
+/* The face that mounts to the gun and which way the slot extends from it. */
+function placementAxis(slot) {
+  switch (slot) {
+    case "muzzle":
+    case "barrel":
+      return { axis: 0, sign: 1 };
+    case "stock":
+      return { axis: 0, sign: -1 };
+    case "optic":
+    case "paint":
+      return { axis: 1, sign: 1 };
+    case "underbarrel":
+    case "magazine":
+    case "ammo":
+    case "charm":
+      return { axis: 1, sign: -1 };
+    default:
+      return { axis: 1, sign: 1 };
+  }
+}
+
+/* Work out recipe values for one part on one gun preview family. Each recipe
+ * model is turned to the slot rule and laid in a flush chain from the slot
+ * fit point, outward along the slot direction. Real boxes from the game dump
+ * drive the lengths; proxy boxes are used only when no real box exists and
+ * the result says so. All values pass through the shared clamps. */
+function autoFitPart(part, family, data, fitApi, recipeInput) {
+  const fit = fitApi || (typeof window !== "undefined" && window.BoltOnFit);
+  const emptyBoxes = {
+    kind: "none",
+    real: 0,
+    proxy: 0,
+    total: 0,
+    proxyModels: [],
+    label: "No fit",
+    note: "",
+    guess: false,
+  };
+  const failed = (error) => ({
+    ok: false,
+    error: String(error && error.message ? error.message : error),
+    recipe: [],
+    clampHits: [],
+    warnings: [String(error && error.message ? error.message : error)],
+    boxes: emptyBoxes,
+    evaluated: { ok: false, error: String(error), warnings: [] },
+    family,
+    partId: part && part.id ? part.id : "",
+    slot: part && part.slot ? part.slot : "",
+  });
+  try {
+    if (!part || !part.id) throw new Error("auto-fit needs a part");
+    if (!fit) throw new Error("fit module is not loaded");
+    if (!data || !data.families || !data.families[family]) {
+      throw new Error("no gun preview family " + family);
+    }
+    const slot = part.slot || String(part.id).split(".")[0];
+    const source = recipeInput || part.recipes || [];
+    if (!source.length) throw new Error(part.id + ": recipe has no models");
+    if (source.length > MAX_RECIPE_MODELS) {
+      throw new Error(part.id + ": recipe has " + source.length + " models; limit is " + MAX_RECIPE_MODELS);
+    }
+    const gun = data.families[family];
+    const limits = slotLimitsFor(slot, data.rules && data.rules.slotScaleLimits);
+    const lowLimit = limits[0];
+    const highLimit = limits[1];
+    const place = placementAxis(slot);
+
+    const oriented = source.map((spec) => {
+      const entry = data.modelCatalog && data.modelCatalog[spec.model];
+      if (!entry) throw new Error(part.id + ": no model catalog entry for " + spec.model);
+      if (!entry.min || !entry.max || entry.min.length !== 3 || entry.max.length !== 3) {
+        throw new Error(part.id + ": missing min/max box for " + spec.model);
+      }
+      const bounds = { min: entry.min.slice(), max: entry.max.slice() };
+      const sane = bounds.min.every(Number.isFinite) && bounds.max.every(Number.isFinite) &&
+        bounds.max.every((value, axis) => value > bounds.min[axis]);
+      if (!sane) throw new Error(part.id + ": bad box for " + spec.model);
+      const rotation = fit.slotRotation(slot, bounds);
+      const rotated = fit.rotatedBounds(bounds, rotation);
+      const tint = [0, 1, 2, 3].map((axis) => {
+        const value = Number(spec.tint && spec.tint[axis]);
+        return Number.isFinite(value) ? clamp(value, 0, 1) : 1;
+      });
+      return { model: spec.model, tint, bounds, rotation, rotated };
+    });
+
+    function layout(scaleValue) {
+      let cursor = 0;
+      return oriented.map((piece) => {
+        const span = piece.rotated.max[place.axis] - piece.rotated.min[place.axis];
+        let lowAxis;
+        let highAxis;
+        if (place.sign > 0) {
+          lowAxis = cursor;
+          highAxis = cursor + span * scaleValue;
+          cursor = highAxis;
+        } else {
+          highAxis = cursor;
+          lowAxis = cursor - span * scaleValue;
+          cursor = lowAxis;
+        }
+        const offset = [0, 0, 0];
+        const mid = (piece.rotated.min[place.axis] + piece.rotated.max[place.axis]) / 2;
+        offset[place.axis] = (lowAxis + highAxis) / 2 - mid * scaleValue;
+        for (let axis = 0; axis < 3; axis += 1) {
+          if (axis === place.axis) continue;
+          offset[axis] =
+            -((piece.rotated.min[axis] + piece.rotated.max[axis]) / 2) * scaleValue;
+        }
+        return offset;
+      });
+    }
+
+    const offsetsAtOne = layout(1);
+    let maxOffsetAtOne = 0;
+    offsetsAtOne.forEach((offset) => {
+      offset.forEach((value) => {
+        maxOffsetAtOne = Math.max(maxOffsetAtOne, Math.abs(value));
+      });
+    });
+    const composite = {
+      min: [Infinity, Infinity, Infinity],
+      max: [-Infinity, -Infinity, -Infinity],
+    };
+    oriented.forEach((piece, index) => {
+      for (let axis = 0; axis < 3; axis += 1) {
+        const low = piece.rotated.min[axis] + offsetsAtOne[index][axis];
+        const high = piece.rotated.max[axis] + offsetsAtOne[index][axis];
+        composite.min[axis] = Math.min(composite.min[axis], low);
+        composite.max[axis] = Math.max(composite.max[axis], high);
+      }
+    });
+    if (!composite.min.every(Number.isFinite) || !composite.max.every(Number.isFinite)) {
+      throw new Error(part.id + ": auto-fit bounds are not finite");
+    }
+    let rawUniformAtOne = 1;
+    try {
+      rawUniformAtOne = fit.computeFit(slot, gun, composite).rawUniform;
+    } catch (error) {
+      throw new Error(part.id + ": " + error.message);
+    }
+    let scale = 1;
+    if (Number.isFinite(rawUniformAtOne) && rawUniformAtOne > 0) {
+      scale = rawUniformAtOne / clamp(rawUniformAtOne, lowLimit, highLimit);
+    }
+    scale = clamp(scale, lowLimit, highLimit);
+    if (maxOffsetAtOne > 0) {
+      const offsetCap = MAX_OFFSET / maxOffsetAtOne;
+      if (scale > offsetCap) scale = Math.max(lowLimit, Math.min(scale, offsetCap));
+    }
+    const offsets = layout(scale);
+    const clampHits = [];
+    oriented.forEach((piece, index) => {
+      offsets[index].forEach((value, axis) => {
+        if (Math.abs(value) > MAX_OFFSET + 1e-9) {
+          clampHits.push(
+            "offset " +
+              ["X", "Y", "Z"][axis] +
+              " " +
+              formatNumber(value, 3) +
+              " m clamped to " +
+              formatNumber(value < 0 ? -MAX_OFFSET : MAX_OFFSET, 3) +
+              " m"
+          );
+        }
+      });
+      if (scale < lowLimit - 1e-9 || scale > highLimit + 1e-9) {
+        clampHits.push(
+          "scale " + formatNumber(scale, 3) + " clamped to " + formatNumber(lowLimit, 2) + " to " + formatNumber(highLimit, 2)
+        );
+      }
+    });
+    const rawRecipe = oriented.map((piece, index) => ({
+      model: piece.model,
+      offset: offsets[index],
+      rotation: piece.rotation.slice(),
+      scale,
+      tint: piece.tint.slice(),
+    }));
+    const recipe = clampRecipe(slot, rawRecipe, data.rules.slotScaleLimits);
+    const evaluated = evaluatePart({ id: part.id, slot }, family, recipe, data, fit);
+    if (evaluated.ok && evaluated.fit && evaluated.fit.clamped) {
+      const hit =
+        "fit scale clamped to " +
+        formatNumber(evaluated.fit.lowScale, 2) +
+        " to " +
+        formatNumber(evaluated.fit.highScale, 2);
+      if (clampHits.indexOf(hit) === -1) clampHits.push(hit);
+    }
+    const boxes = boxSource(recipe, data);
+    const warnings = [];
+    if (boxes.guess) warnings.push(boxes.note);
+    if (evaluated.ok) warnings.push(...evaluated.warnings);
+    else warnings.push("Fit failed: " + evaluated.error);
+    return {
+      ok: evaluated.ok,
+      error: evaluated.ok ? "" : evaluated.error,
+      recipe,
+      clampHits,
+      warnings,
+      boxes,
+      evaluated,
+      family,
+      partId: part.id,
+      slot,
+    };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/* Run auto-fit over every part. Only recipes that fit successfully replace
+ * their row; other tuned rows stay as they are. */
+function autoFitAll(parts, family, recipes, data, fitApi) {
+  const base = recipes || {};
+  const next = {};
+  Object.keys(base).forEach((key) => {
+    next[key] = copyRecipe(base[key]);
+  });
+  const rows = [];
+  const counts = { total: 0, real: 0, proxy: 0, mixed: 0, clamped: 0, warned: 0, failed: 0 };
+  (parts || []).forEach((part) => {
+    const input = base[part.id] || part.recipes || [];
+    const result = autoFitPart(part, family, data, fitApi, input);
+    counts.total += 1;
+    if (!result.ok) {
+      counts.failed += 1;
+    } else {
+      next[part.id] = copyRecipe(result.recipe);
+      if (result.boxes.kind === "real") counts.real += 1;
+      else if (result.boxes.kind === "proxy") counts.proxy += 1;
+      else if (result.boxes.kind === "mixed") counts.mixed += 1;
+    }
+    if (result.clampHits.length) counts.clamped += 1;
+    if (result.warnings.length) counts.warned += 1;
+    rows.push({
+      id: part.id,
+      slot: part.slot || String(part.id).split(".")[0],
+      ok: result.ok,
+      error: result.error,
+      boxKind: result.boxes.kind,
+      boxesLabel: result.boxes.label,
+      boxesNote: result.boxes.note,
+      boxes: result.boxes,
+      clampHits: result.clampHits.slice(),
+      warnings: result.warnings.slice(),
+      recipe: result.recipe,
+    });
+  });
+  return { family, rows, recipes: next, counts };
+}
+
+/* Keep one auto-fit result without touching any other part's tuned recipe. */
+function withAutoFitRecipe(recipes, partId, recipe) {
+  const next = {};
+  Object.keys(recipes || {}).forEach((key) => {
+    next[key] = copyRecipe(recipes[key]);
+  });
+  next[partId] = copyRecipe(recipe);
+  return next;
+}
+
 /* Add or replace one slot line in config.toml [items]. Returns the text and
  * whether it changed, so the editor only downloads config.toml when needed. */
 function updateConfigItems(text, partId) {
@@ -582,6 +911,12 @@ const exported = {
   quaternionFromEulerDegrees,
   eulerDegreesFromQuaternion,
   gunShapes,
+  boxSource,
+  autoFitPart,
+  autoFitAll,
+  copyRecipe,
+  withAutoFitRecipe,
+  placementAxis,
   boxDistance,
   overlapDepth,
   evaluatePart,

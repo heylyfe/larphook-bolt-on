@@ -466,6 +466,40 @@ td { overflow-wrap: anywhere; }
 .fit-warn { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-size: 0.82rem; line-height: 1.35; }
 .fit-warn.bad { background: rgba(255, 107, 94, 0.12); color: #ffc0b7; border: 1px solid rgba(255, 107, 94, 0.35); }
 .fit-warn.good { background: rgba(82, 209, 184, 0.10); color: #a9eadf; border: 1px solid rgba(82, 209, 184, 0.3); }
+.fit-source {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  border: 1px solid rgba(255, 210, 122, 0.35);
+  background: rgba(255, 210, 122, 0.08);
+  color: #f4ddb0;
+}
+.fit-source.real {
+  border-color: rgba(127, 227, 165, 0.4);
+  background: rgba(127, 227, 165, 0.08);
+  color: #b9efd0;
+}
+.auto-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid rgba(108, 184, 255, 0.5);
+  border-radius: 12px;
+  background: rgba(108, 184, 255, 0.08);
+}
+.auto-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.auto-actions button { min-height: 38px; padding: 7px 12px; }
+.auto-table { overflow: hidden; }
+.auto-table .actions { margin-top: 12px; }
+.auto-table .actions button { min-height: 40px; padding: 8px 12px; }
+.auto-table td:nth-child(4),
+.auto-table td:nth-child(5) { max-width: 360px; }
+.fit-side .ghost { background: transparent; }
 @media (max-width: 820px) {
   .fit-layout { grid-template-columns: 1fr; }
   .fit-side { position: static; }
@@ -1613,6 +1647,335 @@ function warningsForFit(fit, family, data) {
   return warnings;
 }
 
+/* ----------------------------------------------------------------- Auto-fit */
+
+function copyRecipe(recipe) {
+  return (recipe || []).map((spec) => ({
+    model: String(spec.model || ""),
+    offset: [0, 1, 2].map((axis) => Number(spec.offset && spec.offset[axis]) || 0),
+    rotation: [0, 1, 2, 3].map((axis) => Number(spec.rotation && spec.rotation[axis]) || 0),
+    scale: Number(spec.scale) || 1,
+    tint: [0, 1, 2, 3].map((axis) => {
+      const value = Number(spec.tint && spec.tint[axis]);
+      return Number.isFinite(value) ? clamp(value, 0, 1) : axis === 3 ? 1 : 0;
+    }),
+  }));
+}
+
+/* Where a recipe gets its boxes: real boxes from the game dump, proxy
+ * estimates, or a mix. A proxy box is always called a guess. */
+function boxSource(recipe, data) {
+  const catalog = (data && data.modelCatalog) || {};
+  let real = 0;
+  let proxy = 0;
+  const proxyModels = [];
+  (recipe || []).forEach((spec) => {
+    const entry = catalog[spec.model];
+    if (entry && entry.source === "real") {
+      real += 1;
+    } else {
+      proxy += 1;
+      if (proxyModels.indexOf(spec.model) === -1) proxyModels.push(spec.model);
+    }
+  });
+  const total = real + proxy;
+  const kind = proxy === 0 ? "real" : real === 0 ? "proxy" : "mixed";
+  let label = "Real boxes";
+  let note = "All model boxes are real boxes from the in-game dump.";
+  if (kind === "proxy") {
+    label = "Proxy boxes (guess)";
+    note =
+      "Proxy box for " +
+      proxyModels.join(", ") +
+      ": this fit is a guess until the dump covers " +
+      (proxyModels.length === 1 ? "it" : "them") +
+      ".";
+  } else if (kind === "mixed") {
+    label = "Mixed: " + real + " real, " + proxy + " proxy (guess)";
+    note =
+      "Proxy box for " +
+      proxyModels.join(", ") +
+      " (" +
+      proxy +
+      " of " +
+      total +
+      " models): those fits are guesses until the dump covers them.";
+  }
+  return {
+    kind,
+    real,
+    proxy,
+    total,
+    proxyModels,
+    label,
+    note,
+    guess: proxy > 0,
+  };
+}
+
+/* The face that mounts to the gun and which way the slot extends from it. */
+function placementAxis(slot) {
+  switch (slot) {
+    case "muzzle":
+    case "barrel":
+      return { axis: 0, sign: 1 };
+    case "stock":
+      return { axis: 0, sign: -1 };
+    case "optic":
+    case "paint":
+      return { axis: 1, sign: 1 };
+    case "underbarrel":
+    case "magazine":
+    case "ammo":
+    case "charm":
+      return { axis: 1, sign: -1 };
+    default:
+      return { axis: 1, sign: 1 };
+  }
+}
+
+/* Work out recipe values for one part on one gun preview family. Each recipe
+ * model is turned to the slot rule and laid in a flush chain from the slot
+ * fit point, outward along the slot direction. Real boxes from the game dump
+ * drive the lengths; proxy boxes are used only when no real box exists and
+ * the result says so. All values pass through the shared clamps. */
+function autoFitPart(part, family, data, fitApi, recipeInput) {
+  const fit = fitApi || (typeof window !== "undefined" && window.BoltOnFit);
+  const emptyBoxes = {
+    kind: "none",
+    real: 0,
+    proxy: 0,
+    total: 0,
+    proxyModels: [],
+    label: "No fit",
+    note: "",
+    guess: false,
+  };
+  const failed = (error) => ({
+    ok: false,
+    error: String(error && error.message ? error.message : error),
+    recipe: [],
+    clampHits: [],
+    warnings: [String(error && error.message ? error.message : error)],
+    boxes: emptyBoxes,
+    evaluated: { ok: false, error: String(error), warnings: [] },
+    family,
+    partId: part && part.id ? part.id : "",
+    slot: part && part.slot ? part.slot : "",
+  });
+  try {
+    if (!part || !part.id) throw new Error("auto-fit needs a part");
+    if (!fit) throw new Error("fit module is not loaded");
+    if (!data || !data.families || !data.families[family]) {
+      throw new Error("no gun preview family " + family);
+    }
+    const slot = part.slot || String(part.id).split(".")[0];
+    const source = recipeInput || part.recipes || [];
+    if (!source.length) throw new Error(part.id + ": recipe has no models");
+    if (source.length > MAX_RECIPE_MODELS) {
+      throw new Error(part.id + ": recipe has " + source.length + " models; limit is " + MAX_RECIPE_MODELS);
+    }
+    const gun = data.families[family];
+    const limits = slotLimitsFor(slot, data.rules && data.rules.slotScaleLimits);
+    const lowLimit = limits[0];
+    const highLimit = limits[1];
+    const place = placementAxis(slot);
+
+    const oriented = source.map((spec) => {
+      const entry = data.modelCatalog && data.modelCatalog[spec.model];
+      if (!entry) throw new Error(part.id + ": no model catalog entry for " + spec.model);
+      if (!entry.min || !entry.max || entry.min.length !== 3 || entry.max.length !== 3) {
+        throw new Error(part.id + ": missing min/max box for " + spec.model);
+      }
+      const bounds = { min: entry.min.slice(), max: entry.max.slice() };
+      const sane = bounds.min.every(Number.isFinite) && bounds.max.every(Number.isFinite) &&
+        bounds.max.every((value, axis) => value > bounds.min[axis]);
+      if (!sane) throw new Error(part.id + ": bad box for " + spec.model);
+      const rotation = fit.slotRotation(slot, bounds);
+      const rotated = fit.rotatedBounds(bounds, rotation);
+      const tint = [0, 1, 2, 3].map((axis) => {
+        const value = Number(spec.tint && spec.tint[axis]);
+        return Number.isFinite(value) ? clamp(value, 0, 1) : 1;
+      });
+      return { model: spec.model, tint, bounds, rotation, rotated };
+    });
+
+    function layout(scaleValue) {
+      let cursor = 0;
+      return oriented.map((piece) => {
+        const span = piece.rotated.max[place.axis] - piece.rotated.min[place.axis];
+        let lowAxis;
+        let highAxis;
+        if (place.sign > 0) {
+          lowAxis = cursor;
+          highAxis = cursor + span * scaleValue;
+          cursor = highAxis;
+        } else {
+          highAxis = cursor;
+          lowAxis = cursor - span * scaleValue;
+          cursor = lowAxis;
+        }
+        const offset = [0, 0, 0];
+        const mid = (piece.rotated.min[place.axis] + piece.rotated.max[place.axis]) / 2;
+        offset[place.axis] = (lowAxis + highAxis) / 2 - mid * scaleValue;
+        for (let axis = 0; axis < 3; axis += 1) {
+          if (axis === place.axis) continue;
+          offset[axis] =
+            -((piece.rotated.min[axis] + piece.rotated.max[axis]) / 2) * scaleValue;
+        }
+        return offset;
+      });
+    }
+
+    const offsetsAtOne = layout(1);
+    let maxOffsetAtOne = 0;
+    offsetsAtOne.forEach((offset) => {
+      offset.forEach((value) => {
+        maxOffsetAtOne = Math.max(maxOffsetAtOne, Math.abs(value));
+      });
+    });
+    const composite = {
+      min: [Infinity, Infinity, Infinity],
+      max: [-Infinity, -Infinity, -Infinity],
+    };
+    oriented.forEach((piece, index) => {
+      for (let axis = 0; axis < 3; axis += 1) {
+        const low = piece.rotated.min[axis] + offsetsAtOne[index][axis];
+        const high = piece.rotated.max[axis] + offsetsAtOne[index][axis];
+        composite.min[axis] = Math.min(composite.min[axis], low);
+        composite.max[axis] = Math.max(composite.max[axis], high);
+      }
+    });
+    if (!composite.min.every(Number.isFinite) || !composite.max.every(Number.isFinite)) {
+      throw new Error(part.id + ": auto-fit bounds are not finite");
+    }
+    let rawUniformAtOne = 1;
+    try {
+      rawUniformAtOne = fit.computeFit(slot, gun, composite).rawUniform;
+    } catch (error) {
+      throw new Error(part.id + ": " + error.message);
+    }
+    let scale = 1;
+    if (Number.isFinite(rawUniformAtOne) && rawUniformAtOne > 0) {
+      scale = rawUniformAtOne / clamp(rawUniformAtOne, lowLimit, highLimit);
+    }
+    scale = clamp(scale, lowLimit, highLimit);
+    if (maxOffsetAtOne > 0) {
+      const offsetCap = MAX_OFFSET / maxOffsetAtOne;
+      if (scale > offsetCap) scale = Math.max(lowLimit, Math.min(scale, offsetCap));
+    }
+    const offsets = layout(scale);
+    const clampHits = [];
+    oriented.forEach((piece, index) => {
+      offsets[index].forEach((value, axis) => {
+        if (Math.abs(value) > MAX_OFFSET + 1e-9) {
+          clampHits.push(
+            "offset " +
+              ["X", "Y", "Z"][axis] +
+              " " +
+              formatNumber(value, 3) +
+              " m clamped to " +
+              formatNumber(value < 0 ? -MAX_OFFSET : MAX_OFFSET, 3) +
+              " m"
+          );
+        }
+      });
+      if (scale < lowLimit - 1e-9 || scale > highLimit + 1e-9) {
+        clampHits.push(
+          "scale " + formatNumber(scale, 3) + " clamped to " + formatNumber(lowLimit, 2) + " to " + formatNumber(highLimit, 2)
+        );
+      }
+    });
+    const rawRecipe = oriented.map((piece, index) => ({
+      model: piece.model,
+      offset: offsets[index],
+      rotation: piece.rotation.slice(),
+      scale,
+      tint: piece.tint.slice(),
+    }));
+    const recipe = clampRecipe(slot, rawRecipe, data.rules.slotScaleLimits);
+    const evaluated = evaluatePart({ id: part.id, slot }, family, recipe, data, fit);
+    if (evaluated.ok && evaluated.fit && evaluated.fit.clamped) {
+      const hit =
+        "fit scale clamped to " +
+        formatNumber(evaluated.fit.lowScale, 2) +
+        " to " +
+        formatNumber(evaluated.fit.highScale, 2);
+      if (clampHits.indexOf(hit) === -1) clampHits.push(hit);
+    }
+    const boxes = boxSource(recipe, data);
+    const warnings = [];
+    if (boxes.guess) warnings.push(boxes.note);
+    if (evaluated.ok) warnings.push(...evaluated.warnings);
+    else warnings.push("Fit failed: " + evaluated.error);
+    return {
+      ok: evaluated.ok,
+      error: evaluated.ok ? "" : evaluated.error,
+      recipe,
+      clampHits,
+      warnings,
+      boxes,
+      evaluated,
+      family,
+      partId: part.id,
+      slot,
+    };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/* Run auto-fit over every part. Only recipes that fit successfully replace
+ * their row; other tuned rows stay as they are. */
+function autoFitAll(parts, family, recipes, data, fitApi) {
+  const base = recipes || {};
+  const next = {};
+  Object.keys(base).forEach((key) => {
+    next[key] = copyRecipe(base[key]);
+  });
+  const rows = [];
+  const counts = { total: 0, real: 0, proxy: 0, mixed: 0, clamped: 0, warned: 0, failed: 0 };
+  (parts || []).forEach((part) => {
+    const input = base[part.id] || part.recipes || [];
+    const result = autoFitPart(part, family, data, fitApi, input);
+    counts.total += 1;
+    if (!result.ok) {
+      counts.failed += 1;
+    } else {
+      next[part.id] = copyRecipe(result.recipe);
+      if (result.boxes.kind === "real") counts.real += 1;
+      else if (result.boxes.kind === "proxy") counts.proxy += 1;
+      else if (result.boxes.kind === "mixed") counts.mixed += 1;
+    }
+    if (result.clampHits.length) counts.clamped += 1;
+    if (result.warnings.length) counts.warned += 1;
+    rows.push({
+      id: part.id,
+      slot: part.slot || String(part.id).split(".")[0],
+      ok: result.ok,
+      error: result.error,
+      boxKind: result.boxes.kind,
+      boxesLabel: result.boxes.label,
+      boxesNote: result.boxes.note,
+      boxes: result.boxes,
+      clampHits: result.clampHits.slice(),
+      warnings: result.warnings.slice(),
+      recipe: result.recipe,
+    });
+  });
+  return { family, rows, recipes: next, counts };
+}
+
+/* Keep one auto-fit result without touching any other part's tuned recipe. */
+function withAutoFitRecipe(recipes, partId, recipe) {
+  const next = {};
+  Object.keys(recipes || {}).forEach((key) => {
+    next[key] = copyRecipe(recipes[key]);
+  });
+  next[partId] = copyRecipe(recipe);
+  return next;
+}
+
 /* Add or replace one slot line in config.toml [items]. Returns the text and
  * whether it changed, so the editor only downloads config.toml when needed. */
 function updateConfigItems(text, partId) {
@@ -1670,6 +2033,12 @@ const exported = {
   quaternionFromEulerDegrees,
   eulerDegreesFromQuaternion,
   gunShapes,
+  boxSource,
+  autoFitPart,
+  autoFitAll,
+  copyRecipe,
+  withAutoFitRecipe,
+  placementAxis,
   boxDistance,
   overlapDepth,
   evaluatePart,
@@ -1742,7 +2111,9 @@ if (typeof window !== "undefined") {
     fitBaseText: DATA.configFile || "",
     fitEuler: {},
     fitStatus: "",
-    fitImportName: ""
+    fitImportName: "",
+    fitAutoPreview: null,
+    fitAutoTable: null
   };
   if (!byId[state.partId]) state.partId = DATA.parts[0].id;
   if (!byId[state.fitPartId]) state.fitPartId = state.partId;
@@ -2386,19 +2757,33 @@ if (typeof window !== "undefined") {
     }).join("");
   }
 
-  function fitReadoutHtml(part, evaluated) {
+  function previewRecipeFor(part, family) {
+    if (state.fitAutoPreview && state.fitAutoPreview.partId === part.id && state.fitAutoPreview.family === family) {
+      return state.fitAutoPreview.recipe;
+    }
+    return null;
+  }
+
+  function currentFitRecipe(part, family) {
+    return previewRecipeFor(part, family) || state.fitRecipes[part.id];
+  }
+
+  function fitReadoutHtml(part, evaluated, recipe) {
     if (!evaluated.ok) return "<p class=\"empty\">No fit result.</p>";
     var fit = evaluated.fit;
     var lowHigh = DATA.rules.slotScaleLimits[part.slot] || DATA.rules.slotScaleLimits.other;
+    var boxes = TUNING.boxSource(recipe || state.fitRecipes[part.id], DATA);
     return '<div class="readout-grid">' +
       '<div class="stat"><div class="label">Fitted scale</div><div class="value">×' + fmtNum(fit.uniformScale, 3) + '</div><div class="detail">raw ×' + fmtNum(fit.rawScale, 3) + (fit.clamped ? " · clamped" : " · inside limit") + '</div></div>' +
       '<div class="stat"><div class="label">Slot limit</div><div class="value">' + fmtNum(lowHigh[0], 2) + " to " + fmtNum(lowHigh[1], 2) + '</div><div class="detail">shared with the mod</div></div>' +
       '<div class="stat"><div class="label">Flush gap</div><div class="value">' + fmtNum(fit.flushDistance * 1000, 2) + ' mm</div><div class="detail">mount face to slot anchor</div></div>' +
-      "</div>";
+      "</div>" +
+      '<p class="fit-source ' + esc(boxes.kind) + '" id="fit-box-source"><strong>' + esc(boxes.label) + '.</strong> ' + esc(boxes.note) + '</p>';
   }
 
-  function fitPreviewHtml(part, family) {
-    var evaluated = TUNING.evaluatePart(part, family, state.fitRecipes[part.id], DATA, FIT);
+  function fitPreviewHtml(part, family, recipeOverride) {
+    var recipe = recipeOverride || currentFitRecipe(part, family);
+    var evaluated = TUNING.evaluatePart(part, family, recipe, DATA, FIT);
     var body = function (view) {
       if (!evaluated.ok) {
         return '<svg viewBox="0 0 420 240" role="img"><text x="210" y="124" text-anchor="middle" fill="#ffb4a8" font-size="13">Fit failed: ' + esc(evaluated.error) + "</text></svg>";
@@ -2414,7 +2799,7 @@ if (typeof window !== "undefined") {
     return "<div class=\"fit-preview-grid\"><figure class=\"view\"><div class=\"canvas\" id=\"fit-side\">" + body("side") + "</div><figcaption><strong>Left side</strong><span>gun and part share one scale</span></figcaption></figure>" +
       "<figure class=\"view\"><div class=\"canvas\" id=\"fit-top\">" + body("top") + "</div><figcaption><strong>Top</strong><span>check width and rail line-up</span></figcaption></figure>" +
       "<figure class=\"view\"><div class=\"canvas\" id=\"fit-front\">" + body("front") + "</div><figcaption><strong>Front</strong><span>check height and centring</span></figcaption></figure></div>" +
-      "<div class=\"panel readout\"><h3>Fit readout</h3><div id=\"fit-readout\">" + fitReadoutHtml(part, evaluated) + "</div><div id=\"fit-warnings\">" + fitWarningHtml(evaluated) + "</div></div>";
+      "<div class=\"panel readout\"><h3>Fit readout</h3><div id=\"fit-readout\">" + fitReadoutHtml(part, evaluated, recipe) + "</div><div id=\"fit-warnings\">" + fitWarningHtml(evaluated) + "</div></div>";
   }
 
   function renderFitControls(part) {
@@ -2447,13 +2832,14 @@ if (typeof window !== "undefined") {
   }
 
   function updateFitLive(part, family) {
-    var evaluated = TUNING.evaluatePart(part, family, state.fitRecipes[part.id], DATA, FIT);
+    var recipe = currentFitRecipe(part, family);
+    var evaluated = TUNING.evaluatePart(part, family, recipe, DATA, FIT);
     var preview = document.getElementById("fit-preview");
-    if (preview) preview.innerHTML = fitPreviewHtml(part, family);
+    if (preview) preview.innerHTML = fitPreviewHtml(part, family, recipe);
     var warnings = document.getElementById("fit-warnings");
     if (warnings) warnings.innerHTML = fitWarningHtml(evaluated);
     var readout = document.getElementById("fit-readout");
-    if (readout) readout.innerHTML = fitReadoutHtml(part, evaluated);
+    if (readout) readout.innerHTML = fitReadoutHtml(part, evaluated, recipe);
     var summary = document.getElementById("fit-scale-summary");
     if (summary) {
       summary.textContent = evaluated.ok
@@ -2483,6 +2869,11 @@ if (typeof window !== "undefined") {
           recipe[index].rotation = TUNING.quaternionFromEulerDegrees(euler[0], euler[1], euler[2]);
         }
         state.fitRecipes[part.id] = TUNING.clampRecipe(part.slot, recipe, DATA.rules.slotScaleLimits);
+        if (state.fitAutoPreview) {
+          state.fitAutoPreview = null;
+          var autoBar = document.getElementById("fit-auto-preview");
+          if (autoBar) autoBar.innerHTML = "";
+        }
         syncFitInputs(part);
         updateFitLive(part, family);
       });
@@ -2501,6 +2892,49 @@ if (typeof window !== "undefined") {
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
+  function autoPreviewBarHtml(part, family) {
+    var preview = previewRecipeFor(part, family);
+    if (!preview) {
+      return "";
+    }
+    var result = state.fitAutoPreview.result;
+    var clampText = result.clampHits.length ? result.clampHits.join("; ") : "none";
+    var warnText = result.warnings.length ? result.warnings.length + " warning(s)" : "no warnings";
+    return '<div class="auto-bar" id="fit-auto-bar"><div><strong>Auto-fit preview — not kept yet</strong>' +
+      '<p class="sub">' + esc(result.boxes.label) + " · clamp hit: " + esc(clampText) + " · " + esc(warnText) + '</p></div>' +
+      '<div class="auto-actions"><button type="button" id="fit-auto-keep">Keep it</button>' +
+      '<button type="button" id="fit-auto-discard" class="ghost">Discard</button></div></div>';
+  }
+
+  function autoTableHtml(batch) {
+    if (!batch) {
+      return "";
+    }
+    var counts = batch.counts;
+    var html = '<section class="panel auto-table" id="fit-auto-table"><h3>Auto-fit all parts on the ' + esc(batch.family) + ' proxy</h3>' +
+      '<p class="sub">' + counts.total + " parts: " + counts.real + " real boxes, " + counts.proxy + " proxy boxes (guess), " + counts.mixed + " mixed; " + counts.clamped + " with a clamp hit; " + counts.warned + " with a warning.</p>" +
+      '<div class="table-wrap"><table><thead><tr><th>Part</th><th>Slot</th><th>Boxes</th><th>Clamp hit</th><th>Warning</th></tr></thead><tbody>';
+    batch.rows.forEach(function (row) {
+      var boxCell = row.ok
+        ? '<span class="badge ' + (row.boxKind === "real" ? "real" : "proxy") + '">' + esc(row.boxesLabel) + "</span>"
+        : "—";
+      var clampCell = row.ok ? (row.clampHits.length ? row.clampHits.join("; ") : "None") : "—";
+      var warningCell = row.ok
+        ? (row.warnings.length ? row.warnings.join(" ") : "None")
+        : "Fit failed: " + row.error;
+      html += '<tr class="auto-row-' + (row.boxKind === "real" ? "real" : "proxy") + '"><td><span class="mono">' + esc(row.id) + "</span></td><td>" + esc(row.slot) + "</td><td>" + boxCell + "</td><td>" + esc(clampCell) + "</td><td>" + esc(warningCell) + "</td></tr>";
+    });
+    html += '</tbody></table></div>' +
+      '<div class="actions"><button type="button" id="fit-export-all-button">Download tuned config-attachment-models.toml</button></div></section>';
+    return html;
+  }
+
+  function clearFitEulerFor(partId) {
+    Object.keys(state.fitEuler).forEach(function (key) {
+      if (key.indexOf(partId + ":") === 0) delete state.fitEuler[key];
+    });
+  }
+
   function renderFitPage() {
     var part = byId[state.fitPartId] || byId[state.partId] || DATA.parts[0];
     state.fitPartId = part.id;
@@ -2517,20 +2951,25 @@ if (typeof window !== "undefined") {
     }).join("");
     var app = document.getElementById("app");
     app.innerHTML =
-      '<div class="page-head"><div><h2>Offline fit editor</h2><p class="sub">Move, turn and scale every recipe model, see the gun and part together to scale, then export a ready config file. Import the shipped file or your own edit.</p></div></div>' +
-      '<p class="coverage-line"><strong>Shared slot limits: ' + esc(slotLimitText(part.slot)) + '</strong> · values stay inside the range the mod uses.</p>' +
+      '<div class="page-head"><div><h2>Offline fit editor</h2><p class="sub">Move, turn and scale every recipe model, see the gun and part together to scale, then export a ready config file. Auto-fit works out the values from the model boxes; you preview them first and keep them when they look right.</p></div></div>' +
+      '<p class="coverage-line"><strong>Shared slot limits: ' + esc(slotLimitText(part.slot)) + '</strong> · values stay inside the range the mod uses. <strong>' + esc(coverageLine()) + '</strong></p>' +
       '<div class="fit-layout">' +
       '<aside class="panel fit-side"><h3>Part</h3><label for="fit-part">Part to tune</label><select id="fit-part">' + partOptions + '</select>' +
       '<label for="fit-family">Gun preview</label><select id="fit-family">' + familyOptions + '</select>' +
-      '<div class="fit-actions"><button type="button" id="fit-import-button">Import config-attachment-models.toml</button><input type="file" id="fit-import" accept=".toml,text/plain" style="display:none">' +
+      '<div class="fit-actions"><button type="button" id="fit-auto-button">Auto-fit</button>' +
+      '<button type="button" id="fit-auto-all-button">Auto-fit all parts</button>' +
+      '<button type="button" id="fit-import-button">Import config-attachment-models.toml</button><input type="file" id="fit-import" accept=".toml,text/plain" style="display:none">' +
       '<button type="button" id="fit-export-button">Download config-attachment-models.toml</button>' +
       '<p class="sub">If the tuned part is not selected in <code>config.toml</code>, the export also downloads a ready <code>config.toml</code>.</p>' +
       '<button type="button" id="fit-reset-button">Reset all to shipped values</button></div>' +
       '<p class="sub" id="fit-status">' + esc(state.fitStatus || 'Drop the downloaded file into mods\\Bolt-On\\ and restart.') + '</p>' +
       '<p class="sub">Fit values live in <code>config-attachment-models.toml</code>. The mod clamps the final fit scale to the slot limit; the editor clamps recipe scale to the same limit and normalises rotation.</p>' +
       '<p class="sub"><strong id="fit-scale-summary"></strong></p></aside>' +
-      '<div class="fit-main"><div id="fit-preview">' + fitPreviewHtml(part, family) + '</div>' +
-      '<div class="model-block"><h3>Recipe models</h3><div id="fit-controls">' + renderFitControls(part) + '</div></div></div>' +
+      '<div class="fit-main"><div id="fit-auto-preview">' + autoPreviewBarHtml(part, family) + '</div>' +
+      '<div id="fit-preview">' + fitPreviewHtml(part, family, currentFitRecipe(part, family)) + '</div>' +
+      '<div class="model-block"><h3>Recipe models</h3><div id="fit-controls">' + renderFitControls(part) + '</div></div>' +
+      autoTableHtml(state.fitAutoTable) +
+      '</div>' +
       '</div>';
 
     var partSelect = document.getElementById("fit-part");
@@ -2538,12 +2977,56 @@ if (typeof window !== "undefined") {
       state.fitPartId = partSelect.value;
       state.partId = state.fitPartId;
       state.fitStatus = "";
+      state.fitAutoPreview = null;
       renderFitPage();
     });
     var familySelect = document.getElementById("fit-family");
     familySelect.addEventListener("change", function () {
       state.fitFamily = familySelect.value;
-      updateFitLive(part, state.fitFamily);
+      state.fitAutoPreview = null;
+      state.fitAutoTable = null;
+      renderFitPage();
+    });
+    document.getElementById("fit-auto-button").addEventListener("click", function () {
+      var result = TUNING.autoFitPart(part, family, DATA, FIT, state.fitRecipes[part.id]);
+      if (!result.ok) {
+        state.fitAutoPreview = null;
+        state.fitStatus = "Auto-fit failed for " + part.id + ": " + result.error;
+        renderFitPage();
+        return;
+      }
+      state.fitAutoPreview = { partId: part.id, family: family, recipe: result.recipe, result: result };
+      state.fitStatus = "Auto-fit preview ready for " + part.id + ". Check the three views and the warnings, then press Keep it to fill the sliders.";
+      renderFitPage();
+    });
+    var keepButton = document.getElementById("fit-auto-keep");
+    if (keepButton) {
+      keepButton.addEventListener("click", function () {
+        var preview = state.fitAutoPreview;
+        if (!preview || preview.partId !== part.id) return;
+        state.fitRecipes = TUNING.withAutoFitRecipe(state.fitRecipes, part.id, preview.recipe);
+        clearFitEulerFor(part.id);
+        state.fitAutoPreview = null;
+        state.fitStatus = "Kept auto-fit for " + part.id + ". The sliders now hold these values; adjust by hand if needed.";
+        renderFitPage();
+      });
+    }
+    var discardButton = document.getElementById("fit-auto-discard");
+    if (discardButton) {
+      discardButton.addEventListener("click", function () {
+        state.fitAutoPreview = null;
+        state.fitStatus = "Auto-fit preview discarded. The recipe is unchanged.";
+        renderFitPage();
+      });
+    }
+    document.getElementById("fit-auto-all-button").addEventListener("click", function () {
+      var batch = TUNING.autoFitAll(DATA.parts, family, state.fitRecipes, DATA, FIT);
+      state.fitRecipes = batch.recipes;
+      state.fitAutoTable = batch;
+      state.fitAutoPreview = null;
+      state.fitEuler = {};
+      state.fitStatus = "Auto-fit all parts on the " + family + " proxy: " + batch.counts.total + " parts, " + batch.counts.proxy + " use proxy boxes (guess), " + batch.counts.mixed + " mixed, " + batch.counts.clamped + " with a clamp hit. Download the tuned config-attachment-models.toml to keep.";
+      renderFitPage();
     });
     document.getElementById("fit-import-button").addEventListener("click", function () {
       document.getElementById("fit-import").click();
@@ -2562,6 +3045,8 @@ if (typeof window !== "undefined") {
           state.fitRecipes = imported;
           state.fitBaseText = parsed.source;
           state.fitEuler = {};
+          state.fitAutoPreview = null;
+          state.fitAutoTable = null;
           state.fitImportName = file.name;
           state.fitStatus = "Imported " + parsed.rows.length + " row(s) from " + file.name + ".";
           renderFitPage();
@@ -2576,11 +3061,13 @@ if (typeof window !== "undefined") {
       state.fitRecipes = shippedRecipes();
       state.fitBaseText = DATA.configFile || "";
       state.fitEuler = {};
+      state.fitAutoPreview = null;
+      state.fitAutoTable = null;
       state.fitStatus = "Reset to shipped values.";
       state.fitImportName = "";
       renderFitPage();
     });
-    document.getElementById("fit-export-button").addEventListener("click", function () {
+    function exportTuned() {
       var recipes = {};
       DATA.parts.forEach(function (entry) {
         recipes[entry.id] = TUNING.clampRecipe(entry.slot, state.fitRecipes[entry.id], DATA.rules.slotScaleLimits);
@@ -2596,7 +3083,10 @@ if (typeof window !== "undefined") {
       state.fitStatus = "Exported " + names.join(" and ") + ". Drop them into mods\\Bolt-On\\ and restart.";
       var status = document.getElementById("fit-status");
       if (status) status.textContent = state.fitStatus;
-    });
+    }
+    document.getElementById("fit-export-button").addEventListener("click", exportTuned);
+    var exportAll = document.getElementById("fit-export-all-button");
+    if (exportAll) exportAll.addEventListener("click", exportTuned);
     bindFitControls(part);
     updateFitLive(part, family);
   }

@@ -15,6 +15,7 @@ const CONFIG = path.join(ROOT, "config-attachment-models.toml");
 const FIT_LIMITS = path.join(ROOT, "native", "bolt-on-mod", "src", "fit_limits.rs");
 const HTML = path.join(HERE, "out", "index.html");
 const FIXTURE = path.join(HERE, "export-fixture.toml");
+const AUTO_FIXTURE = path.join(HERE, "auto-fit-fixture.toml");
 
 const read = (file) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 const shipped = read(CONFIG);
@@ -112,6 +113,183 @@ test("config.toml update adds the tuned part only when needed", () => {
   assert.ok(added.changed, "missing charm was not added");
   assert.ok(added.text.includes('charm = "charm.paracord"'), "charm line missing");
   return "existing slot unchanged, missing slot added";
+});
+
+test("auto-fit puts known real boxes flush for every slot kind", () => {
+  const viewer = viewerData();
+  const knownBox = {
+    source: "real",
+    min: [-0.08, -0.025, -0.02],
+    max: [0.11, 0.03, 0.02],
+  };
+  const catalog = Object.assign({}, viewer.modelCatalog, { w_auto_test_box: knownBox });
+  const data = { families: viewer.families, rules: viewer.rules, modelCatalog: catalog };
+  const gun = viewer.families.rifle;
+  const slots = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"];
+  for (const slot of slots) {
+    const part = {
+      id: slot + ".auto",
+      slot,
+      recipes: [{ model: "w_auto_test_box", offset: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1, tint: [1, 1, 1, 1] }],
+    };
+    const result = tuning.autoFitPart(part, "rifle", data, fit, part.recipes);
+    assert.ok(result.ok, slot + ": " + result.error);
+    assert.strictEqual(result.boxes.kind, "real", slot + ": real box not reported");
+    const model = result.evaluated.fit.models[0];
+    const box = { min: model.worldMin, max: model.worldMax };
+    const anchor = fit.fallbackAnchor(gun, slot);
+    const tol = 1e-4;
+    const centre = [0, 1, 2].map((axis) => (box.min[axis] + box.max[axis]) / 2);
+    if (slot === "muzzle") {
+      assert.ok(Math.abs(box.min[0] - anchor[0]) < tol, slot + ": rear face not flush at muzzle point");
+      assert.ok(box.max[0] > anchor[0] + tol, slot + ": muzzle does not point forward");
+      assert.ok(Math.abs(centre[1] - anchor[1]) < tol && Math.abs(centre[2] - anchor[2]) < tol, slot + ": not centred on bore");
+    } else if (slot === "barrel") {
+      assert.ok(Math.abs(box.min[0] - anchor[0]) < tol, slot + ": barrel not flush at mount point");
+      assert.ok(box.max[0] > anchor[0] + tol, slot + ": barrel does not extend forward");
+      assert.ok(Math.abs(centre[1] - anchor[1]) < tol && Math.abs(centre[2] - anchor[2]) < tol, slot + ": barrel not on bore line");
+    } else if (slot === "stock") {
+      assert.ok(Math.abs(box.max[0] - anchor[0]) < tol, slot + ": stock front face not flush at rear");
+      assert.ok(box.min[0] < anchor[0] - tol, slot + ": stock does not extend rearward");
+      assert.ok(Math.abs(centre[1] - anchor[1]) < tol && Math.abs(centre[2] - anchor[2]) < tol, slot + ": stock not centred");
+    } else if (slot === "optic" || slot === "paint") {
+      assert.ok(Math.abs(box.min[1] - anchor[1]) < tol, slot + ": bottom face not on top rail");
+      assert.ok(box.max[1] > anchor[1] + tol, slot + ": does not sit above rail");
+      assert.ok(Math.abs(centre[2] - anchor[2]) < tol, slot + ": not centred in width");
+    } else {
+      assert.ok(Math.abs(box.max[1] - anchor[1]) < tol, slot + ": top face not flush under gun");
+      assert.ok(box.min[1] < anchor[1] - tol, slot + ": does not extend down from fit point");
+      assert.ok(Math.abs(centre[0] - anchor[0]) < tol && Math.abs(centre[2] - anchor[2]) < tol, slot + ": not centred at slot point");
+    }
+    if (slot !== "barrel") {
+      assert.ok(tuning.overlapDepth(box, gun) <= tol, slot + ": part overlaps the gun box");
+    }
+    assert.ok(!result.warnings.some((line) => /overlap/i.test(line)), slot + ": overlap warning");
+  }
+  return "9 slot kinds touch the fit point with zero gap";
+});
+
+test("auto-fit lays a composite in a flush chain with no gaps or overlap", () => {
+  const viewer = viewerData();
+  const part = viewer.parts.find((entry) => entry.id === "charm.paracord");
+  assert.ok(part && part.recipes.length > 1, "charm.paracord composite missing");
+  const catalog = Object.assign({}, viewer.modelCatalog);
+  part.recipes.forEach((spec, index) => {
+    catalog[spec.model] = {
+      source: "real",
+      min: [-0.02, -0.01, -0.015 + index * 0.002],
+      max: [0.03, 0.02, 0.015 + index * 0.002],
+    };
+  });
+  const data = { families: viewer.families, rules: viewer.rules, modelCatalog: catalog };
+  const result = tuning.autoFitPart(part, "rifle", data, fit, part.recipes);
+  assert.ok(result.ok, result.error);
+  const models = result.evaluated.fit.models;
+  assert.strictEqual(models.length, part.recipes.length);
+  const anchor = result.evaluated.fit.anchor;
+  assert.ok(Math.abs(models[0].worldMax[1] - anchor[1]) < 1e-4, "chain does not hang from the fit point");
+  for (let i = 1; i < models.length; i += 1) {
+    assert.ok(Math.abs(models[i].worldMax[1] - models[i - 1].worldMin[1]) < 1e-4, "gap or overlap in chain at model " + (i + 1));
+    const depth = tuning.overlapDepth(
+      { min: models[i].worldMin, max: models[i].worldMax },
+      { min: models[i - 1].worldMin, max: models[i - 1].worldMax }
+    );
+    assert.ok(depth <= 1e-4, "chain models overlap by " + depth);
+  }
+  assert.ok(!result.warnings.some((line) => /overlap/i.test(line)), "chain reported overlap");
+  return part.recipes.length + " charms hang in a flush chain";
+});
+
+test("auto-fit stays inside shared clamps and is stable on a second run", () => {
+  const viewer = viewerData();
+  const recipes = {};
+  viewer.parts.forEach((part) => { recipes[part.id] = tuning.copyRecipe(part.recipes); });
+  let checked = 0;
+  for (const family of Object.keys(viewer.families)) {
+    for (const part of viewer.parts) {
+      const limits = viewer.rules.slotScaleLimits[part.slot] || viewer.rules.slotScaleLimits.other;
+      const first = tuning.autoFitPart(part, family, viewer, fit, recipes[part.id]);
+      assert.ok(first.ok, part.id + " on " + family + ": " + first.error);
+      first.recipe.forEach((spec) => {
+        assert.strictEqual(spec.offset.length, 3);
+        spec.offset.forEach((value) => {
+          assert.ok(Number.isFinite(value) && Math.abs(value) <= tuning.MAX_OFFSET + 1e-9, part.id + ": offset outside clamp");
+        });
+        const norm = Math.hypot(spec.rotation[0], spec.rotation[1], spec.rotation[2], spec.rotation[3]);
+        assert.ok(Number.isFinite(norm) && Math.abs(norm - 1) < 1e-6, part.id + ": rotation not normalised");
+        assert.ok(spec.scale >= limits[0] - 1e-9 && spec.scale <= limits[1] + 1e-9, part.id + ": scale outside clamp " + spec.scale);
+      });
+      const second = tuning.autoFitPart(part, family, viewer, fit, first.recipe);
+      assert.ok(second.ok, part.id + " second run failed");
+      assert.deepStrictEqual(second.recipe, first.recipe, part.id + " on " + family + ": auto-fit drifted on second run");
+      checked += 1;
+    }
+  }
+  return checked + " part/family fits stay inside clamps and repeat exactly";
+});
+
+test("auto-fit keeps hand edits when only one part is changed", () => {
+  const viewer = viewerData();
+  const recipes = {};
+  viewer.parts.forEach((part) => { recipes[part.id] = tuning.copyRecipe(part.recipes); });
+  const hand = {
+    model: recipes["barrel.long"][0].model,
+    offset: [0.123, -0.045, 0.067],
+    rotation: [0, 0.258819, 0, 0.9659258],
+    scale: 1.5,
+    tint: [0.2, 0.3, 0.4, 1],
+  };
+  recipes["barrel.long"][0] = hand;
+  const before = JSON.stringify(recipes);
+  const target = viewer.parts.find((part) => part.id === "muzzle.suppressor");
+  const result = tuning.autoFitPart(target, "rifle", viewer, fit, recipes[target.id]);
+  assert.ok(result.ok, result.error);
+  const next = tuning.withAutoFitRecipe(recipes, target.id, result.recipe);
+  assert.deepStrictEqual(next["barrel.long"][0], hand, "hand edit was changed by single-part auto-fit");
+  assert.deepStrictEqual(recipes["barrel.long"][0], hand, "input recipe set was mutated");
+  assert.strictEqual(JSON.stringify(recipes), before, "auto-fit mutated the recipe set");
+  assert.notDeepStrictEqual(next[target.id], recipes[target.id], "target part did not change");
+  return "hand edit on barrel.long kept while muzzle.suppressor changed";
+});
+
+test("auto-fit all parts exports the whole tuned file and parses back", () => {
+  const viewer = viewerData();
+  const parsed = tuning.parseModelsToml(shipped);
+  const recipes = {};
+  parsed.rows.forEach((row) => { recipes[row.key] = tuning.copyRecipe(row.recipe); });
+  const batch = tuning.autoFitAll(viewer.parts, "rifle", recipes, viewer, fit);
+  assert.strictEqual(batch.rows.length, 53, "expected 53 table rows");
+  assert.strictEqual(batch.counts.total, 53, "expected 53 parts counted");
+  assert.strictEqual(batch.counts.real + batch.counts.proxy + batch.counts.mixed, 53);
+  for (const row of batch.rows) {
+    assert.ok(row.slot, row.id + ": no slot in table");
+    assert.ok(["real", "proxy", "mixed"].includes(row.boxKind), row.id + ": bad box kind");
+    assert.ok(Array.isArray(row.clampHits), row.id + ": no clamp column");
+    assert.ok(Array.isArray(row.warnings), row.id + ": no warning column");
+    assert.ok(row.ok, row.id + ": " + row.error);
+    if (row.boxKind !== "real") {
+      assert.ok(/proxy/i.test(row.boxesLabel), row.id + ": proxy box not named plainly in table");
+      assert.ok(row.warnings.some((line) => /guess until the dump covers/i.test(line)), row.id + ": proxy guess warning missing");
+    }
+  }
+  const exported = tuning.writeModelsToml(shipped, batch.recipes);
+  const again = tuning.parseModelsToml(exported);
+  assert.strictEqual(again.rows.length, 53, "export lost rows");
+  for (const row of again.rows) {
+    assert.ok(row.recipe.length >= 1 && row.recipe.length <= tuning.MAX_RECIPE_MODELS, row.key + ": bad model count");
+    const slot = row.key.split(".")[0];
+    const limits = viewer.rules.slotScaleLimits[slot] || viewer.rules.slotScaleLimits.other;
+    row.recipe.forEach((spec) => {
+      assert.ok(Number.isFinite(spec.scale) && spec.scale >= limits[0] && spec.scale <= limits[1], row.key + ": exported scale out of clamp");
+      spec.offset.forEach((value) => assert.ok(Math.abs(value) <= tuning.MAX_OFFSET, row.key + ": exported offset out of clamp"));
+    });
+  }
+  if (process.argv.includes("--write-auto-fixture")) {
+    fs.writeFileSync(AUTO_FIXTURE, exported);
+  }
+  assert.ok(fs.existsSync(AUTO_FIXTURE), "missing auto-fit-fixture.toml; run node tools/parts-viewer/test-tuning.js --write-auto-fixture");
+  assert.strictEqual(exported, read(AUTO_FIXTURE), "auto-fit fixture drift; run node tools/parts-viewer/test-tuning.js --write-auto-fixture");
+  return "53 rows export, parse back inside clamps, and equal auto-fit-fixture.toml";
 });
 
 function install(step) {

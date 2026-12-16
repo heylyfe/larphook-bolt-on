@@ -387,6 +387,9 @@ step("generated viewer exists and is self-contained", () => {
   assert.ok(htmlText.includes("Offline fit editor"), "fit editor label missing");
   assert.ok(htmlText.includes("Download config-attachment-models.toml"), "fit export button missing");
   assert.ok(htmlText.includes("Import config-attachment-models.toml"), "fit import button missing");
+  assert.ok(htmlText.includes("Auto-fit all parts"), "auto-fit all button missing");
+  assert.ok(htmlText.includes("Keep it"), "auto-fit keep button missing");
+  assert.ok(htmlText.includes("Proxy box for "), "proxy box guess note missing");
   assert.ok(htmlText.includes("hillinger-m306") || viewer.guns.some((g) => g.id === viewer.defaultGun), "default gun missing");
   return htmlText.length + " bytes, " + match[1].length + " data bytes, no external link";
 });
