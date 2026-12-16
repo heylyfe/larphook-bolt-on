@@ -353,6 +353,33 @@
       " · flush " + fmtNum(fit.flushDistance * 1000, 2) + " mm";
   }
 
+  function coverageLine() {
+    if (DATA.coverage && DATA.coverage.line) return DATA.coverage.line;
+    var total = 0, real = 0;
+    Object.keys(DATA.modelCatalog).forEach(function (name) {
+      total += 1;
+      if (DATA.modelCatalog[name].source === "real") real += 1;
+    });
+    return real + " of " + total + " models have real boxes";
+  }
+
+  function partSourceCounts(part) {
+    var counts = { real: 0, proxy: 0 };
+    part.recipes.forEach(function (spec) {
+      var entry = DATA.modelCatalog[spec.model];
+      if (entry && entry.source === "real") counts.real += 1;
+      else counts.proxy += 1;
+    });
+    return counts;
+  }
+
+  function partBoxSummary(part) {
+    var counts = partSourceCounts(part);
+    if (counts.proxy === 0) return "real box";
+    if (counts.real === 0) return "proxy box";
+    return counts.real + " real, " + counts.proxy + " proxy";
+  }
+
   function fitReadoutPanel(part, family) {
     var fit = part.fits[family];
     if (!fit || !fit.ok) {
@@ -394,7 +421,7 @@
       html += "<h4>" + (index + 1) + ". " + esc(model.name) + ' <span class="badge ' + esc(source) + '">' + esc(source) + " box</span></h4>";
       html += '<div class="mono" style="color:var(--muted)">key 0x' + esc(model.key) + " · " + esc(box.group || "?") + " / " + esc(box.runtimeGroup || "?") + "</div>";
       html += "<dl>";
-      html += "<dt>Catalog box</dt><dd>" + esc((box.dims || []).map(function (v) { return fmtNum(v, 3); }).join(" × ")) + " m" +
+      html += "<dt>" + (source === "real" ? "Real box from game dump" : "Proxy box estimate") + "</dt><dd>" + esc((box.dims || []).map(function (v) { return fmtNum(v, 3); }).join(" × ")) + " m" +
         "<br>min [" + (box.min || []).map(function (v) { return fmtNum(v, 3); }).join(", ") + "] max [" + (box.max || []).map(function (v) { return fmtNum(v, 3); }).join(", ") + "]</dd>";
       html += "<dt>Input offset</dt><dd>" + vecM(spec.offset) + " (" + vecMm(spec.offset) + ")</dd>";
       html += "<dt>Input rotation</dt><dd>[" + spec.rotation.map(function (v) { return fmtNum(v, 6); }).join(", ") + "]</dd>";
@@ -419,7 +446,8 @@
     });
     app.innerHTML =
       '<div class="page-head"><div><h2>All 53 parts</h2><p class="sub">One thumbnail per fitted part on a plain rifle proxy outline. Press a card for three views, the assembled loadout and the full fit readout.</p></div></div>' +
-      '<p class="note">Boxes are proxies unless a model card says real. Fit maths ports shape.rs line for line (float64 vs the game\'s float32); the input boxes and gun boxes are not in-game bounds, so scale, offset and flush readouts are indicative.</p>' +
+      '<p class="coverage-line" id="coverage-line"><strong>' + esc(coverageLine()) + '</strong> · each model row is marked real or proxy.</p>' +
+      '<p class="note">Real boxes come from the in-game dump (<code>bolt-on-model-boxes.json</code>); proxy boxes are hand-sized estimates. Fit maths ports shape.rs line for line (float64 vs the game\'s float32); gun boxes are proxies, so readouts are indicative.</p>' +
       '<div class="filters" role="search"><input type="search" id="part-search" value="' + esc(state.query) + '" placeholder="Search part id, model, slot…" aria-label="Search parts">' + chips + "</div>" +
       '<div class="parts-grid" id="parts-grid"></div>';
     var grid = document.getElementById("parts-grid");
@@ -448,7 +476,7 @@
         var fit = part.fits.rifle;
         return '<a class="card" href="#part/' + encodeURIComponent(part.id) + '" title="' + esc(part.slot + " · " + part.id + " · " + part.recipes.map(function (spec) { return spec.model; }).join(", ")) + '">' +
           '<div class="thumb">' + partScene(part, "rifle", "side", true) + "</div>" +
-          '<div class="card-body"><div class="row">' + slotChip(part.slot) + '<span class="count">' + part.recipes.length + (part.recipes.length === 1 ? " model" : " models") + "</span></div>" +
+          '<div class="card-body"><div class="row">' + slotChip(part.slot) + '<span class="count">' + part.recipes.length + (part.recipes.length === 1 ? " model" : " models") + " · " + esc(partBoxSummary(part)) + "</span></div>" +
           '<div class="pid">' + esc(part.id) + "</div>" +
           '<div class="model">' + esc(modelSummary(part)) + "</div>" +
           '<div class="mini" style="color:' + color + '">×' + (fit && fit.ok ? fmtNum(fit.uniformScale, 2) : "?") + " · flush " + (fit && fit.ok ? fmtNum(fit.flushDistance * 1000, 2) : "?") + " mm</div>" +
@@ -513,7 +541,8 @@
       '<div class="breadcrumb"><a href="#parts">All parts</a> / ' + esc(part.id) + "</div>" +
       '<div class="page-head"><div><h2>' + esc(part.displayName) + ' <span class="mono" style="font-weight:400;color:var(--muted)">' + esc(part.id) + "</span></h2>" +
       '<div class="part-head">' + slotChip(part.slot) + '<span class="count">' + part.recipes.length + (part.recipes.length === 1 ? " model" : " models") + "</span>" +
-      '<span class="badge proxy">proxy boxes</span></div>' +
+      (partSourceCounts(part).real ? '<span class="badge real">' + partSourceCounts(part).real + ' real</span>' : '') +
+      (partSourceCounts(part).proxy ? '<span class="badge proxy">' + partSourceCounts(part).proxy + ' proxy</span>' : '') + '</div>' +
       '<p class="part-desc">' + esc(part.description || "") + "</p></div></div>" +
       '<div class="controls-row"><label for="family-select">Preview family</label><select id="family-select">' + familyOptions + "</select>" +
       '<span class="sub">Fit rule: ' + esc(family) + " proxy gun box · " + esc(part.recipes.length) + " recipe model(s)</span></div>" +
@@ -581,7 +610,8 @@
     app.innerHTML =
       '<div class="page-head"><div><h2>Fitted gun beside stock silhouette</h2>' +
       '<p class="sub">Pick any of the 59 guns, choose its fitted parts, and compare the whole loadout with the stock outline.</p></div></div>' +
-      '<p class="note">Gun class and slot fit come from <code>assets/guns/guns.json</code>. The outline and bounds are proxy boxes; a launcher has no fit family and uses the shotgun proxy, and the stun gun uses the pistol proxy. No stock part is drawn on the stock silhouette.</p>' +
+      '<p class="coverage-line" id="coverage-line"><strong>' + esc(coverageLine()) + '</strong> · each model row is marked real or proxy.</p>' +
+      '<p class="note">Gun class and slot fit come from <code>assets/guns/guns.json</code>. Gun outline boxes are proxies; model boxes follow the coverage line above. A launcher has no fit family and uses the shotgun proxy, and the stun gun uses the pistol proxy. No stock part is drawn on the stock silhouette.</p>' +
       '<div class="gun-layout">' +
       '<section class="panel"><div class="gun-picker-row"><label for="gun-select"><strong>Gun</strong></label>' +
       '<select id="gun-select">' + gunOptions + "</select>" +
@@ -634,14 +664,8 @@
       if (target === current) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
-    var proxyCount = 0;
-    var realCount = 0;
-    Object.keys(DATA.modelCatalog).forEach(function (name) {
-      if (DATA.modelCatalog[name].source === "real") realCount += 1;
-      else proxyCount += 1;
-    });
     document.getElementById("accuracy-note").textContent =
-      "Accuracy: " + realCount + " real and " + proxyCount + " proxy game-model box(es); all 6 gun boxes are proxies. Fit uses the mod's shape.rs maths, but scale, offset and flush readouts are not in-game measurements. Tint is preview-only; the game has no verified tint call.";
+      "Accuracy: " + coverageLine() + ". Gun comparison boxes are proxies; real model boxes come from the in-game dump and proxy rows stay estimates. Fit uses the mod's shape.rs maths, but scale, offset and flush readouts are not in-game measurements. Tint is preview-only; the game has no verified tint call.";
     document.getElementById("foot").innerHTML =
       "Built offline from <code>config-attachment-models.toml</code>, <code>model_key.rs</code> and <code>shape.rs</code>. " +
       DATA.parts.length + " parts · " + DATA.parts.reduce(function (sum, part) { return sum + part.recipes.length; }, 0) +

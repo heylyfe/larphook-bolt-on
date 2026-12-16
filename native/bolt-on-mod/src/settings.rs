@@ -13,6 +13,8 @@
 //! * `bolt_on.open_editor`    - open the attachment editor (momentary)
 //! * `bolt_on.run_selfcheck`  - start the part self-check (momentary)
 //! * `bolt_on.stop_selfcheck` - stop a running self-check (momentary)
+//! * `bolt_on.dump_model_boxes` - dump every model box (momentary)
+//! * `bolt_on.stop_model_box_dump` - stop a running model box dump (momentary)
 //!
 //! The four set switches are mutually exclusive: the last one switched on is
 //! the active set, so it survives a restart through `mods.ini`.
@@ -33,6 +35,8 @@ pub const KEY_SET_LONG_RANGE: &str = "bolt_on.set_long_range";
 pub const KEY_OPEN_EDITOR: &str = "bolt_on.open_editor";
 pub const KEY_RUN_SELFCHECK: &str = "bolt_on.run_selfcheck";
 pub const KEY_STOP_SELFCHECK: &str = "bolt_on.stop_selfcheck";
+pub const KEY_DUMP_BOXES: &str = "bolt_on.dump_model_boxes";
+pub const KEY_STOP_DUMP_BOXES: &str = "bolt_on.stop_model_box_dump";
 pub const SET_SWITCH_KEYS: [&str; 4] = [
     KEY_SET_CONFIG,
     KEY_SET_STOCK,
@@ -54,6 +58,8 @@ static SET_INDEX: AtomicUsize = AtomicUsize::new(0);
 static EDITOR_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SELFCHECK_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SELFCHECK_STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+static BOXDUMP_REQUESTED: AtomicBool = AtomicBool::new(false);
+static BOXDUMP_STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub fn attachments() -> bool {
     ATTACHMENTS.load(Ordering::Acquire)
@@ -121,6 +127,26 @@ pub fn take_selfcheck_stop() -> bool {
     SELFCHECK_STOP_REQUESTED.swap(false, Ordering::AcqRel)
 }
 
+/// Queue one model box dump start. Momentary switch and keybind both use this.
+pub fn request_box_dump() {
+    BOXDUMP_REQUESTED.store(true, Ordering::Release);
+}
+
+/// Take a pending model box dump start request.
+pub fn take_box_dump_request() -> bool {
+    BOXDUMP_REQUESTED.swap(false, Ordering::AcqRel)
+}
+
+/// Ask a running model box dump to stop safely.
+pub fn request_box_dump_stop() {
+    BOXDUMP_STOP_REQUESTED.store(true, Ordering::Release);
+}
+
+/// Take a pending model box dump stop request.
+pub fn take_box_dump_stop() -> bool {
+    BOXDUMP_STOP_REQUESTED.swap(false, Ordering::AcqRel)
+}
+
 pub fn reset() {
     ATTACHMENTS.store(true, Ordering::Release);
     SPAWN_PARTS.store(true, Ordering::Release);
@@ -130,6 +156,8 @@ pub fn reset() {
     EDITOR_REQUESTED.store(false, Ordering::Release);
     SELFCHECK_REQUESTED.store(false, Ordering::Release);
     SELFCHECK_STOP_REQUESTED.store(false, Ordering::Release);
+    BOXDUMP_REQUESTED.store(false, Ordering::Release);
+    BOXDUMP_STOP_REQUESTED.store(false, Ordering::Release);
 }
 
 extern "C" fn get_attachments() -> bool {
@@ -191,6 +219,26 @@ extern "C" fn get_stop_selfcheck() -> bool {
 extern "C" fn set_stop_selfcheck_cb(on: bool) {
     if on {
         request_selfcheck_stop();
+    }
+}
+
+extern "C" fn get_dump_boxes() -> bool {
+    false
+}
+
+extern "C" fn set_dump_boxes_cb(on: bool) {
+    if on {
+        request_box_dump();
+    }
+}
+
+extern "C" fn get_stop_dump_boxes() -> bool {
+    false
+}
+
+extern "C" fn set_stop_dump_boxes_cb(on: bool) {
+    if on {
+        request_box_dump_stop();
     }
 }
 
@@ -304,5 +352,21 @@ pub fn register(api: &mut dyn PluginApi) {
         "Stop a running self-check safely, free its test objects and restore your loadout.",
         get_stop_selfcheck,
         set_stop_selfcheck_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_DUMP_BOXES,
+        "Dump model boxes",
+        "Look up every catalog model and sound.rs gun model box through LookupModelByKey, write logs\\bolt-on-model-boxes.json and .txt, then stop. Safe: 121 model cap, 50 ms delay between lookups. Press F7 to start or stop.",
+        get_dump_boxes,
+        set_dump_boxes_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_STOP_DUMP_BOXES,
+        "Stop model box dump",
+        "Stop a running model box dump safely and keep the rows already read.",
+        get_stop_dump_boxes,
+        set_stop_dump_boxes_cb,
     );
 }

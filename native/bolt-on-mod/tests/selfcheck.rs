@@ -288,6 +288,18 @@ impl Host for FakeHost {
         self.part_bounds.get(&model_key).copied()
     }
 
+    fn lookup_model_box(
+        &mut self,
+        model_key: u64,
+    ) -> Option<bolt_on_mod::host::ModelBoxLookup> {
+        let bounds = self.part_bounds.get(&model_key).copied()?;
+        Some(bolt_on_mod::host::ModelBoxLookup {
+            model_index: (model_key & 0xFFFF) as u32,
+            handle: 0x7FF6_0000_0000 | (model_key & 0xFFF),
+            bounds: Some(bounds),
+        })
+    }
+
     fn attach_spawn(
         &mut self,
         slot: &str,

@@ -22,7 +22,7 @@ missing.
 | Bolt-On plugin DLL | `<Larp>\bin\mods\BoltOn.dll` | Exports `bbc_mod_init`; scanned by BBC-mods from `bin\mods\*.dll` |
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
-| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, F5, plus optional `stand_in_model` |
+| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, F5, F7, plus optional `stand_in_model` |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback and variants |
 | Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 428 attachment variants; indexed lazily by filename |
 | Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace generated shot / reload recipe fallbacks |
@@ -55,7 +55,7 @@ pub extern "C" fn bbc_mod_init(base: usize, tls_index: u32)
 | --- | --- |
 | `bbc_sdk_version() -> u32` | Must return 1 |
 | `bbc_sdk_log(ptr: *const u8, len: usize)` | Write a line to `logs\bbc-mods.log` |
-| `bbc_sdk_register_switch(group, key, label, help, get, set)` | Register the nine Bolt-On switches |
+| `bbc_sdk_register_switch(group, key, label, help, get, set)` | Register the Bolt-On switches |
 
 If `bbc_mods.dll` or its SDK is missing, the plugin writes one line to
 `logs\bolt-on.log` and stays idle. It never crashes the loader. Bolt-On places
@@ -83,6 +83,10 @@ BBC-mods saves the state switches in `<Larp>\mods.ini` and applies them live.
 | `bolt_on.set_quiet` | switch | 0 | Active set: Quiet rifle |
 | `bolt_on.set_long_range` | switch | 0 | Active set: Long-range rifle |
 | `bolt_on.open_editor` | momentary | 0 | Open the in-game attachment editor; reads back off and queues one open |
+| `bolt_on.run_selfcheck` | momentary | 0 | Start the 53-part self-check |
+| `bolt_on.stop_selfcheck` | momentary | 0 | Stop a running self-check safely |
+| `bolt_on.dump_model_boxes` | momentary | 0 | Dump every catalog and sound.rs gun model box to `logs\bolt-on-model-boxes.json` and `.txt` |
+| `bolt_on.stop_model_box_dump` | momentary | 0 | Stop a running model box dump safely |
 
 The four set switches are mutually exclusive: switching one on selects that
 set and switches the other three off. Switching the active set switch off keeps
@@ -133,6 +137,7 @@ open_editor = F1
 toggle = F2
 reload = F3
 selfcheck = F5
+dump_boxes = F7
 # empty or auto = the gun's own model key
 stand_in_model =
 ```

@@ -331,6 +331,7 @@ td { overflow-wrap: anywhere; }
 }
 .badge.proxy { color: var(--warn); border-color: rgba(255,210,122,0.4); }
 .badge.real { color: var(--good); border-color: rgba(127,227,165,0.4); }
+.coverage-line { margin: 10px 0 4px; color: var(--good); font-size: 0.86rem; }
 
 .gun-layout { display: grid; grid-template-columns: 1fr; gap: 14px; }
 .gun-controls { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }

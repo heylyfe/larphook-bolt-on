@@ -17,14 +17,15 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   loaded by BBC-mods right before the title starts. If `bbc_mods.dll` is
   missing, it writes one line to `logs\bolt-on.log` and stays idle.
 - **Mod Settings tab.** Pause menu > Mod Settings has a `Bolt-On` tab with
-  eleven switches: Open attachment editor, Run self-check, Stop self-check,
-  Attachments, Spawn attachment objects, Shot and reload sounds, Keybinds, and
-  one switch per attachment set (Config file, Stock, Quiet rifle, Long-range
-  rifle). The set switches are mutually exclusive; the eight state switches
-  are saved in `mods.ini`, so the active set survives a restart. Changes apply
-  at once. **Spawn attachment objects** is the one switch that turns the
-  object path off and frees its objects if it faults. Open attachment editor,
-  Run self-check and Stop self-check are momentary switches.
+  thirteen switches: Open attachment editor, Run self-check, Stop self-check,
+  Dump model boxes, Stop model box dump, Attachments, Spawn attachment
+  objects, Shot and reload sounds, Keybinds, and one switch per attachment set
+  (Config file, Stock, Quiet rifle, Long-range rifle). The set switches are
+  mutually exclusive; the eight state switches are saved in `mods.ini`, so the
+  active set survives a restart. Changes apply at once. **Spawn attachment
+  objects** is the one switch that turns the object path off and frees its
+  objects if it faults. Open attachment editor, Run self-check, Stop
+  self-check, Dump model boxes and Stop model box dump are momentary switches.
 - **Attachment editor in game.** Pause menu > Mod Settings > **Bolt-On**, then
   turn on **Open attachment editor** (or press **F1** with keybinds on). A dark
   panel opens over the game with the held gun large in the centre in side
@@ -51,7 +52,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
   F1 (open the attachment editor and log the current plan and keys), F2
   (toggle attachments on/off), F3 (reread the config, keybind file,
-  attachment model table and sounds) and F5 (start or stop the self-check).
+  attachment model table and sounds), F5 (start or stop the self-check) and
+  F7 (start or stop the model box dump).
   `stand_in_model` is one optional 64-bit fallback model key for parts with no
   game model; leave it empty to use the gun's own model key. The part-to-game
   model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
@@ -133,6 +135,33 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   exactly at the end. **To report a problem, send back the whole
   `logs\bolt-on-selfcheck.log` file** (header, per-part lines and final
   summary).
+- **Model box dump.** Hold any gun, open pause menu > Mod Settings >
+  **Bolt-On**, and turn on **Dump model boxes** (or press **F7** with keybinds
+  on). The mod looks up every catalog model name and every gun root model from
+  `sound.rs` once through `LookupModelByKey`: 121 names, with a 50 ms delay
+  between lookups, a 121-name cap and a 60-second cap. A name that is missing,
+  fails or panics becomes a `found: false` row and the dump continues; it never
+  crashes. Each row records the model name, hex key, found or not found, box
+  min and max, model index, handle and UTC timestamp. The result goes to
+  `<Larp>\logs\bolt-on-model-boxes.json` and a readable copy to
+  `<Larp>\logs\bolt-on-model-boxes.txt`. Turn on **Stop model box dump** or
+  press **F7** again to stop safely; the rows already read are kept. A second
+  run is refused while a dump is running. The dump writes one summary line to
+  `logs\bolt-on.log` at the end, so a normal session stays quiet. Nothing runs
+  and no model is looked up while the dump is off.
+- **Import the real boxes.** Copy `bolt-on-model-boxes.json` to the repo root
+  (or pass its path) and run one command:
+
+  ```powershell
+  node tools/import-model-boxes.js "C:\Larp\logs\bolt-on-model-boxes.json"
+  ```
+
+  The script writes every found, valid box into
+  `tools/parts-viewer/model-catalog.json` as `source: "real"` with `min` and
+  `max`; rows not imported stay `source: "proxy"`. It never invents a box. It
+  then rebuilds `tools/parts-viewer/out/index.html` and the preview PNGs. The
+  viewer shows a coverage line such as `34 of 38 models have real boxes` and
+  marks each model row real or proxy. Use `--no-build` to import only.
 - **Spawned part objects.** One `CObject` is created per recipe model (one for
   a single-model part, up to 6 for a recipe) with the checked BBC-mods `CObj*`
   calls using each row's game model key; every spawned object is tracked under
@@ -246,6 +275,10 @@ contract.
   executable version read and the 53-part spawn/free walk) are proved only
   against the fake host here. Run **Run self-check** once in game and read
   `logs\bolt-on-selfcheck.log` for the live result.
+- The model box dump is proved only against a fake host here. Run **Dump model
+  boxes** once in game and read `logs\bolt-on-model-boxes.json`; the live
+  `LookupModelByKey` result, model index and handle were not checked against a
+  real game image.
 - The build 1.0.2.1 function patterns are copied from BBC-mods' source table
   and tested against a fake image. They were not checked against a real game
   image here.

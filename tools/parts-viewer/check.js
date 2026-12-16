@@ -508,7 +508,35 @@ step("model box catalog covers exactly the used game models and matches runtime 
     assert.strictEqual(entry.group, runtimeGroups.get(name), `${name}: group differs from runtime MODEL_CATALOG`);
     assert.strictEqual(entry.runtimeGroup, runtimeGroups.get(name), `${name}: runtime group copy differs`);
   }
-  return `${used.size} catalog boxes: ${real} real, ${proxy} proxy`;
+  assert.ok(viewer.coverage, "viewer coverage block missing");
+  assert.strictEqual(viewer.coverage.total, used.size, `coverage total differs from used models`);
+  assert.strictEqual(viewer.coverage.real, real, `coverage real differs from catalog`);
+  assert.strictEqual(viewer.coverage.proxy, proxy, `coverage proxy differs from catalog`);
+  assert.strictEqual(viewer.coverage.line, `${real} of ${used.size} models have real boxes`, "coverage line differs");
+  return `${used.size} catalog boxes: ${real} real, ${proxy} proxy; ${viewer.coverage.line}`;
+});
+
+step("fit helper uses real boxes when present and proxy boxes otherwise", () => {
+  const realEntry = { source: "real", min: [-0.2, -0.03, -0.04], max: [0.3, 0.05, 0.02] };
+  const realBox = fit.boundsFromEntry(realEntry, "test.real");
+  assert.strictEqual(realBox.source, "real", "real box source changed");
+  assert.ok(sameArray(realBox.min, realEntry.min, 1e-12) && sameArray(realBox.max, realEntry.max, 1e-12), "real box min/max changed");
+  const proxyBox = fit.boundsFromEntry({ source: "proxy", dims: [0.1, 0.2, 0.3] }, "test.proxy");
+  assert.strictEqual(proxyBox.source, "proxy", "proxy box source changed");
+  assert.ok(sameArray(proxyBox.min, [-0.05, -0.1, -0.15], 1e-12) && sameArray(proxyBox.max, [0.05, 0.1, 0.15], 1e-12), "proxy box differs from dims");
+  assert.throws(() => fit.boundsFromEntry({ source: "real", min: [0, 0, 0], max: [0, 1, 1] }, "bad.real"), /real box needs/, "bad real box was accepted");
+  assert.throws(() => fit.boundsFromEntry({ source: "proxy" }, "bad.proxy"), /proxy box needs/, "bad proxy box was accepted");
+  const gun = { min: [-0.4, -0.1, -0.03], max: [0.4, 0.1, 0.03] };
+  const pieces = [{ model: "test.real", key: "0", offset: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1 }];
+  const realFit = fit.fitPartRecipeFromCatalog("muzzle", gun, pieces, { "test.real": realEntry });
+  const proxyFit = fit.fitPartRecipeFromCatalog("muzzle", gun, pieces, { "test.real": { source: "proxy", dims: [0.25, 0.1, 0.08] } });
+  assert.ok(realFit.ok && proxyFit.ok, "catalog fit failed");
+  assert.ok(realFit.rawScale !== proxyFit.rawScale, "real and proxy boxes gave the same raw scale");
+  assert.strictEqual(realFit.uniformScale, Math.min(realFit.highScale, Math.max(realFit.lowScale, realFit.rawScale)), "real fit clamp differs");
+  assert.strictEqual(proxyFit.uniformScale, Math.min(proxyFit.highScale, Math.max(proxyFit.lowScale, proxyFit.rawScale)), "proxy fit clamp differs");
+  assert.strictEqual(realFit.models[0].boundsSource, "real", "real fit source differs");
+  assert.strictEqual(proxyFit.models[0].boundsSource, "proxy", "proxy fit source differs");
+  return "real and proxy catalog boxes fit with the same clamp";
 });
 
 /* ---------------------------------------------------------------- rules and fit data */

@@ -9,10 +9,11 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
 use crate::attach;
+use crate::boxdump;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
-    plan_for_items, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_OPEN_EDITOR, ACTION_RELOAD,
-    ACTION_SELFCHECK, ACTION_TOGGLE,
+    plan_for_items, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES, ACTION_OPEN_EDITOR,
+    ACTION_RELOAD, ACTION_SELFCHECK, ACTION_TOGGLE,
 };
 use crate::editor::{EditorGun, EditorSession, PreviewSource};
 use crate::editor_win;
@@ -119,6 +120,22 @@ enum SelfCheckStage {
     Restore,
 }
 
+enum BoxDumpAction {
+    Wait,
+    Lookup,
+    Finish,
+}
+
+struct BoxDumpRun {
+    names: Vec<NamedModel>,
+    next_index: usize,
+    next_step_ms: u64,
+    started_ms: u64,
+    started_at: String,
+    rows: Vec<boxdump::DumpRow>,
+    stopped_reason: Option<String>,
+}
+
 struct SelfCheckRun {
     log: SelfCheckLog,
     saved: SelfCheckSaved,
@@ -182,6 +199,7 @@ pub struct Runtime {
     attach_disabled: bool,
     key_prev: [bool; ACTION_COUNT],
     selfcheck: Option<SelfCheckRun>,
+    box_dump: Option<BoxDumpRun>,
 }
 
 fn is_stock_item(item: &str) -> bool {
@@ -280,7 +298,7 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, selfcheck 0x{:02X}, stand_in_model {})",
+                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, selfcheck 0x{:02X}, dump_boxes 0x{:02X}, stand_in_model {})",
                 if keys.from_file {
                     "keybind file"
                 } else {
@@ -290,6 +308,7 @@ impl Runtime {
                 keys.keys[ACTION_TOGGLE],
                 keys.keys[ACTION_RELOAD],
                 keys.keys[ACTION_SELFCHECK],
+                keys.keys[ACTION_DUMP_BOXES],
                 keys.stand_in_model
                     .map(|key| format!("0x{key:016X}"))
                     .unwrap_or_else(|| "gun".to_string())
@@ -464,6 +483,7 @@ impl Runtime {
             stats_warned: false,
             key_prev: [false; ACTION_COUNT],
             selfcheck: None,
+            box_dump: None,
         }
     }
 
@@ -482,10 +502,26 @@ impl Runtime {
                 self.start_selfcheck(host);
             }
         }
+        if settings::take_box_dump_stop() {
+            self.stop_box_dump(host, "stop switch");
+        }
+        if settings::take_box_dump_request() {
+            if self.box_dump.is_some() {
+                host.log(
+                    LogLevel::Warn,
+                    "model box dump: already running; start request ignored",
+                );
+            } else {
+                self.start_box_dump(host);
+            }
+        }
         if settings::keybinds() {
             self.handle_keys(host);
         } else {
             self.key_prev = [false; ACTION_COUNT];
+        }
+        if self.box_dump.is_some() {
+            self.tick_box_dump(host);
         }
         if self.selfcheck.is_some() {
             self.tick_selfcheck(host);
@@ -613,6 +649,13 @@ impl Runtime {
             pressed[index] = down && !self.key_prev[index];
             self.key_prev[index] = down;
         }
+        if pressed[ACTION_DUMP_BOXES] {
+            if self.box_dump.is_some() {
+                self.stop_box_dump(host, "dump key");
+            } else {
+                self.start_box_dump(host);
+            }
+        }
         let running = self.selfcheck.is_some();
         if pressed[ACTION_SELFCHECK] {
             if running {
@@ -643,6 +686,130 @@ impl Runtime {
                 run.stop_reason = Some(why.to_string());
             }
             run.next_step_ms = host.now_ms();
+        }
+    }
+
+    fn start_box_dump(&mut self, host: &mut dyn Host) {
+        if self.box_dump.is_some() {
+            return;
+        }
+        let names: Vec<NamedModel> = boxdump::dump_names()
+            .into_iter()
+            .take(boxdump::MAX_MODELS)
+            .collect();
+        if names.is_empty() {
+            host.log(
+                LogLevel::Warn,
+                "model box dump: no model names to look up",
+            );
+            return;
+        }
+        let now = host.now_ms();
+        self.box_dump = Some(BoxDumpRun {
+            names,
+            next_index: 0,
+            next_step_ms: now,
+            started_ms: now,
+            started_at: boxdump::utc_timestamp_now(),
+            rows: Vec::new(),
+            stopped_reason: None,
+        });
+    }
+
+    fn stop_box_dump(&mut self, host: &mut dyn Host, why: &str) {
+        if let Some(run) = self.box_dump.as_mut() {
+            if run.stopped_reason.is_none() {
+                run.stopped_reason = Some(why.to_string());
+            }
+            run.next_step_ms = host.now_ms();
+        }
+    }
+
+    fn tick_box_dump(&mut self, host: &mut dyn Host) {
+        let now = host.now_ms();
+        let action = match self.box_dump.as_mut() {
+            Some(run) => {
+                if run.stopped_reason.is_some() || run.next_index >= run.names.len() {
+                    BoxDumpAction::Finish
+                } else if now.saturating_sub(run.started_ms) > boxdump::MAX_TIME_MS {
+                    run.stopped_reason = Some(format!(
+                        "time cap {} ms reached",
+                        boxdump::MAX_TIME_MS
+                    ));
+                    BoxDumpAction::Finish
+                } else if now < run.next_step_ms {
+                    BoxDumpAction::Wait
+                } else {
+                    BoxDumpAction::Lookup
+                }
+            }
+            None => return,
+        };
+        match action {
+            BoxDumpAction::Wait => {}
+            BoxDumpAction::Finish => self.finish_box_dump(host),
+            BoxDumpAction::Lookup => {
+                let Some((name, key)) = self.box_dump.as_ref().and_then(|run| {
+                    run.names
+                        .get(run.next_index)
+                        .map(|model| (model.name.clone(), model.key))
+                }) else {
+                    return;
+                };
+                let lookup = catch_unwind(AssertUnwindSafe(|| host.lookup_model_box(key)))
+                    .unwrap_or(None);
+                let row = boxdump::DumpRow::from_lookup(
+                    &name,
+                    key,
+                    lookup,
+                    boxdump::utc_timestamp_now(),
+                );
+                if let Some(run) = self.box_dump.as_mut() {
+                    run.rows.push(row);
+                    run.next_index += 1;
+                    run.next_step_ms = now.saturating_add(boxdump::STEP_DELAY_MS);
+                }
+            }
+        }
+    }
+
+    fn finish_box_dump(&mut self, host: &mut dyn Host) {
+        let Some(run) = self.box_dump.take() else {
+            return;
+        };
+        let planned = run.names.len();
+        let found = run.rows.iter().filter(|row| row.found).count();
+        let missing = run.rows.len() - found;
+        let stop_note = run
+            .stopped_reason
+            .as_ref()
+            .map(|reason| format!(", stopped ({reason})"))
+            .unwrap_or_default();
+        match boxdump::write_result(
+            self.root.as_deref(),
+            &run.started_at,
+            planned,
+            &run.rows,
+            run.stopped_reason.as_deref(),
+        ) {
+            Ok((json_path, text_path)) => host.log(
+                LogLevel::Info,
+                &format!(
+                    "model box dump: {} of {} names checked, {found} found, {missing} missing{stop_note}; wrote {} and {}",
+                    run.rows.len(),
+                    planned,
+                    json_path.display(),
+                    text_path.display()
+                ),
+            ),
+            Err(why) => host.log(
+                LogLevel::Error,
+                &format!(
+                    "model box dump: {} of {} names checked, {found} found, {missing} missing{stop_note}; write failed: {why}",
+                    run.rows.len(),
+                    planned
+                ),
+            ),
         }
     }
 
@@ -822,8 +989,12 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "reload: keys open_editor=0x{:02X} toggle=0x{:02X} reload=0x{:02X}",
-                self.keys.keys[0], self.keys.keys[1], self.keys.keys[2]
+                "reload: keys open_editor=0x{:02X} toggle=0x{:02X} reload=0x{:02X} selfcheck=0x{:02X} dump_boxes=0x{:02X}",
+                self.keys.keys[0],
+                self.keys.keys[1],
+                self.keys.keys[2],
+                self.keys.keys[ACTION_SELFCHECK],
+                self.keys.keys[ACTION_DUMP_BOXES]
             ),
         );
         if let Some(root) = self.root.clone() {

@@ -832,12 +832,20 @@ impl Host for GameHost {
     }
 
     fn part_model_bounds(&mut self, model_key: u64) -> Option<GunBounds> {
+        self.lookup_model_box(model_key).and_then(|found| found.bounds)
+    }
+
+    fn lookup_model_box(&mut self, model_key: u64) -> Option<crate::host::ModelBoxLookup> {
         if !self.model_functions_verified {
             return None;
         }
-        let (_, info) = self.lookup_model_key(model_key, true).ok().flatten()?;
-        let (min, max) = hooks::model_bounds_at(info)?;
-        Some(GunBounds { min, max })
+        let (model_index, info) = self.lookup_model_key(model_key, true).ok().flatten()?;
+        let bounds = hooks::model_bounds_at(info).map(|(min, max)| GunBounds { min, max });
+        Some(crate::host::ModelBoxLookup {
+            model_index,
+            handle: info as u64,
+            bounds,
+        })
     }
 
     fn take_handle_message(&mut self) -> Option<String> {

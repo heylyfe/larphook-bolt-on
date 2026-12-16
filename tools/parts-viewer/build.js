@@ -429,6 +429,23 @@ function parseRuntimeMaxRecipe() {
   return Number(match[1]);
 }
 
+/* Count used model boxes that are real vs proxy for the viewer coverage line. */
+function coverageFor(modelCatalog, usedNames) {
+  const names = usedNames ? [...usedNames] : Object.keys(modelCatalog);
+  let real = 0;
+  for (const name of names) {
+    const entry = modelCatalog[name];
+    if (entry && entry.source === "real") real += 1;
+  }
+  const total = names.length;
+  return {
+    total,
+    real,
+    proxy: total - real,
+    line: `${real} of ${total} models have real boxes`,
+  };
+}
+
 /* Build the rows the viewer shows, with keys and per-family fits. */
 function buildData() {
   const runtimeNames = parseRuntimeModelNames();
@@ -440,23 +457,12 @@ function buildData() {
   const rawCatalog = json(MODEL_CATALOG_PATH);
   const modelCatalog = {};
   for (const [name, entry] of Object.entries(rawCatalog.models)) {
-    let min;
-    let max;
-    let dims;
-    if (entry.source === "real") {
-      if (!Array.isArray(entry.min) || !Array.isArray(entry.max)) {
-        throw new Error(`real model ${name} needs min/max`);
-      }
-      min = entry.min.slice();
-      max = entry.max.slice();
-      dims = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
-    } else {
-      dims = entry.dims.slice();
-      min = [-dims[0] / 2, -dims[1] / 2, -dims[2] / 2];
-      max = [dims[0] / 2, dims[1] / 2, dims[2] / 2];
-    }
+    const box = fit.boundsFromEntry(entry, name);
+    const min = box.min;
+    const max = box.max;
+    const dims = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
     modelCatalog[name] = {
-      source: entry.source,
+      source: box.source,
       group: entry.group,
       runtimeGroup: runtimeGroups[name] || "Unknown",
       dims,
@@ -552,6 +558,12 @@ function buildData() {
     };
   });
 
+  const usedModels = new Set();
+  for (const part of parts) {
+    for (const spec of part.recipes) usedModels.add(spec.model);
+  }
+  const coverage = coverageFor(modelCatalog, usedModels);
+
   const slotLimits = {};
   for (const slot of SLOTS) {
     slotLimits[slot] = runtimeFit.limits[slot] || runtimeFit.limits.other;
@@ -564,7 +576,7 @@ function buildData() {
   return {
     schema: 1,
     about:
-      "Offline preview built from config-attachment-models.toml, model_key.rs, shape.rs and the proxy box catalogues. All game model boxes are proxies unless a catalog entry says source=real; gun boxes are proxies. The fit maths matches the mod, but scale and offset readouts come from proxy boxes and are not in-game measurements.",
+      "Offline preview built from config-attachment-models.toml, model_key.rs, shape.rs and model-catalog.json. Model boxes answer to catalog source=real when imported from the in-game box dump, otherwise they are proxies; gun boxes are proxies. The fit maths matches the mod, but scale and offset readouts are not in-game measurements.",
     generatedFrom: {
       config_sha256: crypto.createHash("sha256").update(readText(CONFIG_PATH)).digest("hex"),
       model_key_sha256: crypto.createHash("sha256").update(readText(MODEL_KEY_PATH)).digest("hex"),
@@ -578,6 +590,7 @@ function buildData() {
     },
     slots: SLOTS,
     slotColors: SLOT_COLORS,
+    coverage,
     families,
     modelCatalog,
     parts,
@@ -655,6 +668,7 @@ module.exports = {
   parseRuntimeModelGroups,
   parseRuntimeFitConstants,
   parseRuntimeMaxRecipe,
+  coverageFor,
   modelKey64,
   keyHex,
   ROOT,

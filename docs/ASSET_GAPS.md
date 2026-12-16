@@ -4,8 +4,9 @@ Checked on 15 December 2026. No game was started and no game file was changed.
 
 **Short status:** BBC-mods loads `BoltOn.dll` as a drop-in plugin on stock
 LarpCity v1.2.2 through v1.3.x. The plugin registers a "Bolt-On" tab in the
-pause-menu Mod Settings screen with eleven switches: Open attachment editor,
-Run self-check, Stop self-check (momentary) plus eight state switches saved in `mods.ini` (including one per
+pause-menu Mod Settings screen with thirteen switches: Open attachment editor,
+Run self-check, Stop self-check, Dump model boxes, Stop model box dump
+(momentary) plus eight state switches saved in `mods.ini` (including one per
 attachment set and the spawned-object fault switch). The in-game editor opens
 from that tab, shows the held gun in the centre in side view from the real gun
 box, fits parts with the runtime's own model binding and writes `config.toml`

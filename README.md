@@ -21,7 +21,7 @@ restart. It uses the runtime's own part-to-model binding and flush fit; the
 game renderer is not reachable from Mod Settings, so the side view is drawn
 from the real gun model box from `LookupModelByKey` and says so in the panel
 and log. It reads
-`bolt-on-keys.ini` (F1/F2/F3/F5 defaults plus optional `stand_in_model`), checks
+`bolt-on-keys.ini` (F1/F2/F3/F5/F7 defaults plus optional `stand_in_model`), checks
 game function bytes and relocates short/near branches before placing each
 detour with other threads frozen, plays the mod's WAVs through Windows audio,
 and fits one existing game model to every non-stock attachment part, using the
@@ -59,7 +59,7 @@ missing.
 | `main.lua` | The whole mod: catalogue, fit rules, planner, storage, apply and revert |
 | `mod.toml` | The manifest the loader reads |
 | `config.toml` | The shipped rifle loadout |
-| `bolt-on-keys.ini` | Default plugin keybinds (F1 open/editor log, F2 toggle, F3 reload, F5 self-check) and optional `stand_in_model` |
+| `bolt-on-keys.ini` | Default plugin keybinds (F1 open/editor log, F2 toggle, F3 reload, F5 self-check, F7 model box dump) and optional `stand_in_model` |
 | `native/bolt-on-mod/` | BBC-mods plugin DLL: `bbc_mod_init`, Mod Settings, pattern-checked hooks, loadout, WAV and model logic, tests |
 | `docs/BBC-MODS.md` | BBC-mods plugin contract: exact drop paths, Mod Settings keys, game byte checks and needed game functions/offsets |
 | `docs/NATIVE-GAPS.md` | What RhaiHook and BBC-mods actually provide for gun geometry, draw/attach, reload and fire; what is still missing |
@@ -156,8 +156,8 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   reach the game renderer from Mod Settings, so it states in the header and
   log that the side view is drawn from the gun box; with no gun box it says
   so and draws no placeholder.
-- **Keybinds.** `bolt-on-keys.ini` defaults to F1/F2/F3/F5 and does not clash with
-  the game or BBC-mods defaults. It also carries optional `stand_in_model`.
+- **Keybinds.** `bolt-on-keys.ini` defaults to F1/F2/F3/F5/F7 and does not clash
+  with the game or BBC-mods defaults. It also carries optional `stand_in_model`.
   Key input uses Win32 `GetAsyncKeyState`.
 - **Sounds.** The plugin loads one base shot and one base reload, builds each
   attachment variant with the Rust filter table, and plays through Windows

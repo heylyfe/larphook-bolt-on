@@ -326,6 +326,39 @@ function isSaneBounds(bounds) {
   );
 }
 
+/* Read the model box from one model-catalog.json row. A row with
+ * source "real" must carry finite min/max with max > min on every axis and is
+ * used unchanged. A proxy row is sized from its positive dims and centred on
+ * the origin. Any missing or invalid box throws; nothing is invented. */
+function boundsFromEntry(entry, label) {
+  const name = label || "model";
+  if (!entry || typeof entry !== "object") {
+    throw new Error(`${name}: missing model catalog entry`);
+  }
+  if (entry.source === "real") {
+    if (!isSaneBounds(entry)) {
+      throw new Error(`${name}: real box needs finite min/max and max > min on every axis`);
+    }
+    return { source: "real", min: entry.min.slice(), max: entry.max.slice() };
+  }
+  if (entry.source === "proxy" || entry.source === undefined) {
+    const dims = entry.dims;
+    if (
+      !Array.isArray(dims) ||
+      dims.length !== 3 ||
+      dims.some((value) => !Number.isFinite(value) || value <= 0)
+    ) {
+      throw new Error(`${name}: proxy box needs three positive finite dims`);
+    }
+    return {
+      source: "proxy",
+      min: [-dims[0] / 2, -dims[1] / 2, -dims[2] / 2],
+      max: [dims[0] / 2, dims[1] / 2, dims[2] / 2],
+    };
+  }
+  throw new Error(`${name}: bad box source ${entry.source}`);
+}
+
 function cornersOfBounds(bounds) {
   const out = [];
   for (const x of [bounds.min[0], bounds.max[0]]) {
@@ -495,8 +528,26 @@ function fitPartRecipe(slot, gun, pieces) {
   };
 }
 
+/* Fit one recipe using the catalog's real boxes when present and proxy boxes
+ * otherwise. The scale clamp and flush rule are the same as fitPartRecipe. */
+function fitPartRecipeFromCatalog(slot, gun, pieces, catalog) {
+  const withBoxes = pieces.map((piece) => {
+    const name = piece.model || piece.name;
+    const box = boundsFromEntry(catalog && catalog[name], name);
+    return {
+      ...piece,
+      name,
+      bounds: { min: box.min, max: box.max },
+      boundsSource: box.source,
+    };
+  });
+  return fitPartRecipe(slot, gun, withBoxes);
+}
+
 module.exports = {
   MAX_RECIPE_MODELS,
+  boundsFromEntry,
+  fitPartRecipeFromCatalog,
   rotationAxes,
   rotateVector,
   multiplyQuaternions,

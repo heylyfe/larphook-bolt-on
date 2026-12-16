@@ -36,6 +36,15 @@ pub const EVENT_SHOT: u32 = 1;
 pub const EVENT_RELOAD: u32 = 2;
 pub const EVENT_WEAPON_CHANGED: u32 = 4;
 
+/// One `LookupModelByKey` result for the model box dump: the model table index,
+/// the `CBaseModelInfo*` pointer as a handle, and the box when readable.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelBoxLookup {
+    pub model_index: u32,
+    pub handle: u64,
+    pub bounds: Option<GunBounds>,
+}
+
 /// One model update: code shapes fitted to the gun's own box and nodes. The
 /// optional GLB is only a user override; default installs ship no gun models.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,6 +131,13 @@ pub trait Host {
     /// The game model's own bounding box, used to scale a game-model part to
     /// the gun box. `None` keeps the model at unit scale.
     fn part_model_bounds(&mut self, _model_key: u64) -> Option<GunBounds> {
+        None
+    }
+    /// One checked `LookupModelByKey` lookup for the model box dump. Returns
+    /// the model index, handle and real box; `None` means not found or the
+    /// call is unavailable. The default keeps fake hosts without a lookup
+    /// working, and the dump marks that name not found.
+    fn lookup_model_box(&mut self, _model_key: u64) -> Option<ModelBoxLookup> {
         None
     }
     /// One-time handle layout line queued by the host after it disassembles

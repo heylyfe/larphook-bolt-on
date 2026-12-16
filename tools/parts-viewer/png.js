@@ -411,7 +411,7 @@ function drawPartsPage(data) {
   const raster = new Raster(width, height, COLORS.bg);
   raster.text(left, 22, "BOLT-ON PARTS VIEWER", COLORS.text, 2);
   raster.text(left, 48, "ALL 53 PARTS - ONE THUMBNAIL EACH ON A PLAIN RIFLE PROXY OUTLINE", COLORS.muted, 1);
-  raster.text(left, 64, "COLOR BY SLOT - BOXES ARE PROXIES - OFFLINE PREVIEW FROM THE MOD'S FIT DATA", COLORS.warn, 1);
+  raster.text(left, 64, "COLOR BY SLOT - " + data.coverage.line.toUpperCase() + " - OFFLINE PREVIEW FROM THE MOD'S FIT DATA", COLORS.warn, 1);
   raster.text(left, 86, "PARTS: " + parts.length + "  SLOTS: " + data.slots.length + "  FAMILY: RIFLE PROXY  RENDERED WITH NODE PNG WRITER", COLORS.muted, 1);
 
   parts.forEach((part, index) => {
@@ -443,7 +443,7 @@ function drawPartsPage(data) {
     raster.text(x + 140, y + 94, "OFFSET " + fit.localOrigin.map((v) => (v * 1000).toFixed(0)).join(",") + " MM", COLORS.muted, 1);
     raster.text(x + 10, y + cardH - 17, "PART DETAIL >>", COLORS.muted, 1);
   });
-  raster.text(left, height - 45, "ACCURACY: ALL GAME MODEL BOXES IN THIS BUILD ARE PROXIES; NO REAL GAME-MODEL BOX CATALOG IS IN THE REPO.", COLORS.warn, 1);
+  raster.text(left, height - 45, "ACCURACY: " + data.coverage.real + " OF " + data.coverage.total + " USED MODEL BOXES ARE REAL; " + data.coverage.proxy + " ARE PROXIES. GUN BOXES ARE PROXIES.", COLORS.warn, 1);
   raster.text(left, height - 29, "FIT MATHS MATCHES SHAPE.RS; SCALE, OFFSET AND FLUSH ARE INDICATIVE, NOT IN-GAME MEASUREMENTS.", COLORS.muted, 1);
   return raster;
 }
@@ -527,7 +527,7 @@ function drawDetailPage(data) {
     my += 50;
   });
 
-  raster.text(16, 858, "ACCURACY: ALL GAME MODEL BOXES IN THIS BUILD ARE PROXIES; GUN BOXES ARE PROXIES. FIT MATHS PORTS SHAPE.RS; THE NUMBERS ARE NOT IN-GAME MEASUREMENTS.", COLORS.warn, 1);
+  raster.text(16, 858, "ACCURACY: " + data.coverage.line.toUpperCase() + ". GUN BOXES ARE PROXIES. FIT MATHS PORTS SHAPE.RS; THE NUMBERS ARE NOT IN-GAME MEASUREMENTS.", COLORS.warn, 1);
   raster.text(16, 874, "TINT IS DRAWN IN THE VIEWER FOR ORIENTATION; THE GAME HAS NO VERIFIED TINT CALL.", COLORS.muted, 1);
   return raster;
 }
@@ -584,7 +584,7 @@ function drawGunPage(data) {
     const color = rgb(data.slotColors[entry.part.slot] || "#a9b4c2");
     raster.fill(x, y, 6, 54, color);
     raster.text(x + 14, y, entry.part.id, COLORS.text, 1);
-    raster.text(x + 14, y + 14, "SLOT " + entry.part.slot + "  " + fit.models.length + " MODEL(S)", color, 1);
+    raster.text(x + 14, y + 14, "SLOT " + entry.part.slot + "  " + fit.models.length + " MODEL(S)  " + data.coverage.line.toUpperCase(), color, 1);
     raster.text(x + 14, y + 28, "SCALE X" + fit.uniformScale.toFixed(2) + "  OFFSET " + fit.localOrigin.map((v) => (v * 1000).toFixed(0)).join(",") + " MM", COLORS.muted, 1);
     raster.text(x + 14, y + 42, "FLUSH " + (fit.flushDistance * 1000).toFixed(2) + " MM", COLORS.muted, 1);
     x += 380;

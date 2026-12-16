@@ -18,6 +18,7 @@
 
 pub mod attach;
 pub mod audio;
+pub mod boxdump;
 pub mod catalogue;
 pub mod config;
 pub mod detour;
