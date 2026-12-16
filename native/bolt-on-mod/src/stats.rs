@@ -2,17 +2,24 @@
 //! The four menu stats (out of 10) and hidden raw damage per shot, plus the
 //! verified `CWeaponInfo` accuracy-block values the game actually reads.
 //!
-//! Runtime memory facts (GTA VI 1.0.2.1, verified by Kerosene in game):
-//! - weapon definition lookup at RVA `0x0081790`;
+//! Runtime memory facts (GTA VI 1.0.2.1):
+//! - weapon definition lookup at RVA `0x0081790` (Kerosene, verified in game);
 //! - `CWeaponInfo = [def + 0x28]`;
-//! - stats block = `[CWeaponInfo + 0x68]`;
+//! - accuracy stats block = `[CWeaponInfo + 0x68]` (Kerosene, verified in game);
 //! - `+0x24` AccuracySpread, `+0x50` RecoilAccuracyMax,
 //!   `+0x54` RecoilErrorTime, `+0x58` RecoilRecoveryRate,
-//!   `+0x5C` bloom per shot (all `f32`, writable).
+//!   `+0x5C` bloom per shot (all `f32`, writable);
+//! - weapon data block = `[CWeaponInfo + 0x10]` (public 1.0.2.1 Cheat Engine
+//!   table `GTA6_VIctory_v2.0.CT`, which walks the weapon catalog and writes
+//!   `+0x0B0` Damage and `+0x0B8` minimum damage for one-shot bullets);
+//! - `+0x0B0` raw damage per shot, `+0x0B8` minimum raw damage (both `f32`).
 //!
-//! No public 1.0.2.1 source has verified runtime offsets for the four menu
-//! stat rows or raw damage. Those values are modelled and shown in the editor,
-//! but only the verified accuracy block is written to game memory.
+//! The four menu stat rows (Damage, Accuracy, Handling, Range out of 10) are
+//! still not found at runtime. They come from item-catalog stat rows, not from
+//! the accuracy or weapon data blocks, and no public 1.0.2.1 source gives a
+//! verified runtime address for them. Those bars are modelled and shown in the
+//! editor, but only the verified accuracy block and raw damage are written to
+//! game memory.
 
 use std::collections::BTreeMap;
 
@@ -148,6 +155,20 @@ pub fn scale_accuracy_block(base: AccuracyBlock, accuracy_delta: f32) -> Accurac
     }
 }
 
+/// Scale the optional minimum raw damage (`+0x0B8`) by the same factor as the
+/// main raw damage (`+0x0B0`). A zero or invalid baseline stays unchanged.
+pub fn scale_raw_damage_min(base_min: f32, base_raw: f32, new_raw: f32) -> f32 {
+    if base_min <= 0.0
+        || base_raw <= 0.0
+        || !base_min.is_finite()
+        || !base_raw.is_finite()
+        || !new_raw.is_finite()
+    {
+        return base_min;
+    }
+    (base_min * (new_raw / base_raw)).clamp(0.0, 50000.0)
+}
+
 /// Neutral stock values for one known gun from the 1.0.2.1 weapon catalog.
 /// Bars are 0-10; raw damage is the catalog hit value (Hillinger Heathen 30,
 /// Kozlov KZ-59 20, Duke 556 25).
@@ -251,5 +272,20 @@ mod tests {
         let kz = stock_for_hash(0x5DD5_E66D).unwrap();
         assert_eq!(kz.raw_damage, 20.0);
         assert_eq!(stock_for_name("Duke 556", "rifle").raw_damage, 25.0);
+    }
+
+    #[test]
+    fn raw_damage_min_scales_with_raw_damage() {
+        let scaled = scale_raw_damage_min(12.0, 25.0, 25.7);
+        assert!((scaled - 12.336).abs() < 0.001);
+        assert_eq!(scale_raw_damage_min(0.0, 25.0, 25.7), 0.0);
+        assert_eq!(scale_raw_damage_min(12.0, 0.0, 25.7), 12.0);
+        assert_eq!(scale_raw_damage_min(12.0, 25.0, f32::NAN), 12.0);
+    }
+
+    #[test]
+    fn zero_effect_keeps_raw_damage() {
+        let stock = GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0);
+        assert_eq!(apply_effect(stock, GameEffect::ZERO), stock);
     }
 }

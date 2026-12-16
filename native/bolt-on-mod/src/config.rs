@@ -656,6 +656,8 @@ pub fn build_write_state(
     out.game = stats::apply_effect(base.game, plan.game_effect);
     out.accuracy_block =
         stats::scale_accuracy_block(base.accuracy_block, out.game.accuracy - base.game.accuracy);
+    out.raw_damage_min =
+        stats::scale_raw_damage_min(base.raw_damage_min, base.game.raw_damage, out.game.raw_damage);
     out
 }
 

@@ -65,6 +65,9 @@ pub struct WeaponState {
     pub stats: [f32; STAT_COUNT],
     pub game: GameStats,
     pub accuracy_block: AccuracyBlock,
+    /// Minimum raw damage (`+0x0B8` in the weapon data block), when the game
+    /// exposes a non-zero value. Zero means the field is absent or unused.
+    pub raw_damage_min: f32,
 }
 
 impl Default for WeaponState {
@@ -80,6 +83,7 @@ impl Default for WeaponState {
             stats,
             game: GameStats::default(),
             accuracy_block: AccuracyBlock::default(),
+            raw_damage_min: 0.0,
         }
     }
 }

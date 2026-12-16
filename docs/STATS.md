@@ -27,28 +27,67 @@ The block is per weapon type and holds plain writable floats. Kerosene verified
 in game that writing `+0x24` and `+0x50` changes real shot spread and bloom, and
 restoring puts the old values back.
 
+### Raw damage per shot
+
+Public GTA VI 1.0.2.1 Cheat Engine table `GTA6_VIctory_v2.0.CT` (FearLess
+Revolution thread 41660, post by `neoru_droid`, 2026-12-07) walks the weapon
+catalog and writes the raw damage fields for its "One-Shot Bullets (100x
+Damage)" script. It uses this chain:
+
+- weapon definition from the catalog (`CWeaponInfoManager` lookup RVA
+  `0x0081790`, or the catalog walk at `base + 0x0A922FC0` / `base + 0x0AB83EC0`);
+- `CWeaponInfo = [definition + 0x28]`;
+- weapon data block = `[CWeaponInfo + 0x10]`;
+- `+0x0B0` raw damage per shot (`Damage`, `f32`);
+- `+0x0B8` minimum raw damage (`dmgMin`, `f32`; the table writes it only when
+  the stock value is greater than zero).
+
+The table writes both fields and restores the saved values when its script is
+disabled. Bolt-On uses the same chain through the verified lookup and writes
+both fields, scaled by the same factor as the Damage bar. The stock values are
+saved per weapon id and restored exactly.
+
 ### Fields not found
 
-No public 1.0.2.1 source gives verified runtime offsets for:
+The four menu stat rows (Damage, Accuracy, Handling, Range out of 10) still have
+no verified runtime address. They come from the item-catalog stat rows, not from
+the accuracy block or the raw damage block. What was checked:
 
-- the four menu stat rows (Damage, Accuracy, Handling, Range out of 10) — the
-  shop/menu bars come from item-catalog stat rows (`0x923A16FE accuracy`,
-  `0x0E0EA75B handling`, `0x1D7F9A9E range`, `0x274FD2E4 damage`), not from the
-  accuracy block, and no runtime address for those rows was found;
-- hidden raw damage per shot (`DamageModes[].Damage` in the file format) and
-  weapon range (`WeaponRanges`).
+- public 1.0.2.1 Cheat Engine tables `gta6_v6.10.CT` and `GTA6_VIctory_v2.0.CT`:
+  they edit raw damage, spread, recoil and fire rate, but not the menu stat
+  rows;
+- Kerosene `research/weapons/NOTES.md` and `src/weaponmods.cpp`: the verified
+  runtime fields are the accuracy block and recoil states; the shop bars are
+  read from the catalog file (`shopBars`), not written at runtime;
+- VISE / letilav `docs/re-deep`: `CItemInfoManager` is at `.data:0x0A922F88`,
+  item definitions live in `g_ItemDatabaseBase` at `0x0AB83EC0`, and an item
+  definition has a meta pointer at `+0x10`; no runtime pointer or offset for
+  the stat rows array is documented;
+- PSO schema `0x756e62e7` (catalog root) has the stat rows array `0x5b4e9b84` at
+  `+0x30` (item struct `0x2e4cd800`, 28 bytes: key `+0x00`, stat id `+0x04`,
+  value `+0x08`), and item meta `0x78a842ad` has the stat row keys at `+0x50`.
+  These are file/parser layouts, not verified runtime addresses. The runtime
+  `CItemInfoManager` layout is not documented, and the runtime item meta layout
+  differs from the PSO layout (for example `CModItemMeta` has slot hash at
+  `+0x0C` and category hash at `+0x18`), so chasing those pointers in game
+  would be an unverified guess;
+- web and GitHub searches for `0x5b4e9b84`, `0x1e720953`, `0x756e62e7`,
+  `0x0A922F88`, `0x0A922FC0` and GTA VI menu stat offsets found no public
+  runtime offset.
 
 Bolt-On does not guess these offsets. Non-optic parts change the real accuracy
-block in memory (so the gun behaves differently; any part with an Accuracy
-effect writes real spread/recoil/bloom). Damage, Handling, Range bars and raw
-damage are modelled and shown in the editor for comparison, but are not written
-to the game menu. A real PC test with a memory-safe field scan is still needed
-for the menu bars and raw damage.
+block and raw damage in memory (so the gun behaves differently and deals
+scaled damage). The Damage, Accuracy, Handling and Range menu bars are modelled
+and shown in the editor for comparison, but the game's menu bars are not written
+until a verified runtime offset or hook is found. A real PC test with a
+memory-safe scan near the held weapon's item definition/meta is still needed for
+the four menu bars. Weapon range (`WeaponRanges`) is also not written.
 
 ## Part effects (0-10 bars; tune `native/bolt-on-mod/src/stats.rs`)
 
 Effects add to the gun's stock bars and clamp to 0-10. Raw damage per shot
-scales by 4% per Damage-bar point and stays at least 1. Optics, charm and paint
+scales by 4% per Damage-bar point and stays at least 1; the real `+0x0B0` and
+`+0x0B8` fields are written with that scaled value. Optics, charm and paint
 always have zero effect.
 
 | Part id | Damage | Accuracy | Handling | Range |
@@ -102,9 +141,9 @@ All scaled values stay finite and positive. `RecoilErrorTime` and
 ## Restore and no double-apply
 
 The runtime keeps one stock baseline per weapon id (`baselines`) and the host
-keeps the saved accuracy block per weapon id (`saved_accuracy`). A repeat apply
-always builds from the stock baseline, never from already modified memory.
-Stock values are restored exactly when:
+keeps the saved accuracy block and raw damage values per weapon id
+(`saved_weapon`). A repeat apply always builds from the stock baseline, never
+from already modified memory. Stock values are restored exactly when:
 
 - a part comes off (loadout reload / F3),
 - the mod is turned off with F8 or `settings.ini` (`mod_enabled = 0`),

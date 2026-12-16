@@ -3893,11 +3893,12 @@ fn runtime_game_stats_apply_restore_and_never_double_apply() {
     make_package(temp.path());
     fs::write(
         temp.path().join("config.toml"),
-        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\noptic = \"optic.scope8x\"\n",
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\nammo = \"ammo.hollow\"\noptic = \"optic.scope8x\"\n",
     )
     .unwrap();
     let mut base = WeaponState::stock(7, 30);
     base.game = GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0);
+    base.raw_damage_min = 12.0;
     base.accuracy_block = AccuracyBlock {
         accuracy_spread: 2.5,
         recoil_accuracy_max: 1.0,
@@ -3915,6 +3916,8 @@ fn runtime_game_stats_apply_restore_and_never_double_apply() {
     assert!((first.game.accuracy - 6.8).abs() < 0.001, "long barrel + suppressor");
     assert!(first.game.range > base.game.range);
     assert!(first.game.handling < base.game.handling);
+    assert!(first.game.raw_damage > base.game.raw_damage);
+    assert!(first.raw_damage_min > base.raw_damage_min);
     assert!(first.accuracy_block.accuracy_spread < base.accuracy_block.accuracy_spread);
     assert!(first.accuracy_block.recoil_accuracy_max < base.accuracy_block.recoil_accuracy_max);
     assert!(first.accuracy_block.bloom_per_shot < base.accuracy_block.bloom_per_shot);
@@ -3930,6 +3933,7 @@ fn runtime_game_stats_apply_restore_and_never_double_apply() {
     assert_eq!(host.writes.len(), 2);
     assert_eq!(host.writes[1].game, first.game);
     assert_eq!(host.writes[1].accuracy_block, first.accuracy_block);
+    assert_eq!(host.writes[1].raw_damage_min, first.raw_damage_min);
 
     // Turning attachments off restores the exact stock accuracy block and
     // game stats, and restores only once.
@@ -3938,6 +3942,7 @@ fn runtime_game_stats_apply_restore_and_never_double_apply() {
     assert_eq!(host.restores, vec![7]);
     assert_eq!(host.equipped.unwrap().accuracy_block, base.accuracy_block);
     assert_eq!(host.equipped.unwrap().game, base.game);
+    assert_eq!(host.equipped.unwrap().raw_damage_min, base.raw_damage_min);
     runtime.tick(&mut host);
     assert_eq!(host.restores, vec![7]);
 
@@ -3947,6 +3952,7 @@ fn runtime_game_stats_apply_restore_and_never_double_apply() {
     assert_eq!(host.writes.len(), 3);
     assert_eq!(host.writes[2].game, first.game);
     assert_eq!(host.writes[2].accuracy_block, first.accuracy_block);
+    assert_eq!(host.writes[2].raw_damage_min, first.raw_damage_min);
 
     // F3 reload restores stock first, then applies once from that baseline.
     let restores_before = host.restores.len();
@@ -3958,5 +3964,7 @@ fn runtime_game_stats_apply_restore_and_never_double_apply() {
     let last = *host.writes.last().unwrap();
     assert_eq!(last.game, first.game);
     assert_eq!(last.accuracy_block, first.accuracy_block);
+    assert_eq!(last.raw_damage_min, first.raw_damage_min);
     assert_eq!(host.equipped.unwrap().accuracy_block, first.accuracy_block);
+    assert_eq!(host.equipped.unwrap().raw_damage_min, first.raw_damage_min);
 }

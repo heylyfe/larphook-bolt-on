@@ -48,11 +48,22 @@ const WEAPON_MGR_SELECTED_HASH_OFF: usize = 0x368;
 const WEAPON_DEF_INFO_OFF: usize = 0x28;
 const WEAPON_STATS_BLOCK_OFF: usize = 0x68;
 const ACCURACY_FIELD_OFFSETS: [usize; 5] = [0x24, 0x50, 0x54, 0x58, 0x5C];
+/// Public 1.0.2.1 Cheat Engine table (`GTA6_VIctory_v2.0.CT`) chain for raw
+/// damage: `[CWeaponInfo + 0x10]` -> weapon data, `+0x0B0` Damage, `+0x0B8`
+/// minimum damage. The table writes both for one-shot bullets and restores
+/// them on disable.
+const WEAPON_DATA_OFF: usize = 0x10;
+const RAW_DAMAGE_OFF: usize = 0x0B0;
+const RAW_DAMAGE_MIN_OFF: usize = 0x0B8;
+const RAW_DAMAGE_MAX: f32 = 50000.0;
 
 #[derive(Clone, Copy)]
-struct SavedAccuracy {
-    block: usize,
-    base: AccuracyBlock,
+struct SavedWeapon {
+    block: Option<usize>,
+    base_accuracy: AccuracyBlock,
+    data: Option<usize>,
+    base_raw_damage: f32,
+    base_raw_damage_min: f32,
 }
 
 pub struct GameHost {
@@ -69,7 +80,7 @@ pub struct GameHost {
     model_keys_logged: bool,
     equipped_model_key_logged: bool,
     game_build: String,
-    saved_accuracy: BTreeMap<u32, SavedAccuracy>,
+    saved_weapon: BTreeMap<u32, SavedWeapon>,
 }
 
 impl GameHost {
@@ -88,7 +99,7 @@ impl GameHost {
             model_keys_logged: false,
             equipped_model_key_logged: false,
             game_build: detect_game_build(),
-            saved_accuracy: BTreeMap::new(),
+            saved_weapon: BTreeMap::new(),
         }
     }
 
@@ -102,6 +113,54 @@ impl GameHost {
             .engine
             .read_usize(info.checked_add(WEAPON_STATS_BLOCK_OFF)?)?;
         (block >= 0x1_0000).then_some(block)
+    }
+
+    fn weapon_data(&self, hash: u32) -> Option<usize> {
+        let def = self.engine.lookup_weapon_info(hash)?;
+        let info = self.engine.read_usize(def.checked_add(WEAPON_DEF_INFO_OFF)?)?;
+        if info < 0x1_0000 {
+            return None;
+        }
+        let data = self.engine.read_usize(info.checked_add(WEAPON_DATA_OFF)?)?;
+        (data >= 0x1_0000).then_some(data)
+    }
+
+    fn read_raw_damage(&self, data: usize) -> Option<(f32, f32)> {
+        let damage = self.engine.read_f32(data.checked_add(RAW_DAMAGE_OFF)?)?;
+        if !damage.is_finite() || !(0.0..=RAW_DAMAGE_MAX).contains(&damage) {
+            return None;
+        }
+        let min = self.engine.read_f32(data.checked_add(RAW_DAMAGE_MIN_OFF)?)?;
+        let min = if min.is_finite() && (0.0..=RAW_DAMAGE_MAX).contains(&min) {
+            min
+        } else {
+            0.0
+        };
+        Some((damage, min))
+    }
+
+    fn write_raw_damage(&self, data: usize, damage: f32, min: f32) -> bool {
+        if !damage.is_finite() || !(0.0..=RAW_DAMAGE_MAX).contains(&damage) {
+            return false;
+        }
+        let Some(address) = data.checked_add(RAW_DAMAGE_OFF) else {
+            return false;
+        };
+        if !self.engine.write_f32(address, damage) {
+            return false;
+        }
+        if min > 0.0 {
+            if !min.is_finite() || !(0.0..=RAW_DAMAGE_MAX).contains(&min) {
+                return false;
+            }
+            let Some(min_address) = data.checked_add(RAW_DAMAGE_MIN_OFF) else {
+                return false;
+            };
+            if !self.engine.write_f32(min_address, min) {
+                return false;
+            }
+        }
+        true
     }
 
     fn read_accuracy_block(&self, block: usize) -> Option<AccuracyBlock> {
@@ -361,24 +420,28 @@ impl Host for GameHost {
             return Ok(None);
         }
         let name = self.gun_name(hash).unwrap_or_default();
-        let game = crate::stats::stock_for_game(hash, &name);
-        // The accuracy block is the verified runtime field set. The slot
-        // names, menu-bar rows and raw damage have no verified offsets yet.
-        if let Some(block) = self.weapon_stats_block(hash) {
-            if let Some(accuracy_block) = self.read_accuracy_block(block) {
-                return Ok(Some(WeaponState {
-                    weapon_id: hash,
-                    flags: WEAPON_EQUIPPED | WEAPON_STATS_VALID,
-                    game,
-                    accuracy_block,
-                    ..WeaponState::default()
-                }));
-            }
+        let mut game = crate::stats::stock_for_game(hash, &name);
+        // Verified runtime fields: the accuracy block and the raw damage
+        // block. The four menu stat rows still have no verified runtime
+        // address, so they stay modelled in the editor only.
+        let accuracy_block = self
+            .weapon_stats_block(hash)
+            .and_then(|block| self.read_accuracy_block(block));
+        let raw = self
+            .weapon_data(hash)
+            .and_then(|data| self.read_raw_damage(data));
+        let mut raw_damage_min = 0.0;
+        if let Some((damage, min)) = raw {
+            game.raw_damage = damage;
+            raw_damage_min = min;
         }
+        let stats_valid = accuracy_block.is_some() || raw.is_some();
         Ok(Some(WeaponState {
             weapon_id: hash,
-            flags: WEAPON_EQUIPPED,
+            flags: WEAPON_EQUIPPED | if stats_valid { WEAPON_STATS_VALID } else { 0 },
             game,
+            accuracy_block: accuracy_block.unwrap_or_default(),
+            raw_damage_min,
             ..WeaponState::default()
         }))
     }
@@ -387,35 +450,66 @@ impl Host for GameHost {
         if state.flags & WEAPON_STATS_VALID == 0 {
             return Err(UNSUPPORTED);
         }
-        let Some(block) = self.weapon_stats_block(state.weapon_id) else {
+        let block = self.weapon_stats_block(state.weapon_id);
+        let data = self.weapon_data(state.weapon_id);
+        if block.is_none() && data.is_none() {
             return Err(3);
-        };
-        if !self.saved_accuracy.contains_key(&state.weapon_id) {
-            let Some(base) = self.read_accuracy_block(block) else {
-                return Err(3);
+        }
+        if !self.saved_weapon.contains_key(&state.weapon_id) {
+            let base_accuracy = match block {
+                Some(block) => match self.read_accuracy_block(block) {
+                    Some(values) => values,
+                    None => return Err(3),
+                },
+                None => AccuracyBlock::default(),
             };
-            self.saved_accuracy.insert(
+            let (base_raw_damage, base_raw_damage_min) = match data {
+                Some(data) => match self.read_raw_damage(data) {
+                    Some(values) => values,
+                    None => return Err(3),
+                },
+                None => (0.0, 0.0),
+            };
+            self.saved_weapon.insert(
                 state.weapon_id,
-                SavedAccuracy { block, base },
+                SavedWeapon {
+                    block,
+                    base_accuracy,
+                    data,
+                    base_raw_damage,
+                    base_raw_damage_min,
+                },
             );
         }
-        if self.write_accuracy_block(block, state.accuracy_block) {
-            Ok(())
-        } else {
-            Err(4)
+        if let Some(block) = block {
+            if !self.write_accuracy_block(block, state.accuracy_block) {
+                return Err(4);
+            }
         }
+        if let Some(data) = data {
+            if !self.write_raw_damage(data, state.game.raw_damage, state.raw_damage_min) {
+                return Err(4);
+            }
+        }
+        Ok(())
     }
 
     fn weapon_restore(&mut self, weapon_id: u32) -> Result<(), i32> {
-        let Some(saved) = self.saved_accuracy.get(&weapon_id).copied() else {
+        let Some(saved) = self.saved_weapon.get(&weapon_id).copied() else {
             return Ok(());
         };
-        if self.write_accuracy_block(saved.block, saved.base) {
-            self.saved_accuracy.remove(&weapon_id);
-            Ok(())
-        } else {
-            Err(4)
+        if let Some(block) = saved.block {
+            if !self.write_accuracy_block(block, saved.base_accuracy) {
+                return Err(4);
+            }
         }
+        if let Some(data) = saved.data {
+            if !self.write_raw_damage(data, saved.base_raw_damage, saved.base_raw_damage_min) {
+                return Err(4);
+            }
+        }
+        self.saved_weapon.remove(&weapon_id);
+        Ok(())
     }
 
     fn sound_play(&mut self, path: &Path, _channel: SoundChannel, _volume: f32) -> Result<(), i32> {
