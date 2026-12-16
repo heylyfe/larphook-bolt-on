@@ -12,15 +12,18 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::catalogue::{Item, CONFLICTS, ITEMS, SLOTS};
-use crate::config::{
-    self, family_allows, item_by_id, plan_for_items, LoadoutConfig, Plan,
-};
+use crate::config::{self, family_allows, item_by_id, plan_for_items, LoadoutConfig, Plan};
 use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
 use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
+pub const KEY_HINTS: &str =
+    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  Esc: close";
+pub const NO_BOX_NOTE: &str = "No model box yet: marker in slot place";
+pub const WINDOW_PREFERRED_WIDTH: i32 = 1200;
+pub const WINDOW_PREFERRED_HEIGHT: i32 = 680;
 pub const SLOT_LABELS: [&str; 9] = [
     "Muzzle",
     "Barrel",
@@ -141,6 +144,7 @@ pub struct PreviewPart {
     pub min: [f32; 3],
     pub max: [f32; 3],
     pub fell_back: bool,
+    pub box_missing: bool,
     pub models: Vec<PreviewModel>,
 }
 
@@ -148,6 +152,17 @@ impl PreviewPart {
     pub fn uses_game_model(&self) -> bool {
         self.model_name.is_some() && self.model_key.is_some()
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorKey {
+    Up,
+    Down,
+    Left,
+    Right,
+    Enter,
+    Backspace,
+    Escape,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,6 +188,7 @@ pub struct EditorSession {
     pub table: BTreeMap<String, String>,
     pub part_bounds: BTreeMap<u64, GunBounds>,
     pub selected_slot: usize,
+    pub focused_part: usize,
     pub notice: Option<String>,
 }
 
@@ -197,6 +213,7 @@ impl EditorSession {
             table,
             part_bounds,
             selected_slot: 0,
+            focused_part: 0,
             notice: None,
         }
     }
@@ -208,9 +225,130 @@ impl EditorSession {
     pub fn select_slot(&mut self, index: usize) -> bool {
         if index < SLOTS.len() {
             self.selected_slot = index;
+            let slot = SLOTS[index];
+            let current = self.selected_item_id(slot).map(str::to_string);
+            let count = ITEMS.iter().filter(|item| item.slot == slot).count();
+            self.focused_part = current
+                .and_then(|id| {
+                    ITEMS
+                        .iter()
+                        .filter(|item| item.slot == slot)
+                        .position(|item| item.id == id)
+                })
+                .unwrap_or(0)
+                .min(count.saturating_sub(1));
             true
         } else {
             false
+        }
+    }
+
+    pub fn focused_index(&self) -> usize {
+        let slot = self.selected_slot();
+        let count = ITEMS.iter().filter(|item| item.slot == slot).count();
+        if count == 0 {
+            0
+        } else {
+            self.focused_part.min(count - 1)
+        }
+    }
+
+    pub fn focused_item(&self) -> Option<&'static Item> {
+        let slot = self.selected_slot();
+        ITEMS
+            .iter()
+            .filter(|item| item.slot == slot)
+            .nth(self.focused_index())
+    }
+
+    pub fn focused_item_id(&self) -> Option<&'static str> {
+        self.focused_item().map(|item| item.id)
+    }
+
+    pub fn item_focused(&self, id: &str) -> bool {
+        self.focused_item_id() == Some(id)
+    }
+
+    pub fn move_slot(&mut self, delta: i32) -> bool {
+        let count = SLOTS.len() as i32;
+        let next = (self.selected_slot as i32 + delta).rem_euclid(count) as usize;
+        self.select_slot(next)
+    }
+
+    pub fn move_part(&mut self, delta: i32) -> bool {
+        let slot = self.selected_slot();
+        let count = ITEMS.iter().filter(|item| item.slot == slot).count();
+        if count == 0 {
+            return false;
+        }
+        let next = (self.focused_index() as i32 + delta).rem_euclid(count as i32) as usize;
+        self.focused_part = next;
+        true
+    }
+
+    /// Stage the part under the keyboard cursor, saving config.toml.
+    pub fn stage_focused(&mut self) -> Result<(), String> {
+        let Some(id) = self.focused_item().map(|item| item.id.to_string()) else {
+            let why = "No part in this slot".to_string();
+            self.notice = Some(why.clone());
+            return Err(why);
+        };
+        self.pick_item(&id)
+    }
+
+    /// Remove the chosen slot's part, saving config.toml. Stock slots stay
+    /// stock and clear any old explicit choice.
+    pub fn remove_selected_slot(&mut self) -> Result<(), String> {
+        let slot = self.selected_slot().to_string();
+        let Some(path) = self.config_path.clone() else {
+            let why = "config.toml path is not available; cannot save".to_string();
+            self.notice = Some(why.clone());
+            return Err(why);
+        };
+        let mut candidate = self.config.items.clone();
+        let removed = candidate.remove(&slot);
+        if removed.is_none() {
+            self.notice = Some(format!("{} is already stock", pretty_slot(&slot)));
+            self.focused_part = 0;
+            return Ok(());
+        }
+        if let Err(why) = config::save_items_to_config(&path, &candidate) {
+            self.notice = Some(why.clone());
+            return Err(why);
+        }
+        self.config.items = candidate;
+        self.notice = Some(format!("Removed {slot} from config.toml"));
+        self.focused_part = 0;
+        Ok(())
+    }
+
+    pub fn handle_key(&mut self, key: EditorKey) -> ActionOutcome {
+        match key {
+            EditorKey::Up => {
+                self.move_slot(-1);
+                ActionOutcome::NoChange
+            }
+            EditorKey::Down => {
+                self.move_slot(1);
+                ActionOutcome::NoChange
+            }
+            EditorKey::Left => {
+                self.move_part(-1);
+                ActionOutcome::NoChange
+            }
+            EditorKey::Right => {
+                self.move_part(1);
+                ActionOutcome::NoChange
+            }
+            EditorKey::Enter => match self.stage_focused() {
+                Ok(()) => ActionOutcome::Changed,
+                Err(_) => ActionOutcome::NoChange,
+            },
+            EditorKey::Backspace => match self.remove_selected_slot() {
+                Ok(()) => ActionOutcome::Changed,
+                Err(_) => ActionOutcome::NoChange,
+            },
+            EditorKey::Escape => ActionOutcome::Close,
         }
     }
 
@@ -346,10 +484,12 @@ impl EditorSession {
             return Err(why);
         }
         self.config.items = candidate;
-        self.notice = Some(format!(
-            "Saved {} = {} to config.toml",
-            item.slot, item.id
-        ));
+        self.notice = Some(format!("Saved {} = {} to config.toml", item.slot, item.id));
+        self.focused_part = self
+            .slot_items(item.slot)
+            .iter()
+            .position(|candidate| candidate.id == item.id)
+            .unwrap_or(0);
         Ok(())
     }
 
@@ -456,6 +596,28 @@ impl EditorSession {
             .collect()
     }
 
+    /// One plain line for parts that have no model box yet, so the window can
+    /// draw a marker in the slot place and say why it is a marker.
+    pub fn missing_box_note(&self) -> Option<String> {
+        let missing: Vec<String> = self
+            .preview_parts()
+            .into_iter()
+            .filter(|part| part.box_missing)
+            .map(|part| {
+                format!(
+                    "{} {}",
+                    pretty_slot(&part.slot),
+                    pretty_item_name(&part.item)
+                )
+            })
+            .collect();
+        if missing.is_empty() {
+            None
+        } else {
+            Some(format!("{NO_BOX_NOTE}: {}", missing.join(", ")))
+        }
+    }
+
     /// Gun box plus every fitted part, so the whole gun and all parts stay
     /// inside the preview panel.
     pub fn preview_bounds(&self) -> Option<GunBounds> {
@@ -557,23 +719,28 @@ fn preview_part(placement: &PartPlacement, part_bounds: &BTreeMap<u64, GunBounds
                 .map(|piece| piece.bounds)
                 .filter(|bounds| bounds.is_sane())
         });
+    let box_missing = placement.model_name.is_some() && model_box.is_none();
     let mut models = Vec::new();
     let single = placement.recipe.len() == 1;
-    for piece in &placement.recipe {
-        let bounds = shape::placed_model_bounds(placement, piece);
-        if bounds.is_sane() {
-            models.push(PreviewModel {
-                name: piece.name.clone(),
-                key: piece.key,
-                kind: preview_model_kind(&piece.name, single.then_some(placement.kind)),
-                offset: piece.offset,
-                min: bounds.min,
-                max: bounds.max,
-                tint: piece.tint,
-            });
+    if !box_missing {
+        for piece in &placement.recipe {
+            let bounds = shape::placed_model_bounds(placement, piece);
+            if bounds.is_sane() {
+                models.push(PreviewModel {
+                    name: piece.name.clone(),
+                    key: piece.key,
+                    kind: preview_model_kind(&piece.name, single.then_some(placement.kind)),
+                    offset: piece.offset,
+                    min: bounds.min,
+                    max: bounds.max,
+                    tint: piece.tint,
+                });
+            }
         }
     }
-    let (min, max) = if !models.is_empty() {
+    let (min, max) = if box_missing {
+        (placement.anchor, placement.anchor)
+    } else if !models.is_empty() {
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
         for model in &models {
@@ -590,7 +757,11 @@ fn preview_part(placement: &PartPlacement, part_bounds: &BTreeMap<u64, GunBounds
             (placement.min(), placement.max())
         }
     } else {
-        match (placement.model_name.as_ref(), placement.model_key, model_box) {
+        match (
+            placement.model_name.as_ref(),
+            placement.model_key,
+            model_box,
+        ) {
             (Some(_), Some(_), Some(part)) => {
                 let rotated = shape::rotated_bounds(&part, placement.rotation);
                 let origin = [
@@ -630,6 +801,7 @@ fn preview_part(placement: &PartPlacement, part_bounds: &BTreeMap<u64, GunBounds
         min,
         max,
         fell_back: placement.fell_back,
+        box_missing,
         models,
     }
 }
@@ -800,9 +972,167 @@ impl Rect {
     }
 }
 
-/// Screen rectangles shared by the painter and by hit testing. Everything is
-/// laid out around the centre preview: four slot cards on the left, five on
-/// the right, the stat strip under the gun and the part picker at the bottom.
+/// A screen or work-area rectangle in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl ScreenRect {
+    pub fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
+        Self {
+            x,
+            y,
+            width: width.max(1),
+            height: height.max(1),
+        }
+    }
+
+    pub fn right(&self) -> i32 {
+        self.x.saturating_add(self.width)
+    }
+
+    pub fn bottom(&self) -> i32 {
+        self.y.saturating_add(self.height)
+    }
+}
+
+/// The top-level editor window rectangle. The pure clamp is shared by the
+/// Windows window procedure and tests, so small screens and odd restored
+/// positions always keep the whole panel on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl WindowRect {
+    pub fn fit_to(
+        screen: ScreenRect,
+        preferred_width: i32,
+        preferred_height: i32,
+        desired: Option<(i32, i32)>,
+    ) -> Self {
+        let sw = screen.width.max(1);
+        let sh = screen.height.max(1);
+        let margin_x = if sw >= 1100 {
+            24
+        } else if sw >= 500 {
+            8
+        } else {
+            0
+        };
+        let margin_y = if sh >= 640 {
+            20
+        } else if sh >= 400 {
+            8
+        } else {
+            0
+        };
+        let max_w = (sw - margin_x * 2).max(1).min(sw);
+        let max_h = (sh - margin_y * 2).max(1).min(sh);
+        let width = preferred_width.max(320).min(max_w).max(1);
+        let height = preferred_height.max(240).min(max_h).max(1);
+        let (x, y) = match desired {
+            Some((x, y)) => (x, y),
+            None => (
+                screen.x.saturating_add((sw - width) / 2),
+                screen.y.saturating_add((sh - height) / 2),
+            ),
+        };
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+        .clamp_to(screen)
+    }
+
+    pub fn clamp_to(self, screen: ScreenRect) -> Self {
+        let sw = screen.width.max(1);
+        let sh = screen.height.max(1);
+        let width = self.width.max(1).min(sw);
+        let height = self.height.max(1).min(sh);
+        let x = if width >= sw {
+            screen.x
+        } else {
+            self.x.clamp(screen.x, screen.right().saturating_sub(width))
+        };
+        let y = if height >= sh {
+            screen.y
+        } else {
+            self.y
+                .clamp(screen.y, screen.bottom().saturating_sub(height))
+        };
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+/// Projection shared by the Windows GDI painter and the offscreen screenshot
+/// test. Bounds are gun-local metres; rectangles are panel pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreviewProjection {
+    pub scale: f32,
+    pub origin_x: f32,
+    pub origin_y: f32,
+    pub center_x: f32,
+    pub center_y: f32,
+}
+
+impl PreviewProjection {
+    pub fn new(view: GunBounds, preview: Rect) -> Self {
+        let pad = 26.0f32;
+        let top = 32.0f32;
+        let bottom = 30.0f32;
+        let avail_w = (preview.w - pad * 2.0).max(20.0);
+        let avail_h = (preview.h - top - bottom).max(20.0);
+        let span_x = (view.max[0] - view.min[0]).abs().max(0.001);
+        let span_y = (view.max[1] - view.min[1]).abs().max(0.001);
+        let scale = (avail_w / span_x).min(avail_h / span_y).max(0.0001);
+        Self {
+            scale,
+            origin_x: preview.x + preview.w / 2.0,
+            origin_y: preview.y + top + (preview.h - top - bottom) / 2.0,
+            center_x: (view.min[0] + view.max[0]) / 2.0,
+            center_y: (view.min[1] + view.max[1]) / 2.0,
+        }
+    }
+
+    pub fn sx(&self, x: f32) -> f32 {
+        self.origin_x + (x - self.center_x) * self.scale
+    }
+
+    pub fn sy(&self, y: f32) -> f32 {
+        self.origin_y - (y - self.center_y) * self.scale
+    }
+
+    pub fn point(&self, point: [f32; 3]) -> (f32, f32) {
+        (self.sx(point[0]), self.sy(point[1]))
+    }
+
+    pub fn rect(&self, min: [f32; 3], max: [f32; 3]) -> Rect {
+        let x1 = self.sx(min[0].min(max[0]));
+        let x2 = self.sx(min[0].max(max[0]));
+        let y1 = self.sy(min[1].min(max[1]));
+        let y2 = self.sy(min[1].max(max[1]));
+        Rect::new(x1.min(x2), y1.min(y2), (x2 - x1).abs(), (y2 - y1).abs())
+    }
+}
+
+/// Screen rectangles shared by the painter and by hit testing. This is the
+/// Battlefield-style layout: slot list down the left, part list beside it,
+/// the gun large in the centre/right preview, then stats and key hints.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditorLayout {
     pub width: f32,
@@ -813,94 +1143,82 @@ pub struct EditorLayout {
     pub stats: Rect,
     pub price: Rect,
     pub items_panel: Rect,
+    pub hints: Rect,
     pub slot_cards: Vec<(usize, Rect)>,
     pub item_cards: Vec<(String, Rect)>,
 }
 
 impl EditorLayout {
     pub fn compute(width: f32, height: f32, session: &EditorSession) -> Self {
-        let width = width.max(760.0);
-        let height = height.max(600.0);
-        let margin = 18.0f32;
-        let header = Rect::new(margin, margin, width - margin * 2.0, 42.0);
-        let close = Rect::new(header.right() - 76.0, header.y + 7.0, 68.0, 28.0);
-        let items_h = (height * 0.19).clamp(132.0, 162.0);
-        let items_panel = Rect::new(
-            margin,
-            height - margin - items_h,
-            width - margin * 2.0,
-            items_h,
-        );
-        let stats_h = 72.0;
-        let stats = Rect::new(
-            margin,
-            items_panel.y - 8.0 - stats_h,
-            width - margin * 2.0,
-            stats_h,
-        );
-        let price = Rect::new(stats.right() - 154.0, stats.y + 8.0, 144.0, stats.h - 16.0);
-        let main_y = header.bottom() + 8.0;
-        let main_h = (stats.y - 8.0 - main_y).max(240.0);
-        let col_w = (width * 0.195).clamp(178.0, 238.0);
-        let left_x = margin;
-        let right_x = width - margin - col_w;
-        let preview_x = left_x + col_w + 12.0;
-        let preview = Rect::new(
-            preview_x,
-            main_y,
-            (right_x - 12.0 - preview_x).max(260.0),
-            main_h,
-        );
-        let card_h = 50.0;
-        let gap = 8.0;
+        let width = width.max(320.0);
+        let height = height.max(320.0);
+        let margin = if width >= 900.0 {
+            14.0f32
+        } else if width >= 560.0 {
+            10.0
+        } else {
+            6.0
+        };
+        let header = Rect::new(margin, margin, width - margin * 2.0, 38.0);
+        let close = Rect::new(header.right() - 72.0, header.y + 5.0, 66.0, header.h - 10.0);
+        let hints = Rect::new(margin, height - margin - 20.0, width - margin * 2.0, 20.0);
+        let content_bottom = hints.y - 6.0;
+        let gap = 8.0f32;
+        let slot_w = ((width * 0.145).clamp(128.0, 184.0)).min((width * 0.28).max(80.0));
+        let items_w = ((width * 0.20).clamp(176.0, 244.0)).min((width * 0.32).max(100.0));
+        let slot_x = margin;
+        let items_x = slot_x + slot_w + gap;
+        let preview_x = items_x + items_w + gap + 2.0;
+        let preview_w = (width - margin - preview_x).max(120.0);
+        let main_y = header.bottom() + gap;
+        let main_h = (content_bottom - main_y).max(160.0);
+
+        let slot_gap = 4.0f32;
+        let slot_card_h = ((main_h - 4.0 - slot_gap * 8.0) / 9.0).clamp(24.0, 66.0);
         let mut slot_cards = Vec::new();
-        for index in 0..4 {
+        for index in 0..9 {
             slot_cards.push((
                 index,
                 Rect::new(
-                    left_x,
-                    main_y + 6.0 + index as f32 * (card_h + gap),
-                    col_w,
-                    card_h,
+                    slot_x,
+                    main_y + 2.0 + index as f32 * (slot_card_h + slot_gap),
+                    slot_w,
+                    slot_card_h,
                 ),
             ));
         }
-        for index in 4..9 {
-            slot_cards.push((
-                index,
-                Rect::new(
-                    right_x,
-                    main_y + 6.0 + (index - 4) as f32 * (card_h + gap),
-                    col_w,
-                    card_h,
-                ),
-            ));
-        }
-        let pad = 10.0f32;
-        let grid_top = items_panel.y + 34.0;
-        let grid_h = (items_panel.h - 34.0 - pad).max(60.0);
-        let gap_x = 8.0f32;
-        let gap_y = 8.0f32;
-        let columns = 5usize;
-        let card_w = (items_panel.w - pad * 2.0 - gap_x * (columns as f32 - 1.0)) / columns as f32;
-        let rows = 2.0f32;
-        let card_h = ((grid_h - gap_y * (rows - 1.0)) / rows).max(28.0);
+
+        let items_panel = Rect::new(items_x, main_y, items_w, main_h);
+        let pad = 8.0f32;
+        let item_gap = 4.0f32;
+        let grid_top = items_panel.y + 50.0;
+        let grid_h = (items_panel.h - 50.0 - 6.0).max(40.0);
         let slot = session.selected_slot();
+        let items = session.slot_items(slot);
+        let count = items.len().max(1) as f32;
+        let card_h = ((grid_h - item_gap * (count - 1.0)) / count).clamp(18.0, 58.0);
+        let total_h = card_h * count + item_gap * (count - 1.0);
+        let start_y = grid_top + (grid_h - total_h).max(0.0) / 2.0;
         let mut item_cards = Vec::new();
-        for (position, item) in session.slot_items(slot).into_iter().enumerate() {
-            let col = position % columns;
-            let row = position / columns;
-            if row >= 2 {
-                break;
-            }
+        for (position, item) in items.into_iter().enumerate() {
             let rect = Rect::new(
-                items_panel.x + pad + col as f32 * (card_w + gap_x),
-                grid_top + row as f32 * (card_h + gap_y),
-                card_w,
+                items_panel.x + pad,
+                start_y + position as f32 * (card_h + item_gap),
+                items_panel.w - pad * 2.0,
                 card_h,
             );
             item_cards.push((item.id.to_string(), rect));
         }
+
+        let stats_h = if height < 560.0 { 52.0 } else { 62.0 };
+        let stats = Rect::new(preview_x, content_bottom - stats_h, preview_w, stats_h);
+        let price = Rect::new(stats.right() - 132.0, stats.y + 6.0, 124.0, stats.h - 12.0);
+        let preview = Rect::new(
+            preview_x,
+            main_y,
+            preview_w,
+            (stats.y - gap - main_y).max(90.0),
+        );
         Self {
             width,
             height,
@@ -910,6 +1228,7 @@ impl EditorLayout {
             stats,
             price,
             items_panel,
+            hints,
             slot_cards,
             item_cards,
         }
@@ -959,10 +1278,15 @@ mod tests {
             BTreeMap::new(),
             BTreeMap::new(),
         );
-        let layout = EditorLayout::compute(1200.0, 820.0, &session);
-        assert!(layout.preview.x > layout.slot_cards[0].1.right());
-        assert!(layout.preview.right() < layout.slot_cards[4].1.x);
+        let layout = EditorLayout::compute(1200.0, 680.0, &session);
+        assert!(layout
+            .slot_cards
+            .iter()
+            .all(|(_, rect)| rect.right() < layout.items_panel.x));
+        assert!(layout.items_panel.right() < layout.preview.x);
+        assert!(layout.preview.w > layout.items_panel.w * 2.0);
         assert_eq!(layout.slot_cards.len(), 9);
+        assert!(layout.hints.y > layout.preview.bottom());
         let slot = layout.slot_cards[0].1;
         assert_eq!(
             layout.hit_test(slot.x + 2.0, slot.y + 2.0),
@@ -971,9 +1295,7 @@ mod tests {
         let item = &layout.item_cards[0].1;
         assert_eq!(
             layout.hit_test(item.x + 2.0, item.y + 2.0),
-            Some(EditorAction::PickItem(
-                layout.item_cards[0].0.clone()
-            ))
+            Some(EditorAction::PickItem(layout.item_cards[0].0.clone()))
         );
         assert_eq!(
             layout.hit_test(layout.close.x + 1.0, layout.close.y + 1.0),

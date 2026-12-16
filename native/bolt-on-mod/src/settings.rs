@@ -33,6 +33,10 @@ pub const KEY_SET_STOCK: &str = "bolt_on.set_stock";
 pub const KEY_SET_QUIET: &str = "bolt_on.set_quiet";
 pub const KEY_SET_LONG_RANGE: &str = "bolt_on.set_long_range";
 pub const KEY_OPEN_EDITOR: &str = "bolt_on.open_editor";
+pub const KEY_EDITOR_NEXT_SLOT: &str = "bolt_on.editor_next_slot";
+pub const KEY_EDITOR_NEXT_PART: &str = "bolt_on.editor_next_part";
+pub const KEY_EDITOR_STAGE_PART: &str = "bolt_on.editor_stage_part";
+pub const KEY_EDITOR_REMOVE_PART: &str = "bolt_on.editor_remove_part";
 pub const KEY_RUN_SELFCHECK: &str = "bolt_on.run_selfcheck";
 pub const KEY_STOP_SELFCHECK: &str = "bolt_on.stop_selfcheck";
 pub const KEY_DUMP_BOXES: &str = "bolt_on.dump_model_boxes";
@@ -56,6 +60,10 @@ static SOUNDS: AtomicBool = AtomicBool::new(true);
 static KEYBINDS: AtomicBool = AtomicBool::new(true);
 static SET_INDEX: AtomicUsize = AtomicUsize::new(0);
 static EDITOR_REQUESTED: AtomicBool = AtomicBool::new(false);
+static EDITOR_NEXT_SLOT: AtomicBool = AtomicBool::new(false);
+static EDITOR_NEXT_PART: AtomicBool = AtomicBool::new(false);
+static EDITOR_STAGE_PART: AtomicBool = AtomicBool::new(false);
+static EDITOR_REMOVE_PART: AtomicBool = AtomicBool::new(false);
 static SELFCHECK_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SELFCHECK_STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 static BOXDUMP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -107,6 +115,22 @@ pub fn take_editor_request() -> bool {
     EDITOR_REQUESTED.swap(false, Ordering::AcqRel)
 }
 
+pub fn take_editor_next_slot() -> bool {
+    EDITOR_NEXT_SLOT.swap(false, Ordering::AcqRel)
+}
+
+pub fn take_editor_next_part() -> bool {
+    EDITOR_NEXT_PART.swap(false, Ordering::AcqRel)
+}
+
+pub fn take_editor_stage_part() -> bool {
+    EDITOR_STAGE_PART.swap(false, Ordering::AcqRel)
+}
+
+pub fn take_editor_remove_part() -> bool {
+    EDITOR_REMOVE_PART.swap(false, Ordering::AcqRel)
+}
+
 /// Queue one self-check start. Momentary switch and keybind both use this.
 pub fn request_selfcheck() {
     SELFCHECK_REQUESTED.store(true, Ordering::Release);
@@ -154,6 +178,10 @@ pub fn reset() {
     KEYBINDS.store(true, Ordering::Release);
     SET_INDEX.store(0, Ordering::Release);
     EDITOR_REQUESTED.store(false, Ordering::Release);
+    EDITOR_NEXT_SLOT.store(false, Ordering::Release);
+    EDITOR_NEXT_PART.store(false, Ordering::Release);
+    EDITOR_STAGE_PART.store(false, Ordering::Release);
+    EDITOR_REMOVE_PART.store(false, Ordering::Release);
     SELFCHECK_REQUESTED.store(false, Ordering::Release);
     SELFCHECK_STOP_REQUESTED.store(false, Ordering::Release);
     BOXDUMP_REQUESTED.store(false, Ordering::Release);
@@ -239,6 +267,34 @@ extern "C" fn get_stop_dump_boxes() -> bool {
 extern "C" fn set_stop_dump_boxes_cb(on: bool) {
     if on {
         request_box_dump_stop();
+    }
+}
+
+extern "C" fn get_editor_action() -> bool {
+    false
+}
+
+extern "C" fn set_editor_next_slot_cb(on: bool) {
+    if on {
+        EDITOR_NEXT_SLOT.store(true, Ordering::Release);
+    }
+}
+
+extern "C" fn set_editor_next_part_cb(on: bool) {
+    if on {
+        EDITOR_NEXT_PART.store(true, Ordering::Release);
+    }
+}
+
+extern "C" fn set_editor_stage_part_cb(on: bool) {
+    if on {
+        EDITOR_STAGE_PART.store(true, Ordering::Release);
+    }
+}
+
+extern "C" fn set_editor_remove_part_cb(on: bool) {
+    if on {
+        EDITOR_REMOVE_PART.store(true, Ordering::Release);
     }
 }
 
@@ -368,5 +424,37 @@ pub fn register(api: &mut dyn PluginApi) {
         "Stop a running model box dump safely and keep the rows already read.",
         get_stop_dump_boxes,
         set_stop_dump_boxes_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_EDITOR_NEXT_SLOT,
+        "Editor fallback: next slot",
+        "Fallback editor without the window: move through all 9 slots (Muzzle, Barrel, Optic, Underbarrel, Magazine, Stock, Ammo, Charm, Paint). The chosen slot is logged in bolt-on.log.",
+        get_editor_action,
+        set_editor_next_slot_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_EDITOR_NEXT_PART,
+        "Editor fallback: next part",
+        "Fallback editor without the window: move through every part in the chosen slot. Same catalogue, fit rules and conflicts as the editor window.",
+        get_editor_action,
+        set_editor_next_part_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_EDITOR_STAGE_PART,
+        "Editor fallback: stage part",
+        "Fallback editor without the window: stage the chosen part, write config.toml and make the Config file set active.",
+        get_editor_action,
+        set_editor_stage_part_cb,
+    );
+    api.register_switch(
+        GROUP,
+        KEY_EDITOR_REMOVE_PART,
+        "Editor fallback: remove part",
+        "Fallback editor without the window: remove the part in the chosen slot and write config.toml.",
+        get_editor_action,
+        set_editor_remove_part_cb,
     );
 }

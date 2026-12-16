@@ -7,11 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bolt_on_mod::config::{
-    parse_and_plan, parse_config, plan_for_items, render_config_items,
-};
+use bolt_on_mod::config::{parse_and_plan, parse_config, plan_for_items, render_config_items};
 use bolt_on_mod::editor::{
-    ActionOutcome, EditorAction, EditorGun, EditorLayout, EditorSession, PreviewSource,
+    ActionOutcome, EditorAction, EditorGun, EditorKey, EditorLayout, EditorSession,
+    PreviewProjection, PreviewSource, ScreenRect, WindowRect, KEY_HINTS, NO_BOX_NOTE,
+    WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
 };
 use bolt_on_mod::glb::{AttachmentNode, GunModel};
 use bolt_on_mod::model_key::{self, load_attachment_model_table, model_key64};
@@ -191,13 +191,11 @@ fn picking_part_updates_plan_price_and_writes_config_that_survives_restart() {
     );
 
     // Restart: a new session reads the same choice and stock stays stock.
-    let restarted = make_session(
-        &temp,
-        &saved,
-        Some(test_gun_model()),
-        BTreeMap::new(),
+    let restarted = make_session(&temp, &saved, Some(test_gun_model()), BTreeMap::new());
+    assert_eq!(
+        restarted.selected_item_id("muzzle"),
+        Some("muzzle.suppressor")
     );
-    assert_eq!(restarted.selected_item_id("muzzle"), Some("muzzle.suppressor"));
     assert_eq!(restarted.plan(), after);
 
     let mut session = restarted;
@@ -262,7 +260,9 @@ fn binding_uses_the_runtime_model_table_and_code_shape_fallback() {
     let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
     let bounds = part_box();
-    session.part_bounds.insert(model_key64("w_at_pi_suppressor_01"), bounds);
+    session
+        .part_bounds
+        .insert(model_key64("w_at_pi_suppressor_01"), bounds);
     assert!(session.select_slot_name("muzzle"));
     session.pick_item("muzzle.suppressor").unwrap();
     assert!(session
@@ -292,26 +292,26 @@ fn binding_uses_the_runtime_model_table_and_code_shape_fallback() {
 
     // A table row wins over auto-match, same as runtime.
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
-    session
-        .table
-        .insert("underbarrel.bipod".to_string(), "w_at_vertgrip_01".to_string());
+    session.table.insert(
+        "underbarrel.bipod".to_string(),
+        "w_at_vertgrip_01".to_string(),
+    );
     assert!(session.select_slot_name("underbarrel"));
     session.pick_item("underbarrel.bipod").unwrap();
     assert_eq!(
         session.placements()[0].model_name.as_deref(),
         Some("w_at_vertgrip_01")
     );
-    assert!(session.selected_detail().contains("game model w_at_vertgrip_01"));
+    assert!(session
+        .selected_detail()
+        .contains("game model w_at_vertgrip_01"));
 
     // A part with no direct game name binds to the closest game geometry.
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
     assert!(session.select_slot_name("charm"));
     session.pick_item("charm.paracord").unwrap();
     let detail = session.selected_detail();
-    assert!(
-        detail.contains("game model w_at_ar_magpull_01"),
-        "{detail}"
-    );
+    assert!(detail.contains("game model w_at_ar_magpull_01"), "{detail}");
     let part = session.preview_parts().remove(0);
     assert!(part.uses_game_model());
     assert_eq!(part.model_name.as_deref(), Some("w_at_ar_magpull_01"));
@@ -319,7 +319,9 @@ fn binding_uses_the_runtime_model_table_and_code_shape_fallback() {
 
     // An empty table row still means no game model -> code shape, named plainly.
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
-    session.table.insert("charm.paracord".to_string(), String::new());
+    session
+        .table
+        .insert("charm.paracord".to_string(), String::new());
     assert!(session.select_slot_name("charm"));
     session.pick_item("charm.paracord").unwrap();
     let detail = session.selected_detail();
@@ -398,7 +400,8 @@ fn preview_bounds_and_layout_keep_the_whole_gun_and_parts_inside_the_panel() {
     let view = session.preview_bounds().unwrap();
     assert!(view.min[0] <= gun.min[0] && view.max[0] >= gun.max[0]);
     assert!(view.min[1] <= gun.min[1] && view.max[1] >= gun.max[1]);
-    for part in session.preview_parts() {
+    let parts = session.preview_parts();
+    for part in &parts {
         for axis in 0..2 {
             assert!(part.min[axis] >= view.min[axis] - 1e-5);
             assert!(part.max[axis] <= view.max[axis] + 1e-5);
@@ -413,17 +416,23 @@ fn preview_bounds_and_layout_keep_the_whole_gun_and_parts_inside_the_panel() {
             part.slot
         );
     }
-    let layout = EditorLayout::compute(1200.0, 820.0, &session);
-    // Same fit rule as the panel: 30 px side padding, 28 px heading and 30 px
-    // footer inside the preview rectangle.
-    let avail_w = layout.preview.w - 60.0;
-    let avail_h = layout.preview.h - 88.0;
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    let projection = PreviewProjection::new(view, layout.preview);
+    let avail_w = layout.preview.w - 52.0;
+    let avail_h = layout.preview.h - 62.0;
     let span_x = view.max[0] - view.min[0];
     let span_y = view.max[1] - view.min[1];
-    let scale = (avail_w / span_x).min(avail_h / span_y);
-    assert!(span_x * scale <= avail_w + 1e-3);
-    assert!(span_y * scale <= avail_h + 1e-3);
-    assert!(scale > 50.0, "gun is drawn large in the panel: {scale}");
+    assert!(span_x * projection.scale <= avail_w + 1e-3);
+    assert!(span_y * projection.scale <= avail_h + 1e-3);
+    assert!(
+        projection.scale > 50.0,
+        "gun is drawn large in the panel: {}",
+        projection.scale
+    );
+    let gun_rect = projection.rect(gun.min, gun.max);
+    let part_rect = projection.rect(parts[0].min, parts[0].max);
+    assert!(gun_rect.w > 0.0 && gun_rect.h > 0.0);
+    assert!(part_rect.w > 0.0 && part_rect.h > 0.0);
 }
 
 #[test]
@@ -431,10 +440,12 @@ fn hit_test_covers_every_slot_card_part_card_and_the_close_button() {
     let temp = TempDir::new("hit");
     let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
-    let layout = EditorLayout::compute(1200.0, 820.0, &session);
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
     assert_eq!(layout.slot_cards.len(), 9);
-    assert!(layout.preview.x > layout.slot_cards[0].1.right());
-    assert!(layout.preview.right() < layout.slot_cards[4].1.x);
+    for (_, rect) in &layout.slot_cards {
+        assert!(rect.right() < layout.items_panel.x);
+    }
+    assert!(layout.items_panel.right() < layout.preview.x);
     for (index, rect) in &layout.slot_cards {
         let hit = layout.hit_test(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         assert_eq!(hit, Some(EditorAction::SelectSlot(*index)));
@@ -462,7 +473,7 @@ fn hit_test_covers_every_slot_card_part_card_and_the_close_button() {
         .unwrap();
     assert_eq!(session.handle_action(action), ActionOutcome::NoChange);
     assert_eq!(session.selected_slot(), "optic");
-    let optic_layout = EditorLayout::compute(1200.0, 820.0, &session);
+    let optic_layout = EditorLayout::compute(1200.0, 680.0, &session);
     assert_eq!(optic_layout.item_cards.len(), 10);
     // Every optic card stays inside the bottom picker panel.
     for (_, rect) in &optic_layout.item_cards {
@@ -477,14 +488,9 @@ fn hit_test_covers_every_slot_card_part_card_and_the_close_button() {
         .find(|(id, _)| id == "optic.reddot")
         .map(|(_, rect)| *rect)
         .unwrap();
-    let action = optic_layout
-        .hit_test(card.x + 2.0, card.y + 2.0)
-        .unwrap();
+    let action = optic_layout.hit_test(card.x + 2.0, card.y + 2.0).unwrap();
     assert_eq!(session.handle_action(action), ActionOutcome::Changed);
-    assert!(temp
-        .path()
-        .join("config.toml")
-        .is_file());
+    assert!(temp.path().join("config.toml").is_file());
     assert!(fs::read_to_string(temp.path().join("config.toml"))
         .unwrap()
         .contains("optic = \"optic.reddot\""));
@@ -505,7 +511,11 @@ fn save_failure_leaves_the_previous_choice_and_reports_the_error() {
     assert!(err.contains("cannot read"), "{err}");
     assert_eq!(session.plan(), before);
     assert!(session.config.items.get("muzzle").is_none());
-    assert!(session.notice.as_deref().unwrap_or("").contains("cannot read"));
+    assert!(session
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("cannot read"));
 }
 
 #[test]
@@ -524,12 +534,7 @@ fn stock_gun_with_no_parts_stays_stock_in_preview_stats_and_price() {
     assert_eq!(session.selected_item_id("charm"), None);
     assert!(session.selected_detail().contains("stock"));
     // A stock gun with no bounds still shows no invented gun box.
-    let no_box = make_session(
-        &temp,
-        text,
-        None,
-        BTreeMap::new(),
-    );
+    let no_box = make_session(&temp, text, None, BTreeMap::new());
     assert!(no_box.gun.bounds.is_none());
     assert_eq!(no_box.gun.source, PreviewSource::Missing);
     assert!(no_box.preview_parts().is_empty());
@@ -547,4 +552,288 @@ fn config_renderer_preserves_crlf_and_appends_items_section_when_missing() {
     let unchanged = render_config_items(existing, &BTreeMap::new()).unwrap();
     assert!(parse_and_plan(&unchanged).is_ok());
     assert!(!unchanged.contains("[items]"));
+}
+
+#[test]
+fn keyboard_navigation_visits_every_slot_and_part_then_stages_and_removes() {
+    let temp = TempDir::new("keyboard");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    assert_eq!(session.selected_slot(), "muzzle");
+
+    // Down visits all 9 slots and wraps back to muzzle.
+    let mut seen_slots = Vec::new();
+    for _ in 0..9 {
+        assert_eq!(session.handle_key(EditorKey::Down), ActionOutcome::NoChange);
+        seen_slots.push(session.selected_slot());
+    }
+    assert_eq!(seen_slots.len(), 9);
+    assert_eq!(seen_slots[0], "barrel");
+    assert_eq!(seen_slots[8], "muzzle");
+    assert_eq!(session.handle_key(EditorKey::Up), ActionOutcome::NoChange);
+    assert_eq!(session.selected_slot(), "paint");
+
+    // In every slot, Right visits every part and wraps; Left goes back.
+    let mut total_parts = 0usize;
+    for slot_index in 0..9 {
+        session.select_slot(slot_index);
+        let slot = session.selected_slot();
+        let items = session.slot_items(slot);
+        let count = items.len();
+        assert!(count >= 6, "{slot}: too few parts");
+        let first = session.focused_item_id().unwrap().to_string();
+        let mut seen = vec![first.clone()];
+        for _ in 1..count {
+            assert_eq!(
+                session.handle_key(EditorKey::Right),
+                ActionOutcome::NoChange
+            );
+            seen.push(session.focused_item_id().unwrap().to_string());
+        }
+        assert_eq!(
+            session.handle_key(EditorKey::Right),
+            ActionOutcome::NoChange
+        );
+        assert_eq!(
+            session.focused_item_id(),
+            Some(first.as_str()),
+            "{slot}: wraps"
+        );
+        for _ in 0..count {
+            assert_eq!(session.handle_key(EditorKey::Left), ActionOutcome::NoChange);
+        }
+        assert_eq!(session.focused_item_id(), Some(first.as_str()));
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), count, "{slot}: every part reachable");
+        total_parts += count;
+    }
+    assert_eq!(total_parts, 60);
+
+    // Enter stages the focused part, Backspace removes it, Escape closes.
+    session.select_slot(0);
+    session.handle_key(EditorKey::Right);
+    assert_eq!(session.focused_item_id(), Some("muzzle.suppressor"));
+    assert_eq!(session.handle_key(EditorKey::Enter), ActionOutcome::Changed);
+    assert_eq!(
+        session.config.items.get("muzzle").map(String::as_str),
+        Some("muzzle.suppressor")
+    );
+    assert_eq!(session.plan().price, 1400);
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    assert!(saved.contains("muzzle = \"muzzle.suppressor\""));
+    assert_eq!(
+        session.handle_key(EditorKey::Backspace),
+        ActionOutcome::Changed
+    );
+    assert!(!session.config.items.contains_key("muzzle"));
+    assert_eq!(session.plan().price, 0);
+    assert!(session.notice.as_deref().unwrap_or("").contains("Removed"));
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    assert!(!saved.contains("muzzle.suppressor"));
+    assert_eq!(session.handle_key(EditorKey::Escape), ActionOutcome::Close);
+}
+
+#[test]
+fn window_rect_clamps_for_small_and_offscreen_cases() {
+    let normal = WindowRect::fit_to(
+        ScreenRect::new(0, 0, 1280, 720),
+        WINDOW_PREFERRED_WIDTH,
+        WINDOW_PREFERRED_HEIGHT,
+        None,
+    );
+    assert_eq!(
+        normal,
+        WindowRect {
+            x: 40,
+            y: 20,
+            width: 1200,
+            height: 680
+        }
+    );
+
+    let small = WindowRect::fit_to(ScreenRect::new(0, 0, 1024, 600), 1200, 680, None);
+    assert_eq!(small.x, 8);
+    assert_eq!(small.y, 8);
+    assert!(small.width <= 1008 && small.height <= 584);
+    assert!(small.x >= 0 && small.y >= 0);
+    assert!(small.x + small.width <= 1024 && small.y + small.height <= 600);
+
+    let tiny = WindowRect::fit_to(ScreenRect::new(-1280, 40, 800, 600), 1200, 680, None);
+    assert!(tiny.width <= 784 && tiny.height <= 584);
+    assert!(tiny.x >= -1280 && tiny.x + tiny.width <= -480);
+    assert!(tiny.y >= 40 && tiny.y + tiny.height <= 640);
+
+    let left = WindowRect::fit_to(
+        ScreenRect::new(0, 0, 1280, 720),
+        1200,
+        680,
+        Some((-400, -300)),
+    );
+    assert_eq!((left.x, left.y), (0, 0));
+    let right = WindowRect::fit_to(
+        ScreenRect::new(0, 0, 1280, 720),
+        1200,
+        680,
+        Some((5000, 5000)),
+    );
+    assert_eq!((right.x + right.width, right.y + right.height), (1280, 720));
+
+    let huge = WindowRect {
+        x: -999,
+        y: 5000,
+        width: 4000,
+        height: 3000,
+    }
+    .clamp_to(ScreenRect::new(0, 0, 1280, 720));
+    assert_eq!(
+        huge,
+        WindowRect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720
+        }
+    );
+
+    // The clamped 1280x720 window still gives a usable Battlefield layout.
+    let temp = TempDir::new("small-layout");
+    let session = make_session(
+        &temp,
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+        Some(test_gun_model()),
+        BTreeMap::new(),
+    );
+    let layout = EditorLayout::compute(normal.width as f32, normal.height as f32, &session);
+    assert!(layout.preview.w > 600.0 && layout.preview.h > 400.0);
+    assert!(layout.hints.y >= layout.preview.bottom());
+    for (_, rect) in &layout.slot_cards {
+        assert!(rect.y >= 0.0 && rect.bottom() <= normal.height as f32);
+    }
+    for (_, rect) in &layout.item_cards {
+        assert!(rect.x >= layout.items_panel.x && rect.right() <= layout.items_panel.right());
+        assert!(rect.y >= layout.items_panel.y && rect.bottom() <= layout.items_panel.bottom());
+    }
+}
+
+#[test]
+fn on_screen_key_hints_and_missing_box_marker_are_plain() {
+    for phrase in ["Up/Down", "Left/Right", "Enter", "Backspace", "Esc"] {
+        assert!(KEY_HINTS.contains(phrase), "{phrase}");
+    }
+    let temp = TempDir::new("marker");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    let parts = session.preview_parts();
+    assert_eq!(parts.len(), 1);
+    let part = &parts[0];
+    assert!(part.box_missing, "missing game box is called out");
+    assert!(part.models.is_empty(), "no invented box is drawn");
+    assert_eq!(part.min, part.anchor);
+    assert_eq!(part.max, part.anchor);
+    let note = session.missing_box_note().unwrap();
+    assert!(note.contains(NO_BOX_NOTE), "{note}");
+    assert!(note.contains("Suppressor"), "{note}");
+    // A code-shape fallback is not a missing jump-in marker.
+    session
+        .table
+        .insert("muzzle.suppressor".to_string(), String::new());
+    let parts = session.preview_parts();
+    assert!(!parts[0].box_missing);
+    assert!(session.missing_box_note().is_none());
+}
+
+#[test]
+fn drawn_boxes_match_offline_editor_fixture_for_all_slot_kinds() {
+    let fixture = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("editor-offline-fixture.txt"),
+    )
+    .unwrap();
+    let gun_bounds = GunBounds {
+        min: [-0.15, -0.062, -0.023],
+        max: [0.462, 0.045, 0.023],
+    };
+    let part_bounds = GunBounds {
+        min: [-0.12, -0.03, -0.03],
+        max: [0.13, 0.03, 0.03],
+    };
+    let gun = EditorGun::new(
+        "rifle",
+        "Offline fixture rifle",
+        Some(0x1234),
+        Some(GunModel {
+            bounds: gun_bounds,
+            nodes: BTreeMap::new(),
+        }),
+        PreviewSource::GameBounds,
+        None,
+    );
+    let fixture_rows: Vec<(String, String, [f32; 6])> = fixture
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let values: Vec<&str> = line.split_whitespace().collect();
+            let mut bounds = [0.0f32; 6];
+            for (index, value) in bounds.iter_mut().enumerate() {
+                *value = values[2 + index].parse().unwrap();
+            }
+            (values[0].to_string(), values[1].to_string(), bounds)
+        })
+        .collect();
+    assert_eq!(fixture_rows.len(), 9);
+    let mut config_text = String::from("family = \"rifle\"\nrounds = 30\n[items]\n");
+    for (_, item, _) in &fixture_rows {
+        let slot = item.split('.').next().unwrap();
+        config_text.push_str(&format!("{slot} = \"{item}\"\n"));
+    }
+    let config = parse_config(&config_text).unwrap();
+    let model_name = "fixture_model";
+    let key = model_key64(model_name);
+    let models = vec![model_key::NamedModel {
+        name: model_name.to_string(),
+        key,
+    }];
+    let mut table = BTreeMap::new();
+    for (_, item, _) in &fixture_rows {
+        table.insert(item.clone(), model_name.to_string());
+    }
+    let mut part_box = BTreeMap::new();
+    part_box.insert(key, part_bounds);
+    let session = EditorSession::new(config, None, gun, models, table, part_box);
+    let parts = session.preview_parts();
+    assert_eq!(parts.len(), 9);
+    for (slot, item, expected) in &fixture_rows {
+        let part = parts
+            .iter()
+            .find(|part| part.slot == *slot && part.item == *item)
+            .unwrap_or_else(|| panic!("{slot} {item}: missing preview part"));
+        assert!(!part.box_missing, "{slot}: fixture box present");
+        assert_eq!(part.models.len(), 1, "{slot}: one fitted model");
+        let model = &part.models[0];
+        let actual = [
+            model.min[0],
+            model.min[1],
+            model.min[2],
+            model.max[0],
+            model.max[1],
+            model.max[2],
+        ];
+        for axis in 0..6 {
+            assert!(
+                (actual[axis] - expected[axis]).abs() < 1e-5,
+                "{slot} {item} axis {axis}: editor {actual:?} vs offline {expected:?}"
+            );
+        }
+    }
+    // The projection maps those exact model boxes to panel rectangles.
+    let view = session.preview_bounds().unwrap();
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    let projection = PreviewProjection::new(view, layout.preview);
+    for part in &parts {
+        let model = &part.models[0];
+        let rect = projection.rect(model.min, model.max);
+        assert!(rect.w > 0.0 && rect.h > 0.0, "{}: drawn box", part.slot);
+    }
 }

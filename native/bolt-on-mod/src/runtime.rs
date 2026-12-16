@@ -207,6 +207,9 @@ pub struct Runtime {
     key_prev: [bool; ACTION_COUNT],
     selfcheck: Option<SelfCheckRun>,
     box_dump: Option<BoxDumpRun>,
+    /// Session kept for the Mod Settings fallback controls when the window
+    /// cannot be created or fails to open. The mod keeps running.
+    pub editor_fallback: Option<EditorSession>,
 }
 
 fn is_stock_item(item: &str) -> bool {
@@ -509,6 +512,7 @@ impl Runtime {
             key_prev: [false; ACTION_COUNT],
             selfcheck: None,
             box_dump: None,
+            editor_fallback: None,
         }
     }
 
@@ -555,6 +559,7 @@ impl Runtime {
         if settings::take_editor_request() {
             self.open_editor(host);
         }
+        self.handle_editor_fallback(host);
         let attachments_on = settings::attachments();
         if attachments_on != self.active {
             self.active = attachments_on;
@@ -598,7 +603,17 @@ impl Runtime {
             self.reload_loadout(host, true);
         }
 
-        let pump = editor_win::pump();
+        let pump = match catch_unwind(AssertUnwindSafe(editor_win::pump)) {
+            Ok(pump) => pump,
+            Err(_) => {
+                let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+                host.log(
+                    LogLevel::Error,
+                    "editor: window loop failed safely; mod keeps running; Mod Settings menu still works",
+                );
+                editor_win::EditorPump::default()
+            }
+        };
         if let Some(changed) = pump.changed {
             if self.set_index != 0 {
                 settings::set_set_index(0);
@@ -915,17 +930,137 @@ impl Runtime {
                         "editor: no gun model box from the game yet; preview stays empty until LookupModelByKey sees the held gun",
                     ),
                 }
-                match editor_win::open(session) {
-                    Ok(()) => host.log(
-                        LogLevel::Info,
-                        "editor: panel opened (side-view panel; pick a slot or part, Esc closes)",
-                    ),
-                    Err(why) => {
-                        host.log(LogLevel::Info, &format!("editor: panel not opened: {why}"))
+                let fallback = session.clone();
+                match catch_unwind(AssertUnwindSafe(|| editor_win::open(session))) {
+                    Ok(Ok(())) => {
+                        self.editor_fallback = None;
+                        host.log(
+                            LogLevel::Info,
+                            &format!(
+                                "editor: panel opened ({})",
+                                crate::editor::KEY_HINTS
+                            ),
+                        );
+                    }
+                    Ok(Err(why)) if why.contains("already open") => {
+                        host.log(LogLevel::Info, "editor: panel is already open");
+                    }
+                    Ok(Err(why)) => {
+                        self.editor_fallback = Some(fallback);
+                        host.log(
+                            LogLevel::Error,
+                            &format!(
+                                "editor: window could not be created: {why}; mod keeps running; Mod Settings fallback controls are ready"
+                            ),
+                        );
+                    }
+                    Err(_) => {
+                        self.editor_fallback = Some(fallback);
+                        host.log(
+                            LogLevel::Error,
+                            "editor: window could not be created (window error); mod keeps running; Mod Settings fallback controls are ready",
+                        );
                     }
                 }
             }
-            Err(why) => host.log(LogLevel::Warn, &format!("editor: {why}")),
+            Err(why) => host.log(
+                LogLevel::Error,
+                &format!(
+                    "editor: assets or config missing: {why}; mod keeps running; Mod Settings menu still works"
+                ),
+            ),
+        }
+    }
+
+    /// Mod Settings fallback controls. They let the player choose every slot
+    /// and part, stage a part and remove it with the same EditorSession rules,
+    /// even when the Windows panel cannot be created.
+    fn handle_editor_fallback(&mut self, host: &mut dyn Host) {
+        let next_slot = settings::take_editor_next_slot();
+        let next_part = settings::take_editor_next_part();
+        let stage = settings::take_editor_stage_part();
+        let remove = settings::take_editor_remove_part();
+        if !(next_slot || next_part || stage || remove) {
+            return;
+        }
+        let mut changed = false;
+        let Some(session) = self.editor_fallback.as_mut() else {
+            host.log(
+                LogLevel::Warn,
+                "editor fallback: no editor session is ready; open the editor once, then use the fallback switches",
+            );
+            return;
+        };
+        if next_slot {
+            session.move_slot(1);
+            let slot = session.selected_slot();
+            let focused = session
+                .focused_item_id()
+                .map(crate::editor::pretty_item_name)
+                .unwrap_or("Part");
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "editor fallback: slot {}/9 {} · part {focused}",
+                    session.selected_slot + 1,
+                    crate::editor::pretty_slot(slot)
+                ),
+            );
+        }
+        if next_part {
+            session.move_part(1);
+            let slot = session.selected_slot();
+            let count = session.slot_items(slot).len();
+            let focused = session
+                .focused_item_id()
+                .map(crate::editor::pretty_item_name)
+                .unwrap_or("Part");
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "editor fallback: slot {} · part {}/{} {focused}",
+                    crate::editor::pretty_slot(slot),
+                    session.focused_index() + 1,
+                    count
+                ),
+            );
+        }
+        if stage {
+            match session.stage_focused() {
+                Ok(()) => {
+                    changed = true;
+                    host.log(
+                        LogLevel::Info,
+                        &format!(
+                            "editor fallback: {}",
+                            session.notice.clone().unwrap_or_default()
+                        ),
+                    );
+                }
+                Err(why) => host.log(LogLevel::Warn, &format!("editor fallback: {why}")),
+            }
+        }
+        if remove {
+            match session.remove_selected_slot() {
+                Ok(()) => {
+                    changed = true;
+                    host.log(
+                        LogLevel::Info,
+                        &format!(
+                            "editor fallback: {}",
+                            session.notice.clone().unwrap_or_default()
+                        ),
+                    );
+                }
+                Err(why) => host.log(LogLevel::Warn, &format!("editor fallback: {why}")),
+            }
+        }
+        if changed {
+            if self.set_index != 0 {
+                settings::set_set_index(0);
+                self.set_index = 0;
+            }
+            self.reload_loadout(host, false);
         }
     }
 

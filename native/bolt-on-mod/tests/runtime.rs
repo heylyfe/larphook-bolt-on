@@ -517,6 +517,142 @@ fn editor_opens_from_bolt_on_mod_settings_and_logs_preview_source() {
     runtime.tick(&mut host);
 }
 
+#[test]
+fn editor_window_failure_keeps_mod_settings_and_fallback_choices_working() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("editor-fallback");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_model = Some(test_gun_model());
+    let key = model_key::model_key64("w_at_pi_suppressor_01");
+    host.part_bounds.insert(
+        key,
+        GunBounds {
+            min: [-0.12, -0.03, -0.03],
+            max: [0.13, 0.03, 0.03],
+        },
+    );
+    let mut api = FakeApi::default();
+    settings::register(&mut api);
+    let open = api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_OPEN_EDITOR)
+        .unwrap();
+    let next_slot = api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_EDITOR_NEXT_SLOT)
+        .unwrap();
+    let next_part = api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_EDITOR_NEXT_PART)
+        .unwrap();
+    let stage = api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_EDITOR_STAGE_PART)
+        .unwrap();
+    let remove = api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_EDITOR_REMOVE_PART)
+        .unwrap();
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    (open.set)(true);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(
+        log.contains("editor: gun") && log.contains("LookupModelByKey"),
+        "{log}"
+    );
+    if cfg!(not(windows)) {
+        assert!(log.contains("window could not be created"), "{log}");
+        assert!(log.contains("mod keeps running"), "{log}");
+        assert!(
+            log.contains("Mod Settings fallback controls are ready"),
+            "{log}"
+        );
+        assert!(runtime.editor_fallback.is_some());
+    } else {
+        bolt_on_mod::editor_win::close();
+        runtime.tick(&mut host);
+    }
+    if runtime.editor_fallback.is_none() {
+        let session = runtime.build_editor_session(&mut host).unwrap();
+        runtime.editor_fallback = Some(session);
+    }
+
+    // Mod Settings fallback covers the same slots and parts.
+    (next_slot.set)(true);
+    runtime.tick(&mut host);
+    assert_eq!(
+        runtime.editor_fallback.as_ref().unwrap().selected_slot(),
+        "barrel"
+    );
+    assert!(host.log_text().contains("editor fallback: slot 2/9 Barrel"));
+    (next_part.set)(true);
+    runtime.tick(&mut host);
+    assert_eq!(
+        runtime.editor_fallback.as_ref().unwrap().focused_item_id(),
+        Some("barrel.long")
+    );
+    assert!(host
+        .log_text()
+        .contains("slot Barrel · part 2/6 Long barrel"));
+    (stage.set)(true);
+    runtime.tick(&mut host);
+    assert!(host
+        .log_text()
+        .contains("editor fallback: Saved barrel = barrel.long"));
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    assert!(saved.contains("barrel = \"barrel.long\""));
+    (remove.set)(true);
+    runtime.tick(&mut host);
+    assert!(host
+        .log_text()
+        .contains("editor fallback: Removed barrel from config.toml"));
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    assert!(!saved.contains("barrel.long"));
+    runtime.tick(&mut host);
+}
+
+#[test]
+fn missing_assets_log_one_editor_error_and_keep_running() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("editor-no-assets");
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut api = FakeApi::default();
+    settings::register(&mut api);
+    let open = api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_OPEN_EDITOR)
+        .unwrap();
+    let mut runtime = make_runtime(None, None, &mut host);
+    runtime.tick(&mut host);
+    (open.set)(true);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(
+        log.contains("editor: assets or config missing")
+            || log.contains("config.toml cannot be edited"),
+        "{log}"
+    );
+    assert!(log.contains("mod keeps running"), "{log}");
+    // The menu remains registered and the runtime keeps ticking.
+    assert_eq!(api.switches.len(), 17);
+    runtime.tick(&mut host);
+    let _ = temp;
+}
+
 struct SwitchRec {
     group: String,
     key: String,
@@ -587,7 +723,7 @@ fn mod_settings_registers_bolt_on_tab() {
     let _guard = lock_settings();
     let mut api = FakeApi::default();
     settings::register(&mut api);
-    assert_eq!(api.switches.len(), 13);
+    assert_eq!(api.switches.len(), 17);
     let keys: Vec<&str> = api.switches.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(
         keys,
@@ -604,7 +740,11 @@ fn mod_settings_registers_bolt_on_tab() {
             settings::KEY_RUN_SELFCHECK,
             settings::KEY_STOP_SELFCHECK,
             settings::KEY_DUMP_BOXES,
-            settings::KEY_STOP_DUMP_BOXES
+            settings::KEY_STOP_DUMP_BOXES,
+            settings::KEY_EDITOR_NEXT_SLOT,
+            settings::KEY_EDITOR_NEXT_PART,
+            settings::KEY_EDITOR_STAGE_PART,
+            settings::KEY_EDITOR_REMOVE_PART
         ]
     );
     for entry in &api.switches {
@@ -701,6 +841,33 @@ fn mod_settings_registers_bolt_on_tab() {
     assert!(!(stop_dump.get)());
     assert!(settings::take_box_dump_stop());
     assert!(!settings::take_box_dump_stop());
+
+    // Editor fallback controls are momentary switches too.
+    for (key, take) in [
+        (
+            settings::KEY_EDITOR_NEXT_SLOT,
+            settings::take_editor_next_slot as fn() -> bool,
+        ),
+        (
+            settings::KEY_EDITOR_NEXT_PART,
+            settings::take_editor_next_part as fn() -> bool,
+        ),
+        (
+            settings::KEY_EDITOR_STAGE_PART,
+            settings::take_editor_stage_part as fn() -> bool,
+        ),
+        (
+            settings::KEY_EDITOR_REMOVE_PART,
+            settings::take_editor_remove_part as fn() -> bool,
+        ),
+    ] {
+        let entry = api.switches.iter().find(|s| s.key == key).unwrap();
+        assert!(!(entry.get)());
+        (entry.set)(true);
+        assert!(!(entry.get)());
+        assert!(take());
+        assert!(!take());
+    }
 }
 
 #[test]
@@ -1215,7 +1382,9 @@ fn only_fitted_sound_parts_play_mod_sounds_and_other_parts_stay_stock() {
                 item.id
             );
             assert!(
-                host.models.iter().all(|(_, model)| model.placements.is_empty()),
+                host.models
+                    .iter()
+                    .all(|(_, model)| model.placements.is_empty()),
                 "stock item {} changed the gun model",
                 item.id
             );
@@ -1228,7 +1397,10 @@ fn only_fitted_sound_parts_play_mod_sounds_and_other_parts_stay_stock() {
         }
     }
     assert_eq!(sound_parts, SOUND_TABLE.len());
-    assert!(quiet_parts >= 7, "stock and non-sound parts were not checked");
+    assert!(
+        quiet_parts >= 7,
+        "stock and non-sound parts were not checked"
+    );
 }
 
 #[test]

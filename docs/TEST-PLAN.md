@@ -64,22 +64,71 @@ Hold a gun with no fitted parts, fire one shot and reload.
 
 ## 4. Stage an attachment and check it
 
-1. Hold a rifle and open the editor: press **F1**, or use **Mod Settings >
-   Bolt-On > Open attachment editor**. The dark panel opens over the game.
-   Click the **Muzzle** card, then **Suppressor**; close with **Esc**. This
-   writes `C:\Larp\mods\BoltOn\config.toml` and switches to the Config file set.
-   To change the reload sound too, repeat for **Magazine > Extended**.
-   Alternatively edit `config.toml` by hand and press **F3**:
+### Open the editor window
 
-   ```toml
-   family = "rifle"
-   rounds = 30
-   [items]
-   muzzle = "muzzle.suppressor"
-   magazine = "magazine.extended"
-   ```
+1. Hold a rifle and make sure the game is in windowed or borderless mode. A
+   topmost Windows panel can be hidden by exclusive fullscreen; if it is, switch
+   mode and press **F1** again.
+2. Press **F1** with keybinds on, or open **Pause menu > Mod Settings >
+   Bolt-On** and turn on **Open attachment editor**. The dark panel opens over
+   the game and stays on screen. At 1280×720 it is about 1200×680 and centred.
+   On a smaller screen it shrinks and stays fully on screen.
+3. Check the layout and the keys on screen:
+   - Down the left side: the 9 slot cards (Muzzle, Barrel, Optic, Underbarrel,
+     Magazine, Stock, Ammo, Charm, Paint). The chosen slot is lit.
+   - Beside the slot list: every part for the chosen slot. The fitted part is
+     marked, and the keyboard cursor has a bright outline.
+   - Large in the centre/right: the held gun in side view, drawn from the real
+     gun box from `LookupModelByKey`. Fitted parts are drawn from the same
+     fitted stock-model boxes as the offline editor page. Stats and price are
+     under the gun.
+   - Bottom line: `Up/Down: slot · Left/Right: part · Enter: stage ·
+     Backspace: remove · Esc: close`.
+   - If a part has no model box yet, a cross marker is drawn at its slot place
+     and the panel says `No model box yet: marker in slot place`. That is a
+     placeholder, not a real model box; get the real box with the model box
+     dump in section 5.
 
-2. Look at the barrel tip on the held gun.
+   The offscreen test screenshot
+   [docs\preview\editor-window-1280x720.png](preview/editor-window-1280x720.png)
+   shows the expected 1280×720 layout, slot list, part list, keys, stats and a
+   fitted suppressor on the gun.
+
+4. Use the keyboard:
+
+   | Key | Action |
+   |---|---|
+   | Up / Down | Move the chosen slot through all 9 slots |
+   | Left / Right | Move the part cursor through every part in that slot |
+   | Enter | Stage the highlighted part: write `config.toml` and switch to Config file set |
+   | Backspace | Remove the fitted part in the chosen slot and write `config.toml` |
+   | Esc | Close the panel |
+
+   The mouse still works too: click a slot card, then click a part card.
+   For example choose **Muzzle**, press Right to **Suppressor**, then Enter;
+   close with **Esc**. This writes `C:\Larp\mods\BoltOn\config.toml` and
+   switches to the Config file set. To change the reload sound too, repeat for
+   **Magazine > Extended**. Alternatively edit `config.toml` by hand and press
+   **F3**:
+
+5. If the window looks wrong or does not appear:
+   - Look at `C:\Larp\logs\bolt-on.log`. If the window could not be created
+     or assets are missing, the mod writes one clear error line containing
+     `editor: window could not be created` or `editor: assets or config
+     missing` and `mod keeps running`. The game and the Mod Settings menu still
+     work.
+   - Without the window, use **Mod Settings > Bolt-On**:
+     **Editor fallback: next slot**, **Editor fallback: next part**, **Editor
+     fallback: stage part**, **Editor fallback: remove part**. They choose the
+     same 9 slots and every part in the chosen slot, use the same fit and
+     conflict rules, and write `bolt-on.log` with the chosen slot and part.
+   - Send back: `bolt-on.log`, a screenshot of the panel if it opened, your
+     screen resolution and windowed/borderless setting, the gun family you
+     held, and the exact text that was wrong or missing. If it did not appear,
+     say whether `Mod Settings > Bolt-On` opened and whether the fallback
+     switches worked.
+
+6. Look at the barrel tip on the held gun.
    - **See:** a suppressor model sits flush on the muzzle; with the extended
      magazine fitted, that model changes too. If no model box is available the
      log says `model: gun bounding box not available from the game; part
@@ -89,7 +138,7 @@ Hold a gun with no fitted parts, fire one shot and reload.
      extended-mag sound (`..._extended-mag.wav` or
      `assets\sounds\generated\reload-extended.wav`). With only a cosmetic,
      optic or stock part fitted, the game's normal sounds stay.
-3. **Log proves it:**
+7. **Log proves it:**
    - `loadout: family rifle ... items magazine=magazine.extended, muzzle=muzzle.suppressor`
    - `model swap: weapon <id> fitted 2 game model(s) and 0 code shape fallback(s) to a ... gun box`
    - `attach: spawned muzzle model 0x... (...)` and
@@ -100,6 +149,14 @@ Hold a gun with no fitted parts, fire one shot and reload.
    - `F5` runs the built-in self-check over all 53 parts and writes
      `C:\Larp\logs\bolt-on-selfcheck.log`; it should end with
      `summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors`.
+
+   ```toml
+   family = "rifle"
+   rounds = 30
+   [items]
+   muzzle = "muzzle.suppressor"
+   magazine = "magazine.extended"
+   ```
 
 ## 5. Auto-fit from the model box dump
 
@@ -143,7 +200,7 @@ instead of dragging the sliders.
 | `F3` | Reload `config.toml`, the keybind file, the model table and the sounds |
 | `F5` | Start or stop the 53-part self-check |
 | `F7` | Start or stop the model box dump (`logs\bolt-on-model-boxes.json`) |
-| Mod Settings > Bolt-On | Open editor, self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
+| Mod Settings > Bolt-On | Open editor, editor fallback (next slot, next part, stage, remove), self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
 
 Key names come from `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (defaults
 F1/F2/F3/F5/F7). If a key does nothing, check `bolt_on.keybinds` is on and

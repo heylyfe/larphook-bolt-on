@@ -35,27 +35,32 @@ pub use windows_impl::{close, open, pump};
 #[cfg(windows)]
 mod windows_impl {
     use super::*;
-    use crate::editor::{EditorAction, EditorLayout, Rect};
+    use crate::editor::{
+        ActionOutcome, EditorAction, EditorKey, EditorLayout, PreviewProjection, Rect, ScreenRect,
+        WindowRect, KEY_HINTS, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+    };
     use std::cell::Cell;
     use std::ffi::c_void;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::ptr;
 
     use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
-        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
-        CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint,
-        GetStockObject, InvalidateRect, LineTo, MoveToEx, Polygon, Rectangle, RoundRect,
-        SelectObject, SetBkMode, SetTextColor, UpdateWindow, PAINTSTRUCT, PS_SOLID, SRCCOPY,
-        TRANSPARENT,
+        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
+        CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, GetStockObject,
+        InvalidateRect, LineTo, MoveToEx, Polygon, Rectangle, RoundRect, SelectObject, SetBkMode,
+        SetTextColor, UpdateWindow, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-        GetSystemMetrics, LoadCursorW, PeekMessageW, RegisterClassExW, SetCursor,
-        SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, HWND_TOPMOST,
-        IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN, SWP_SHOWWINDOW, WM_CLOSE,
-        WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT,
-        WM_SETCURSOR, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        GetSystemMetrics, GetWindowRect, LoadCursorW, PeekMessageW, RegisterClassExW, SetCursor,
+        SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
+        HWND_TOPMOST, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_ACTIVATEAPP, WM_CLOSE,
+        WM_DESTROY, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
+        WM_MOUSEMOVE, WM_MOVE, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW,
+        WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
 
     const COLOR_BG: COLORREF = rgb(21, 23, 26);
@@ -94,6 +99,7 @@ mod windows_impl {
 
     thread_local! {
         static ACTIVE: Cell<*mut WinEditor> = const { Cell::new(ptr::null_mut()) };
+        static PANIC_LOGGED: Cell<bool> = const { Cell::new(false) };
     }
 
     struct WinEditor {
@@ -114,25 +120,112 @@ mod windows_impl {
         wide("BoltOnAttachmentEditor")
     }
 
-    unsafe extern "system" fn wnd_proc(
+    fn work_area() -> ScreenRect {
+        let mut rc = RECT::default();
+        let ok = unsafe {
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut rc as *mut RECT as *mut c_void, 0)
+        };
+        if ok != 0 && rc.right > rc.left && rc.bottom > rc.top {
+            ScreenRect::new(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top)
+        } else {
+            ScreenRect::new(
+                0,
+                0,
+                unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1),
+                unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1),
+            )
+        }
+    }
+
+    fn clamp_window_to_screen(hwnd: HWND) {
+        let mut rc = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut rc) } == 0 {
+            return;
+        }
+        let current = WindowRect {
+            x: rc.left,
+            y: rc.top,
+            width: (rc.right - rc.left).max(1),
+            height: (rc.bottom - rc.top).max(1),
+        };
+        let fitted = current.clamp_to(work_area());
+        if fitted != current {
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    fitted.x,
+                    fitted.y,
+                    fitted.width,
+                    fitted.height,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+        }
+    }
+
+    fn key_for_vk(vk: u32) -> Option<EditorKey> {
+        match vk {
+            0x26 => Some(EditorKey::Up),
+            0x28 => Some(EditorKey::Down),
+            0x25 => Some(EditorKey::Left),
+            0x27 => Some(EditorKey::Right),
+            0x0D => Some(EditorKey::Enter),
+            0x08 => Some(EditorKey::Backspace),
+            0x1B => Some(EditorKey::Escape),
+            _ => None,
+        }
+    }
+
+    unsafe fn dispatch_message(
         hwnd: HWND,
         msg: u32,
         wparam: WPARAM,
         lparam: LPARAM,
+        editor: &mut WinEditor,
     ) -> LRESULT {
-        let raw = ACTIVE.with(|cell| cell.get());
-        if raw.is_null() {
-            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
-        }
-        // SAFETY: `raw` is a live Box owned by this worker thread until pump
-        // frees it after WM_DESTROY.
-        let editor = unsafe { &mut *raw };
         match msg {
             WM_PAINT => {
                 unsafe { paint_window(editor) };
                 0
             }
             WM_ERASEBKGND => 1,
+            WM_SIZE => {
+                let mut rc = RECT::default();
+                if unsafe { GetClientRect(hwnd, &mut rc) } != 0 {
+                    editor.width = (rc.right - rc.left).max(1);
+                    editor.height = (rc.bottom - rc.top).max(1);
+                }
+                clamp_window_to_screen(hwnd);
+                unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                0
+            }
+            WM_DISPLAYCHANGE | WM_MOVE => {
+                clamp_window_to_screen(hwnd);
+                unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                0
+            }
+            WM_ACTIVATEAPP => {
+                if wparam != 0 {
+                    unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            HWND_TOPMOST,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        );
+                    }
+                }
+                unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                0
+            }
+            WM_SETFOCUS | WM_KILLFOCUS => {
+                unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                0
+            }
             WM_SETCURSOR => {
                 let hit = (lparam & 0xFFFF) as u32;
                 if hit == windows_sys::Win32::UI::WindowsAndMessaging::HTCLIENT {
@@ -191,29 +284,27 @@ mod windows_impl {
                 0
             }
             WM_KEYDOWN => {
-                let key = wparam as u32;
-                match key {
-                    0x1B => unsafe {
-                        DestroyWindow(hwnd);
-                    },
-                    0x09 | 0x27 | 0x28 => {
-                        let next = (editor.session.selected_slot + 1) % 9;
-                        editor.session.select_slot(next);
-                        editor.hover = None;
-                        unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                let vk = wparam as u32;
+                if let Some(key) = key_for_vk(vk) {
+                    match editor.session.handle_key(key) {
+                        ActionOutcome::Close => unsafe {
+                            DestroyWindow(hwnd);
+                        },
+                        ActionOutcome::Changed => {
+                            editor.changed = Some(format!(
+                                "saved {} ({})",
+                                editor.session.selected_detail(),
+                                editor.session.notice.clone().unwrap_or_default()
+                            ));
+                        }
+                        ActionOutcome::NoChange => {}
                     }
-                    0x25 | 0x26 => {
-                        let prev = (editor.session.selected_slot + 8) % 9;
-                        editor.session.select_slot(prev);
-                        editor.hover = None;
-                        unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
-                    }
-                    0x31..=0x39 => {
-                        editor.session.select_slot((key - b'1' as u32) as usize);
-                        editor.hover = None;
-                        unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
-                    }
-                    _ => {}
+                    editor.hover = None;
+                    unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                } else if (0x31..=0x39).contains(&vk) {
+                    editor.session.select_slot((vk - 0x31) as usize);
+                    editor.hover = None;
+                    unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                 }
                 0
             }
@@ -232,16 +323,54 @@ mod windows_impl {
         }
     }
 
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let raw = ACTIVE.with(|cell| cell.get());
+        if raw.is_null() {
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: `raw` is a live Box owned by this worker thread until
+            // pump frees it after WM_DESTROY.
+            let editor = unsafe { &mut *raw };
+            unsafe { dispatch_message(hwnd, msg, wparam, lparam, editor) }
+        }));
+        match result {
+            Ok(value) => value,
+            Err(_) => {
+                if !PANIC_LOGGED.with(|cell| cell.replace(true)) {
+                    crate::append_log(
+                        "editor: window message failed safely; mod keeps running; Mod Settings menu still works",
+                    );
+                }
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+        }
+    }
+
     pub fn open(session: EditorSession) -> Result<(), String> {
         if !ACTIVE.with(|cell| cell.get()).is_null() {
             return Err("the attachment editor is already open".to_string());
         }
-        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(800);
-        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(600);
-        let width = (screen_w - 80).clamp(900, 1240).min(screen_w);
-        let height = (screen_h - 80).clamp(660, 840).min(screen_h);
-        let x = ((screen_w - width) / 2).max(0);
-        let y = ((screen_h - height) / 2).max(0);
+        match catch_unwind(AssertUnwindSafe(|| open_inner(session))) {
+            Ok(result) => result,
+            Err(_) => Err("window setup failed safely".to_string()),
+        }
+    }
+
+    fn open_inner(session: EditorSession) -> Result<(), String> {
+        let screen = work_area();
+        let fitted = WindowRect::fit_to(
+            screen,
+            WINDOW_PREFERRED_WIDTH,
+            WINDOW_PREFERRED_HEIGHT,
+            None,
+        );
+        let (x, y, width, height) = (fitted.x, fitted.y, fitted.width, fitted.height);
 
         let class = class_name();
         let title = wide(crate::editor::WINDOW_TITLE);
@@ -261,11 +390,7 @@ mod windows_impl {
             lpszClassName: class_ptr,
             hIconSm: ptr::null_mut(),
         };
-        let atom = unsafe { RegisterClassExW(&wnd_class) };
-        if atom == 0 {
-            // The class may already be registered from an earlier open; keep
-            // going and let CreateWindowExW tell us if it is truly missing.
-        }
+        let _ = unsafe { RegisterClassExW(&wnd_class) };
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_TOPMOST,
@@ -283,7 +408,7 @@ mod windows_impl {
             )
         };
         if hwnd.is_null() {
-            return Err("CreateWindowExW failed for the editor panel".to_string());
+            return Err("CreateWindowExW returned no window".to_string());
         }
         let editor = Box::new(WinEditor {
             hwnd,
@@ -297,17 +422,9 @@ mod windows_impl {
         let raw = Box::into_raw(editor);
         ACTIVE.with(|cell| cell.set(raw));
         unsafe {
-            SetWindowPos(
-                hwnd,
-                HWND_TOPMOST,
-                x,
-                y,
-                width,
-                height,
-                SWP_SHOWWINDOW,
-            );
+            SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_SHOWWINDOW);
             ShowWindow(hwnd, 5);
-            SetForegroundWindow(hwnd);
+            let _ = SetForegroundWindow(hwnd);
             UpdateWindow(hwnd);
             InvalidateRect(hwnd, ptr::null(), 0);
         }
@@ -336,9 +453,7 @@ mod windows_impl {
         }
         let mut msg = MSG::default();
         loop {
-            let has = unsafe {
-                PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE)
-            };
+            let has = unsafe { PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE) };
             if has == 0 {
                 break;
             }
@@ -377,14 +492,40 @@ mod windows_impl {
             return;
         }
         let mut rc = RECT::default();
-        unsafe { GetClientRect(editor.hwnd, &mut rc) };
-        let width = (rc.right - rc.left).max(1);
-        let height = (rc.bottom - rc.top).max(1);
+        if unsafe { GetClientRect(editor.hwnd, &mut rc) } == 0 {
+            unsafe { EndPaint(editor.hwnd, &ps) };
+            return;
+        }
+        let width = rc.right - rc.left;
+        let height = rc.bottom - rc.top;
+        if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+            unsafe { EndPaint(editor.hwnd, &ps) };
+            return;
+        }
         editor.width = width;
         editor.height = height;
         let mem = unsafe { CreateCompatibleDC(hdc) };
+        if mem.is_null() {
+            unsafe { EndPaint(editor.hwnd, &ps) };
+            return;
+        }
         let bitmap = unsafe { CreateCompatibleBitmap(hdc, width, height) };
+        if bitmap.is_null() {
+            unsafe {
+                DeleteDC(mem);
+                EndPaint(editor.hwnd, &ps);
+            }
+            return;
+        }
         let old = unsafe { SelectObject(mem, bitmap) };
+        if old.is_null() {
+            unsafe {
+                DeleteObject(bitmap);
+                DeleteDC(mem);
+                EndPaint(editor.hwnd, &ps);
+            }
+            return;
+        }
         paint_editor(mem, width, height, editor);
         unsafe {
             BitBlt(hdc, 0, 0, width, height, mem, 0, 0, SRCCOPY);
@@ -405,7 +546,10 @@ mod windows_impl {
 
     impl GdiFonts {
         unsafe fn new() -> Self {
-            let face: Vec<u16> = "Segoe UI".encode_utf16().chain(std::iter::once(0)).collect();
+            let face: Vec<u16> = "Segoe UI"
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
             let make = |height: i32, weight: u32| unsafe {
                 CreateFontW(
                     -height,
@@ -456,13 +600,26 @@ mod windows_impl {
     unsafe fn fill_rect(hdc: *mut c_void, rect: Rect, color: COLORREF) {
         let brush = unsafe { CreateSolidBrush(color) };
         let pen = unsafe { CreatePen(PS_SOLID, 1, color) };
+        if brush.is_null() || pen.is_null() {
+            if !brush.is_null() {
+                unsafe { DeleteObject(brush) };
+            }
+            if !pen.is_null() {
+                unsafe { DeleteObject(pen) };
+            }
+            return;
+        }
         let (l, t, r, b) = rect_i(rect);
         let old_brush = unsafe { SelectObject(hdc, brush) };
         let old_pen = unsafe { SelectObject(hdc, pen) };
         unsafe {
             Rectangle(hdc, l, t, r, b);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
+            if !old_brush.is_null() {
+                SelectObject(hdc, old_brush);
+            }
+            if !old_pen.is_null() {
+                SelectObject(hdc, old_pen);
+            }
             DeleteObject(brush);
             DeleteObject(pen);
         }
@@ -472,13 +629,23 @@ mod windows_impl {
         // A hollow outline: NULL_BRUSH keeps the filled background/part intact.
         let brush = unsafe { GetStockObject(5) };
         let pen = unsafe { CreatePen(PS_SOLID, width, color) };
+        if brush.is_null() || pen.is_null() {
+            if !pen.is_null() {
+                unsafe { DeleteObject(pen) };
+            }
+            return;
+        }
         let (l, t, r, b) = rect_i(rect);
         let old_brush = unsafe { SelectObject(hdc, brush) };
         let old_pen = unsafe { SelectObject(hdc, pen) };
         unsafe {
             Rectangle(hdc, l, t, r, b);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
+            if !old_brush.is_null() {
+                SelectObject(hdc, old_brush);
+            }
+            if !old_pen.is_null() {
+                SelectObject(hdc, old_pen);
+            }
             DeleteObject(pen);
         }
     }
@@ -521,11 +688,16 @@ mod windows_impl {
 
     unsafe fn line(hdc: *mut c_void, x1: i32, y1: i32, x2: i32, y2: i32, color: COLORREF) {
         let pen = unsafe { CreatePen(PS_SOLID, 1, color) };
+        if pen.is_null() {
+            return;
+        }
         let old = unsafe { SelectObject(hdc, pen) };
         unsafe {
             MoveToEx(hdc, x1, y1, ptr::null_mut());
             LineTo(hdc, x2, y2);
-            SelectObject(hdc, old);
+            if !old.is_null() {
+                SelectObject(hdc, old);
+            }
             DeleteObject(pen);
         }
     }
@@ -538,7 +710,7 @@ mod windows_impl {
         color: COLORREF,
         flags: u32,
     ) {
-        if text.is_empty() {
+        if text.is_empty() || font.is_null() || rect.w <= 0.0 || rect.h <= 0.0 {
             return;
         }
         let data: Vec<u16> = text.encode_utf16().collect();
@@ -563,53 +735,13 @@ mod windows_impl {
         }
     }
 
-    struct Projection {
-        scale: f32,
-        origin_x: f32,
-        origin_y: f32,
-        center_x: f32,
-        center_y: f32,
-    }
-
-    impl Projection {
-        fn new(view: gun_bounds::Bounds, preview: Rect) -> Self {
-            let pad = 30.0f32;
-            let avail_w = (preview.w - pad * 2.0).max(20.0);
-            let avail_h = (preview.h - pad * 2.0 - 28.0).max(20.0);
-            let span_x = (view.max[0] - view.min[0]).abs().max(0.001);
-            let span_y = (view.max[1] - view.min[1]).abs().max(0.001);
-            let scale = (avail_w / span_x).min(avail_h / span_y).max(0.0001);
-            Self {
-                scale,
-                origin_x: preview.x + preview.w / 2.0,
-                origin_y: preview.y + 28.0 + (preview.h - 28.0) / 2.0,
-                center_x: (view.min[0] + view.max[0]) / 2.0,
-                center_y: (view.min[1] + view.max[1]) / 2.0,
-            }
-        }
-
-        fn sx(&self, x: f32) -> f32 {
-            self.origin_x + (x - self.center_x) * self.scale
-        }
-
-        fn sy(&self, y: f32) -> f32 {
-            self.origin_y - (y - self.center_y) * self.scale
-        }
-
-        fn rect(&self, min: [f32; 3], max: [f32; 3]) -> Rect {
-            let x1 = self.sx(min[0].min(max[0]));
-            let x2 = self.sx(min[0].max(max[0]));
-            let y1 = self.sy(min[1].min(max[1]));
-            let y2 = self.sy(min[1].max(max[1]));
-            Rect::new(x1.min(x2), y1.min(y2), (x2 - x1).abs(), (y2 - y1).abs())
-        }
-    }
-
-    mod gun_bounds {
-        #[derive(Clone, Copy)]
-        pub struct Bounds {
-            pub min: [f32; 3],
-            pub max: [f32; 3],
+    unsafe fn paint_missing_marker(hdc: *mut c_void, x: f32, y: f32, color: COLORREF) {
+        let cx = x.round() as i32;
+        let cy = y.round() as i32;
+        unsafe {
+            stroke_rect(hdc, Rect::new(x - 6.0, y - 6.0, 12.0, 12.0), color, 1);
+            line(hdc, cx - 4, cy, cx + 4, cy, color);
+            line(hdc, cx, cy - 4, cx, cy + 4, color);
         }
     }
 
@@ -618,7 +750,11 @@ mod windows_impl {
         let session = &editor.session;
         let layout = EditorLayout::compute(width as f32, height as f32, session);
         unsafe {
-            fill_rect(hdc, Rect::new(0.0, 0.0, width as f32, height as f32), COLOR_BG);
+            fill_rect(
+                hdc,
+                Rect::new(0.0, 0.0, width as f32, height as f32),
+                COLOR_BG,
+            );
             fill_rect(hdc, layout.header, COLOR_PANEL_DARK);
             line(
                 hdc,
@@ -666,7 +802,11 @@ mod windows_impl {
             fill_round(
                 hdc,
                 layout.close,
-                if close_hover { COLOR_CARD_HOVER } else { COLOR_CARD },
+                if close_hover {
+                    COLOR_CARD_HOVER
+                } else {
+                    COLOR_CARD
+                },
                 4,
             );
             draw_text(
@@ -698,6 +838,15 @@ mod windows_impl {
             paint_slot_cards(hdc, &layout, session, editor.hover.as_ref(), &fonts);
             paint_stats(hdc, &layout, session, &fonts);
             paint_items(hdc, &layout, session, editor.hover.as_ref(), &fonts);
+            fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
+            draw_text(
+                hdc,
+                KEY_HINTS,
+                layout.hints,
+                fonts.small,
+                COLOR_MUTED,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
         }
         unsafe { fonts.delete() };
     }
@@ -739,14 +888,24 @@ mod windows_impl {
             return;
         };
         let view = session.preview_bounds().unwrap_or(gun);
-        let projection = Projection::new(
-            gun_bounds::Bounds {
-                min: view.min,
-                max: view.max,
-            },
-            layout.preview,
-        );
+        let projection = PreviewProjection::new(view, layout.preview);
         let gun_rect = projection.rect(gun.min, gun.max);
+        stroke_rect(hdc, gun_rect, COLOR_GUN_EDGE, 1);
+        if let Some(note) = session.missing_box_note() {
+            draw_text(
+                hdc,
+                &note,
+                Rect::new(
+                    layout.preview.x + 14.0,
+                    layout.preview.y + 8.0,
+                    layout.preview.w - 210.0,
+                    18.0,
+                ),
+                fonts.small,
+                COLOR_WARN,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+        }
         // Subtle baseline and frame marks keep the side view readable.
         unsafe {
             line(
@@ -850,7 +1009,25 @@ mod windows_impl {
         // bounds as the runtime spawn: what the editor shows is what spawns.
         for part in session.preview_parts() {
             let selected = part.slot == selected_slot;
-            if part.models.is_empty() {
+            if part.box_missing {
+                let (mx, my) = projection.point(part.anchor);
+                let color = if selected {
+                    COLOR_SELECTED_PART
+                } else {
+                    COLOR_WARN
+                };
+                unsafe { paint_missing_marker(hdc, mx, my, color) };
+                if selected {
+                    draw_text(
+                        hdc,
+                        "NO BOX YET",
+                        Rect::new(mx + 10.0, my - 8.0, 94.0, 16.0),
+                        fonts.small,
+                        color,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                    );
+                }
+            } else if part.models.is_empty() {
                 let rect = projection.rect(part.min, part.max);
                 let fill = if selected {
                     COLOR_SELECTED_PART
@@ -864,7 +1041,12 @@ mod windows_impl {
                     if selected {
                         stroke_rect(
                             hdc,
-                            Rect::new(rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h.max(3.0) + 4.0),
+                            Rect::new(
+                                rect.x - 2.0,
+                                rect.y - 2.0,
+                                rect.w + 4.0,
+                                rect.h.max(3.0) + 4.0,
+                            ),
                             COLOR_BORDER_SELECTED,
                             1,
                         );
@@ -887,7 +1069,12 @@ mod windows_impl {
                         if selected {
                             stroke_rect(
                                 hdc,
-                                Rect::new(rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h.max(3.0) + 4.0),
+                                Rect::new(
+                                    rect.x - 2.0,
+                                    rect.y - 2.0,
+                                    rect.w + 4.0,
+                                    rect.h.max(3.0) + 4.0,
+                                ),
                                 COLOR_BORDER_SELECTED,
                                 1,
                             );
@@ -898,7 +1085,14 @@ mod windows_impl {
         }
         // Preview footer: real model binding or code shape, and the renderer
         // limit stated plainly.
-        let detail = format!("{}  ·  {}", session.selected_detail(), session.gun.source.label());
+        let detail = match session.missing_box_note() {
+            Some(note) => format!("{}  ·  {note}", session.selected_detail()),
+            None => format!(
+                "{}  ·  {}",
+                session.selected_detail(),
+                session.gun.source.label()
+            ),
+        };
         draw_text(
             hdc,
             &detail,
@@ -961,7 +1155,12 @@ mod windows_impl {
             },
             crate::shape::ShapeKind::Block | crate::shape::ShapeKind::Box => unsafe {
                 fill_round(hdc, r, fill, 3);
-                let inset = Rect::new(r.x + 2.0, r.y + 2.0, (r.w - 4.0).max(1.0), (r.h - 4.0).max(1.0));
+                let inset = Rect::new(
+                    r.x + 2.0,
+                    r.y + 2.0,
+                    (r.w - 4.0).max(1.0),
+                    (r.h - 4.0).max(1.0),
+                );
                 fill_round(hdc, inset, COLOR_PART_DARK, 2);
             },
         }
@@ -1055,7 +1254,7 @@ mod windows_impl {
             let col = index % 6;
             let row = index / 6;
             let x = layout.stats.x + 10.0 + col as f32 * cell_w;
-            let y = layout.stats.y + 8.0 + row as f32 * 28.0;
+            let y = layout.stats.y + 5.0 + row as f32 * 25.0;
             draw_text(
                 hdc,
                 &crate::editor::STAT_LABELS[index].to_uppercase(),
@@ -1137,14 +1336,14 @@ mod windows_impl {
                 crate::editor::pretty_slot(slot).to_uppercase()
             ),
             Rect::new(
-                layout.items_panel.x + 12.0,
-                layout.items_panel.y + 8.0,
-                260.0,
-                18.0,
+                layout.items_panel.x + 10.0,
+                layout.items_panel.y + 6.0,
+                layout.items_panel.w - 20.0,
+                16.0,
             ),
             fonts.label,
             COLOR_ACCENT,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
         let selected_name = session
             .selected_item_id(slot)
@@ -1154,17 +1353,20 @@ mod windows_impl {
             hdc,
             &format!("Fitted: {selected_name}"),
             Rect::new(
-                layout.items_panel.x + 276.0,
-                layout.items_panel.y + 8.0,
-                240.0,
-                18.0,
+                layout.items_panel.x + 10.0,
+                layout.items_panel.y + 23.0,
+                layout.items_panel.w - 20.0,
+                14.0,
             ),
-            fonts.body,
+            fonts.small,
             COLOR_TEXT,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
         if let Some(notice) = &session.notice {
-            let color = if notice.starts_with("Saved") || notice.starts_with("Fitted") {
+            let color = if notice.starts_with("Saved")
+                || notice.starts_with("Fitted")
+                || notice.starts_with("Removed")
+            {
                 COLOR_MUTED
             } else {
                 COLOR_WARN
@@ -1173,14 +1375,14 @@ mod windows_impl {
                 hdc,
                 notice,
                 Rect::new(
-                    layout.items_panel.x + 530.0,
-                    layout.items_panel.y + 8.0,
-                    layout.items_panel.w - 542.0,
-                    18.0,
+                    layout.items_panel.x + 10.0,
+                    layout.items_panel.y + 37.0,
+                    layout.items_panel.w - 20.0,
+                    12.0,
                 ),
                 fonts.small,
                 color,
-                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
         }
         for (id, rect) in &layout.item_cards {
@@ -1188,32 +1390,38 @@ mod windows_impl {
                 continue;
             };
             let selected = session.item_selected(id);
+            let focused = session.item_focused(id);
             let hovered = hover == Some(&EditorAction::PickItem(id.clone()));
             let blocked = session.item_blocked(id);
             let bg = if selected {
                 COLOR_CARD_SELECTED
-            } else if hovered {
+            } else if focused || hovered {
                 COLOR_CARD_HOVER
             } else {
                 COLOR_CARD
             };
             unsafe {
                 fill_round(hdc, *rect, bg, 4);
-                if selected {
+                if focused {
+                    stroke_rect(hdc, *rect, COLOR_ACCENT, 1);
+                } else if selected {
                     stroke_rect(hdc, *rect, COLOR_BORDER_SELECTED, 1);
                 }
             }
             let text_color = if blocked.is_some() {
                 COLOR_FAINT
-            } else if selected {
+            } else if selected || focused {
                 COLOR_TEXT
             } else {
                 COLOR_MUTED
             };
+            let name_h = (rect.h * 0.42).clamp(11.0, 16.0);
+            let sub_y = rect.y + 4.0 + name_h;
+            let sub_h = (rect.h - name_h - 7.0).max(10.0);
             draw_text(
                 hdc,
                 crate::editor::pretty_item_name(item.id),
-                Rect::new(rect.x + 8.0, rect.y + 5.0, rect.w - 66.0, 16.0),
+                Rect::new(rect.x + 8.0, rect.y + 4.0, rect.w - 66.0, name_h),
                 fonts.body,
                 text_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -1225,9 +1433,13 @@ mod windows_impl {
                 } else {
                     "Stock".to_string()
                 },
-                Rect::new(rect.right() - 62.0, rect.y + 5.0, 54.0, 16.0),
+                Rect::new(rect.right() - 62.0, rect.y + 4.0, 54.0, name_h),
                 fonts.small,
-                if blocked.is_some() { COLOR_FAINT } else { COLOR_ACCENT },
+                if blocked.is_some() {
+                    COLOR_FAINT
+                } else {
+                    COLOR_ACCENT
+                },
                 DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
             );
             let sub = match &blocked {
@@ -1237,12 +1449,15 @@ mod windows_impl {
             draw_text(
                 hdc,
                 &sub,
-                Rect::new(rect.x + 8.0, rect.y + 23.0, rect.w - 16.0, 22.0),
+                Rect::new(rect.x + 8.0, sub_y, rect.w - 16.0, sub_h),
                 fonts.small,
-                if blocked.is_some() { COLOR_WARN } else { COLOR_MUTED },
+                if blocked.is_some() {
+                    COLOR_WARN
+                } else {
+                    COLOR_MUTED
+                },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
         }
     }
-
 }

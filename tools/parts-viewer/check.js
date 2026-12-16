@@ -734,6 +734,35 @@ step("preview PNGs are in docs/preview and carry the expected pages", () => {
   return notes.join(", ");
 });
 
+step("editor window screenshot and offline box fixture are present", () => {
+  const editorPng = path.join(PREVIEW, "editor-window-1280x720.png");
+  assert.ok(fs.existsSync(editorPng), "missing editor-window-1280x720.png; run cargo test --manifest-path native/bolt-on-mod/Cargo.toml");
+  const png = fs.readFileSync(editorPng);
+  assert.ok(png.length > 10000, `editor-window PNG too small (${png.length} bytes)`);
+  assert.ok(png.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "editor-window PNG signature");
+  assert.strictEqual(png.readUInt32BE(16), 1280, "editor-window PNG width");
+  assert.strictEqual(png.readUInt32BE(20), 720, "editor-window PNG height");
+  fit.setSlotScaleLimits(fit.parseSharedLimits(read(FIT_LIMITS)));
+  const gun = { min: [-0.15, -0.062, -0.023], max: [0.462, 0.045, 0.023] };
+  const bounds = { min: [-0.12, -0.03, -0.03], max: [0.13, 0.03, 0.03] };
+  const fixture = read(path.join(ROOT, "native", "bolt-on-mod", "tests", "editor-offline-fixture.txt"));
+  let checked = 0;
+  for (const line of fixture.split("\n")) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    const [slot, item, ...values] = line.split(/\s+/);
+    const expected = fit.fitPartRecipe(slot, gun, [
+      { name: "fixture_model", key: 1, offset: [0, 0, 0], rotation: [0, 0, 0, 1], scale: 1, tint: [1, 1, 1, 1], bounds },
+    ]);
+    const actual = values.map(Number);
+    assert.strictEqual(actual.length, 6, `${slot} ${item}: six box values`);
+    assert.ok(sameArray(actual.slice(0, 3), expected.worldMin, 1e-5), `${slot} ${item}: offline min drift`);
+    assert.ok(sameArray(actual.slice(3, 6), expected.worldMax, 1e-5), `${slot} ${item}: offline max drift`);
+    checked += 1;
+  }
+  assert.strictEqual(checked, 9, "offline fixture row count");
+  return `editor-window-1280x720.png 1280x720, ${checked} offline boxes match fit.js`;
+});
+
 tuningTests.install(step);
 
 let bad = 0;

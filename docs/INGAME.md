@@ -17,34 +17,35 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   loaded by BBC-mods right before the title starts. If `bbc_mods.dll` is
   missing, it writes one line to `logs\bolt-on.log` and stays idle.
 - **Mod Settings tab.** Pause menu > Mod Settings has a `Bolt-On` tab with
-  thirteen switches: Open attachment editor, Run self-check, Stop self-check,
-  Dump model boxes, Stop model box dump, Attachments, Spawn attachment
-  objects, Shot and reload sounds, Keybinds, and one switch per attachment set
-  (Config file, Stock, Quiet rifle, Long-range rifle). The set switches are
-  mutually exclusive; the eight state switches are saved in `mods.ini`, so the
-  active set survives a restart. Changes apply at once. **Spawn attachment
-  objects** is the one switch that turns the object path off and frees its
-  objects if it faults. Open attachment editor, Run self-check, Stop
-  self-check, Dump model boxes and Stop model box dump are momentary switches.
+  seventeen switches: Open attachment editor, Run self-check, Stop self-check,
+  Dump model boxes, Stop model box dump, Editor fallback: next slot, next part,
+  stage part, remove part (momentary), Attachments, Spawn attachment objects,
+  Shot and reload sounds, Keybinds, and one switch per attachment set (Config
+  file, Stock, Quiet rifle, Long-range rifle). The set switches are mutually
+  exclusive; the eight state switches are saved in `mods.ini`, so the active
+  set survives a restart. Changes apply at once. **Spawn attachment objects**
+  is the one switch that turns the object path off and frees its objects if it
+  faults. Open attachment editor, Run self-check, Stop self-check, Dump model
+  boxes, Stop model box dump and the four editor fallback switches are
+  momentary switches.
 - **Attachment editor in game.** Pause menu > Mod Settings > **Bolt-On**, then
   turn on **Open attachment editor** (or press **F1** with keybinds on). A dark
-  panel opens over the game with the held gun large in the centre in side
-  view, four slot cards on the left and five on the right: Muzzle, Barrel,
-  Optic, Underbarrel, Magazine, Stock, Ammo, Charm and Paint. Click a slot,
-  then click a part in the bottom picker; the part appears on the gun at its
-  slot point and the stat line and price update at once. The choice is written
-  back to `mods\BoltOn\config.toml` and the config set is made active, so it
-  survives a restart. The editor uses the same
-  `config-attachment-models.toml` / geometry fallback binding and the same
-  flush fit code as the runtime; every part is drawn from the stock game
-  model box that the game will spawn, not from the high-detail GLB files.
-  The game renderer is not reachable from Mod Settings, so the gun side view
-  is drawn from the real gun model box from `LookupModelByKey` (the header and
-  log say so; a missing model box says so instead of inventing one), and
-  fitted parts are drawn in their real fitted stock-model bounds. Close the panel with
-  **Esc** or the **Close** button. The panel is a topmost Windows GDI window
-  owned by the plugin; if an exclusive-fullscreen mode hides it, use the
-  game's borderless/windowed mode and open it again.
+  topmost Windows GDI panel opens over the game, clamped to the screen and
+  usable at 1280×720. The slot list runs down the left, the part list for the
+  chosen slot sits beside it, and the held gun is large in side view on the
+  right, drawn from the real gun box from `LookupModelByKey`. Fitted parts use
+  the same fitted stock-model boxes as the offline editor page. If a part has
+  no model box yet, a marker is drawn at its slot place and the panel says so.
+  Keys: **Up/Down** moves the slot, **Left/Right** moves the part, **Enter**
+  stages the highlighted part, **Backspace** removes the part in the chosen
+  slot, **Esc** closes. Mouse clicks still work. Every stage or remove writes
+  `mods\BoltOn\config.toml` and makes the config set active, so it survives a
+  restart. The key line is shown at the bottom of the panel; the expected
+  layout is in `docs\preview\editor-window-1280x720.png`. If the window cannot
+  be created or assets are missing, the mod logs one clear error line and keeps
+  running; Mod Settings still works with the four editor fallback switches.
+  The panel is a topmost Windows GDI window; if an exclusive-fullscreen mode
+  hides it, use the game's borderless/windowed mode and open it again.
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
   selected set), checks the same 9 slots, 60 parts, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts

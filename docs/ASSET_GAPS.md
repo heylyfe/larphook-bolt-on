@@ -4,13 +4,15 @@ Checked on 15 December 2026. No game was started and no game file was changed.
 
 **Short status:** BBC-mods loads `BoltOn.dll` as a drop-in plugin on stock
 LarpCity v1.2.2 through v1.3.x. The plugin registers a "Bolt-On" tab in the
-pause-menu Mod Settings screen with thirteen switches: Open attachment editor,
-Run self-check, Stop self-check, Dump model boxes, Stop model box dump
-(momentary) plus eight state switches saved in `mods.ini` (including one per
-attachment set and the spawned-object fault switch). The in-game editor opens
-from that tab, shows the held gun in the centre in side view from the real gun
-box, fits parts with the runtime's own model binding and writes `config.toml`
-on each pick. It reads the plain keybind file, plans
+pause-menu Mod Settings screen with seventeen switches: Open attachment editor,
+Run self-check, Stop self-check, Dump model boxes, Stop model box dump, and
+four editor fallback switches (next slot, next part, stage, remove) (momentary)
+plus eight state switches saved in `mods.ini` (including one per attachment set
+and the spawned-object fault switch). The in-game editor opens from that tab,
+shows the held gun large in side view from the real gun box, fits parts with
+the runtime's own model binding and writes `config.toml` on each stage or
+remove. It is keyboard-first and falls back to the Mod Settings controls when
+the window fails. It reads the plain keybind file, plans
 loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
 editor, loads one base shot and one base reload and builds the attachment
 variants with Rust filters, checks game function bytes and places the verified
@@ -38,21 +40,25 @@ works on its own without the game.
   `bbc_mod_init(base, tls_index)`. Bolt-On installs to
   `<Larp>\bin\mods\BoltOn.dll`.
 - **Mod Settings.** Through `bbc_sdk_register_switch`, Bolt-On registers one
-  `Bolt-On` tab with Open attachment editor, Run self-check and Stop self-check
-  (momentary), Attachments, Spawn
-  attachment objects, Shot and reload sounds, Keybinds, and four mutually
+  `Bolt-On` tab with Open attachment editor, Run self-check, Stop self-check,
+  Dump model boxes, Stop model box dump and four editor fallback switches
+  (next slot, next part, stage part, remove part) (momentary), Attachments,
+  Spawn attachment objects, Shot and reload sounds, Keybinds, and four mutually
   exclusive attachment-set switches (Config file, Stock, Quiet rifle,
   Long-range rifle). BBC-mods saves the eight state switches in `mods.ini` and
   applies changes live, so the active set survives a restart.
 - **Attachment editor.** Turn on **Open attachment editor** in the `Bolt-On`
-  tab (or press F1) to open a topmost dark panel owned by the plugin. The held
-  gun is drawn large in the centre in side view from the real box from
-  `LookupModelByKey`, with slot cards on the left and right and a part picker
-  below the stat line and price. Each pick shows the part in its fitted
-  bounds, updates the stats and price, and writes `config.toml` at once. The
-  game renderer is not reachable from Mod Settings, so the header and log say
-  the side view is drawn from the gun box; no placeholder gun is drawn when no
-  box is available.
+  tab (or press F1) to open a topmost dark panel owned by the plugin. It clamps
+  to the screen, stays usable at 1280×720, handles resize and focus changes, and
+  draws the held gun large in side view from the real box from `LookupModelByKey`.
+  The slot list is down the left and the part list for the chosen slot is beside
+  it. Keys: Up/Down slot, Left/Right part, Enter stage, Backspace remove, Esc
+  close. Fitted parts use the same fitted stock-model boxes as the offline page;
+  a missing part box is a marker in the slot place with a plain note. Each stage
+  or remove updates the stats and price and writes `config.toml` at once. If the
+  window fails, one error line is logged and the four Mod Settings fallback
+  switches choose the same slots and parts. `docs\preview\editor-window-1280x720.png`
+  is the offscreen test screenshot of the expected layout.
 - **Loadout planner and fit rules.** `config.toml` and the Stock, Quiet rifle
   and Long-range rifle sets use the same catalogue and numbers as `main.lua`
   and the browser editor. Every compatible gun family accepts the same parts
