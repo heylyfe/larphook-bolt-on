@@ -23,6 +23,7 @@ One line per file in `docs/`.
 | [SOUND-AUDIT.md](SOUND-AUDIT.md) | Generated clip audit: 863/863 supported-slot coverage, format gate, stock-sound rules and remaining base-clip gaps. |
 | [SOUNDS.md](SOUNDS.md) | Shot and reload sound clips, filter recipes and how to change one. |
 | [TEST-PLAN.md](TEST-PLAN.md) | First-run test plan: START-HERE.ps1, editor, fallback, self-check and model box dump. |
+| [preview/readme-header.png](preview/readme-header.png) | Wide README banner composed from the offline fitted-rifle render. |
 | [preview/editor-window-1280x720.png](preview/editor-window-1280x720.png) | Offscreen test screenshot of the in-game editor window at 1280x720. |
 | [preview/fitted-gun-rifle.png](preview/fitted-gun-rifle.png) | Offline viewer picture of a fitted rifle beside the stock gun. |
 | [preview/part-detail-barrel-long.png](preview/part-detail-barrel-long.png) | Offline viewer three-view picture and fit readout for barrel.long. |
