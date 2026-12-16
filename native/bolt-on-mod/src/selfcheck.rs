@@ -68,6 +68,7 @@ pub fn log_path(root: Option<&Path>) -> PathBuf {
 pub struct SelfCheckLog {
     path: PathBuf,
     file: File,
+    bytes: u64,
     pub write_error: Option<String>,
 }
 
@@ -85,6 +86,7 @@ impl SelfCheckLog {
         Ok(Self {
             path,
             file,
+            bytes: 0,
             write_error: None,
         })
     }
@@ -97,8 +99,14 @@ impl SelfCheckLog {
         if self.write_error.is_some() {
             return;
         }
-        if let Err(error) = writeln!(self.file, "{text}") {
-            self.write_error = Some(error.to_string());
+        if self.bytes >= crate::log::MAX_LOG_BYTES {
+            self.write_error = Some("self-check log size cap reached".to_string());
+            return;
+        }
+        let result = crate::log::with_lock(|| writeln!(self.file, "{text}"));
+        match result {
+            Ok(()) => self.bytes = self.bytes.saturating_add(text.len() as u64 + 1),
+            Err(error) => self.write_error = Some(error.to_string()),
         }
     }
 
@@ -111,7 +119,7 @@ impl SelfCheckLog {
         for line in lines {
             self.line(line);
         }
-        let _ = self.file.flush();
+        let _ = crate::log::with_lock(|| self.file.flush());
     }
 }
 
@@ -163,4 +171,26 @@ pub fn vec3_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     let dy = a[1] - b[1];
     let dz = a[2] - b[2];
     (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selfcheck_log_stops_at_the_size_cap() {
+        let path = std::env::temp_dir().join(format!(
+            "bolt-on-selfcheck-cap-{}-{}.log",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut log = SelfCheckLog::create(path.clone()).unwrap();
+        log.line(&"x".repeat(crate::log::MAX_LOG_BYTES as usize));
+        log.line("second line must be refused");
+        assert!(log.write_error.is_some(), "cap did not stop the write");
+        let _ = std::fs::remove_file(path);
+    }
 }

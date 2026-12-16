@@ -7,12 +7,7 @@ use std::path::Path;
 
 use crate::config::{parse_and_plan, LoadedLoadout};
 
-pub const SET_NAMES: [&str; 4] = [
-    "Config file",
-    "Stock",
-    "Quiet rifle",
-    "Long-range rifle",
-];
+pub const SET_NAMES: [&str; 4] = ["Config file", "Stock", "Quiet rifle", "Long-range rifle"];
 
 const STOCK_TOML: &str = "family = \"rifle\"\nrounds = 30\n[items]\n";
 
@@ -40,6 +35,11 @@ paint = \"paint.desert\"\n";
 
 pub fn clamp_set(index: usize) -> usize {
     index.min(SET_NAMES.len() - 1)
+}
+
+/// The stock set, used when the user's config is missing, old or invalid.
+pub fn stock_loadout() -> Result<LoadedLoadout, String> {
+    parse_and_plan(STOCK_TOML)
 }
 
 pub fn load_set(index: usize, root: Option<&Path>) -> Result<LoadedLoadout, String> {

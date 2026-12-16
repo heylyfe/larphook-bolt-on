@@ -3,11 +3,46 @@
 //! against a fake image, keybind parsing, sound loading, attachment logic and
 //! the runtime against a fake host.
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+
+thread_local! {
+    static COUNT_ALLOCS: Cell<bool> = const { Cell::new(false) };
+    static ALLOC_COUNT: Cell<usize> = const { Cell::new(0) };
+}
+
+struct CountingAlloc;
+
+unsafe impl GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if COUNT_ALLOCS.with(|on| on.get()) {
+            ALLOC_COUNT.with(|count| count.set(count.get() + 1));
+        }
+        System.alloc(layout)
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        System.dealloc(ptr, layout)
+    }
+}
+
+#[global_allocator]
+static GLOBAL: CountingAlloc = CountingAlloc;
+
+fn start_alloc_count() {
+    ALLOC_COUNT.with(|count| count.set(0));
+    COUNT_ALLOCS.with(|on| on.set(true));
+}
+
+fn stop_alloc_count() -> usize {
+    COUNT_ALLOCS.with(|on| on.set(false));
+    ALLOC_COUNT.with(|count| count.get())
+}
 
 use bolt_on_mod::attach;
 use bolt_on_mod::config::{
@@ -117,7 +152,8 @@ fn test_wav_samples(path: &Path) -> Vec<f32> {
     let mut at = 12usize;
     while at + 8 <= data.len() {
         let id = &data[at..at + 4];
-        let size = u32::from_le_bytes([data[at + 4], data[at + 5], data[at + 6], data[at + 7]]) as usize;
+        let size =
+            u32::from_le_bytes([data[at + 4], data[at + 5], data[at + 6], data[at + 7]]) as usize;
         if id == b"data" {
             return data[at + 8..at + 8 + size]
                 .chunks_exact(2)
@@ -212,6 +248,7 @@ struct FakeHost {
     attach_pose: Option<GunPose>,
     attach_missing: Option<&'static str>,
     fail_spawn_key: Option<u64>,
+    fail_free: bool,
     spawned_parts: Vec<(String, u64, usize, GunPose)>,
     updated_parts: Vec<(usize, GunPose)>,
     freed_parts: Vec<usize>,
@@ -248,7 +285,9 @@ impl FakeHost {
         if let Some(call) = self.attach_missing {
             return Err(AttachError::Missing(call));
         }
-        Ok(self.attach_pose.unwrap_or_else(|| test_gun_pose([0.0, 0.0, 0.0])))
+        Ok(self
+            .attach_pose
+            .unwrap_or_else(|| test_gun_pose([0.0, 0.0, 0.0])))
     }
 
     fn log_text(&self) -> String {
@@ -394,6 +433,9 @@ impl Host for FakeHost {
     }
 
     fn attach_free(&mut self, object: usize) -> Result<(), AttachError> {
+        if self.fail_free {
+            return Err(AttachError::Code(7));
+        }
         self.freed_parts.push(object);
         Ok(())
     }
@@ -437,7 +479,10 @@ fn editor_session_matches_runtime_placements_and_held_gun_box() {
         session.preview_parts()[0].model_name.as_deref(),
         Some("w_at_pi_suppressor_01")
     );
-    assert_eq!(session.preview_parts()[0].model_bounds, Some(host.part_bounds[&key]));
+    assert_eq!(
+        session.preview_parts()[0].model_bounds,
+        Some(host.part_bounds[&key])
+    );
     assert!(session.preview_parts()[0].uses_game_model());
 }
 
@@ -526,7 +571,6 @@ impl PluginApi for FakeApi {
         Ok(())
     }
 }
-
 
 #[test]
 fn plugin_entry_is_safe_without_bbc_mods() {
@@ -769,7 +813,11 @@ fn fake_image_branch_and_incomplete_instruction_are_handled() {
     );
     assert_eq!(report.patched, vec!["FakeBranch", "FakeIncomplete"]);
     assert_eq!(api.detours.len(), 2);
-    assert!(api.detours[0].1 >= 12, "branch window was extended: {:?}", api.detours);
+    assert!(
+        api.detours[0].1 >= 12,
+        "branch window was extended: {:?}",
+        api.detours
+    );
     assert_eq!(api.detours[1].1, 12);
     assert!(api.logs.join("\n").contains("1 branch(es) relocated"));
 }
@@ -783,9 +831,45 @@ fn keybind_defaults_and_parsing() {
 
     // Game defaults plus BBC-mods mod keys (F4 First Person, F6 Custom Radio).
     let taken = [
-        "W", "A", "S", "D", "SHIFT", "ENTER", "SPACE", "R", "BACKSPACE", "F", "E", "TAB", "Q",
-        "CTRL", "C", "V", "ESC", "P", "M", "Z", "X", "UP", "DOWN", "LEFT", "RIGHT", "1", "2",
-        "3", "4", "F4", "F6", "F9", "F10", "HOME", "END", "PAGEUP", "PAGEDOWN", "[", "]",
+        "W",
+        "A",
+        "S",
+        "D",
+        "SHIFT",
+        "ENTER",
+        "SPACE",
+        "R",
+        "BACKSPACE",
+        "F",
+        "E",
+        "TAB",
+        "Q",
+        "CTRL",
+        "C",
+        "V",
+        "ESC",
+        "P",
+        "M",
+        "Z",
+        "X",
+        "UP",
+        "DOWN",
+        "LEFT",
+        "RIGHT",
+        "1",
+        "2",
+        "3",
+        "4",
+        "F4",
+        "F6",
+        "F9",
+        "F10",
+        "HOME",
+        "END",
+        "PAGEUP",
+        "PAGEDOWN",
+        "[",
+        "]",
     ];
     for name in taken {
         for vk in DEFAULT_KEYS {
@@ -840,13 +924,22 @@ fn wav_validation_and_base_sounds_load() {
         .iter()
         .filter(|spec| spec.source == SourceKind::Reload)
         .count();
-    assert_eq!(bank.shot_file_count(), shot_specs, "warnings: {:?}", bank.warnings);
+    assert_eq!(
+        bank.shot_file_count(),
+        shot_specs,
+        "warnings: {:?}",
+        bank.warnings
+    );
     assert_eq!(bank.cases.len(), shot_specs);
     assert_eq!(bank.reload_file_count(), reload_specs);
     assert_eq!(bank.reload_cases.len(), reload_specs);
     assert_eq!(bank.sidearm.len(), 0);
     assert_eq!(bank.reloads.len(), 0);
-    assert!(bank.reload_base.as_ref().unwrap().ends_with("base/reload.wav"));
+    assert!(bank
+        .reload_base
+        .as_ref()
+        .unwrap()
+        .ends_with("base/reload.wav"));
     for files in bank.cases.values() {
         assert_eq!(files.len(), 1);
         for file in files {
@@ -854,14 +947,25 @@ fn wav_validation_and_base_sounds_load() {
             assert_eq!(info.bits, 16);
             assert_eq!(info.channels, 1);
             assert_eq!(info.sample_rate, 22050);
-            assert!(file.ends_with("generated/" ) || file.to_string_lossy().contains("generated"));
+            assert!(file.ends_with("generated/") || file.to_string_lossy().contains("generated"));
         }
     }
     assert!(bank.shot_path("plain", 1).is_none());
-    assert!(bank.shot_path("suppressed", 4).unwrap().ends_with("generated/suppressed.wav"));
+    assert!(bank
+        .shot_path("suppressed", 4)
+        .unwrap()
+        .ends_with("generated/suppressed.wav"));
     assert!(bank.reload_path(1).unwrap().ends_with("base/reload.wav"));
-    assert_eq!(fs::read(&base_shot).unwrap(), shot_before, "base shot changed");
-    assert_eq!(fs::read(&base_reload).unwrap(), reload_before, "base reload changed");
+    assert_eq!(
+        fs::read(&base_shot).unwrap(),
+        shot_before,
+        "base shot changed"
+    );
+    assert_eq!(
+        fs::read(&base_reload).unwrap(),
+        reload_before,
+        "base reload changed"
+    );
 
     let temp = TempRoot::new("badwav");
     fs::write(temp.path().join("bad.wav"), b"not a wav").unwrap();
@@ -945,7 +1049,10 @@ fn sidearm_and_reload_assets_are_preferred_when_present() {
     assert!(first.ends_with("SideArmSounds/sidearm.1.wav"));
     assert!(second.ends_with("SideArmSounds/sidearm.2.wav"));
     assert_eq!(first, third);
-    assert!(bank.reload_path(1).unwrap().ends_with("PistolReloads/reload.1.wav"));
+    assert!(bank
+        .reload_path(1)
+        .unwrap()
+        .ends_with("PistolReloads/reload.1.wav"));
 
     let mut items = BTreeMap::new();
     items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
@@ -974,7 +1081,11 @@ fn sidearm_and_reload_assets_are_preferred_when_present() {
         let mut items = BTreeMap::new();
         items.insert("magazine".to_string(), part.to_string());
         assert_eq!(reload_case(&items), Some(case_id), "{part}");
-        assert_eq!(shot_case(&items), "plain", "{part} does not change the shot");
+        assert_eq!(
+            shot_case(&items),
+            "plain",
+            "{part} does not change the shot"
+        );
     }
 }
 
@@ -996,7 +1107,10 @@ fn catalogue_fit_rules_accept_every_compatible_gun_and_reject_others() {
     let mut denied = 0usize;
     for family in families {
         for slot in slots {
-            for item in bolt_on_mod::catalogue::ITEMS.iter().filter(|i| i.slot == slot) {
+            for item in bolt_on_mod::catalogue::ITEMS
+                .iter()
+                .filter(|i| i.slot == slot)
+            {
                 let text = format!("family = \"{family}\"\n[items]\n{slot} = \"{}\"\n", item.id);
                 let result = parse_config(&text);
                 if family_allows(slot, family) {
@@ -1049,7 +1163,9 @@ fn catalogue_plan_matches_the_shipped_config() {
     assert_eq!(loaded.config.family, "rifle");
     assert_eq!(loaded.plan.price, 3830);
     assert_eq!(loaded.plan.rounds, Some(48));
-    let expected = [93.0, 100.0, 60.0, 92.0, 91.0, 117.0, 112.0, 28.0, 160.0, 79.0, 1.2, 1.0];
+    let expected = [
+        93.0, 100.0, 60.0, 92.0, 91.0, 117.0, 112.0, 28.0, 160.0, 79.0, 1.2, 1.0,
+    ];
     for (index, value) in expected.iter().enumerate() {
         assert!(
             (loaded.plan.stats[index] - value).abs() < 0.001,
@@ -1130,7 +1246,17 @@ fn shipped_config_parses_the_59_gun_list_once() {
         config.guns.iter().map(|gun| gun.name.as_str()).collect();
     let wanted: std::collections::BTreeSet<&str> = expected.iter().copied().collect();
     assert_eq!(found, wanted, "all 59 names are present exactly once");
-    let all_slots = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"];
+    let all_slots = [
+        "muzzle",
+        "barrel",
+        "optic",
+        "underbarrel",
+        "magazine",
+        "stock",
+        "ammo",
+        "charm",
+        "paint",
+    ];
     let launcher_slots = ["muzzle", "underbarrel", "ammo", "charm", "paint"];
     for gun in &config.guns {
         match gun.class.as_str() {
@@ -1279,7 +1405,13 @@ fn runtime_settings_switches_and_attachment_set_choice() {
     settings::set_attachments(false);
     runtime.tick(&mut host);
     assert_eq!(host.restores, vec![7]);
-    assert_eq!(host.logs.iter().filter(|(_, m)| m.contains("attachments: off")).count(), 1);
+    assert_eq!(
+        host.logs
+            .iter()
+            .filter(|(_, m)| m.contains("attachments: off"))
+            .count(),
+        1
+    );
     settings::set_attachments(true);
     runtime.tick(&mut host);
     assert_eq!(host.writes.len(), 2);
@@ -1511,7 +1643,11 @@ fn runtime_missing_clip_falls_back_to_recipe_without_crashing() {
     let temp = TempRoot::new("missing-clip");
     make_package(temp.path());
     // Another variant exists, but the fitted suppressor and extended magazine do not.
-    write_valid_wav(&temp.path().join("assets/attachment_sounds/Duke 556_brake.wav"));
+    write_valid_wav(
+        &temp
+            .path()
+            .join("assets/attachment_sounds/Duke 556_brake.wav"),
+    );
     fs::write(
         temp.path().join("config.toml"),
         "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
@@ -1755,7 +1891,10 @@ fn runtime_model_swap_fits_code_shapes_and_degrades() {
     assert!(host.models[0].1.override_glb.is_none());
     assert_eq!(host.models[0].1.placements.len(), 7);
     let log = host.log_text();
-    assert!(log.contains("fitted 7 game model(s) and 0 code shape fallback(s)"), "{log}");
+    assert!(
+        log.contains("fitted 7 game model(s) and 0 code shape fallback(s)"),
+        "{log}"
+    );
     assert!(!log.contains(": no game model"), "{log}");
     assert!(
         host.models[0]
@@ -1772,7 +1911,11 @@ fn runtime_model_swap_fits_code_shapes_and_degrades() {
     runtime2.tick(&mut host2);
     runtime2.tick(&mut host2);
     let log = host2.log_text();
-    assert_eq!(log.matches("model swap hook not verified").count(), 1, "{log}");
+    assert_eq!(
+        log.matches("model swap hook not verified").count(),
+        1,
+        "{log}"
+    );
 }
 
 #[test]
@@ -1827,11 +1970,15 @@ fn runtime_uses_game_models_even_when_part_glbs_are_present() {
 
     let log = host.log_text();
     assert!(
-        log.contains("part model: muzzle muzzle.suppressor -> w_at_pi_suppressor_01 0x70E99EEAABEE0EC2"),
+        log.contains(
+            "part model: muzzle muzzle.suppressor -> w_at_pi_suppressor_01 0x70E99EEAABEE0EC2"
+        ),
         "{log}"
     );
     assert!(
-        log.contains("attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"),
+        log.contains(
+            "attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"
+        ),
         "{log}"
     );
     assert!(!log.contains("high-detail GLB"), "{log}");
@@ -1867,7 +2014,10 @@ fn runtime_model_swap_runs_when_stat_offsets_are_not_ready() {
     assert_eq!(host.models.len(), 1, "model hook still runs");
     assert_eq!(host.models[0].0, 7);
     let log = host.log_text();
-    assert!(log.contains("weapon read has no valid slots or stats"), "{log}");
+    assert!(
+        log.contains("weapon read has no valid slots or stats"),
+        "{log}"
+    );
     assert!(log.contains("fitted"), "{log}");
 }
 
@@ -1888,7 +2038,11 @@ fn runtime_optional_glb_override_is_used_when_present() {
     runtime.tick(&mut host);
     assert_eq!(host.models.len(), 1);
     let model = &host.models[0].1;
-    assert!(model.override_glb.as_ref().unwrap().ends_with("assets/models/guns/rifle.glb"));
+    assert!(model
+        .override_glb
+        .as_ref()
+        .unwrap()
+        .ends_with("assets/models/guns/rifle.glb"));
     assert!(!model.placements.is_empty());
     assert!(host.log_text().contains("override"));
 }
@@ -1918,7 +2072,10 @@ fn runtime_missing_or_unsupported_hooks_degrade_safely() {
     runtime2.tick(&mut host2);
     assert!(host2.writes.is_empty());
     assert_eq!(
-        host2.log_text().matches("attachments stay planned only").count(),
+        host2
+            .log_text()
+            .matches("attachments stay planned only")
+            .count(),
         1,
         "one apply warning"
     );
@@ -2020,7 +2177,14 @@ fn runtime_key_actions_open_log_and_reload_config() {
     assert!(host.log_text().contains("keeping previous loadout"));
     assert_eq!(host.writes.len(), writes_before);
     assert_eq!(
-        runtime.loadout.as_ref().unwrap().config.items.get("muzzle").unwrap(),
+        runtime
+            .loadout
+            .as_ref()
+            .unwrap()
+            .config
+            .items
+            .get("muzzle")
+            .unwrap(),
         "muzzle.suppressor"
     );
 }
@@ -2058,14 +2222,28 @@ fn glb_validation_and_model_paths() {
     assert_eq!(model_for_family("lmg"), Some("marksman"));
     assert_eq!(model_for_family("shotgun"), Some("marksman"));
     assert_eq!(model_for_family("unknown"), None);
-    assert!(model_path(&root, "rifle").unwrap().ends_with("assets/models/guns/rifle.glb"));
+    assert!(model_path(&root, "rifle")
+        .unwrap()
+        .ends_with("assets/models/guns/rifle.glb"));
 
     for name in ["carbine", "rifle", "marksman"] {
         let path = root.join("assets/models/guns").join(format!("{name}.glb"));
         let nodes = attachment_nodes(&path).unwrap();
         assert_eq!(nodes.len(), 9, "{name} attachment nodes");
-        for slot in ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"] {
-            let node = nodes.get(slot).unwrap_or_else(|| panic!("{name} missing {slot}"));
+        for slot in [
+            "muzzle",
+            "barrel",
+            "optic",
+            "underbarrel",
+            "magazine",
+            "stock",
+            "ammo",
+            "charm",
+            "paint",
+        ] {
+            let node = nodes
+                .get(slot)
+                .unwrap_or_else(|| panic!("{name} missing {slot}"));
             assert!(node.is_sane());
             assert!(node.scale.iter().all(|v| (*v - 1.0).abs() < 1e-6));
         }
@@ -2100,8 +2278,14 @@ fn runtime_missing_attachment_node_falls_back_and_logs() {
     assert!(magazine.fell_back);
     assert!((magazine.max()[1] - magazine.anchor[1]).abs() < 1e-5);
     let log = host.log_text();
-    assert!(log.contains("no attach node for magazine=magazine.extended"), "{log}");
-    assert!(log.contains("placed from the rifle bounding box edge"), "{log}");
+    assert!(
+        log.contains("no attach node for magazine=magazine.extended"),
+        "{log}"
+    );
+    assert!(
+        log.contains("placed from the rifle bounding box edge"),
+        "{log}"
+    );
 }
 
 #[test]
@@ -2169,7 +2353,10 @@ fn runtime_attachment_parts_follow_a_moving_gun() {
             .unwrap()
     };
     assert_eq!(spawn_key("muzzle"), muzzle_key);
-    assert_eq!(spawn_key("optic"), model_key::model_key64("w_at_optic_dot_01"));
+    assert_eq!(
+        spawn_key("optic"),
+        model_key::model_key64("w_at_optic_dot_01")
+    );
     assert_eq!(
         spawn_key("stock"),
         model_key::model_key64("w_at_sg_shellsaddle_01"),
@@ -2202,15 +2389,12 @@ fn runtime_attachment_parts_follow_a_moving_gun() {
     host.attach_pose = Some(moved);
     runtime.tick(&mut host);
     let expected = bolt_on_mod::attach::place_on_bone(&moved, &placement);
-    let followed = host
-        .updated_parts
-        .iter()
-        .any(|(object, pose)| {
-            *object == handle
-                && (pose.position[0] - expected.position[0]).abs() < 1e-5
-                && (pose.position[1] - expected.position[1]).abs() < 1e-5
-                && (pose.position[2] - expected.position[2]).abs() < 1e-5
-        });
+    let followed = host.updated_parts.iter().any(|(object, pose)| {
+        *object == handle
+            && (pose.position[0] - expected.position[0]).abs() < 1e-5
+            && (pose.position[1] - expected.position[1]).abs() < 1e-5
+            && (pose.position[2] - expected.position[2]).abs() < 1e-5
+    });
     assert!(followed, "muzzle did not follow the moved bone");
 }
 
@@ -2313,7 +2497,11 @@ fn runtime_attachment_uses_stand_in_model_and_missing_call_keeps_running() {
     runtime2.tick(&mut host2);
     runtime2.tick(&mut host2);
     let log2 = host2.log_text();
-    assert_eq!(log2.matches("attach: missing EntityRef16ToEntity").count(), 1, "{log2}");
+    assert_eq!(
+        log2.matches("attach: missing EntityRef16ToEntity").count(),
+        1,
+        "{log2}"
+    );
     assert!(host2.spawned_parts.is_empty());
     assert_eq!(host2.writes.len(), 1, "weapon path kept running");
     assert_eq!(host2.models.len(), 1, "model path kept running");
@@ -2394,9 +2582,8 @@ fn seed_recipe_bounds(host: &mut FakeHost, root: &Path) {
 }
 
 fn pose_close(left: &GunPose, right: &GunPose) -> bool {
-    let vector_close = |a: [f32; 3], b: [f32; 3]| {
-        (0..3).all(|axis| (a[axis] - b[axis]).abs() < 1e-4)
-    };
+    let vector_close =
+        |a: [f32; 3], b: [f32; 3]| (0..3).all(|axis| (a[axis] - b[axis]).abs() < 1e-4);
     vector_close(left.right, right.right)
         && vector_close(left.forward, right.forward)
         && vector_close(left.up, right.up)
@@ -2422,7 +2609,12 @@ fn runtime_spawns_composite_recipe_models_and_editor_preview_matches() {
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
 
-    assert_eq!(host.spawned_parts.len(), 12, "spawned: {:?}", host.spawned_parts);
+    assert_eq!(
+        host.spawned_parts.len(),
+        12,
+        "spawned: {:?}",
+        host.spawned_parts
+    );
     let catalog = model_key::game_model_catalog();
     let (table, _) = model_key::load_attachment_model_table(Some(temp.path()));
     let recipe_for = |slot: &str, item: &str| {
@@ -2522,7 +2714,10 @@ fn runtime_recipe_cleanup_is_exact_on_swap_unequip_stop_and_shutdown() {
     host.set_key(DEFAULT_KEYS[2], false);
     runtime.tick(&mut host);
     for object in &old_barrel {
-        assert!(host.freed_parts.contains(object), "swap left old model {object}");
+        assert!(
+            host.freed_parts.contains(object),
+            "swap left old model {object}"
+        );
     }
     let active = active_objects(&host);
     let active_barrel_keys: Vec<u64> = host
@@ -2533,14 +2728,10 @@ fn runtime_recipe_cleanup_is_exact_on_swap_unequip_stop_and_shutdown() {
         .collect();
     let catalog = model_key::game_model_catalog();
     let (table, _) = model_key::load_attachment_model_table(Some(temp.path()));
-    let short_recipe = model_key::resolve_attachment_recipe_choice(
-        "barrel",
-        "barrel.short",
-        &catalog,
-        &table,
-    )
-    .unwrap()
-    .models;
+    let short_recipe =
+        model_key::resolve_attachment_recipe_choice("barrel", "barrel.short", &catalog, &table)
+            .unwrap()
+            .models;
     assert_eq!(active_barrel_keys.len(), 3);
     let mut expected_keys: Vec<u64> = short_recipe.iter().map(|model| model.key).collect();
     expected_keys.sort();
@@ -2578,13 +2769,93 @@ fn runtime_recipe_cleanup_is_exact_on_swap_unequip_stop_and_shutdown() {
     runtime_shutdown.tick(&mut host_shutdown);
     assert_eq!(host_shutdown.spawned_parts.len(), 12);
     runtime_shutdown.shutdown(&mut host_shutdown);
-    assert!(active_objects(&host_shutdown).is_empty(), "shutdown left objects");
+    assert!(
+        active_objects(&host_shutdown).is_empty(),
+        "shutdown left objects"
+    );
     assert!(
         host_shutdown
             .log_text()
             .contains("shutdown: freed 12 model(s) in 7 part(s)"),
         "{}",
         host_shutdown.log_text()
+    );
+    assert!(
+        host_shutdown
+            .log_text()
+            .contains("objects: spawned 12, freed 12, live 0 at shutdown"),
+        "{}",
+        host_shutdown.log_text()
+    );
+}
+
+#[test]
+fn shutdown_warns_when_a_free_fails_and_leaves_an_orphan() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("orphan-warning");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!host.spawned_parts.is_empty());
+    host.fail_free = true;
+    runtime.shutdown(&mut host);
+    let logs = host.log_text();
+    assert!(logs.contains("objects: spawned"), "{logs}");
+    assert!(logs.contains("have no matching free"), "{logs}");
+}
+
+#[test]
+fn old_config_version_is_rejected_and_stock_loadout_still_works() {
+    let error = parse_config("version = 2\nfamily = \"rifle\"\n").unwrap_err();
+    assert!(error.contains("version 2"), "{error}");
+    assert!(error.contains("stock fallback"), "{error}");
+    let stock = bolt_on_mod::sets::stock_loadout().unwrap();
+    assert_eq!(stock.config.family, "rifle");
+    assert!(stock.config.items.is_empty());
+}
+
+#[test]
+fn missing_config_and_key_file_fall_back_with_a_clear_log() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("missing-config");
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let _runtime = runtime_for(temp.path(), &mut host);
+    let logs = host.log_text();
+    assert!(
+        logs.contains("config fallback: using the Stock set"),
+        "{logs}"
+    );
+    assert!(
+        logs.contains("keybinds: no keybind file; using defaults"),
+        "{logs}"
+    );
+}
+
+#[test]
+fn steady_state_attach_tick_allocates_nothing() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("no-alloc");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!host.spawned_parts.is_empty(), "no part spawned");
+    // Warm the pose cache and the one-time matrix log line.
+    runtime.tick(&mut host);
+    host.updated_parts.clear();
+
+    start_alloc_count();
+    runtime.tick(&mut host);
+    let allocations = stop_alloc_count();
+
+    assert_eq!(
+        allocations, 0,
+        "steady-state attach tick allocated {allocations} time(s)"
+    );
+    assert!(
+        host.updated_parts.is_empty(),
+        "unchanged pose still wrote matrices"
     );
 }
 
@@ -2707,5 +2978,7 @@ fn composite_recipes_leave_a_stock_gun_shape_and_sounds_untouched() {
         .writes
         .iter()
         .all(|write| write.slot_text(0).is_empty() && (write.stats[0] - 100.0).abs() < 0.001));
-    assert!(host.log_text().contains("sound clip: matched Duke 556 -> duke-556"));
+    assert!(host
+        .log_text()
+        .contains("sound clip: matched Duke 556 -> duke-556"));
 }

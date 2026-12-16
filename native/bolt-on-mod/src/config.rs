@@ -6,10 +6,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::catalogue::{CONFLICTS, FAMILIES, ITEMS, Item, SLOTS};
+use crate::catalogue::{Item, CONFLICTS, FAMILIES, ITEMS, SLOTS};
 use crate::weapon::{
-    WeaponState, SLOT_NAME_MAX, STAT_COUNT, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID,
-    WEAPON_STATS_VALID,
+    WeaponState, SLOT_NAME_MAX, STAT_COUNT, WEAPON_EQUIPPED, WEAPON_SLOTS_VALID, WEAPON_STATS_VALID,
 };
 
 pub const ACTION_OPEN_EDITOR: usize = 0;
@@ -18,13 +17,8 @@ pub const ACTION_RELOAD: usize = 2;
 pub const ACTION_SELFCHECK: usize = 3;
 pub const ACTION_DUMP_BOXES: usize = 4;
 pub const ACTION_COUNT: usize = 5;
-pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
-    "open_editor",
-    "toggle",
-    "reload",
-    "selfcheck",
-    "dump_boxes",
-];
+pub const ACTION_NAMES: [&str; ACTION_COUNT] =
+    ["open_editor", "toggle", "reload", "selfcheck", "dump_boxes"];
 
 /// F1, F2, F3, F5 and F7. The game uses F9/F10 for its overlay and settings
 /// menu. BBC-mods mods use F4 (First Person) and F6 (Custom Radio play/pause).
@@ -56,11 +50,17 @@ impl Default for KeyBinds {
 /// Parse a decimal or `0x` hexadecimal 64-bit model key.
 pub fn parse_model_key(text: &str) -> Option<u64> {
     let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") || trimmed.eq_ignore_ascii_case("gun") {
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("auto")
+        || trimmed.eq_ignore_ascii_case("gun")
+    {
         return None;
     }
     let clean = trimmed.replace('_', "");
-    if let Some(hex) = clean.strip_prefix("0x").or_else(|| clean.strip_prefix("0X")) {
+    if let Some(hex) = clean
+        .strip_prefix("0x")
+        .or_else(|| clean.strip_prefix("0X"))
+    {
         u64::from_str_radix(hex, 16).ok()
     } else {
         clean.parse::<u64>().ok()
@@ -148,8 +148,10 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
             continue;
         }
         let Some((left, right)) = line.split_once('=') else {
-            out.warnings
-                .push(format!("keybinds line {}: expected action = key", line_no + 1));
+            out.warnings.push(format!(
+                "keybinds line {}: expected action = key",
+                line_no + 1
+            ));
             continue;
         };
         let action = left.trim().to_ascii_lowercase();
@@ -199,10 +201,18 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
 
 pub fn load_keybinds(path: Option<&Path>) -> KeyBinds {
     let Some(path) = path else {
-        return KeyBinds::default();
+        let mut out = KeyBinds::default();
+        out.warnings
+            .push("keybinds: no keybind file; using defaults".to_string());
+        return out;
     };
     if !path.is_file() {
-        return KeyBinds::default();
+        let mut out = KeyBinds::default();
+        out.warnings.push(format!(
+            "keybinds: file not found at {}; using defaults",
+            path.display()
+        ));
+        return out;
     }
     match std::fs::read_to_string(path) {
         Ok(text) => parse_keybinds(&text),
@@ -310,7 +320,9 @@ fn parse_key(value: &str) -> Result<String, String> {
 fn parse_string_array(value: &str) -> Result<Vec<String>, String> {
     let trimmed = value.trim();
     if trimmed.len() < 2 || !trimmed.starts_with('[') || !trimmed.ends_with(']') {
-        return Err(format!("expected a list of quoted strings, got `{trimmed}`"));
+        return Err(format!(
+            "expected a list of quoted strings, got `{trimmed}`"
+        ));
     }
     let mut out = Vec::new();
     let mut rest = trimmed[1..trimmed.len() - 1].trim();
@@ -347,6 +359,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         Other,
     }
     let mut section = Section::Top;
+    let mut version: Option<u32> = None;
     let mut family: Option<String> = None;
     let mut gun: Option<String> = None;
     let mut rounds: Option<f64> = None;
@@ -379,12 +392,18 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         let value = right.trim();
         match section {
             Section::Top => match key {
+                "version" | "config_version" => {
+                    let parsed = value.parse::<u32>().map_err(|_| {
+                        format!("config line {}: version is not a number", line_no + 1)
+                    })?;
+                    version = Some(parsed);
+                }
                 "family" => family = Some(parse_quoted(value)?),
                 "gun" => gun = Some(parse_quoted(value)?),
                 "rounds" => {
-                    let parsed = value
-                        .parse::<f64>()
-                        .map_err(|_| format!("config line {}: rounds is not a number", line_no + 1))?;
+                    let parsed = value.parse::<f64>().map_err(|_| {
+                        format!("config line {}: rounds is not a number", line_no + 1)
+                    })?;
                     if parsed < 1.0 {
                         return Err("config: rounds must be positive".to_string());
                     }
@@ -407,9 +426,7 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                     .map_err(|why| format!("config line {}: {why}", line_no + 1))?;
                 for slot in &slots {
                     if slot_index(slot).is_none() {
-                        return Err(format!(
-                            "config: unknown slot `{slot}` in class `{class}`"
-                        ));
+                        return Err(format!("config: unknown slot `{slot}` in class `{class}`"));
                     }
                 }
                 class_slots.insert(class, slots);
@@ -436,6 +453,13 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
         }
     }
 
+    if let Some(version) = version {
+        if version != 1 {
+            return Err(format!(
+                "config version {version} is not supported (expected 1); using stock fallback"
+            ));
+        }
+    }
     let family = family.ok_or_else(|| "config: missing family".to_string())?;
     if !known_family(&family) {
         return Err(format!("config: unknown family `{family}`"));
@@ -526,7 +550,9 @@ pub fn filter_for_family(
     let mut skipped = Vec::new();
     for (slot, id) in items {
         let allowed = slot_index(slot).is_some()
-            && item_by_id(id).map(|item| item.slot == slot).unwrap_or(false)
+            && item_by_id(id)
+                .map(|item| item.slot == slot)
+                .unwrap_or(false)
             && family_allows(slot, family);
         if allowed {
             kept.insert(slot.clone(), id.clone());
@@ -636,7 +662,11 @@ pub fn render_config_items(
     existing: &str,
     items: &BTreeMap<String, String>,
 ) -> Result<String, String> {
-    let newline = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let newline = if existing.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let had_trailing_newline = existing.ends_with('\n');
     let mut lines: Vec<String> = existing
         .split('\n')
@@ -658,7 +688,9 @@ pub fn render_config_items(
             continue;
         }
         if id.contains('"') || id.contains('\\') {
-            return Err(format!("config: item id `{id}` has an unsupported character"));
+            return Err(format!(
+                "config: item id `{id}` has an unsupported character"
+            ));
         }
         item_lines.push(format!("{slot} = \"{id}\""));
     }
@@ -708,10 +740,7 @@ pub fn render_config_items(
 
 /// Write the selected items back into `config.toml`, keeping every other
 /// section in the file.
-pub fn save_items_to_config(
-    path: &Path,
-    items: &BTreeMap<String, String>,
-) -> Result<(), String> {
+pub fn save_items_to_config(path: &Path, items: &BTreeMap<String, String>) -> Result<(), String> {
     let existing = std::fs::read_to_string(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     let rendered = render_config_items(&existing, items)?;

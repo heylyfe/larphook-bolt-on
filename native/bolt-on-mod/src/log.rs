@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! One serialized log writer for the normal log, the self-check log and the
+//! model box dump. Files rotate at a fixed size so a long session cannot fill
+//! the disk. A poisoned lock is recovered: a log write must never stop play.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::sync::Mutex;
+
+/// Rotate a log before it grows past this size.
+pub const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+
+static LOG_LOCK: Mutex<()> = Mutex::new(());
+
+/// Run one file write while every other log writer waits.
+pub fn with_lock<T>(run: impl FnOnce() -> T) -> T {
+    let _guard = LOG_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    run()
+}
+
+fn rotate(path: &Path) {
+    let old = path.with_extension("log.old");
+    let _ = fs::remove_file(&old);
+    let _ = fs::rename(path, &old);
+}
+
+/// Append one line, rotate first when the file is at the cap, and keep the
+/// write under the shared lock. The caller decides whether an error matters.
+pub fn append_line(path: &Path, prefix: &str, line: &str) -> std::io::Result<()> {
+    with_lock(|| {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if fs::metadata(path)
+            .map(|meta| meta.len() >= MAX_LOG_BYTES)
+            .unwrap_or(false)
+        {
+            rotate(path);
+        }
+        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+        let clean = line.replace('\0', " ");
+        writeln!(file, "{prefix}{clean}")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        let id = COUNTER.fetch_add(1, Ordering::SeqCst);
+        std::env::temp_dir().join(format!(
+            "bolt-on-log-test-{}-{}-{}",
+            std::process::id(),
+            name,
+            id
+        ))
+    }
+
+    #[test]
+    fn append_line_rotates_at_the_cap_and_keeps_one_old_file() {
+        let path = temp_path("rotate");
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("log.old"));
+        let big = "x".repeat(MAX_LOG_BYTES as usize);
+        append_line(&path, "", &big).unwrap();
+        append_line(&path, "", "after").unwrap();
+        let current = fs::read_to_string(&path).unwrap();
+        assert!(current.contains("after"));
+        assert!(current.len() < MAX_LOG_BYTES as usize);
+        let old = fs::read_to_string(path.with_extension("log.old")).unwrap();
+        assert!(old.len() >= MAX_LOG_BYTES as usize);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("log.old"));
+    }
+
+    #[test]
+    fn append_line_writes_one_prefixed_line() {
+        let path = temp_path("line");
+        let _ = fs::remove_file(&path);
+        append_line(&path, "Bolt-On: ", "hello\0world").unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text, "Bolt-On: hello world\n");
+        let _ = fs::remove_file(&path);
+    }
+}

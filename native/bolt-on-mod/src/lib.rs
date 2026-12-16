@@ -24,10 +24,12 @@ pub mod config;
 pub mod detour;
 pub mod editor;
 pub mod editor_win;
+pub mod engine;
 pub mod game;
 pub mod glb;
 pub mod hooks;
 pub mod host;
+pub mod log;
 pub mod model_key;
 pub mod pattern;
 pub mod ref16;
@@ -40,8 +42,6 @@ pub mod shape;
 pub mod sound;
 pub mod weapon;
 
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Once, OnceLock};
@@ -99,18 +99,14 @@ fn log_file_path() -> Option<PathBuf> {
         .clone()
 }
 
-/// Append one plain line to `logs\bolt-on.log` (best effort).
+/// Append one plain line to `logs\bolt-on.log` (best effort). The shared
+/// writer serializes this with the self-check and model box dump writers and
+/// rotates the file at the size cap.
 pub fn append_log(line: &str) {
     let Some(path) = log_file_path() else {
         return;
     };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
-        let clean = line.replace('\0', " ");
-        let _ = writeln!(file, "Bolt-On: {clean}");
-    }
+    let _ = crate::log::append_line(&path, "Bolt-On: ", line);
 }
 
 /// Resolve the Bolt-On data folder that holds `config.toml`, `assets\` and
@@ -218,7 +214,8 @@ fn module_dir() -> Option<PathBuf> {
     }
     let mut buffer = vec![0u16; 32_768];
     // SAFETY: module is this DLL and buffer is valid for its length.
-    let len = unsafe { GetModuleFileNameW(module, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    let len =
+        unsafe { GetModuleFileNameW(module, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
     if len == 0 || len >= buffer.len() {
         return None;
     }

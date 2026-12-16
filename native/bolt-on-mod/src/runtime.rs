@@ -48,6 +48,7 @@ struct SpawnedPart {
     item: String,
     objects: Vec<SpawnedModel>,
     placement: shape::PartPlacement,
+    last_pose: Option<GunPose>,
 }
 
 #[derive(Clone)]
@@ -197,6 +198,12 @@ pub struct Runtime {
     model_size_warned: BTreeSet<String>,
     spawn_parts_on: bool,
     attach_disabled: bool,
+    parts_dirty: bool,
+    next_sync_ms: u64,
+    live_objects: usize,
+    objects_spawned: usize,
+    objects_freed: usize,
+    orphan_objects: Vec<usize>,
     key_prev: [bool; ACTION_COUNT],
     selfcheck: Option<SelfCheckRun>,
     box_dump: Option<BoxDumpRun>,
@@ -324,12 +331,24 @@ impl Runtime {
             Err(why) => {
                 host.log(
                     LogLevel::Error,
-                    &format!(
-                        "loadout set `{}`: {why}; no loadout applied",
-                        sets::SET_NAMES[set_index]
-                    ),
+                    &format!("loadout set `{}`: {why}", sets::SET_NAMES[set_index]),
                 );
-                None
+                match sets::stock_loadout() {
+                    Ok(stock) => {
+                        host.log(
+                            LogLevel::Warn,
+                            "config fallback: using the Stock set; game keeps running",
+                        );
+                        Some(stock)
+                    }
+                    Err(fallback) => {
+                        host.log(
+                            LogLevel::Error,
+                            &format!("config fallback failed: {fallback}; no loadout applied"),
+                        );
+                        None
+                    }
+                }
             }
         };
         let mut gun_names_unmatched = 0usize;
@@ -455,6 +474,12 @@ impl Runtime {
             model_size_warned: BTreeSet::new(),
             spawn_parts_on: settings::spawn_parts(),
             attach_disabled: false,
+            parts_dirty: true,
+            next_sync_ms: 0,
+            live_objects: 0,
+            objects_spawned: 0,
+            objects_freed: 0,
+            orphan_objects: Vec::new(),
             root,
             keys_path,
             keys,
@@ -538,7 +563,9 @@ impl Runtime {
                 for weapon_id in &ids {
                     self.restore_weapon(host, *weapon_id);
                 }
+                self.swapped = None;
                 self.free_all_parts(host);
+                self.parts_dirty = false;
                 host.log(
                     LogLevel::Info,
                     &format!("attachments: off; restored {} weapon(s)", ids.len()),
@@ -555,9 +582,12 @@ impl Runtime {
             if spawn_parts_on {
                 self.attach_disabled = false;
                 self.needs_apply = true;
+                self.parts_dirty = true;
                 host.log(LogLevel::Info, "attach: on");
             } else {
+                self.swapped = None;
                 self.free_all_parts(host);
+                self.parts_dirty = false;
                 host.log(LogLevel::Info, "attach: off");
             }
         }
@@ -586,6 +616,7 @@ impl Runtime {
             if events & EVENT_WEAPON_CHANGED != 0 {
                 self.needs_apply = true;
                 self.swapped = None;
+                self.parts_dirty = true;
                 self.gun_identity_seen = None;
                 self.free_all_parts(host);
             }
@@ -608,8 +639,14 @@ impl Runtime {
             self.apply_weapon(host);
         }
         if settings::spawn_parts() {
-            if let Some((weapon_id, plan)) = self.swapped.clone() {
-                self.sync_parts(host, weapon_id, &plan.placements);
+            if self.parts_dirty && host.now_ms() >= self.next_sync_ms {
+                if let Some((weapon_id, plan)) = self.swapped.clone() {
+                    let complete = self.sync_parts(host, weapon_id, &plan.placements);
+                    self.parts_dirty = !complete;
+                    if !complete {
+                        self.next_sync_ms = host.now_ms().saturating_add(500);
+                    }
+                }
             }
             self.follow_parts(host);
         }
@@ -625,15 +662,47 @@ impl Runtime {
             Vec::new()
         };
         for object in tracked {
-            let _ = catch_unwind(AssertUnwindSafe(|| host.attach_free(object)));
+            match catch_unwind(AssertUnwindSafe(|| host.attach_free(object))) {
+                Ok(Ok(())) => {
+                    self.live_objects = self.live_objects.saturating_sub(1);
+                    self.objects_freed += 1;
+                }
+                _ => self.orphan_objects.push(object),
+            }
         }
         let parts = self.parts.len();
         let models: usize = self.parts.values().map(|part| part.objects.len()).sum();
         self.free_all_parts(host);
+        let orphans = std::mem::take(&mut self.orphan_objects);
+        for object in orphans {
+            match catch_unwind(AssertUnwindSafe(|| host.attach_free(object))) {
+                Ok(Ok(())) => {
+                    self.live_objects = self.live_objects.saturating_sub(1);
+                    self.objects_freed += 1;
+                }
+                _ => self.orphan_objects.push(object),
+            }
+        }
         if parts > 0 || models > 0 {
             host.log(
                 LogLevel::Info,
                 &format!("shutdown: freed {models} model(s) in {parts} part(s)"),
+            );
+        }
+        host.log(
+            LogLevel::Info,
+            &format!(
+                "objects: spawned {}, freed {}, live {} at shutdown",
+                self.objects_spawned, self.objects_freed, self.live_objects
+            ),
+        );
+        if self.live_objects > 0 {
+            host.log(
+                LogLevel::Warn,
+                &format!(
+                    "objects: {} object(s) have no matching free; possible orphan",
+                    self.live_objects
+                ),
             );
         }
     }
@@ -698,10 +767,7 @@ impl Runtime {
             .take(boxdump::MAX_MODELS)
             .collect();
         if names.is_empty() {
-            host.log(
-                LogLevel::Warn,
-                "model box dump: no model names to look up",
-            );
+            host.log(LogLevel::Warn, "model box dump: no model names to look up");
             return;
         }
         let now = host.now_ms();
@@ -732,10 +798,8 @@ impl Runtime {
                 if run.stopped_reason.is_some() || run.next_index >= run.names.len() {
                     BoxDumpAction::Finish
                 } else if now.saturating_sub(run.started_ms) > boxdump::MAX_TIME_MS {
-                    run.stopped_reason = Some(format!(
-                        "time cap {} ms reached",
-                        boxdump::MAX_TIME_MS
-                    ));
+                    run.stopped_reason =
+                        Some(format!("time cap {} ms reached", boxdump::MAX_TIME_MS));
                     BoxDumpAction::Finish
                 } else if now < run.next_step_ms {
                     BoxDumpAction::Wait
@@ -756,14 +820,10 @@ impl Runtime {
                 }) else {
                     return;
                 };
-                let lookup = catch_unwind(AssertUnwindSafe(|| host.lookup_model_box(key)))
-                    .unwrap_or(None);
-                let row = boxdump::DumpRow::from_lookup(
-                    &name,
-                    key,
-                    lookup,
-                    boxdump::utc_timestamp_now(),
-                );
+                let lookup =
+                    catch_unwind(AssertUnwindSafe(|| host.lookup_model_box(key))).unwrap_or(None);
+                let row =
+                    boxdump::DumpRow::from_lookup(&name, key, lookup, boxdump::utc_timestamp_now());
                 if let Some(run) = self.box_dump.as_mut() {
                     run.rows.push(row);
                     run.next_index += 1;
@@ -1090,7 +1150,9 @@ impl Runtime {
         let state = match host.weapon_read() {
             Ok(Some(state)) => state,
             Ok(None) => {
+                self.swapped = None;
                 self.free_all_parts(host);
+                self.parts_dirty = false;
                 return;
             }
             Err(UNSUPPORTED) => {
@@ -1115,7 +1177,9 @@ impl Runtime {
             }
         };
         if state.flags & WEAPON_EQUIPPED == 0 || state.weapon_id == 0 {
+            self.swapped = None;
             self.free_all_parts(host);
+            self.parts_dirty = false;
             return;
         }
         let stats_ready = state.flags & (WEAPON_SLOTS_VALID | WEAPON_STATS_VALID)
@@ -1295,15 +1359,17 @@ impl Runtime {
                     let mut missing_name: Option<String> = None;
                     for model_part in &choice.models {
                         match host.part_model_bounds(model_part.key) {
-                            Some(bounds) if bounds.is_sane() => pieces.push(shape::RecipeModelBounds {
-                                name: model_part.name.clone(),
-                                key: model_part.key,
-                                offset: model_part.offset,
-                                rotation: model_part.rotation,
-                                scale: model_part.scale,
-                                tint: model_part.tint,
-                                bounds,
-                            }),
+                            Some(bounds) if bounds.is_sane() => {
+                                pieces.push(shape::RecipeModelBounds {
+                                    name: model_part.name.clone(),
+                                    key: model_part.key,
+                                    offset: model_part.offset,
+                                    rotation: model_part.rotation,
+                                    scale: model_part.scale,
+                                    tint: model_part.tint,
+                                    bounds,
+                                })
+                            }
                             _ => {
                                 missing_name = Some(model_part.name.clone());
                                 break;
@@ -1344,7 +1410,8 @@ impl Runtime {
                         // Keep the old safe path: if the first model has a box,
                         // fit it as a single part; otherwise keep scale 1.0.
                         let first_bounds = pieces.first().map(|piece| piece.bounds).or_else(|| {
-                            host.part_model_bounds(first.key).filter(|bounds| bounds.is_sane())
+                            host.part_model_bounds(first.key)
+                                .filter(|bounds| bounds.is_sane())
                         });
                         match first_bounds {
                             Some(bounds) => {
@@ -1446,6 +1513,7 @@ impl Runtime {
                 );
                 self.sync_parts(host, weapon_id, &plan.placements);
                 self.swapped = Some((weapon_id, plan));
+                self.parts_dirty = true;
             }
             Err(UNSUPPORTED) => {
                 self.model_unsupported = true;
@@ -1542,10 +1610,11 @@ impl Runtime {
         host: &mut dyn Host,
         weapon_id: u32,
         placements: &[shape::PartPlacement],
-    ) {
+    ) -> bool {
         if !settings::spawn_parts() || self.attach_disabled {
-            return;
+            return false;
         }
+        let mut complete = true;
         let desired: BTreeMap<String, &shape::PartPlacement> = placements
             .iter()
             .map(|part| (part.slot.clone(), part))
@@ -1579,6 +1648,7 @@ impl Runtime {
         };
         for placement in placements {
             if self.attach_disabled {
+                complete = false;
                 break;
             }
             if self.parts.contains_key(&placement.slot) {
@@ -1599,6 +1669,7 @@ impl Runtime {
                                 ),
                             );
                         }
+                        complete = false;
                         continue;
                     }
                     placement
@@ -1625,6 +1696,7 @@ impl Runtime {
                                     "attach: no stand-in model key available; part objects skipped",
                                 );
                             }
+                            complete = false;
                             continue;
                         }
                     };
@@ -1642,19 +1714,24 @@ impl Runtime {
                 Err(error) => {
                     self.drain_handle_message(host);
                     self.note_attach_error(host, &placement.slot, error);
+                    complete = false;
                     continue;
                 }
             };
             self.drain_handle_message(host);
             if !self.note_matrix(host, &pose) {
+                complete = false;
                 continue;
             }
             let mut spawned = Vec::new();
             let mut spawn_error: Option<AttachError> = None;
             for (piece_key, _piece_name, local_origin, rotation, scale, tint) in &pieces {
-                let part_pose = attach::place_local_on_bone(&pose, *local_origin, *rotation, *scale);
+                let part_pose =
+                    attach::place_local_on_bone(&pose, *local_origin, *rotation, *scale);
                 match host.attach_spawn(&placement.slot, *piece_key, &part_pose) {
                     Ok(object) => {
+                        self.live_objects += 1;
+                        self.objects_spawned += 1;
                         if *tint != model_key::default_tint() {
                             host.attach_tint(object, *tint);
                         }
@@ -1674,11 +1751,19 @@ impl Runtime {
             if let Some(error) = spawn_error {
                 // A failed recipe spawn must leave no earlier model behind.
                 for model in spawned {
-                    if let Err(free_error) = host.attach_free(model.object) {
-                        self.note_attach_error(host, &placement.slot, free_error);
+                    match host.attach_free(model.object) {
+                        Ok(()) => {
+                            self.live_objects = self.live_objects.saturating_sub(1);
+                            self.objects_freed += 1;
+                        }
+                        Err(free_error) => {
+                            self.orphan_objects.push(model.object);
+                            self.note_attach_error(host, &placement.slot, free_error);
+                        }
                     }
                 }
                 self.note_attach_error(host, &placement.slot, error);
+                complete = false;
                 continue;
             }
             let first_key = pieces[0].0;
@@ -1689,6 +1774,7 @@ impl Runtime {
                     item: placement.item.clone(),
                     objects: spawned,
                     placement: placement.clone(),
+                    last_pose: None,
                 },
             );
             let log_key = format!(
@@ -1727,26 +1813,30 @@ impl Runtime {
                 host.log(LogLevel::Info, &line);
             }
         }
+        complete
     }
 
+    /// Move spawned parts only when their slot bone pose changed. The steady
+    /// state allocates nothing: no slot list, no part clone and no string.
     fn follow_parts(&mut self, host: &mut dyn Host) {
         if self.attach_disabled || self.parts.is_empty() {
             return;
         }
-        let slots: Vec<String> = self.parts.keys().cloned().collect();
-        for slot in slots {
+        let mut first_pose: Option<GunPose> = None;
+        let mut errors: Vec<(String, AttachError)> = Vec::new();
+        for (slot, part) in self.parts.iter_mut() {
             if self.attach_disabled {
                 break;
             }
-            let Some(part) = self.parts.get(&slot).cloned() else {
-                continue;
-            };
-            match host.gun_pose(&slot) {
+            match host.gun_pose(slot) {
                 Ok(pose) => {
-                    self.drain_handle_message(host);
-                    if !self.note_matrix(host, &pose) {
+                    if first_pose.is_none() {
+                        first_pose = Some(pose);
+                    }
+                    if !attach::pose_is_sane(&pose) || part.last_pose == Some(pose) {
                         continue;
                     }
+                    let mut all_ok = true;
                     for model in &part.objects {
                         let part_pose = attach::place_local_on_bone(
                             &pose,
@@ -1755,15 +1845,23 @@ impl Runtime {
                             model.scale,
                         );
                         if let Err(error) = host.attach_update(model.object, &part_pose) {
-                            self.note_attach_error(host, &slot, error);
+                            all_ok = false;
+                            errors.push((slot.clone(), error));
                         }
                     }
+                    if all_ok {
+                        part.last_pose = Some(pose);
+                    }
                 }
-                Err(error) => {
-                    self.drain_handle_message(host);
-                    self.note_attach_error(host, &slot, error);
-                }
+                Err(error) => errors.push((slot.clone(), error)),
             }
+        }
+        self.drain_handle_message(host);
+        if let Some(pose) = first_pose {
+            self.note_matrix(host, &pose);
+        }
+        for (slot, error) in errors {
+            self.note_attach_error(host, &slot, error);
         }
     }
 
@@ -1774,9 +1872,16 @@ impl Runtime {
         let count = part.objects.len();
         let mut all_ok = true;
         for model in part.objects {
-            if let Err(error) = host.attach_free(model.object) {
-                all_ok = false;
-                self.note_attach_error(host, slot, error);
+            match host.attach_free(model.object) {
+                Ok(()) => {
+                    self.live_objects = self.live_objects.saturating_sub(1);
+                    self.objects_freed += 1;
+                }
+                Err(error) => {
+                    all_ok = false;
+                    self.orphan_objects.push(model.object);
+                    self.note_attach_error(host, slot, error);
+                }
             }
         }
         if all_ok {
@@ -1792,6 +1897,7 @@ impl Runtime {
         for slot in slots {
             self.free_part(host, &slot);
         }
+        self.parts_dirty = true;
     }
 
     /// Resolve the held gun once per gun change. A config `gun = "<id>"` line
@@ -2748,10 +2854,7 @@ impl Runtime {
                         model.name, model.key
                     ));
                     return Err(fail(
-                        format!(
-                            "LookupModelByKey 0x{:016X} gave an unusable box",
-                            model.key
-                        ),
+                        format!("LookupModelByKey 0x{:016X} gave an unusable box", model.key),
                         details,
                         Some(model.name.clone()),
                         None,
@@ -2807,7 +2910,9 @@ impl Runtime {
                 None,
             ));
         };
-        if let Err(why) = shape::fit_part_recipe_checked(&mut placement, &held.model.bounds, &pieces) {
+        if let Err(why) =
+            shape::fit_part_recipe_checked(&mut placement, &held.model.bounds, &pieces)
+        {
             details.push("fit: failed".to_string());
             return Err(fail(why, details, Some(first_name), None));
         }
@@ -2888,7 +2993,7 @@ impl Runtime {
     }
 
     fn spawn_selfcheck_object(
-        &self,
+        &mut self,
         host: &mut dyn Host,
         slot: &str,
         model_key: u64,
@@ -2898,7 +3003,11 @@ impl Runtime {
             host.attach_spawn(slot, model_key, pose)
         }));
         match result {
-            Ok(Ok(object)) => Ok(object),
+            Ok(Ok(object)) => {
+                self.live_objects += 1;
+                self.objects_spawned += 1;
+                Ok(object)
+            }
             Ok(Err(error)) => Err(format!(
                 "spawn failed: {}",
                 selfcheck::attach_error_text(error)
@@ -2928,7 +3037,7 @@ impl Runtime {
     }
 
     fn free_selfcheck_object(
-        &self,
+        &mut self,
         host: &mut dyn Host,
         run: &mut SelfCheckRun,
         object: usize,
@@ -2936,11 +3045,19 @@ impl Runtime {
         let result = catch_unwind(AssertUnwindSafe(|| host.attach_free(object)));
         match result {
             Ok(Ok(())) => {
+                self.live_objects = self.live_objects.saturating_sub(1);
+                self.objects_freed += 1;
                 run.tracked_objects.retain(|tracked| *tracked != object);
                 Ok(())
             }
-            Ok(Err(error)) => Err(selfcheck::attach_error_text(error)),
-            Err(_) => Err("free call panicked".to_string()),
+            Ok(Err(error)) => {
+                self.orphan_objects.push(object);
+                Err(selfcheck::attach_error_text(error))
+            }
+            Err(_) => {
+                self.orphan_objects.push(object);
+                Err("free call panicked".to_string())
+            }
         }
     }
 
@@ -2975,6 +3092,8 @@ impl Runtime {
                     }));
                     match result {
                         Ok(Ok(object)) => {
+                            self.live_objects += 1;
+                            self.objects_spawned += 1;
                             run.tracked_objects.push(object);
                             spawned_records.push((object, model.clone()));
                         }
@@ -3292,10 +3411,7 @@ impl Runtime {
             && !fit_items.is_empty();
         loadout_restore_line(
             &loaded_items,
-            self.parts
-                .values()
-                .map(|part| part.objects.len())
-                .sum(),
+            self.parts.values().map(|part| part.objects.len()).sum(),
             applied,
             expect_parts,
         )

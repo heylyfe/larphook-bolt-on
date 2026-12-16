@@ -204,7 +204,8 @@ extern "system" fn hook_lookup_model_by_key(key: u64, out_idx: *mut u32, allow: 
         return 0;
     }
     // SAFETY: trampoline has the original function's signature and lifetime.
-    let f: extern "system" fn(u64, *mut u32, u8) -> usize = unsafe { std::mem::transmute(original) };
+    let f: extern "system" fn(u64, *mut u32, u8) -> usize =
+        unsafe { std::mem::transmute(original) };
     let result = f(key, out_idx, allow);
     MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
     if result >= 0x1_0000 {
@@ -254,8 +255,8 @@ pub fn model_bounds_at(info: usize) -> Option<([f32; 3], [f32; 3])> {
     let mut max_bytes = [0u8; 12];
     let min_at = info.checked_add(0x30)?;
     let max_at = info.checked_add(0x40)?;
-    if !crate::game::read_game_bytes(min_at, &mut min_bytes)
-        || !crate::game::read_game_bytes(max_at, &mut max_bytes)
+    if !crate::engine::read_game_bytes(min_at, &mut min_bytes)
+        || !crate::engine::read_game_bytes(max_at, &mut max_bytes)
     {
         return None;
     }
@@ -321,10 +322,7 @@ impl VerifyReport {
             .iter()
             .filter(|spec| spec.feature == feature && spec.verified)
             .collect();
-        !specs.is_empty()
-            && specs
-                .iter()
-                .all(|spec| self.patched.contains(&spec.name))
+        !specs.is_empty() && specs.iter().all(|spec| self.patched.contains(&spec.name))
     }
 
     pub fn any_unverified(&self) -> bool {
@@ -574,9 +572,26 @@ mod tests {
     #[test]
     fn verifies_pattern_before_patch_and_skips_on_mismatch() {
         let specs = &[
-            hook("Good", "good hook", FEATURE_ATTACHMENTS, 0x10, "48 83 EC 28 48 85 C0"),
-            hook("Bad", "bad hook", FEATURE_ATTACHMENTS, 0x40, "48 89 5C 24 08 57"),
-            needs_game("Later", "later hook", FEATURE_MODEL, "needs a verified model hook"),
+            hook(
+                "Good",
+                "good hook",
+                FEATURE_ATTACHMENTS,
+                0x10,
+                "48 83 EC 28 48 85 C0",
+            ),
+            hook(
+                "Bad",
+                "bad hook",
+                FEATURE_ATTACHMENTS,
+                0x40,
+                "48 89 5C 24 08 57",
+            ),
+            needs_game(
+                "Later",
+                "later hook",
+                FEATURE_MODEL,
+                "needs a verified model hook",
+            ),
         ];
         let image = image_with(&[
             (0x10, &[0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC0]),
@@ -691,6 +706,8 @@ mod tests {
         assert!(log.contains("weapon spec lookup hook placed"), "{log}");
         assert!(log.contains("shot event hook placed"), "{log}");
         assert!(log.contains("GLB model swap hook placed"), "{log}");
-        assert!(!report.feature_ready(FEATURE_SOUND_EVENTS) || report.patched.contains(&"ShotEvent"));
+        assert!(
+            !report.feature_ready(FEATURE_SOUND_EVENTS) || report.patched.contains(&"ShotEvent")
+        );
     }
 }

@@ -303,7 +303,11 @@ pub fn render_text(
     out.push_str(&format!(
         "planned: {planned}  checked: {}  found: {found}  missing: {missing}  stopped: {}\n",
         rows.len(),
-        if stopped_reason.is_some() { "yes" } else { "no" }
+        if stopped_reason.is_some() {
+            "yes"
+        } else {
+            "no"
+        }
     ));
     if let Some(reason) = stopped_reason {
         out.push_str(&format!("stop reason: {reason}\n"));
@@ -348,10 +352,12 @@ pub fn write_result(
         fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
     }
     let json = render_json(started_at, planned, rows, stopped_reason);
-    fs::write(&json_path, json).map_err(|error| format!("{}: {error}", json_path.display()))?;
     let text = render_text(started_at, planned, rows, stopped_reason);
-    fs::write(&text_path, text).map_err(|error| format!("{}: {error}", text_path.display()))?;
-    Ok((json_path, text_path))
+    crate::log::with_lock(|| {
+        fs::write(&json_path, json).map_err(|error| format!("{}: {error}", json_path.display()))?;
+        fs::write(&text_path, text).map_err(|error| format!("{}: {error}", text_path.display()))?;
+        Ok((json_path, text_path))
+    })
 }
 
 #[cfg(test)]
@@ -404,12 +410,7 @@ mod tests {
             "2026-12-16T00:44:56Z".to_string(),
         );
         let rows = vec![found, missing];
-        let json = render_json(
-            "2026-12-16T00:44:54Z",
-            2,
-            &rows,
-            Some("stop switch"),
-        );
+        let json = render_json("2026-12-16T00:44:54Z", 2, &rows, Some("stop switch"));
         assert!(json.contains("\"schema_version\": 1"));
         assert!(json.contains("\"planned\": 2"));
         assert!(json.contains("\"stopped\": true"));
