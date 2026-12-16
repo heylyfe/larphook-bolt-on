@@ -1,0 +1,22 @@
+name: tmp push5
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Take the bundle onto main
+        run: |
+          curl -fsSL https://tmpfiles.org/dl/wtAt21K9CLd7/push5.zip -o push5.zip
+          unzip -o push5.zip
+          git bundle verify push5.bundle
+          git fetch push5.bundle refs/heads/main:refs/remotes/bundle/main
+          git config user.name "Lyfe"
+          git config user.email "355038656+heylyfe@users.noreply.github.com"
+          git cherry-pick refs/remotes/bundle/main
+          git push origin HEAD:main
