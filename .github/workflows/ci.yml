@@ -186,7 +186,7 @@ jobs:
           $package = (Get-ChildItem -Path "dist-ps" -Filter "*.larpmod" | Select-Object -First 1).FullName
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install.ps1 -Package $package -Root $larp
           $installed = Join-Path $larp "mods\LarpHook\packages\larp.bolt-on"
-          foreach ($file in @("main.lua", "mod.toml", "config.toml", "assets\models\index.json", "assets\sounds\index.json")) {
+          foreach ($file in @("main.lua", "mod.toml", "config.toml", "settings.ini", "assets\models\index.json", "assets\sounds\index.json")) {
             if (-not (Test-Path -LiteralPath (Join-Path $installed $file))) {
               throw "installed package is missing $file"
             }
