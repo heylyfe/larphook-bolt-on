@@ -855,7 +855,7 @@
     var counts = batch.counts;
     var html = '<section class="panel auto-table" id="fit-auto-table"><h3>Auto-fit all parts on the ' + esc(batch.family) + ' proxy</h3>' +
       '<p class="sub">' + counts.total + " parts: " + counts.real + " real boxes, " + counts.proxy + " proxy boxes (guess), " + counts.mixed + " mixed; " + counts.clamped + " with a clamp hit; " + counts.warned + " with a warning.</p>" +
-      '<div class="table-wrap"><table><thead><tr><th>Part</th><th>Slot</th><th>Boxes</th><th>Clamp hit</th><th>Warning</th></tr></thead><tbody>';
+      '<div class="table-wrap auto-wide"><table><thead><tr><th>Part</th><th>Slot</th><th>Boxes</th><th>Clamp hit</th><th>Warning</th></tr></thead><tbody>';
     batch.rows.forEach(function (row) {
       var boxCell = row.ok
         ? '<span class="badge ' + (row.boxKind === "real" ? "real" : "proxy") + '">' + esc(row.boxesLabel) + "</span>"
@@ -866,7 +866,25 @@
         : "Fit failed: " + row.error;
       html += '<tr class="auto-row-' + (row.boxKind === "real" ? "real" : "proxy") + '"><td><span class="mono">' + esc(row.id) + "</span></td><td>" + esc(row.slot) + "</td><td>" + boxCell + "</td><td>" + esc(clampCell) + "</td><td>" + esc(warningCell) + "</td></tr>";
     });
-    html += '</tbody></table></div>' +
+    html += '</tbody></table></div>';
+    html += '<div class="auto-narrow" aria-label="Auto-fit all parts, one part per block">';
+    batch.rows.forEach(function (row) {
+      var boxCell = row.ok
+        ? '<span class="badge ' + (row.boxKind === "real" ? "real" : "proxy") + '">' + esc(row.boxesLabel) + "</span>"
+        : "—";
+      var clampCell = row.ok ? (row.clampHits.length ? row.clampHits.join("; ") : "None") : "—";
+      var warningCell = row.ok
+        ? (row.warnings.length ? row.warnings.join(" ") : "None")
+        : "Fit failed: " + row.error;
+      html += '<article class="auto-card auto-row-' + (row.boxKind === "real" ? "real" : "proxy") + '">' +
+        '<h4 class="mono">' + esc(row.id) + '</h4>' +
+        '<p><span class="auto-label">Slot:</span> ' + esc(row.slot) + '</p>' +
+        '<p><span class="auto-label">Boxes:</span> ' + boxCell + '</p>' +
+        '<p><span class="auto-label">Clamp:</span> ' + esc(clampCell) + '</p>' +
+        '<p><span class="auto-label">Warning:</span> ' + esc(warningCell) + '</p>' +
+        '</article>';
+    });
+    html += '</div>' +
       '<div class="actions"><button type="button" id="fit-export-all-button">Download tuned config-attachment-models.toml</button></div></section>';
     return html;
   }

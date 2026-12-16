@@ -763,6 +763,19 @@ step("editor window screenshot and offline box fixture are present", () => {
   return `editor-window-1280x720.png 1280x720, ${checked} offline boxes match fit.js`;
 });
 
+step("auto-fit table has a readable narrow block layout under 1000 px", () => {
+  const html = read(HTML);
+  assert.ok(html.includes('class="table-wrap auto-wide"'), "wide auto-fit table wrapper missing");
+  assert.ok(html.includes('class="auto-narrow"'), "narrow auto-fit block list missing");
+  assert.ok(html.includes("@media (max-width: 1000px)"), "1000 px breakpoint missing");
+  assert.ok(html.includes(".auto-table .auto-wide { display: none; }"), "wide table is not hidden under 1000 px");
+  assert.ok(html.includes(".auto-narrow { display: grid;"), "narrow block list is not shown under 1000 px");
+  for (const label of ["Slot:", "Boxes:", "Clamp:", "Warning:"]) {
+    assert.ok(html.includes('class="auto-label">' + label), `narrow label missing: ${label}`);
+  }
+  return "wide table kept, one block per part with Slot/Boxes/Clamp/Warning lines under 1000 px";
+});
+
 tuningTests.install(step);
 
 let bad = 0;

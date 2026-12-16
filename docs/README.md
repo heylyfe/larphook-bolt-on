@@ -1,0 +1,23 @@
+# Docs index
+
+One line per file in `docs/`.
+
+| File | What it is |
+|---|---|
+| [ASSET-CREDITS.md](ASSET-CREDITS.md) | Credits and licences for the attachment model assets and tools. |
+| [ASSET_GAPS.md](ASSET_GAPS.md) | What works on stock LarpCity with BBC-mods and what is still missing. |
+| [ATTACHMENTS.md](ATTACHMENTS.md) | How game model names are matched to part recipes and what missing keys do. |
+| [ATTACHMENTS_MOD.md](ATTACHMENTS_MOD.md) | Attachment mod design, chosen implementation, phases and numbers. |
+| [BBC-MODS.md](BBC-MODS.md) | How Bolt-On loads as a BBC-mods plugin, where files go and the startup log. |
+| [GUNS.md](GUNS.md) | The 59-gun registry, classes, allowed slots and stand-in models. |
+| [INGAME.md](INGAME.md) | Player view: what Bolt-On does in game and what still waits on game offsets. |
+| [LOADING.md](LOADING.md) | Load-time measurements for the offline 3D page and what made it faster. |
+| [NATIVE-GAPS.md](NATIVE-GAPS.md) | What rhaihook and BBC-mods provide, and which named hooks do not exist. |
+| [PART-MODELS.md](PART-MODELS.md) | Model catalog groups, fit clamps, auto-fit rules and the offline fit editor. |
+| [README.md](README.md) | This index of the docs folder. |
+| [SOUNDS.md](SOUNDS.md) | Shot and reload sound clips, filter recipes and how to change one. |
+| [TEST-PLAN.md](TEST-PLAN.md) | First-run test plan: START-HERE.ps1, editor, fallback, self-check and model box dump. |
+| [preview/editor-window-1280x720.png](preview/editor-window-1280x720.png) | Offscreen test screenshot of the in-game editor window at 1280x720. |
+| [preview/fitted-gun-rifle.png](preview/fitted-gun-rifle.png) | Offline viewer picture of a fitted rifle beside the stock gun. |
+| [preview/part-detail-barrel-long.png](preview/part-detail-barrel-long.png) | Offline viewer three-view picture and fit readout for barrel.long. |
+| [preview/parts-53.png](preview/parts-53.png) | Offline viewer contact sheet of all 53 add-on parts. |

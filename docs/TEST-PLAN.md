@@ -4,22 +4,26 @@ This page is for a first run on Windows. Use a stock LarpCity folder
 (`C:\Larp` in this plan: the folder with `bin\larp.exe`). Bolt-On changes no
 game file. Close LarpCity before step 2.
 
-## 1. Build and install
+## 1. Build and install with START-HERE.ps1
 
 1. Install BBC-mods into `C:\Larp` first. Check that
    `C:\Larp\bin\xinput1_4.dll` and `C:\Larp\bin\bbc_mods.dll` exist.
-2. In the Bolt-On repo, with Rust installed, run:
+2. In the Bolt-On repo, with Rust and Node installed, run one command:
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\START-HERE.ps1
    ```
 
-   Expected: `built ...\dist\BoltOn.dll`, `dist\bolt-on-keys.ini` and
-   `dist\config-attachment-models.toml`.
-3. Install into LarpCity. Add `-Force` if you are replacing an old copy:
+   It checks PowerShell 5.1+, Rust and Node, builds the mod, asks for the
+   LarpCity folder (press Enter for `C:\Larp`), installs it, checks the
+   installed files, and prints the test steps and log paths. If it stops, read
+   the `START-HERE: error:` line and the `FIX:` hint. On success the final line
+   is `START-HERE: ok - Bolt-On is installed in C:\Larp`.
+3. If Bolt-On is already installed and you want to replace old files, add
+   `-Force`:
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root "C:\Larp"
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\START-HERE.ps1 -Force
    ```
 
    Expected files:
@@ -32,6 +36,17 @@ game file. Close LarpCity before step 2.
 
    The plugin DLL may also be dropped at `C:\Larp\mods\BoltOn.dll`; BBC-mods
    scans both `mods\` and `bin\mods\`, and both find `mods\BoltOn\`.
+
+4. For later checks at any time, run:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\doctor.ps1 -Root "C:\Larp"
+   ```
+
+   It prints plain `OK`, `WARN` or `FAIL` lines for the game root, mod DLL
+   and folders, config and keys (valid or fallen back), model and part counts,
+   log size, and the last few `attach:` error lines. Every `WARN` or `FAIL`
+   has a `FIX:` hint. It exits with code 1 when any line is `FAIL`.
 
 ## 2. Start and check the load
 
