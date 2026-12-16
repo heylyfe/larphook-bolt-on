@@ -53,6 +53,11 @@ MAG_EXTRA_MAX_SECONDS = 0.50
 SILENCE_RMS_LSB = 10.0
 
 
+def clip_stem(gun: str) -> str:
+    """Windows-safe clip filename stem for a gun display name."""
+    return gun.replace("*", "-star")
+
+
 def rel(root: Path, path: Path) -> str:
     try:
         return path.resolve().relative_to(root.resolve()).as_posix()
@@ -437,11 +442,15 @@ def build_report(
             "class-equivalent base clip with a small pitch offset so every file is "
             "unique, and match that base clip's format and frame length. The "
             "attachment variant coverage itself is complete; only the per-gun "
-            "base recordings remain unavailable."
+            "base recordings remain unavailable. Clip files for display names with "
+            "`*` use `-star` in the filename so Windows can check them out."
         )
         out.append("")
         for gun, base in sorted(FALLBACK_BASES.items()):
-            out.append(f"- `{gun}`: no own shot/reload base clip; variants use `{base}` as the fallback base")
+            out.append(
+                f"- `{gun}`: no own shot/reload base clip; variants use `{base}` as the "
+                f"fallback base (files named `{clip_stem(gun)}_<suffix>.wav`)"
+            )
         out.append("")
 
     out.append("## Per-gun coverage table")
@@ -630,6 +639,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"sound audit: FAIL - cannot read config.toml: {error}")
         return 1
     guns: dict[str, str] = dict(cfg.get("guns", {}))
+    stem_to_gun = {clip_stem(gun): gun for gun in guns}
     gun_slots: dict[str, list[str]] = {
         key: list(value) for key, value in cfg.get("gun_slots", {}).items()
     }
@@ -757,6 +767,11 @@ def main(argv: list[str] | None = None) -> int:
 
     def read_clip(path: Path, kind: str, gun: str | None = None, suffix: str | None = None) -> None:
         label = rel(root, path)
+        if any(ch in path.name for ch in '<>:"/\\|?*'):
+            audit.fail(
+                "clip",
+                f"{label} has a character that Windows forbids in filenames",
+            )
         try:
             rec = read_wav(path)
         except Exception as error:
@@ -796,21 +811,23 @@ def main(argv: list[str] | None = None) -> int:
             variants[(gun or "", suffix or "")] = rec
 
     for path in root_wavs:
-        read_clip(path, "root", gun=path.stem)
+        read_clip(path, "root", gun=stem_to_gun.get(path.stem, path.stem))
     for path in reload_wavs:
-        read_clip(path, "reload", gun=path.stem)
+        read_clip(path, "reload", gun=stem_to_gun.get(path.stem, path.stem))
     for path in variant_wavs:
         stem = path.stem
         if "_" not in stem:
             audit.fail("clip", f"{rel(root, path)} has no _<variant> suffix")
             failed_reads.add(path)
             continue
-        gun, suffix = stem.rsplit("_", 1)
-        if gun not in guns:
+        gun_stem, suffix = stem.rsplit("_", 1)
+        gun = stem_to_gun.get(gun_stem)
+        if gun is None:
             audit.fail(
                 "coverage",
-                f"{rel(root, path)} names gun {gun!r}, which is not in config.toml [guns]",
+                f"{rel(root, path)} names gun {gun_stem!r}, which is not in config.toml [guns]",
             )
+            gun = gun_stem
         if suffix not in spec_by_variant:
             audit.fail(
                 "coverage",
@@ -955,12 +972,12 @@ def main(argv: list[str] | None = None) -> int:
             audit.fail(
                 "coverage",
                 f"{gun} supports {spec['part']} but has no clip "
-                f"sound-clips/attachment_sounds/{gun}_{spec['clip_variant']}.wav",
+                f"sound-clips/attachment_sounds/{clip_stem(gun)}_{spec['clip_variant']}.wav",
             )
     for gun, suffix in sorted(extra_variants):
         audit.fail(
             "coverage",
-            f"sound-clips/attachment_sounds/{gun}_{suffix}.wav is unused: "
+            f"sound-clips/attachment_sounds/{clip_stem(gun)}_{suffix}.wav is unused: "
             "the gun's config family does not support that sound slot",
         )
 

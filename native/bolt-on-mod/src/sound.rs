@@ -23,7 +23,8 @@ pub const CLICK_LOW_HZ: f32 = 1000.0;
 pub const CLICK_HIGH_HZ: f32 = 2500.0;
 
 /// Gun id -> clip file stem, the same names as `assets/guns/guns.json`.
-/// Clip files are named by the gun's display name, not its id.
+/// Clip files are named by the gun's display name, not its id; `*` in display
+/// names is written as `-star` so every filename works on Windows.
 pub const GUN_CLIP_NAMES: &[(&str, &str)] = &[
     ("scorpio-nipper-38", "Scorpio Nipper .38"),
     ("girardi-es9", "Girardi ES9"),
@@ -93,10 +94,17 @@ pub fn gun_name_for_id(id: &str) -> Option<&'static str> {
         .map(|(_, name)| *name)
 }
 
+/// Windows-safe clip filename stem for a display name.
+pub fn gun_clip_file_stem(name: &str) -> String {
+    name.replace('*', "-star")
+}
+
 fn gun_id_for_name(name: &str) -> Option<&'static str> {
     GUN_CLIP_NAMES
         .iter()
-        .find(|(_, gun_name)| *gun_name == name)
+        .find(|(_, gun_name)| {
+            *gun_name == name || gun_clip_file_stem(gun_name).as_str() == name
+        })
         .map(|(gun_id, _)| *gun_id)
 }
 

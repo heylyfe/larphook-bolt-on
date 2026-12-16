@@ -49,13 +49,13 @@ Guns with no recorded reload clip: `Arras Flasher`, `Pistol*`, `Assault Rifle*`,
 
 ## Remaining base-clip gaps (cannot be filled)
 
-Five guns have no recorded per-gun shot or reload base clip in the source audio set. Their attachment variants are rendered from a class-equivalent base clip with a small pitch offset so every file is unique, and match that base clip's format and frame length. The attachment variant coverage itself is complete; only the per-gun base recordings remain unavailable.
+Five guns have no recorded per-gun shot or reload base clip in the source audio set. Their attachment variants are rendered from a class-equivalent base clip with a small pitch offset so every file is unique, and match that base clip's format and frame length. The attachment variant coverage itself is complete; only the per-gun base recordings remain unavailable. Clip files for display names with `*` use `-star` in the filename so Windows can check them out.
 
-- `Arras Bullhead`: no own shot/reload base clip; variants use `Deever Tech GLR40` as the fallback base
-- `Arras Flasher`: no own shot/reload base clip; variants use `Girardi ES18` as the fallback base
-- `Assault Rifle*`: no own shot/reload base clip; variants use `AdB FRA` as the fallback base
-- `Pistol*`: no own shot/reload base clip; variants use `Scorpio Nipper .38` as the fallback base
-- `Shotgun*`: no own shot/reload base clip; variants use `Girardi AZ1200` as the fallback base
+- `Arras Bullhead`: no own shot/reload base clip; variants use `Deever Tech GLR40` as the fallback base (files named `Arras Bullhead_<suffix>.wav`)
+- `Arras Flasher`: no own shot/reload base clip; variants use `Girardi ES18` as the fallback base (files named `Arras Flasher_<suffix>.wav`)
+- `Assault Rifle*`: no own shot/reload base clip; variants use `AdB FRA` as the fallback base (files named `Assault Rifle-star_<suffix>.wav`)
+- `Pistol*`: no own shot/reload base clip; variants use `Scorpio Nipper .38` as the fallback base (files named `Pistol-star_<suffix>.wav`)
+- `Shotgun*`: no own shot/reload base clip; variants use `Girardi AZ1200` as the fallback base (files named `Shotgun-star_<suffix>.wav`)
 
 ## Per-gun coverage table
 

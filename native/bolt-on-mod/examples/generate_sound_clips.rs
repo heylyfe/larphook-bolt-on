@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use bolt_on_mod::sound::{
-    loudness_lu, render_recipe_frames, SoundSpec, SourceKind, SOUND_TABLE,
+    gun_clip_file_stem, loudness_lu, render_recipe_frames, SoundSpec, SourceKind, SOUND_TABLE,
 };
 
 const RATE: u32 = 44100;
@@ -281,6 +281,10 @@ fn main() {
     }
 
     // Remove stale clips that no supported gun+slot uses.
+    let stem_to_gun: BTreeMap<String, String> = guns
+        .keys()
+        .map(|gun| (gun_clip_file_stem(gun), gun.clone()))
+        .collect();
     let mut deleted = 0usize;
     for entry in fs::read_dir(&out).expect("read attachment_sounds") {
         let path = entry.expect("entry").path();
@@ -293,9 +297,11 @@ fn main() {
             continue;
         }
         let stem = path.file_stem().unwrap().to_string_lossy().to_string();
-        let key = stem
-            .rsplit_once('_')
-            .map(|(gun, suffix)| (gun.to_string(), suffix.to_string()));
+        let key = stem.rsplit_once('_').and_then(|(stem_gun, suffix)| {
+            stem_to_gun
+                .get(stem_gun)
+                .map(|gun| (gun.clone(), suffix.to_string()))
+        });
         if !key.map(|k| expected.contains_key(&k)).unwrap_or(false) {
             fs::remove_file(&path).expect("remove stale clip");
             deleted += 1;
@@ -309,7 +315,7 @@ fn main() {
     let mut base_cache: BTreeMap<(String, bool), Vec<f32>> = BTreeMap::new();
 
     for ((gun, suffix), spec) in &expected {
-        let path = out.join(format!("{gun}_{suffix}.wav"));
+        let path = out.join(format!("{}_{suffix}.wav", gun_clip_file_stem(gun)));
         if path.is_file() {
             let wav = read_wav(&path).expect("read existing clip");
             if wav.channels == 1 && wav.bits == 16 && wav.rate == RATE {

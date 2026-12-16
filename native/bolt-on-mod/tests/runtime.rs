@@ -2170,6 +2170,10 @@ fn sound_clips_are_indexed_lazily_and_cached_once() {
         .clip_variant("arras-flasher", "suppressor")
         .unwrap()
         .ends_with("sound-clips/attachment_sounds/Arras Flasher_suppressor.wav"));
+    assert!(bank
+        .clip_variant("generic-pistol", "choke")
+        .unwrap()
+        .ends_with("sound-clips/attachment_sounds/Pistol-star_choke.wav"));
     assert!(bank.clip_variant("coil-shocker", "suppressor").is_none());
 
     // Loading only scans names. Invalid bytes are accepted at startup and read
