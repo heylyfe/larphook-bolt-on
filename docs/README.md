@@ -9,6 +9,7 @@ One line per file in `docs/`.
 | [ASSET_GAPS.md](ASSET_GAPS.md) | What works on stock LarpCity with BBC-mods and what is still missing. |
 | [ATTACHMENTS.md](ATTACHMENTS.md) | How game model names are matched to part recipes and what missing keys do. |
 | [ATTACHMENTS_MOD.md](ATTACHMENTS_MOD.md) | Attachment mod design, chosen implementation, phases and numbers. |
+| [CUSTOM-MESH-OPTIONS.md](CUSTOM-MESH-OPTIONS.md) | Options to show our GLB part meshes in game: stream override, overlay, in-memory swap, ranked with risks and a fast test. |
 | [BBC-MODS.md](BBC-MODS.md) | How Bolt-On loads as a BBC-mods plugin, where files go and the startup log. |
 | [GUNS.md](GUNS.md) | The 59-gun registry, classes, allowed slots and stand-in models. |
 | [INGAME.md](INGAME.md) | Player view: what Bolt-On does in game and what still waits on game offsets. |
