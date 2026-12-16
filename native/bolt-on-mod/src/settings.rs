@@ -123,6 +123,23 @@ pub fn take_editor_next_part() -> bool {
     EDITOR_NEXT_PART.swap(false, Ordering::AcqRel)
 }
 
+/// Queue one Mod Settings fallback control for the editor session.
+pub fn request_editor_next_slot() {
+    EDITOR_NEXT_SLOT.store(true, Ordering::Release);
+}
+
+pub fn request_editor_next_part() {
+    EDITOR_NEXT_PART.store(true, Ordering::Release);
+}
+
+pub fn request_editor_stage_part() {
+    EDITOR_STAGE_PART.store(true, Ordering::Release);
+}
+
+pub fn request_editor_remove_part() {
+    EDITOR_REMOVE_PART.store(true, Ordering::Release);
+}
+
 pub fn take_editor_stage_part() -> bool {
     EDITOR_STAGE_PART.swap(false, Ordering::AcqRel)
 }

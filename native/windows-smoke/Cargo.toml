@@ -1,0 +1,16 @@
+[package]
+name = "windows-smoke"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Stub Windows host that loads BoltOn.dll and runs the end-to-end smoke sequence"
+
+[[bin]]
+name = "windows-smoke"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+
+[workspace]

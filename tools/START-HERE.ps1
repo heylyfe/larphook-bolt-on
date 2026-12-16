@@ -209,6 +209,7 @@ try {
     Write-Output "5. Choose Muzzle, choose Suppressor, press Enter, press Esc. Hold the rifle: the suppressor sits on the muzzle and the shot sound changes."
     Write-Output "6. Press F5 for the self-check, then open logs\bolt-on-selfcheck.log. The last line should say self-check: ok."
     Write-Output "7. Read docs\TEST-PLAN.md for the full plan. For later checks run tools\doctor.ps1 -Root `"$Root`"."
+    Write-Output "8. To test the built BoltOn.dll without starting LarpCity, run tools\windows-smoke.ps1 (or tools\windows-smoke.ps1 -OutDir dist-mod)."
     Write-Output ""
     Write-Output "Log files:"
     Write-Output ("  " + (Join-Path $Root "logs\bbc-mods.log"))

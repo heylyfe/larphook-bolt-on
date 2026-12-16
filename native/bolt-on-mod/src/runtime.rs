@@ -740,6 +740,23 @@ impl Runtime {
         }
     }
 
+    /// Smoke helper: reload the current loadout from config.toml.
+    pub fn smoke_reload_loadout(&mut self, host: &mut dyn Host) {
+        self.reload_loadout(host, false);
+    }
+
+    /// Smoke helper: running work bits (1 self-check, 2 model box dump).
+    pub fn smoke_busy(&self) -> u32 {
+        let mut bits = 0;
+        if self.selfcheck.is_some() {
+            bits |= 1;
+        }
+        if self.box_dump.is_some() {
+            bits |= 2;
+        }
+        bits
+    }
+
     /// Free every normal part object and any self-check object on mod
     /// shutdown. Every recipe model is tracked under its part and freed here.
     pub fn shutdown(&mut self, host: &mut dyn Host) {

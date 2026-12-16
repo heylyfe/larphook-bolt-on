@@ -25,6 +25,7 @@ pub mod detour;
 pub mod editor;
 pub mod editor_win;
 pub mod engine;
+pub mod fake_host;
 pub mod fit_limits;
 pub mod game;
 pub mod glb;
@@ -40,6 +41,7 @@ pub mod selfcheck;
 pub mod sets;
 pub mod settings;
 pub mod shape;
+pub mod smoke;
 pub mod sound;
 pub mod weapon;
 
