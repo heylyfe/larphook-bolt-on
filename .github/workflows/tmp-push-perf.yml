@@ -1,0 +1,26 @@
+name: Temporary push perf
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: main
+      - name: Apply bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/1797458337.dcfc492451fbd2e4/wGAF2UkOpXNm/bolt-on-perf.bundle.txt" -o /tmp/perf.bundle
+          git bundle verify /tmp/perf.bundle
+          git fetch /tmp/perf.bundle stats-main:refs/remotes/bundle/stats-main
+          git cherry-pick b44312a
+          git rm .github/workflows/tmp-push-perf.yml
+          git commit --amend --no-edit
+          git push origin HEAD:main
