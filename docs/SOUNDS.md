@@ -6,8 +6,22 @@ and install under `assets/` in the same layout: 54 shot clips at the root,
 `attachment_sounds/` (618 shot variants across 58 guns, 245 magazine variants
 across 49 guns). Every variant is 44.1 kHz mono 16-bit, matching its base gun
 clip. Startup scans filenames only and logs one line per gun with its clip
-names and variant count. A clip's WAV bytes are read on first play and cached
-in `audio.rs`, so startup does not read the clip bytes.
+names and variant count. Startup does not read the clip bytes. When a fitted
+part is attached or swapped, the runtime resolves and preloads that part's
+shot and reload clips once, logging `sound preload: preloaded <n> clip(s) for
+fitted parts: ...`, so the first firing tick does not read or decode a WAV.
+The process cache in `audio.rs` holds at most **8 MiB (8,388,608 bytes)** of
+WAV bytes with least-recently-used eviction; each eviction logs
+`sound cache: evicted <clip> (<bytes> bytes) to load <new clip>; cache ...`.
+Steady warm ticks allocate nothing.
+
+All 970 recorded clips are mono 44.1 kHz PCM16. Each clip is trimmed of edge
+silence at -20 dB below its own peak, keeps 2 ms of leading pad, gets a 5 ms
+linear fade on the tail after the last audible frame, and is normalized to a
+common peak of 16384 (-6.02 dBFS, half scale). Trimming and normalization cut
+the recorded bank from 100,338,114 to 79,620,140 unpacked bytes (79.3%); the
+built package is **79,579,732 bytes**, under the hard **80,000,000 byte** pack
+limit. `docs/SOUND-AUDIT.md` has the size table and largest clips.
 
 A gun with no attachments, or with only optic or cosmetic parts, keeps the
 game's own shot and reload sound and the mod plays nothing. When a fitted

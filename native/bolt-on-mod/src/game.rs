@@ -318,6 +318,14 @@ impl Host for GameHost {
         audio::play_wav(path)
     }
 
+    fn sound_preload(&mut self, path: &Path) -> Result<(), i32> {
+        audio::preload_wav(path)
+    }
+
+    fn sound_cache_log(&mut self) -> Vec<String> {
+        audio::take_cache_log()
+    }
+
     fn gun_model(&mut self, weapon_id: u32) -> Option<GunModel> {
         if !self.model_functions_verified {
             return None;

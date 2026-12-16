@@ -99,7 +99,8 @@ works on its own without the game.
   base clip format), or falls back to the recipe WAVs built from the two base
   files with the Rust filter table when the gun or clip cannot be matched.
   Shared model keys are never guessed. Startup logs the clip summary and scans
-  clip names only; WAV bytes load lazily and cache on first play.
+  clip names only; fitted-part clips are preloaded when attached and held in
+  an 8 MiB LRU cache with eviction log lines (`sound cache: evicted ...`).
   `SideArmSounds` and `PistolReloads` override recipe fallbacks when present.
   Playback uses Windows `winmm` `PlaySoundW`. Shot uses the placed `InitWpnRef`
   hook; reload uses the left-mouse-independent `R` key edge fallback because no

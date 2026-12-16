@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
-const { collectFiles, sourcePath, readVersion, crc32 } = require("./pack.js");
+const { collectFiles, sourcePath, readVersion, crc32, MAX_PACKAGE_BYTES } = require("./pack.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -165,6 +165,11 @@ function verify(file, root) {
   const archive = fs.readFileSync(file);
   const entries = parseZip(archive);
   const errors = [];
+  if (archive.length > MAX_PACKAGE_BYTES) {
+    errors.push(
+      "package is over the " + MAX_PACKAGE_BYTES + " byte (80 MB) limit: " + archive.length + " bytes"
+    );
+  }
 
   const expectedFiles = collectFiles(root);
   const expected = new Map(

@@ -10,7 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use bolt_on_mod::sound::{
-    gun_clip_file_stem, loudness_lu, render_recipe_frames, SoundSpec, SourceKind, SOUND_TABLE,
+    gun_clip_file_stem, loudness_lu, render_recipe_frames, trim_and_normalize_clip, SoundSpec,
+    SourceKind, SOUND_TABLE,
 };
 
 const RATE: u32 = 44100;
@@ -91,8 +92,15 @@ fn read_wav(path: &Path) -> Result<Wav, String> {
 }
 
 fn write_wav(path: &Path, samples: &[f32]) -> Result<(), String> {
-    let mut data = Vec::with_capacity(44 + samples.len() * 2);
-    let bytes = (samples.len() * 2) as u32;
+    let mut pcm: Vec<i16> = samples
+        .iter()
+        .map(|sample| (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16)
+        .collect();
+    if !trim_and_normalize_clip(&mut pcm) {
+        return Err(format!("{}: clip is silent", path.display()));
+    }
+    let mut data = Vec::with_capacity(44 + pcm.len() * 2);
+    let bytes = (pcm.len() * 2) as u32;
     data.extend_from_slice(b"RIFF");
     data.extend_from_slice(&(36 + bytes).to_le_bytes());
     data.extend_from_slice(b"WAVE");
@@ -106,9 +114,7 @@ fn write_wav(path: &Path, samples: &[f32]) -> Result<(), String> {
     data.extend_from_slice(&16u16.to_le_bytes());
     data.extend_from_slice(b"data");
     data.extend_from_slice(&bytes.to_le_bytes());
-    for sample in samples {
-        // Keep every clip below full scale, even after sinc interpolation.
-        let value = (sample.clamp(-0.99, 0.99) * 32767.0).round() as i16;
+    for value in &pcm {
         data.extend_from_slice(&value.to_le_bytes());
     }
     fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))

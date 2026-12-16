@@ -37,8 +37,13 @@ What is here:
   `native/bolt-on-mod/examples/generate_sound_clips.rs`.
 
 The BBC-mods plugin indexes these clips by gun id without reading their WAV
-bytes at startup. When a fitted muzzle, barrel or magazine part changes the
-sound, it plays the matching variant clip lazily and caches the bytes. A gun
+bytes at startup. All 970 recorded clips are trimmed of edge silence
+(-20 dB below each clip's peak), mono 44.1 kHz PCM16, normalized to a common
+peak of 16384 (-6.02 dBFS), and the package is 79,579,732 bytes (under the
+80,000,000 byte pack limit). When a fitted muzzle, barrel or magazine part
+changes the sound, the clips for that part are preloaded once at attach time
+(not in the firing tick) and held in an 8 MiB LRU cache; evictions log
+`sound cache: evicted ...`. A gun
 with no fitted sound-changing part plays no mod sound; every gun that supports
 a sound-changing slot has a variant clip for every part in that slot, and the
 recipe WAVs are only a safety net for an unmatched gun or missing file. The

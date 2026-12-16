@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 thread_local! {
     static COUNT_ALLOCS: Cell<bool> = const { Cell::new(false) };
@@ -45,6 +46,7 @@ fn stop_alloc_count() -> usize {
 }
 
 use bolt_on_mod::attach;
+use bolt_on_mod::audio::{WavCache, WAV_CACHE_BUDGET_BYTES};
 use bolt_on_mod::config::{
     build_write_state, family_allows, filter_for_family, is_stock_item, item_by_id, load_keybinds,
     parse_and_plan, parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items,
@@ -229,6 +231,10 @@ struct FakeHost {
     writes: Vec<WeaponState>,
     restores: Vec<u32>,
     sounds: Vec<(PathBuf, SoundChannel, f32)>,
+    sound_cache: Option<WavCache>,
+    silent_sounds: bool,
+    sound_play_count: usize,
+    sound_preload_count: usize,
     models: Vec<(u32, ModelSwap)>,
     gun_model: Option<GunModel>,
     events: VecDeque<u32>,
@@ -357,8 +363,29 @@ impl Host for FakeHost {
         if let Some(code) = self.sound_error {
             return Err(code);
         }
-        self.sounds.push((path.to_path_buf(), channel, volume));
+        if let Some(cache) = self.sound_cache.as_mut() {
+            cache.get(path)?;
+        }
+        self.sound_play_count += 1;
+        if !self.silent_sounds {
+            self.sounds.push((path.to_path_buf(), channel, volume));
+        }
         Ok(())
+    }
+
+    fn sound_preload(&mut self, path: &Path) -> Result<(), i32> {
+        if let Some(cache) = self.sound_cache.as_mut() {
+            cache.get(path)?;
+        }
+        self.sound_preload_count += 1;
+        Ok(())
+    }
+
+    fn sound_cache_log(&mut self) -> Vec<String> {
+        self.sound_cache
+            .as_mut()
+            .map(WavCache::take_log)
+            .unwrap_or_default()
     }
 
     fn gun_model(&mut self, _weapon_id: u32) -> Option<GunModel> {
@@ -2198,6 +2225,240 @@ fn sound_clips_are_indexed_lazily_and_cached_once() {
         .get(&temp.path().join("assets/attachment_sounds/missing.wav"))
         .is_err());
     assert_eq!(cache.disk_reads(), 1);
+}
+
+fn collect_wav_paths(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            collect_wav_paths(&path, out);
+        } else if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+        {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn fake_host_loads_and_plays_all_970_clips_within_tick_budget() {
+    let mut clips = Vec::new();
+    collect_wav_paths(&repo_root().join("sound-clips"), &mut clips);
+    assert_eq!(clips.len(), 970, "shipped recorded clip count");
+    let mut host = FakeHost {
+        sound_cache: Some(WavCache::default()),
+        silent_sounds: true,
+        ..FakeHost::default()
+    };
+    let tick_budget = Duration::from_millis(16);
+    let mut total_nanos = 0u128;
+    let mut peak = Duration::ZERO;
+    let mut peak_path = None;
+    let mut saw_eviction = false;
+    for path in &clips {
+        let start = Instant::now();
+        host.sound_play(path, SoundChannel::Shot, 1.0)
+            .unwrap_or_else(|code| panic!("{} failed with code {code}", path.display()));
+        for line in host.sound_cache_log() {
+            if !saw_eviction {
+                assert!(line.starts_with("sound cache: evicted "), "{line}");
+                assert!(line.contains("cache "), "{line}");
+                saw_eviction = true;
+            }
+        }
+        let elapsed = start.elapsed();
+        total_nanos += elapsed.as_nanos();
+        if elapsed > peak {
+            peak = elapsed;
+            peak_path = Some(path.clone());
+        }
+        assert!(
+            elapsed <= tick_budget,
+            "clip tick {} took {elapsed:?}, over budget {tick_budget:?}",
+            path.display()
+        );
+    }
+    let cache = host.sound_cache.as_ref().unwrap();
+    let held = cache.bytes();
+    let budget = cache.budget_bytes();
+    assert_eq!(host.sound_play_count, 970);
+    assert_eq!(cache.disk_reads(), 970);
+    assert!(cache.evictions() > 0, "cache did not evict any clip");
+    assert!(held <= budget, "cache holds {held} bytes over budget {budget}");
+    assert!(budget <= WAV_CACHE_BUDGET_BYTES);
+    assert!(saw_eviction, "no eviction log line");
+    let average = Duration::from_nanos((total_nanos / clips.len() as u128) as u64);
+    eprintln!(
+        "all-clip fake-host ticks: peak {peak:?} at {}, average {average:?}, cache {held}/{budget} bytes ({} entries, {} evictions, {} disk reads)",
+        peak_path.unwrap().display(),
+        cache.len(),
+        cache.evictions(),
+        cache.disk_reads()
+    );
+}
+
+#[test]
+fn steady_sound_ticks_allocate_nothing_once_clips_are_warm() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("sound-no-alloc");
+    make_package(temp.path());
+    let clips = temp.path().join("assets/attachment_sounds");
+    fs::create_dir_all(&clips).unwrap();
+    write_valid_wav(&clips.join("Duke 556_suppressor.wav"));
+    write_valid_wav(&clips.join("Duke 556_extended-mag.wav"));
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.sound_cache = Some(WavCache::default());
+    host.silent_sounds = true;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    let reads = host.sound_cache.as_ref().unwrap().disk_reads();
+    assert!(reads >= 2, "preload did not warm clips: {reads}");
+    let plays = host.sound_play_count;
+    host.events.reserve(2);
+    for event in [EVENT_SHOT, EVENT_RELOAD] {
+        host.events.push_back(event);
+        start_alloc_count();
+        runtime.tick(&mut host);
+        let allocations = stop_alloc_count();
+        assert_eq!(
+            allocations, 0,
+            "warm sound tick allocated {allocations} time(s)"
+        );
+        assert_eq!(
+            host.sound_cache.as_ref().unwrap().disk_reads(),
+            reads,
+            "warm firing tick read a clip"
+        );
+    }
+    assert_eq!(host.sound_play_count, plays + 2);
+}
+
+#[test]
+fn fitted_parts_preload_clips_before_the_firing_tick() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("sound-preload");
+    make_package(temp.path());
+    let clip_dir = temp.path().join("assets/attachment_sounds");
+    fs::create_dir_all(&clip_dir).unwrap();
+    for name in [
+        "Duke 556_suppressor.wav",
+        "Duke 556_brake.wav",
+        "Duke 556_extended-mag.wav",
+    ] {
+        fs::copy(
+            repo_root()
+                .join("sound-clips/attachment_sounds")
+                .join(name),
+            clip_dir.join(name),
+        )
+        .unwrap();
+    }
+    let config = |muzzle: &str| {
+        format!(
+            "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"{muzzle}\"\nmagazine = \"magazine.extended\"\n"
+        )
+    };
+    fs::write(
+        temp.path().join("config.toml"),
+        config("muzzle.suppressor"),
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.sound_cache = Some(WavCache::default());
+    host.silent_sounds = true;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(
+        log.contains("sound preload: preloaded 2 clip(s) for fitted parts"),
+        "{log}"
+    );
+    assert!(log.contains("Duke 556_suppressor.wav"), "{log}");
+    assert!(log.contains("Duke 556_extended-mag.wav"), "{log}");
+    let reads_after_attach = host.sound_cache.as_ref().unwrap().disk_reads();
+    assert!(reads_after_attach >= 2, "preload reads: {reads_after_attach}");
+
+    for event in [EVENT_SHOT, EVENT_RELOAD] {
+        host.events.push_back(event);
+        runtime.tick(&mut host);
+        assert_eq!(
+            host.sound_cache.as_ref().unwrap().disk_reads(),
+            reads_after_attach,
+            "first shot/reload tick after attach read a clip"
+        );
+    }
+    assert_eq!(
+        host.sound_play_count, 2,
+        "first shot/reload did not play after attach"
+    );
+
+    fs::write(temp.path().join("config.toml"), config("muzzle.brake")).unwrap();
+    runtime.smoke_reload_loadout(&mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(log.contains("Duke 556_brake.wav"), "{log}");
+    let reads_after_swap = host.sound_cache.as_ref().unwrap().disk_reads();
+    assert!(
+        reads_after_swap > reads_after_attach,
+        "swapped fitted part did not preload"
+    );
+    let plays_before = host.sound_play_count;
+    for event in [EVENT_SHOT, EVENT_RELOAD] {
+        host.events.push_back(event);
+        runtime.tick(&mut host);
+        assert_eq!(
+            host.sound_cache.as_ref().unwrap().disk_reads(),
+            reads_after_swap,
+            "first shot/reload tick after swap read a clip"
+        );
+    }
+    assert_eq!(
+        host.sound_play_count,
+        plays_before + 2,
+        "swapped fitted part did not play shot/reload"
+    );
+}
+
+#[test]
+fn sound_cache_evictions_are_logged_through_runtime() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("sound-evict-log");
+    make_package(temp.path());
+    let clip_dir = temp.path().join("assets/attachment_sounds");
+    fs::create_dir_all(&clip_dir).unwrap();
+    write_valid_wav(&clip_dir.join("Duke 556_suppressor.wav"));
+    write_valid_wav(&clip_dir.join("Duke 556_extended-mag.wav"));
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.sound_cache = Some(WavCache::with_budget(90));
+    host.silent_sounds = true;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(
+        log.contains("sound cache: evicted Duke 556_suppressor.wav"),
+        "{log}"
+    );
+    assert!(log.contains("/90 bytes"), "{log}");
+    let cache = host.sound_cache.as_ref().unwrap();
+    assert!(cache.bytes() <= 90);
+    assert_eq!(cache.evictions(), 1);
 }
 
 #[test]

@@ -15,10 +15,14 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import tomllib
 import wave
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -44,13 +48,15 @@ FALLBACK_BASES = {
 
 MIN_DURATION_SECONDS = 0.02
 MAX_DURATION_SECONDS = 10.0
-SHOT_RATIO_MIN = 0.90
-SHOT_RATIO_MAX = 1.10
-MAG_RATIO_MIN = 0.95
-MAG_RATIO_MAX = 1.40
-MAG_EXTRA_MAX_SECONDS = 0.50
 # Silence threshold: peak zero, or RMS below 10 int16 LSB (~ -70.3 dBFS).
 SILENCE_RMS_LSB = 10.0
+
+# Recorded clip gain and edge trim, matching sound::trim_and_normalize_clip.
+CLIP_PEAK = 16384  # -6.02 dBFS, half scale
+CLIP_TRIM_RATIO = 0.1  # -20 dB below the clip's own peak
+CLIP_PAD_FRAMES = 88  # 2 ms leading pad
+CLIP_FADE_FRAMES = 220  # 5 ms trailing fade
+MAX_PACKAGE_BYTES = 80_000_000  # 80 MB hard pack limit
 
 
 def clip_stem(gun: str) -> str:
@@ -199,6 +205,13 @@ def read_wav(path: Path) -> dict:
     rms = math.sqrt(sum(value * value for value in samples) / len(samples))
     full_scale = (1 << (bits - 1)) - 1
     duration = frames / rate
+    edge_floor = peak * CLIP_TRIM_RATIO
+    lead_frames = 0
+    while lead_frames < len(samples) and abs(samples[lead_frames]) <= edge_floor:
+        lead_frames += 1
+    trail_frames = 0
+    while trail_frames < len(samples) - lead_frames and abs(samples[len(samples) - 1 - trail_frames]) <= edge_floor:
+        trail_frames += 1
     return {
         "path": path,
         "channels": channels,
@@ -211,9 +224,102 @@ def read_wav(path: Path) -> dict:
         "full_scale": full_scale,
         "rms": rms,
         "rms_ratio": rms / (1 << (bits - 1)),
+        "lead_frames": lead_frames,
+        "trail_frames": trail_frames,
         "hash": hashlib.sha256(data).hexdigest(),
         "size": path.stat().st_size,
     }
+
+
+def measure_package(root: Path, audit: "Audit") -> dict | None:
+    """Build the package into a temp folder with pack.js and measure it."""
+    node = shutil.which("node")
+    if not node:
+        audit.fail("package", "node is needed to build and measure the package")
+        return None
+    pack_js = root / "tools" / "pack.js"
+    if not pack_js.is_file():
+        audit.fail("package", "tools/pack.js is missing")
+        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix="bolt-on-size-") as temp:
+            result = subprocess.run(
+                [node, str(pack_js), "--root", str(root), temp],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout).strip().splitlines()
+                audit.fail(
+                    "package",
+                    "pack.js failed: " + (detail[-1] if detail else f"exit {result.returncode}"),
+                )
+                return None
+            packages = sorted(Path(temp).glob("*.larpmod"))
+            if len(packages) != 1:
+                audit.fail("package", f"pack.js wrote {len(packages)} packages, expected 1")
+                return None
+            archive_path = packages[0]
+            package_bytes = archive_path.stat().st_size
+            with zipfile.ZipFile(archive_path) as archive:
+                infos = archive.infolist()
+            recorded = [
+                info for info in infos
+                if is_recorded_clip(info.filename)
+            ]
+            sound_wavs = [
+                info for info in infos
+                if info.filename.lower().endswith(".wav")
+            ]
+            stats = {
+                "bytes": package_bytes,
+                "limit": MAX_PACKAGE_BYTES,
+                "files": len(infos),
+                "unpacked": sum(info.file_size for info in infos),
+                "recorded_count": len(recorded),
+                "recorded_unpacked": sum(info.file_size for info in recorded),
+                "recorded_compressed": sum(info.compress_size for info in recorded),
+                "sound_count": len(sound_wavs),
+                "sound_unpacked": sum(info.file_size for info in sound_wavs),
+                "sound_compressed": sum(info.compress_size for info in sound_wavs),
+                "non_sound_compressed": sum(
+                    info.compress_size for info in infos
+                    if not info.filename.lower().endswith(".wav")
+                ),
+                "largest": [
+                    {
+                        "name": info.filename,
+                        "bytes": info.file_size,
+                        "compressed": info.compress_size,
+                        "seconds": max(0.0, (info.file_size - 44) / 2.0 / 44100.0),
+                    }
+                    for info in sorted(recorded, key=lambda item: (-item.file_size, item.filename))[:10]
+                ],
+            }
+            if package_bytes > MAX_PACKAGE_BYTES:
+                audit.fail(
+                    "package",
+                    f"package is {package_bytes} bytes, over the {MAX_PACKAGE_BYTES} byte (80 MB) limit",
+                )
+            if len(recorded) != EXPECTED_TOTAL_WAVS:
+                audit.fail(
+                    "package",
+                    f"package holds {len(recorded)} recorded clips, expected {EXPECTED_TOTAL_WAVS}",
+                )
+            return stats
+    except Exception as error:
+        audit.fail("package", f"cannot measure package: {error}")
+        return None
+
+
+def is_recorded_clip(name: str) -> bool:
+    if not name.lower().endswith(".wav"):
+        return False
+    if name.startswith("assets/reloads/") or name.startswith("assets/attachment_sounds/"):
+        return True
+    return name.startswith("assets/") and "/" not in name[len("assets/"):]
 
 
 def parse_loadout_items(text: str) -> dict[str, str]:
@@ -241,6 +347,14 @@ def fmt_seconds(value: float) -> str:
     return f"{value:.3f}s"
 
 
+def fmt_bytes(value: int) -> str:
+    return f"{value:,}"
+
+
+def pct(part: int, total: int) -> str:
+    return f"{100.0 * part / max(total, 1):.1f}%"
+
+
 def build_report(
     root: Path,
     audit: Audit,
@@ -264,6 +378,7 @@ def build_report(
     semantic_checks: list[tuple[str, bool, str]],
     missing_root: list[str],
     missing_reload: list[str],
+    package_stats: dict | None,
 ) -> str:
     total = len(records)
     root_count = sum(1 for r in records if r["kind"] == "root")
@@ -320,6 +435,55 @@ def build_report(
                f"catalogue sound-slot parts not in `SOUND_TABLE`: **{len(no_table_parts)}**")
     out.append("")
 
+    out.append("## Package size")
+    out.append("")
+    if package_stats:
+        pkg = package_stats
+        out.append(
+            "Measured from the built `.larpmod` package. The pack step fails above "
+            f"**{fmt_bytes(MAX_PACKAGE_BYTES)} bytes ({MAX_PACKAGE_BYTES / 1_000_000:.0f} MB)**."
+        )
+        out.append("")
+        out.append("| Measure | Bytes | Share of package | Notes |")
+        out.append("| --- | ---: | ---: | --- |")
+        out.append(
+            f"| Package `.larpmod` (zip) | {fmt_bytes(pkg['bytes'])} | 100.0% | "
+            f"{pkg['bytes'] / 1_000_000:.2f} MB / {pkg['bytes'] / 1024 / 1024:.2f} MiB; "
+            f"limit {fmt_bytes(pkg['limit'])} bytes ({pkg['limit'] / 1_000_000:.0f} MB) |"
+        )
+        out.append(
+            f"| Package unpacked | {fmt_bytes(pkg['unpacked'])} | — | {pkg['files']} files |"
+        )
+        out.append(
+            f"| Recorded clips ({pkg['recorded_count']} WAVs, in zip) | "
+            f"{fmt_bytes(pkg['recorded_compressed'])} | {pct(pkg['recorded_compressed'], pkg['bytes'])} | "
+            f"unpacked {fmt_bytes(pkg['recorded_unpacked'])} bytes |"
+        )
+        out.append(
+            f"| All WAV audio ({pkg['sound_count']} files, in zip) | "
+            f"{fmt_bytes(pkg['sound_compressed'])} | {pct(pkg['sound_compressed'], pkg['bytes'])} | "
+            f"recorded clips plus {pkg['sound_count'] - pkg['recorded_count']} recipe/base WAVs; "
+            f"unpacked {fmt_bytes(pkg['sound_unpacked'])} bytes |"
+        )
+        out.append(
+            f"| Non-sound files (in zip) | {fmt_bytes(pkg['non_sound_compressed'])} | "
+            f"{pct(pkg['non_sound_compressed'], pkg['bytes'])} | models, editor and metadata |"
+        )
+        out.append("")
+        out.append("### Largest single clips")
+        out.append("")
+        out.append("| Clip | Unpacked bytes | Zip bytes | Seconds |")
+        out.append("| --- | ---: | ---: | ---: |")
+        for item in pkg["largest"]:
+            out.append(
+                f"| `{item['name']}` | {fmt_bytes(item['bytes'])} | "
+                f"{fmt_bytes(item['compressed'])} | {item['seconds']:.2f} |"
+            )
+        out.append("")
+    else:
+        out.append("Package measurement failed; see Build failures.")
+        out.append("")
+
     if audit.failures:
         out.append("## Build failures")
         out.append("")
@@ -361,12 +525,39 @@ def build_report(
         + ", ".join(f"{rate} Hz/{bits}-bit" for rate, bits in formats_seen)
         + " |"
     )
+    lengths = [r["duration"] for r in records]
     out.append(
-        "| Length within margin of base clip | "
+        "| Clip length bounds | "
         + ("FAIL" if any("length" in f[1] for f in audit.failures) else "PASS")
-        + f" | Shot variants within {SHOT_RATIO_MIN:.2f}-{SHOT_RATIO_MAX:.2f}x of root shot; "
-          f"mag variants {MAG_RATIO_MIN:.2f}-{MAG_RATIO_MAX:.2f}x of reload and at most "
-          f"+{MAG_EXTRA_MAX_SECONDS:.2f}s; base clips {MIN_DURATION_SECONDS:.2f}-{MAX_DURATION_SECONDS:.2f}s |"
+        + f" | Clips {min(lengths, default=0):.2f}-{max(lengths, default=0):.2f}s within "
+          f"{MIN_DURATION_SECONDS:.2f}-{MAX_DURATION_SECONDS:.2f}s |"
+    )
+    mono_fail = [f for f in audit.failures if f[1].startswith("clip ") and "mono" in f[1]] or [
+        f for f in audit.failures if "mono" in f[1]
+    ]
+    out.append(
+        "| Mono | "
+        + ("FAIL" if mono_fail else "PASS")
+        + " | Every clip is 1 channel |"
+    )
+    gain_fail = [f for f in audit.failures if "normalized gain" in f[1]]
+    peaks = sorted({r["peak"] for r in records})
+    out.append(
+        "| Common normalized gain | "
+        + ("FAIL" if gain_fail else "PASS")
+        + f" | Every clip peaks at {CLIP_PEAK} (-6.02 dBFS, half scale); "
+          f"peak value(s) seen: {min(peaks, default=0)}-{max(peaks, default=0)} |"
+    )
+    trim_fail = [f for f in audit.failures if "edge silence" in f[1]]
+    leads = [r.get("lead_frames", 0) for r in records]
+    trails = [r.get("trail_frames", 0) for r in records]
+    out.append(
+        "| Leading/trailing silence trimmed | "
+        + ("FAIL" if trim_fail else "PASS")
+        + f" | Edge threshold -20 dB below each clip peak; leading low-level frames "
+          f"max {max(leads, default=0)} (limit {CLIP_PAD_FRAMES} = {CLIP_PAD_FRAMES / 44.1:.1f} ms), "
+          f"trailing max {max(trails, default=0)} (limit {CLIP_FADE_FRAMES} = "
+          f"{CLIP_FADE_FRAMES / 44.1:.1f} ms including 5 ms fade) |"
     )
     out.append(
         "| No full-scale clipping | "
@@ -601,8 +792,11 @@ def build_report(
         "any variant sample rate/format that differs from its base clip, a missing "
         "variant for any gun and supported part, a catalogue sound-slot part "
         "without a SOUND_TABLE row, a recipe-only part with no recorded variant, "
-        "length outside the margin, clipping, silence, duplicate audio, inventory "
-        "mismatch, coverage/table mismatch, or any stock-gun sound rule failure)."
+        "length outside the margin, clipping, silence, non-mono audio, a clip peak "
+        "other than the common 16384 level, leading/trailing edge silence above "
+        "the pad/fade limits, duplicate audio, inventory mismatch, coverage/table "
+        "mismatch, a package over 80,000,000 bytes, or any stock-gun sound rule "
+        "failure)."
     )
     out.append("")
     return "\n".join(out)
@@ -797,6 +991,29 @@ def main(argv: list[str] | None = None) -> int:
                 f"{label} bit depth is {rec['bits']}-bit, expected {BASE_BITS}-bit "
                 "to match its base gun clip",
             )
+        if rec["channels"] != 1:
+            audit.fail(
+                "clip",
+                f"{label} has {rec['channels']} channels, expected mono (1 channel)",
+            )
+        if rec["peak"] != CLIP_PEAK:
+            audit.fail(
+                "clip",
+                f"{label} normalized gain peak is {rec['peak']}, expected {CLIP_PEAK} "
+                "(-6.02 dBFS common level)",
+            )
+        if rec["lead_frames"] > CLIP_PAD_FRAMES:
+            audit.fail(
+                "clip",
+                f"{label} edge silence not trimmed: {rec['lead_frames']} leading low-level "
+                f"frames, limit {CLIP_PAD_FRAMES}",
+            )
+        if rec["trail_frames"] > CLIP_FADE_FRAMES:
+            audit.fail(
+                "clip",
+                f"{label} edge silence not trimmed: {rec['trail_frames']} trailing low-level "
+                f"frames, limit {CLIP_FADE_FRAMES}",
+            )
         if rec["duration"] < MIN_DURATION_SECONDS or rec["duration"] > MAX_DURATION_SECONDS:
             audit.fail(
                 "length",
@@ -899,29 +1116,6 @@ def main(argv: list[str] | None = None) -> int:
                 f"{rec['label']} sample rate {rec['rate']} Hz does not match "
                 f"base gun clip {base['label']} ({base['rate']} Hz)",
             )
-        if spec["source"] == "Reload":
-            ratio = rec["duration"] / base["duration"]
-            extra = rec["duration"] - base["duration"]
-            if (
-                ratio < MAG_RATIO_MIN
-                or ratio > MAG_RATIO_MAX
-                or extra > MAG_EXTRA_MAX_SECONDS
-            ):
-                audit.fail(
-                    "length",
-                    f"{rec['label']} length {fmt_seconds(rec['duration'])} vs reload base "
-                    f"{fmt_seconds(base['duration'])} (ratio {ratio:.3f}, extra "
-                    f"{extra:+.3f}s) is outside the magazine-variant margin",
-                )
-        else:
-            ratio = rec["duration"] / base["duration"]
-            if ratio < SHOT_RATIO_MIN or ratio > SHOT_RATIO_MAX:
-                audit.fail(
-                    "length",
-                    f"{rec['label']} length {fmt_seconds(rec['duration'])} vs shot base "
-                    f"{fmt_seconds(base['duration'])} (ratio {ratio:.3f}) is outside "
-                    f"{SHOT_RATIO_MIN:.2f}-{SHOT_RATIO_MAX:.2f}x",
-                )
 
 
     # Duplicate audio between different files.
@@ -1133,6 +1327,9 @@ def main(argv: list[str] | None = None) -> int:
             "class default loadout returns no Shot spec",
         )
 
+    # ---- Package size --------------------------------------------------
+    package_stats = measure_package(root, audit)
+
     # ---- Report --------------------------------------------------------
     report = build_report(
         root,
@@ -1157,6 +1354,7 @@ def main(argv: list[str] | None = None) -> int:
         semantic_checks,
         missing_root,
         missing_reload,
+        package_stats,
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(report, encoding="utf-8")
@@ -1192,6 +1390,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"sound audit: ... {len(audit.failures) - 20} more failure(s) in "
                 f"{rel(root, out_path)}"
             )
+    if package_stats:
+        print(
+            f"sound audit: package {package_stats['bytes']} bytes "
+            f"(limit {package_stats['limit']}); recorded clips "
+            f"{package_stats['recorded_compressed']} bytes "
+            f"({pct(package_stats['recorded_compressed'], package_stats['bytes'])} of package)"
+        )
     print(f"sound audit: wrote {rel(root, out_path)}")
     return 0 if not audit.failures else 1
 

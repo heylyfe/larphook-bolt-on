@@ -16,6 +16,14 @@ use crate::model_key::model_key64;
 
 /// Peak ceiling for every generated sound, in dBFS.
 pub const PEAK_CEILING_DB: f32 = -1.0;
+/// Recorded clips are normalized so every clip peaks at -6.02 dBFS (half scale).
+pub const RECORDED_CLIP_PEAK: i16 = 16384;
+/// Samples at or below -20 dB below the clip's own peak count as edge silence.
+pub const RECORDED_CLIP_TRIM_RATIO: f64 = 0.1;
+/// 2 ms of audio kept before the first audible frame.
+pub const RECORDED_CLIP_PAD_FRAMES: usize = 88;
+/// 5 ms linear fade-out over the tail after the last audible frame.
+pub const RECORDED_CLIP_FADE_FRAMES: usize = 220;
 /// End fade for every generated sound, in seconds.
 pub const END_FADE_SECONDS: f32 = 0.010;
 /// The band used to measure the mechanical action click.
@@ -86,6 +94,52 @@ pub const GUN_CLIP_NAMES: &[(&str, &str)] = &[
     ("hillinger-boomer", "Hillinger Boomer"),
     ("coil-shocker", "Coil Shocker"),
 ];
+
+/// Trim edge silence relative to each clip's own peak, apply a short end fade,
+/// then normalize the clip to the common peak of -6.02 dBFS. The format stays
+/// mono 16-bit PCM; only silent edges and the quietest tail are removed.
+pub fn trim_and_normalize_clip(samples: &mut Vec<i16>) -> bool {
+    if samples.is_empty() {
+        return false;
+    }
+    let peak = samples.iter().map(|&s| (s as i32).abs()).max().unwrap_or(0);
+    if peak == 0 {
+        return false;
+    }
+    let floor = peak as f64 * RECORDED_CLIP_TRIM_RATIO;
+    let first = samples
+        .iter()
+        .position(|&s| (s as i32).abs() as f64 > floor)
+        .unwrap_or(0);
+    let last = samples
+        .iter()
+        .rposition(|&s| (s as i32).abs() as f64 > floor)
+        .unwrap_or(samples.len().saturating_sub(1));
+    let start = first.saturating_sub(RECORDED_CLIP_PAD_FRAMES);
+    let end = (last + 1 + RECORDED_CLIP_FADE_FRAMES).min(samples.len());
+    let mut kept: Vec<i16> = samples[start..end].to_vec();
+    // Fade only the tail after the last audible frame, so the fade cannot
+    // move the end inward and leave a long quiet tail behind it.
+    let tail = end.saturating_sub(last + 1);
+    if tail > 1 {
+        let base = kept.len() - tail;
+        let denom = (tail - 1) as i32;
+        for (index, sample) in kept[base..].iter_mut().enumerate() {
+            let numerator = (tail - 1 - index) as i32;
+            *sample = ((*sample as i32) * numerator / denom) as i16;
+        }
+    }
+    let peak = kept.iter().map(|&s| (s as i32).abs()).max().unwrap_or(0);
+    if peak > 0 {
+        let target = RECORDED_CLIP_PEAK as i32;
+        for sample in &mut kept {
+            let scaled = (*sample as f64) * (target as f64) / (peak as f64);
+            *sample = (scaled.round() as i32).clamp(-32768, 32767) as i16;
+        }
+    }
+    *samples = kept;
+    true
+}
 
 pub fn gun_name_for_id(id: &str) -> Option<&'static str> {
     GUN_CLIP_NAMES
@@ -1831,6 +1885,30 @@ impl SoundBank {
                 )
             })
             .collect()
+    }
+
+    /// Every shot file a case can select, in cycling order. Used to preload
+    /// fitted-part clips once when the loadout changes.
+    pub fn shot_paths(&self, case_id: &str) -> Vec<PathBuf> {
+        if !self.sidearm.is_empty() {
+            return self.sidearm.clone();
+        }
+        self.cases.get(case_id).cloned().unwrap_or_default()
+    }
+
+    /// Every reload file a magazine case can select, in cycling order.
+    pub fn reload_paths_for(&self, case_id: Option<&str>) -> Vec<PathBuf> {
+        if !self.reloads.is_empty() {
+            return self.reloads.clone();
+        }
+        if let Some(case_id) = case_id {
+            if let Some(files) = self.reload_cases.get(case_id) {
+                if !files.is_empty() {
+                    return files.clone();
+                }
+            }
+        }
+        self.reload_base.iter().cloned().collect()
     }
 
     /// Pick a shot file for a case and a 1-based take number. SideArmSounds

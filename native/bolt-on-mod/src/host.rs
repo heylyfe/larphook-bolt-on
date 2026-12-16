@@ -88,6 +88,14 @@ pub trait Host {
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32>;
     fn weapon_restore(&mut self, weapon_id: u32) -> Result<(), i32>;
     fn sound_play(&mut self, path: &Path, channel: SoundChannel, volume: f32) -> Result<(), i32>;
+    /// Read a clip into the audio cache ahead of a shot or reload tick.
+    fn sound_preload(&mut self, _path: &Path) -> Result<(), i32> {
+        Ok(())
+    }
+    /// Drain pending clip-cache eviction log lines.
+    fn sound_cache_log(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// The gun's own box and `attach:<slot>` nodes, when the game can supply
     /// them. A fake host supplies them in tests; the real host returns `None`
     /// until a verified geometry source exists.

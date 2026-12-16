@@ -24,6 +24,7 @@ const zlib = require("zlib");
 const ROOT = path.resolve(__dirname, "..");
 const FIXED_TIME = 0;
 const FIXED_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
+const MAX_PACKAGE_BYTES = 80 * 1000 * 1000;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -200,6 +201,16 @@ function pack(root, outFolder) {
   const files = collectFiles(root);
   const archive = buildZip(root, files);
   const output = path.join(outDir, name);
+  if (archive.length > MAX_PACKAGE_BYTES) {
+    fs.rmSync(output, { force: true });
+    throw new Error(
+      "package is " +
+        archive.length +
+        " bytes, over the " +
+        MAX_PACKAGE_BYTES +
+        " byte (80 MB) limit"
+    );
+  }
   fs.writeFileSync(output, archive);
   const hash = crypto.createHash("sha256").update(archive).digest("hex");
   return { files: files.length, output, bytes: archive.length, sha256: hash };
@@ -220,6 +231,7 @@ if (require.main === module) {
     console.log(result.files + " files");
     console.log(result.output);
     console.log("  " + result.bytes + " bytes");
+    console.log("  limit " + MAX_PACKAGE_BYTES + " bytes");
     console.log("  sha256 " + result.sha256);
   } catch (error) {
     console.error("pack.js: " + error.message);
@@ -227,4 +239,12 @@ if (require.main === module) {
   }
 }
 
-module.exports = { pack, collectFiles, sourcePath, buildZip, readVersion, crc32 };
+module.exports = {
+  pack,
+  collectFiles,
+  sourcePath,
+  buildZip,
+  readVersion,
+  crc32,
+  MAX_PACKAGE_BYTES
+};

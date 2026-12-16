@@ -43,6 +43,20 @@ struct SpawnedModel {
     scale: [f32; 3],
 }
 
+/// One fitted-part sound selection, already resolved to absolute paths. The
+/// steady shot/reload tick only indexes this list; it does not build maps,
+/// allocate paths or format a log line.
+struct PreparedClip {
+    paths: Vec<PathBuf>,
+    case_id: &'static str,
+    source: &'static str,
+}
+
+struct PreparedSounds {
+    shot: Option<PreparedClip>,
+    reload: Option<PreparedClip>,
+}
+
 #[derive(Clone, Debug)]
 struct SpawnedPart {
     item: String,
@@ -247,6 +261,9 @@ pub struct Runtime {
     pub swapped: Option<(u32, ModelSwap)>,
     pub shot_variant: usize,
     pub reload_variant: usize,
+    prepared_sounds: Option<PreparedSounds>,
+    sound_dirty: bool,
+    sound_preload_warned: BoundedKeys,
     pub set_index: usize,
     family_warned: BoundedKeys,
     missing_nodes: BoundedKeys,
@@ -287,6 +304,14 @@ pub struct Runtime {
 
 fn is_stock_item(item: &str) -> bool {
     item.ends_with(".none") || item.ends_with(".standard") || item.ends_with(".irons")
+}
+
+/// Move clip-cache eviction lines into the host log. In steady state the
+/// cache log is empty, so this allocates nothing.
+fn log_sound_cache_events(host: &mut dyn Host) {
+    for message in host.sound_cache_log() {
+        host.log(LogLevel::Info, &message);
+    }
 }
 
 /// Log one real model key per part, or one clear missing-model line, and
@@ -572,6 +597,9 @@ impl Runtime {
             swapped: None,
             shot_variant: 0,
             reload_variant: 0,
+            prepared_sounds: None,
+            sound_dirty: true,
+            sound_preload_warned: BoundedKeys::default(),
             set_index,
             family_warned: BoundedKeys::default(),
             missing_nodes: BoundedKeys::default(),
@@ -636,6 +664,7 @@ impl Runtime {
         let attachments_on = settings::attachments();
         if attachments_on != self.active {
             self.active = attachments_on;
+            self.sound_dirty = true;
             if !self.active {
                 let ids: Vec<u32> = self.applied.iter().copied().collect();
                 for weapon_id in &ids {
@@ -706,10 +735,14 @@ impl Runtime {
                 self.swapped = None;
                 self.parts_dirty = true;
                 self.gun_identity_seen = None;
+                self.sound_dirty = true;
                 self.free_all_parts(host);
             }
             if self.needs_apply || self.gun_identity_seen.is_none() {
                 self.resolve_gun(host);
+            }
+            if self.sound_dirty {
+                self.prepare_sounds(host);
             }
             if settings::sounds() {
                 if events & EVENT_SHOT != 0 {
@@ -719,8 +752,13 @@ impl Runtime {
                     self.play_reload(host);
                 }
             }
-        } else if self.needs_apply || self.gun_identity_seen.is_none() {
-            self.resolve_gun(host);
+        } else {
+            if self.needs_apply || self.gun_identity_seen.is_none() {
+                self.resolve_gun(host);
+            }
+            if self.sound_dirty {
+                self.prepare_sounds(host);
+            }
         }
 
         if self.active && self.needs_apply {
@@ -1268,6 +1306,7 @@ impl Runtime {
             );
         } else {
             self.active = true;
+            self.sound_dirty = true;
             settings::set_attachments(true);
             self.needs_apply = true;
             host.log(LogLevel::Info, "toggle: on");
@@ -1335,6 +1374,7 @@ impl Runtime {
                 host.log(LogLevel::Info, &line);
             }
             self.sounds = Some(bank);
+            self.sound_dirty = true;
         }
         self.reload_loadout(host, false);
     }
@@ -1359,6 +1399,7 @@ impl Runtime {
                 self.gun_identity_seen = None;
                 self.loadout = Some(loaded);
                 self.swapped = None;
+                self.sound_dirty = true;
                 self.resolve_gun(host);
                 if self.active {
                     self.needs_apply = true;
@@ -2191,7 +2232,10 @@ impl Runtime {
         };
         let weapon_id = state.weapon_id;
         if let Some(override_id) = loaded.config.gun.clone() {
-            self.resolved_gun_id = Some(override_id);
+            if self.resolved_gun_id.as_deref() != Some(override_id.as_str()) {
+                self.resolved_gun_id = Some(override_id);
+                self.sound_dirty = true;
+            }
             self.gun_identity_seen = Some((weapon_id, None, None));
             return;
         }
@@ -2231,7 +2275,10 @@ impl Runtime {
                     LogLevel::Info,
                     &format!("sound clip: matched {display} -> {gun_id}"),
                 );
-                self.resolved_gun_id = Some(gun_id);
+                if self.resolved_gun_id.as_deref() != Some(gun_id.as_str()) {
+                    self.resolved_gun_id = Some(gun_id);
+                    self.sound_dirty = true;
+                }
             }
             None => {
                 let display = game_name
@@ -2242,61 +2289,151 @@ impl Runtime {
                     LogLevel::Info,
                     &format!("sound clip: no gun match for \"{display}\", using recipes"),
                 );
-                self.resolved_gun_id = None;
+                if self.resolved_gun_id.is_some() {
+                    self.resolved_gun_id = None;
+                    self.sound_dirty = true;
+                }
             }
         }
     }
 
-    /// The fitted items for the equipped weapon, after the same family fit
-    /// filter that the apply path uses. No attachments means no mod sound.
-    fn fitted_sound_items(&self, host: &mut dyn Host) -> Option<BTreeMap<String, String>> {
-        if !self.active {
-            return None;
+    /// Resolve the fitted part's shot and reload clips once, when the gun,
+    /// loadout or sound switch changes. Preload the clips before the first
+    /// shot tick so a newly fitted part never reads a WAV inside the firing
+    /// tick. This is the only place that builds the selection and path list;
+    /// steady shot and reload ticks just index it.
+    fn prepare_sounds(&mut self, host: &mut dyn Host) {
+        self.sound_dirty = false;
+        if !self.active || self.sound_unsupported || !host.has_sound_hook() {
+            self.prepared_sounds = None;
+            return;
         }
-        let loaded = self.loadout.as_ref()?;
+        let Some(loaded) = self.loadout.clone() else {
+            self.prepared_sounds = None;
+            return;
+        };
         let family = host
             .weapon_family()
             .unwrap_or_else(|| loaded.config.family.clone());
         let (items, _) = filter_for_family(&loaded.config.items, &family);
         if items.is_empty() {
-            return None;
+            self.prepared_sounds = None;
+            return;
         }
-        Some(items)
+        let Some(sounds) = self.sounds.clone() else {
+            self.prepared_sounds = None;
+            return;
+        };
+        let gun_id = self.resolved_gun_id.as_deref();
+        let shot = shot_spec_for_items(&items).and_then(|spec| {
+            let (mut paths, source) = match gun_id.and_then(|id| {
+                spec.clip_variant
+                    .and_then(|name| sounds.clip_variant(id, name))
+            }) {
+                Some(path) => (vec![path], "clip"),
+                None => (sounds.shot_paths(spec.case_id), "recipe"),
+            };
+            if paths.is_empty() {
+                return None;
+            }
+            let paths = paths
+                .drain(..)
+                .map(|path| std::path::absolute(&path).unwrap_or(path))
+                .collect();
+            Some(PreparedClip {
+                paths,
+                case_id: spec.case_id,
+                source,
+            })
+        });
+        let reload = reload_spec_for_items(&items).and_then(|spec| {
+            let (mut paths, source) = match gun_id.and_then(|id| {
+                spec.clip_variant
+                    .and_then(|name| sounds.clip_variant(id, name))
+            }) {
+                Some(path) => (vec![path], "clip"),
+                None => (sounds.reload_paths_for(Some(spec.case_id)), "recipe"),
+            };
+            if paths.is_empty() {
+                return None;
+            }
+            let paths = paths
+                .drain(..)
+                .map(|path| std::path::absolute(&path).unwrap_or(path))
+                .collect();
+            Some(PreparedClip {
+                paths,
+                case_id: spec.case_id,
+                source,
+            })
+        });
+        let prepared = PreparedSounds { shot, reload };
+        let mut preload_count = 0usize;
+        let mut summary: Vec<String> = Vec::new();
+        for (label, clip) in [
+            ("shot", prepared.shot.as_ref()),
+            ("reload", prepared.reload.as_ref()),
+        ] {
+            let Some(clip) = clip else {
+                continue;
+            };
+            for path in &clip.paths {
+                match host.sound_preload(path) {
+                    Ok(()) => preload_count += 1,
+                    Err(code) => {
+                        let key = format!("{label}:{}", path.display());
+                        if self.sound_preload_warned.insert(key) {
+                            host.log(
+                                LogLevel::Warn,
+                                &format!(
+                                    "sound preload failed for {} (code {code}); game keeps running",
+                                    path.display()
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            let names = clip
+                .paths
+                .iter()
+                .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            summary.push(format!(
+                "{label} {} ({}) {names}",
+                clip.case_id, clip.source
+            ));
+        }
+        log_sound_cache_events(host);
+        if !summary.is_empty() {
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "sound preload: preloaded {preload_count} clip(s) for fitted parts: {}",
+                    summary.join("; ")
+                ),
+            );
+        }
+        self.prepared_sounds = Some(prepared);
     }
 
     fn play_shot(&mut self, host: &mut dyn Host) {
         if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
-        let Some(items) = self.fitted_sound_items(host) else {
+        let variant = self.shot_variant.wrapping_add(1);
+        let Some(clip) = self.prepared_sounds.as_ref().and_then(|p| p.shot.as_ref()) else {
             return;
         };
-        let Some(spec) = shot_spec_for_items(&items) else {
+        if clip.paths.is_empty() {
             return;
-        };
-        let case_id = spec.case_id;
-        let variant = self.shot_variant + 1;
-        let Some(sounds) = self.sounds.as_ref() else {
-            return;
-        };
-        let clip = self.resolved_gun_id.as_deref().and_then(|id| {
-            spec.clip_variant
-                .and_then(|name| sounds.clip_variant(id, name))
-        });
-        let (path, source) = match clip {
-            Some(path) => (path, "clip"),
-            None => match sounds.shot_path(case_id, variant) {
-                Some(path) => (path, "recipe"),
-                None => return,
-            },
-        };
+        }
+        let index = (variant.max(1) - 1) % clip.paths.len();
         self.shot_variant = variant;
-        let absolute = std::path::absolute(&path).unwrap_or(path);
-        match host.sound_play(&absolute, SoundChannel::Shot, 1.0) {
-            Ok(()) => host.log(
-                LogLevel::Debug,
-                &format!("shot sound {case_id} ({source}): {}", absolute.display()),
-            ),
+        let result = host.sound_play(&clip.paths[index], SoundChannel::Shot, 1.0);
+        match result {
+            Ok(()) => {}
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;
                 host.log(
@@ -2314,41 +2451,25 @@ impl Runtime {
                 }
             }
         }
+        log_sound_cache_events(host);
     }
 
     fn play_reload(&mut self, host: &mut dyn Host) {
         if !host.has_sound_hook() || self.sound_unsupported || !settings::sounds() {
             return;
         }
-        let Some(items) = self.fitted_sound_items(host) else {
+        let variant = self.reload_variant.wrapping_add(1);
+        let Some(clip) = self.prepared_sounds.as_ref().and_then(|p| p.reload.as_ref()) else {
             return;
         };
-        let Some(spec) = reload_spec_for_items(&items) else {
+        if clip.paths.is_empty() {
             return;
-        };
-        let case_id = spec.case_id;
-        let variant = self.reload_variant + 1;
-        let Some(sounds) = self.sounds.as_ref() else {
-            return;
-        };
-        let clip = self.resolved_gun_id.as_deref().and_then(|id| {
-            spec.clip_variant
-                .and_then(|name| sounds.clip_variant(id, name))
-        });
-        let (path, source) = match clip {
-            Some(path) => (path, "clip"),
-            None => match sounds.reload_path_for(Some(case_id), variant) {
-                Some(path) => (path, "recipe"),
-                None => return,
-            },
-        };
+        }
+        let index = (variant.max(1) - 1) % clip.paths.len();
         self.reload_variant = variant;
-        let absolute = std::path::absolute(&path).unwrap_or(path);
-        match host.sound_play(&absolute, SoundChannel::Reload, 1.0) {
-            Ok(()) => host.log(
-                LogLevel::Debug,
-                &format!("reload sound {case_id} ({source}): {}", absolute.display()),
-            ),
+        let result = host.sound_play(&clip.paths[index], SoundChannel::Reload, 1.0);
+        match result {
+            Ok(()) => {}
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;
                 host.log(
@@ -2366,6 +2487,7 @@ impl Runtime {
                 }
             }
         }
+        log_sound_cache_events(host);
     }
 
     fn selfcheck_sound_path(
