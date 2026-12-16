@@ -464,7 +464,7 @@ fn selfcheck_walks_all_53_parts_and_restores_loadout() {
     assert!(log.contains("shot coordinate check:"), "{log}");
     assert!(log.contains("held gun model: untouched"), "{log}");
     assert!(
-        log.contains("summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors"),
+        log.contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors"),
         "{log}"
     );
     assert!(log.contains("failures: none"), "{log}");
@@ -508,7 +508,7 @@ fn selfcheck_walks_all_53_parts_and_restores_loadout() {
     assert_eq!(host.writes[1], initial_write);
     assert_eq!(host.writes[1].slot_text(0), "muzzle.suppressor");
     assert_eq!(host.writes[1].slot_text(2), "optic.reddot");
-    assert_eq!(host.spawned.len(), initial_spawned + 1 + 94 + 2);
+    assert_eq!(host.spawned.len(), initial_spawned + 1 + 88 + 2);
     let restored: Vec<&(String, u64, usize, GunPose)> = host.spawned.iter().rev().take(2).collect();
     assert_eq!(restored[0].0, "optic");
     assert_eq!(restored[1].0, "muzzle");
@@ -546,7 +546,7 @@ fn selfcheck_records_failed_part_and_continues() {
 
     let log = read_log(temp.path());
     assert!(
-        log.contains("summary: 51 of 53 parts spawned, 90 of 94 recipe models spawned, 2 errors"),
+        log.contains("summary: 51 of 53 parts spawned, 84 of 88 recipe models spawned, 2 errors"),
         "{log}"
     );
     assert!(
@@ -691,7 +691,7 @@ fn selfcheck_time_cap_ends_safely() {
     );
     assert!(log.contains("- time cap 120000 ms reached"), "{log}");
     assert!(
-        log.contains("summary: stopped (time cap 120000 ms reached): 0 of 53 parts spawned, 0 of 94 recipe models spawned"),
+        log.contains("summary: stopped (time cap 120000 ms reached): 0 of 53 parts spawned, 0 of 88 recipe models spawned"),
         "{log}"
     );
     assert!(
@@ -722,7 +722,7 @@ fn selfcheck_stock_gun_has_no_extra_parts_and_keeps_stock_state() {
 
     let log = read_log(temp.path());
     assert!(
-        log.contains("summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors"),
+        log.contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors"),
         "{log}"
     );
     assert!(
@@ -731,8 +731,8 @@ fn selfcheck_stock_gun_has_no_extra_parts_and_keeps_stock_state() {
     );
     assert_eq!(
         host.spawned.len(),
-        95,
-        "only the basic probe and 94 walk recipe models were spawned"
+        89,
+        "only the basic probe and 88 walk recipe models were spawned"
     );
     assert!(
         host.poses.is_empty(),

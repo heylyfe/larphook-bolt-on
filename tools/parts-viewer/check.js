@@ -464,7 +464,7 @@ step("viewer recipes equal config rows field for field", () => {
       assert.ok(sameArray(actual.tint, expected.tint, 1e-7), `${row.id}[${index}]: tint differs`);
     });
   }
-  assert.strictEqual(totalModels, 94, `expected 94 recipe models, got ${totalModels}`);
+  assert.strictEqual(totalModels, 88, `expected 88 recipe models, got ${totalModels}`);
   assert.strictEqual(composites, 20, `expected 20 composite recipes, got ${composites}`);
   assert.strictEqual(viewer.rules.maxRecipeModels, runtimeRules.maxRecipeModels, "MAX_RECIPE_MODELS differs from model_key.rs");
   return `${totalModels} recipe models in ${composites} composite recipes, cap ${runtimeRules.maxRecipeModels}`;
@@ -488,7 +488,7 @@ step("every recipe model name is a runtime game model and has a matching key", (
       assert.ok(runtimeNames.has(spec.model), `${row.id}: config model ${spec.model} is not in GAME_MODEL_NAMES`);
     }
   }
-  assert.strictEqual(used.size, 38, `expected 38 distinct used game models, got ${used.size}`);
+  assert.strictEqual(used.size, 61, `expected 61 distinct used game models, got ${used.size}`);
   return used.size + " distinct game models, all in GAME_MODEL_NAMES with matching keys";
 });
 

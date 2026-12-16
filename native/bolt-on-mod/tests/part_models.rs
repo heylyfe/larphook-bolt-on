@@ -430,6 +430,66 @@ fn every_shipped_part_recipe_passes_the_clamps_on_every_compatible_family() {
 }
 
 #[test]
+fn no_two_parts_in_a_slot_share_a_model_key_and_offset() {
+    let (table, warnings) = load_attachment_model_table(Some(&repo_root()));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut by_slot: BTreeMap<&str, Vec<(&str, Vec<model_key::RecipeModelSpec>)>> = BTreeMap::new();
+    for item in bolt_on_mod::catalogue::ITEMS {
+        if is_stock_item(item.id) {
+            continue;
+        }
+        let raw = table
+            .get(item.id)
+            .unwrap_or_else(|| panic!("{}: missing recipe row", item.id));
+        let specs = model_key::parse_recipe_row(raw)
+            .unwrap_or_else(|why| panic!("{}: {why}", item.id));
+        by_slot.entry(item.slot).or_default().push((item.id, specs));
+    }
+    let signature = |specs: &[model_key::RecipeModelSpec]| -> Vec<String> {
+        let mut rows: Vec<String> = specs
+            .iter()
+            .map(|spec| {
+                format!(
+                    "{}:{:?}:{:?}:{:.6}:{:?}",
+                    spec.model, spec.offset, spec.rotation, spec.scale, spec.tint
+                )
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(by_slot.len(), 9, "expected nine attachment slots");
+    for (slot, parts) in &by_slot {
+        for left in 0..parts.len() {
+            for right in left + 1..parts.len() {
+                let (left_id, left_specs) = &parts[left];
+                let (right_id, right_specs) = &parts[right];
+                assert_ne!(
+                    signature(left_specs),
+                    signature(right_specs),
+                    "{left_id} and {right_id} in slot {slot} have identical game model recipes"
+                );
+                for left_spec in left_specs {
+                    for right_spec in right_specs {
+                        let same_key =
+                            model_key64(&left_spec.model) == model_key64(&right_spec.model);
+                        let same_offset = (0..3).all(|axis| {
+                            (left_spec.offset[axis] - right_spec.offset[axis]).abs() < 1e-6
+                        });
+                        assert!(
+                            !(same_key && same_offset),
+                            "{left_id} and {right_id} in slot {slot} both spawn {} at offset {:?}",
+                            left_spec.model,
+                            left_spec.offset
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn every_shipped_part_resolves_to_a_renderable_game_model() {
     let catalog = model_key::game_model_catalog();
     assert_eq!(catalog.len(), 76);
@@ -479,7 +539,7 @@ fn shipped_part_glbs_never_override_the_game_model_preview() {
     };
     let mut part_bounds = BTreeMap::new();
     part_bounds.insert(model_key64("w_at_pi_suppressor_01"), game_box);
-    part_bounds.insert(model_key64("w_at_ar_magpull_01"), game_box);
+    part_bounds.insert(model_key64("w_at_rail_side_01"), game_box);
     let mut session = session_for(
         &temp,
         "muzzle = \"muzzle.suppressor\"\ncharm = \"charm.paracord\"\n",
@@ -500,13 +560,13 @@ fn shipped_part_glbs_never_override_the_game_model_preview() {
         .iter()
         .find(|part| part.slot == "charm")
         .unwrap();
-    assert_eq!(charm.model_name.as_deref(), Some("w_at_ar_magpull_01"));
-    assert_eq!(charm.model_key, Some(model_key64("w_at_ar_magpull_01")));
+    assert_eq!(charm.model_name.as_deref(), Some("w_at_rail_side_01"));
+    assert_eq!(charm.model_key, Some(model_key64("w_at_rail_side_01")));
 
     session.select_slot_name("charm");
     let detail = session.selected_detail();
     assert!(
-        detail.contains("game model w_at_ar_magpull_01"),
+        detail.contains("game model w_at_rail_side_01"),
         "{detail}"
     );
     assert!(!detail.contains("GLB"), "{detail}");
@@ -735,7 +795,7 @@ fn editor_preview_uses_the_same_game_fitted_bounds_as_the_runtime() {
     let mut part_bounds = BTreeMap::new();
     for key in [
         model_key64("w_at_pi_suppressor_01"),
-        model_key64("w_at_ar_mag_03b"),
+        model_key64("w_at_frontgrip_00"),
         model_key64("w_at_optic_scope_02"),
     ] {
         part_bounds.insert(key, game_box);

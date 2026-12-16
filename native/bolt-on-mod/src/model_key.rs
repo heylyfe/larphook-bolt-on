@@ -471,15 +471,15 @@ pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     // Barrel: no barrel mesh exists. Use the closest round tube by length and
     // girth; these are still suppressor tubes, not true barrels.
     ("barrel.long", "w_at_sr_suppressor_02"),
-    ("barrel.short", "w_at_pi_suppressor_01"),
+    ("barrel.short", "w_at_suppressor_01"),
     ("barrel.heavy", "w_at_sg_suppressor_01"),
-    ("barrel.light", "w_at_pi_suppressor_02"),
+    ("barrel.light", "w_at_suppressor_02"),
     ("barrel.match", "w_at_sr_suppressor_01"),
     // Optics: direct game models.
     ("optic.reddot", "w_at_optic_dot_01"),
     ("optic.holo", "w_at_optic_holo_01"),
     ("optic.prism2x", "w_at_optic_scope_01"),
-    ("optic.scope4x", "w_at_optic_scope_01"),
+    ("optic.scope4x", "w_at_optic_scopeinner_01"),
     ("optic.scope8x", "w_at_optic_scope_02"),
     ("optic.thermal", "w_at_optic_scope_03"),
     ("optic.nightvision", "w_at_optic_scope_04"),
@@ -500,36 +500,37 @@ pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     ("magazine.quickdraw", "w_at_ar_mag_03a"),
     ("magazine.taped", "w_at_ar_mag_01b"),
     ("magazine.belt", "w_at_ar_mag_02b"),
-    // Stock: the game has no stock model. Use the closest long flat plate or
-    // slim block shapes: shell saddle, slim magazines, rail cover and rail.
+    // Stock: the game has no stock model. Use skin/rail and grip pieces, not
+    // magazines: shell saddle, front grip, shotgun optic mount, optic riser,
+    // bottom rail, light mounts, side rails and choke tube.
     ("stock.heavy", "w_at_sg_shellsaddle_01"),
-    ("stock.light", "w_at_ar_mag_03b"),
-    ("stock.folding", "w_at_ar_mag_03a"),
-    ("stock.riser", "w_at_railcover_01"),
-    ("stock.skeleton", "w_at_optic_rail_01"),
-    // Ammo: direct game models.
-    ("ammo.ap", "w_ammo_556mm_01"),
-    ("ammo.hollow", "w_ammo_762mm_01"),
+    ("stock.light", "w_at_frontgrip_00"),
+    ("stock.folding", "w_at_sg_opticmount_01"),
+    ("stock.riser", "w_at_optic_riser_01"),
+    ("stock.skeleton", "w_at_optic_riser_02"),
+    // Ammo: direct game models, one distinct caliber/model per part.
+    ("ammo.ap", "w_ammo_50cal_rifle_01"),
+    ("ammo.hollow", "w_ammo_50cal_pistol_01"),
     ("ammo.tracer", "w_ammo_556mm_01"),
     ("ammo.rubber", "w_ammo_12g_01"),
     ("ammo.subsonic", "w_ammo_762mm_01"),
-    // Charm: small hanging props. Use the small flat rail plate, followers
-    // and mag pull loop instead of full cartridges; the shell charm keeps the
-    // 12g shell model because it is literally a shell.
-    ("charm.brass-olive", "w_at_pi_railplate_01"),
-    ("charm.spent-case", "w_at_ar_mag_01a_follower_01"),
-    ("charm.paracord", "w_at_ar_magpull_01"),
-    ("charm.dogtag", "w_at_pi_railplate_01"),
-    ("charm.medal", "w_at_sg_follower_01"),
-    ("charm.shell", "w_ammo_12g_01"),
-    // Paint: no full-body finish mesh exists. The flat rail cover panel is the
-    // closest part that reads as a finish and stays inside the fitted panel.
+    // Charm: two small hanging pieces, each part with its own top link and
+    // pendant. Followers, a magazine loop, a cartridge, small rails, a riser
+    // bar, a round muzzle cap and a choke ring stand in for made charms.
+    ("charm.brass-olive", "w_at_sg_follower_01"),
+    ("charm.spent-case", "w_at_ar_magpull_01"),
+    ("charm.paracord", "w_at_rail_side_01"),
+    ("charm.dogtag", "w_at_rail_bottom_02"),
+    ("charm.medal", "w_at_optic_riser_02"),
+    ("charm.shell", "w_at_sg_choke_01_d01"),
+    // Paint: no full-body finish mesh exists. Each paint part uses a different
+    // flat rail/panel piece so the six finishes no longer spawn one model.
     ("paint.olive", "w_at_railcover_01"),
-    ("paint.worn", "w_at_railcover_01"),
-    ("paint.ranger", "w_at_railcover_01"),
-    ("paint.desert", "w_at_railcover_01"),
-    ("paint.night", "w_at_railcover_01"),
-    ("paint.rust", "w_at_railcover_01"),
+    ("paint.worn", "w_at_rail_side_01"),
+    ("paint.ranger", "w_at_rail_side_02"),
+    ("paint.desert", "w_at_rail_bottom_01"),
+    ("paint.night", "w_at_rail_bottom_02"),
+    ("paint.rust", "w_at_sg_rail_01"),
 ];
 
 /// How a part model binding was chosen.

@@ -34,16 +34,14 @@ shell-saddle names without one of those words are dropped, while
 The startup log also resolves every non-stock part once and prints
 `part model: <slot> <item> -> <model> 0x<key>` or
 `part <name>: no game model (code shape <kind>)`, followed by
-`attachment coverage: 28 of 53 parts have a game model; 25 use code shape
+`attachment coverage: 53 of 53 parts have a game model; 0 use code shape
 fallback`.
 
-Real game models (28 parts): all 6 muzzle parts, all 9 optic parts,
-`underbarrel.angled`/`underbarrel.vertical`/`underbarrel.flashlight`, all 5
-magazine parts and all 5 ammo parts. Still code-drawn (25 parts): all barrel and
-stock parts, `underbarrel.bipod`/`underbarrel.laser`/`underbarrel.sling`, all
-charm parts and all paint parts; no shared mesh with those patterns exists in
-the catalog. Their table rows are `"auto"`, so a matching model binds if the
-game exposes one.
+All 53 parts have explicit rows in `config-attachment-models.toml`: 33
+single-model rows and 20 composite recipes, 88 recipe models in total from 61
+distinct game models. Every part in a slot uses its own model keys; the
+per-slot distinctness table and close-cousin notes are in `docs/PART-MODELS.md`
+and the collision report is in `docs/MODEL-AUDIT.md`.
 
 ## How matching works
 
@@ -101,15 +99,15 @@ Change only the value after `=`; use a model name from the startup log, a
 | `muzzle.brake` | `w_at_ar_muzzle_01` (`0x5B7377764C2D77FB`) | `"muzzle.brake" = "w_at_ar_muzzle_01"` |
 | `muzzle.flashhider` | `w_at_ar_muzzle_02` (`0x27F7FC5A2DA5BBB5`) | `"muzzle.flashhider" = "w_at_ar_muzzle_02"` |
 | `muzzle.choke` | `w_at_sg_choke_01` (`0xA3259A0F13F1EE23`) | `"muzzle.choke" = "w_at_sg_choke_01"` |
-| `barrel.long` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.long" = "auto"` |
-| `barrel.short` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.short" = "auto"` |
-| `barrel.heavy` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.heavy" = "auto"` |
-| `barrel.light` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.light" = "auto"` |
-| `barrel.match` | none in catalog - `"auto"` (code-shape fallback `tube`) | `"barrel.match" = "auto"` |
+| `barrel.long` | `w_at_sr_suppressor_02` (`0x304EA98309C88C16`) + `w_at_sr_muzzle_01` (`0x8046283AB7C785F0`) + `w_at_railcover_01` (`0xD0E5BF5AA7647028`) | `"barrel.long" = [recipe of 3 models]` |
+| `barrel.short` | `w_at_suppressor_01` (`0xC24135E1915DE3E9`) + `w_at_pi_muzzle_02` (`0x5A4558BA50A037BB`) + `w_at_pi_railplate_01` (`0x80B85DB478F24734`) | `"barrel.short" = [recipe of 3 models]` |
+| `barrel.heavy` | `w_at_sg_suppressor_01` (`0x85FCDA235B7BAEFC`) + `w_at_ar_muzzle_03` (`0x14D8E6938BDB2FF4`) + `w_at_rail_bottom_01` (`0xBDC7B93724BCB29D`) | `"barrel.heavy" = [recipe of 3 models]` |
+| `barrel.light` | `w_at_suppressor_02` (`0x704E832B13D9F9B8`) + `w_at_pi_muzzle_03` (`0x781693403C9B71C6`) + `w_at_rail_side_01` (`0x6BADA6643422BC3F`) | `"barrel.light" = [recipe of 3 models]` |
+| `barrel.match` | `w_at_sr_suppressor_01` (`0x50A8424114BF496B`) + `w_at_ar_muzzle_04` (`0x2C4B9924C9726F5B`) + `w_at_optic_rail_01` (`0x92D58CEB044949EA`) | `"barrel.match" = [recipe of 3 models]` |
 | `optic.reddot` | `w_at_optic_dot_01` (`0xB4AD11C631C9725E`) | `"optic.reddot" = "w_at_optic_dot_01"` |
 | `optic.holo` | `w_at_optic_holo_01` (`0xF77ACA85F18EE28B`) | `"optic.holo" = "w_at_optic_holo_01"` |
 | `optic.prism2x` | `w_at_optic_scope_01` (`0xD7B05D6162DE60B4`) | `"optic.prism2x" = "w_at_optic_scope_01"` |
-| `optic.scope4x` | `w_at_optic_scope_01` (`0xD7B05D6162DE60B4`) | `"optic.scope4x" = "w_at_optic_scope_01"` |
+| `optic.scope4x` | `w_at_optic_scopeinner_01` (`0x0637A87ED5714078`) | `"optic.scope4x" = "w_at_optic_scopeinner_01"` |
 | `optic.scope8x` | `w_at_optic_scope_02` (`0xF09E8181C4147D97`) | `"optic.scope8x" = "w_at_optic_scope_02"` |
 | `optic.thermal` | `w_at_optic_scope_03` (`0x834EF337349FB474`) | `"optic.thermal" = "w_at_optic_scope_03"` |
 | `optic.nightvision` | `w_at_optic_scope_04` (`0x753F5191CB07EBD3`) | `"optic.nightvision" = "w_at_optic_scope_04"` |
@@ -117,37 +115,37 @@ Change only the value after `=`; use a model name from the startup log, a
 | `optic.micro` | `w_at_optic_dot_03` (`0x6810B273DC2A7CB0`) | `"optic.micro" = "w_at_optic_dot_03"` |
 | `underbarrel.angled` | `w_at_angledgrip_01` (`0xA74ECF99A94947BE`) | `"underbarrel.angled" = "w_at_angledgrip_01"` |
 | `underbarrel.vertical` | `w_at_vertgrip_01` (`0xFD15F6D15481C907`) | `"underbarrel.vertical" = "w_at_vertgrip_01"` |
-| `underbarrel.bipod` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"underbarrel.bipod" = "auto"` |
-| `underbarrel.laser` | none in catalog - `"auto"` (code-shape fallback `box`) | `"underbarrel.laser" = "auto"` |
+| `underbarrel.bipod` | `w_at_vertgrip_02` (`0xBFD9C13CD77036B2`) + `w_at_vertgrip_02` (`0xBFD9C13CD77036B2`) | `"underbarrel.bipod" = [recipe of 2 models]` |
+| `underbarrel.laser` | `w_at_pi_flashlight_01` (`0x6D6970233A9F59B6`) + `w_at_pi_railplate_01` (`0x80B85DB478F24734`) | `"underbarrel.laser" = [recipe of 2 models]` |
 | `underbarrel.flashlight` | `w_at_flashlight_torch_01` (`0xE4D6B17B0C7070F5`) | `"underbarrel.flashlight" = "w_at_flashlight_torch_01"` |
-| `underbarrel.sling` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"underbarrel.sling" = "auto"` |
+| `underbarrel.sling` | `w_at_ar_magpull_01` (`0x695D3BFE97784E32`) | `"underbarrel.sling" = "w_at_ar_magpull_01"` |
 | `magazine.extended` | `w_at_ar_mag_01a` (`0x53B519C645D811D7`) | `"magazine.extended" = "w_at_ar_mag_01a"` |
-| `magazine.drum` | `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) | `"magazine.drum" = "w_at_ar_mag_02a"` |
+| `magazine.drum` | `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) | `"magazine.drum" = [recipe of 4 models]` |
 | `magazine.quickdraw` | `w_at_ar_mag_03a` (`0x4EF25649F81F5A9E`) | `"magazine.quickdraw" = "w_at_ar_mag_03a"` |
 | `magazine.taped` | `w_at_ar_mag_01b` (`0x6C17BCE2292B16A6`) | `"magazine.taped" = "w_at_ar_mag_01b"` |
-| `magazine.belt` | `w_at_ar_mag_02b` (`0x3E13518796C2DF97`) | `"magazine.belt" = "w_at_ar_mag_02b"` |
-| `stock.heavy` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.heavy" = "auto"` |
-| `stock.light` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.light" = "auto"` |
-| `stock.folding` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.folding" = "auto"` |
-| `stock.riser` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.riser" = "auto"` |
-| `stock.skeleton` | none in catalog - `"auto"` (code-shape fallback `stick`) | `"stock.skeleton" = "auto"` |
-| `ammo.ap` | `w_ammo_556mm_01` (`0xE1BF485C64387F8B`) | `"ammo.ap" = "w_ammo_556mm_01"` |
-| `ammo.hollow` | `w_ammo_762mm_01` (`0x9CE1BA39D556F8D4`) | `"ammo.hollow" = "w_ammo_762mm_01"` |
+| `magazine.belt` | `w_at_ar_mag_02b` (`0x3E13518796C2DF97`) + `w_at_ar_mag_03b` (`0xF7B20D81ECF736C1`) + `w_at_ar_mag_03b` (`0xF7B20D81ECF736C1`) | `"magazine.belt" = [recipe of 3 models]` |
+| `stock.heavy` | `w_at_sg_shellsaddle_01` (`0x4F6CA2D3BB932971`) + `w_at_pi_railplate_01` (`0x80B85DB478F24734`) + `w_at_angledgrip_02` (`0x170FFA4053F2C32C`) + `w_at_railcover_01` (`0xD0E5BF5AA7647028`) | `"stock.heavy" = [recipe of 4 models]` |
+| `stock.light` | `w_at_frontgrip_00` (`0xD4030E3F0D5FDCAE`) + `w_at_rail_side_01` (`0x6BADA6643422BC3F`) + `w_at_sg_rail_01` (`0xE3FE0FF7CC939E05`) | `"stock.light" = [recipe of 3 models]` |
+| `stock.folding` | `w_at_sg_opticmount_01` (`0xC8F8B8A277D027DB`) + `w_at_rail_bottom_01` (`0xBDC7B93724BCB29D`) + `w_at_sg_choke_01_d01` (`0xCEA5F0D1FB98FF80`) | `"stock.folding" = [recipe of 3 models]` |
+| `stock.riser` | `w_at_optic_riser_01` (`0xFB6C4BE3FB351B14`) + `w_at_rail_side_02` (`0x40DE05266089B360`) + `w_at_optic_rail_01` (`0x92D58CEB044949EA`) | `"stock.riser" = [recipe of 3 models]` |
+| `stock.skeleton` | `w_at_optic_riser_02` (`0xECAA3DDD938E3DA1`) + `w_at_rail_bottom_02` (`0xC8E8D89D2330BC63`) + `w_at_sg_flashlight_mount_01` (`0x32EFFDE7555ABF8F`) + `w_at_flashlight_mount_01` (`0xEF883DDC1A7FCF8F`) | `"stock.skeleton" = [recipe of 4 models]` |
+| `ammo.ap` | `w_ammo_50cal_rifle_01` (`0x12C072AD09F1662E`) | `"ammo.ap" = "w_ammo_50cal_rifle_01"` |
+| `ammo.hollow` | `w_ammo_50cal_pistol_01` (`0xE6E415CA374CB017`) | `"ammo.hollow" = "w_ammo_50cal_pistol_01"` |
 | `ammo.tracer` | `w_ammo_556mm_01` (`0xE1BF485C64387F8B`) | `"ammo.tracer" = "w_ammo_556mm_01"` |
 | `ammo.rubber` | `w_ammo_12g_01` (`0xAB51288FCABF6BF8`) | `"ammo.rubber" = "w_ammo_12g_01"` |
 | `ammo.subsonic` | `w_ammo_762mm_01` (`0x9CE1BA39D556F8D4`) | `"ammo.subsonic" = "w_ammo_762mm_01"` |
-| `charm.brass-olive` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.brass-olive" = "auto"` |
-| `charm.spent-case` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.spent-case" = "auto"` |
-| `charm.paracord` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.paracord" = "auto"` |
-| `charm.dogtag` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.dogtag" = "auto"` |
-| `charm.medal` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.medal" = "auto"` |
-| `charm.shell` | none in catalog - `"auto"` (code-shape fallback `ring`) | `"charm.shell" = "auto"` |
-| `paint.olive` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.olive" = "auto"` |
-| `paint.worn` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.worn" = "auto"` |
-| `paint.ranger` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.ranger" = "auto"` |
-| `paint.desert` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.desert" = "auto"` |
-| `paint.night` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.night" = "auto"` |
-| `paint.rust` | none in catalog - `"auto"` (code-shape fallback `box`) | `"paint.rust" = "auto"` |
+| `charm.brass-olive` | `w_at_sg_follower_01` (`0x69D60C543D0FFCCE`) + `w_at_ar_mag_01a_follower_01` (`0x7822842C7EC8B269`) | `"charm.brass-olive" = [recipe of 2 models]` |
+| `charm.spent-case` | `w_at_ar_magpull_01` (`0x695D3BFE97784E32`) + `w_ammo_50cal_pistol_01` (`0xE6E415CA374CB017`) | `"charm.spent-case" = [recipe of 2 models]` |
+| `charm.paracord` | `w_at_rail_side_01` (`0x6BADA6643422BC3F`) + `w_at_sg_rail_01` (`0xE3FE0FF7CC939E05`) | `"charm.paracord" = [recipe of 2 models]` |
+| `charm.dogtag` | `w_at_rail_bottom_02` (`0xC8E8D89D2330BC63`) + `w_at_rail_bottom_01` (`0xBDC7B93724BCB29D`) | `"charm.dogtag" = [recipe of 2 models]` |
+| `charm.medal` | `w_at_optic_riser_02` (`0xECAA3DDD938E3DA1`) + `w_at_pi_muzzle_03` (`0x781693403C9B71C6`) | `"charm.medal" = [recipe of 2 models]` |
+| `charm.shell` | `w_at_sg_choke_01_d01` (`0xCEA5F0D1FB98FF80`) + `w_ammo_12g_01` (`0xAB51288FCABF6BF8`) | `"charm.shell" = [recipe of 2 models]` |
+| `paint.olive` | `w_at_railcover_01` (`0xD0E5BF5AA7647028`) | `"paint.olive" = "w_at_railcover_01"` |
+| `paint.worn` | `w_at_rail_side_01` (`0x6BADA6643422BC3F`) | `"paint.worn" = "w_at_rail_side_01"` |
+| `paint.ranger` | `w_at_rail_side_02` (`0x40DE05266089B360`) | `"paint.ranger" = "w_at_rail_side_02"` |
+| `paint.desert` | `w_at_rail_bottom_01` (`0xBDC7B93724BCB29D`) | `"paint.desert" = "w_at_rail_bottom_01"` |
+| `paint.night` | `w_at_rail_bottom_02` (`0xC8E8D89D2330BC63`) | `"paint.night" = "w_at_rail_bottom_02"` |
+| `paint.rust` | `w_at_sg_rail_01` (`0xE3FE0FF7CC939E05`) | `"paint.rust" = "w_at_sg_rail_01"` |
 
 ## Changing one line
 

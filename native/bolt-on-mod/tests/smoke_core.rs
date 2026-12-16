@@ -166,7 +166,7 @@ fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
     assert!(log.contains("editor fallback: Saved "), "{log}");
     assert!(log.contains("editor fallback: Removed "), "{log}");
     assert!(
-        log.contains("summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors"),
+        log.contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors"),
         "{log}"
     );
     assert!(

@@ -163,7 +163,7 @@ Hold a gun with no fitted parts, fire one shot and reload.
      recorded clip exists).
    - `F5` runs the built-in self-check over all 53 parts and writes
      `C:\Larp\logs\bolt-on-selfcheck.log`; it should end with
-     `summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors`.
+     `summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors`.
 
    ```toml
    family = "rifle"

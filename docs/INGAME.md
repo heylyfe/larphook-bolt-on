@@ -86,29 +86,36 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   Every part logs one line
   `part model: <slot> <item> -> <first model> 0x<key> (<table|closest game geometry>)`;
   the summary is `attachment coverage: 53 of 53 parts have a game model; 0 use
-  code shape fallback`. All 94 shipped recipe models come from the 76-name
-  catalog, in 20 composite recipes plus 33 single-model rows:
-  - **Composite recipes (20 parts, 61 models):**
+  code shape fallback`. All 88 shipped recipe models come from the 76-name
+  catalog (61 distinct game models), in 20 composite recipes plus 33 single-model
+  rows. Every part in a slot has its own model key set; there are no same-slot
+  collisions:
+  - **Composite recipes (20 parts, 55 models):**
     - barrels `long`, `short`, `heavy`, `light`, `match` compose a tube, a
       muzzle collar and a top rail piece (`w_at_sr_suppressor_02/01`,
-      `w_at_pi_suppressor_01/02`, `w_at_sg_suppressor_01`, muzzle models and
-      rail plates/covers);
-    - stocks `heavy`, `light`, `folding`, `riser`, `skeleton` compose a comb or
-      body plus a rail-plate butt plate and one or two arm/frame pieces
-      (`w_at_sg_shellsaddle_01`, `w_at_ar_mag_03a/03b`, `w_at_railcover_01`,
-      `w_at_optic_rail_01`, grip and muzzle pieces);
+      `w_at_suppressor_01/02`, `w_at_sg_suppressor_01`, `w_at_sr_muzzle_01`,
+      `w_at_pi_muzzle_02/03`, `w_at_ar_muzzle_03/04`, and distinct rail
+      plates/covers/rails);
+    - stocks `heavy`, `light`, `folding`, `riser`, `skeleton` compose grip and
+      skin/rail pieces, not magazines (`w_at_sg_shellsaddle_01`,
+      `w_at_frontgrip_00`, `w_at_sg_opticmount_01`, `w_at_optic_riser_01/02`,
+      `w_at_pi_railplate_01`, `w_at_railcover_01`, `w_at_rail_side_01/02`,
+      `w_at_rail_bottom_01/02`, `w_at_sg_rail_01`, `w_at_sg_choke_01_d01`,
+      `w_at_angledgrip_02`, `w_at_optic_rail_01`, light mounts);
     - `underbarrel.bipod` is two mirrored vertical posts (`w_at_vertgrip_02`),
       and `underbarrel.laser` is a light body plus a red-tinted lens plate
       (`w_at_pi_flashlight_01`, `w_at_pi_railplate_01`);
-    - `magazine.drum` is four stepped/wide magazine pieces and
-      `magazine.belt` is three fanned magazine blocks;
-    - all six charms are three-piece hanging chains of tiny plates or a shell
-      with follower/plate pieces.
+    - `magazine.drum` is four stacked `w_at_ar_mag_02a` pieces and
+      `magazine.belt` is a wide box plus two fanned `w_at_ar_mag_03b` blocks;
+    - all six charms are two-piece hanging chains with their own key pairs
+      (followers, pull loop, cartridge, 12g shell, rails, riser bar, muzzle cap
+      and choke ring).
   - **Single-model rows (33 parts):** all 6 muzzle parts, all 9 optic parts,
     `underbarrel.angled`, `underbarrel.vertical`, `underbarrel.flashlight`,
     `underbarrel.sling` (still the strap-like `w_at_ar_magpull_01`),
-    `magazine.extended/quickdraw/taped`, all 5 ammo parts, and the 6 paint rows
-    (unchanged `w_at_railcover_01` single rows with no tint change).
+    `magazine.extended/quickdraw/taped`, all 5 ammo parts (each its own
+    cartridge/shell model), and the 6 paint rows (each its own single SkinRail
+    panel with no tint change).
     `docs/PART-MODELS.md` lists every recipe model, its key, local offset,
     rotation, scale, tint and what the recipe tries to look like. Edit any row
     in `config-attachment-models.toml` to override it. A part with an empty row
@@ -118,7 +125,7 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   on). The check walks all 53 non-stock parts one at a time on the held gun
   with a 200 ms delay between steps (about 12 seconds), writes one clear block
   per step to `<Larp>\logs\bolt-on-selfcheck.log`, and ends with
-  `summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors` or
+  `summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors` or
   the failures. The header lists the game build, mod version and held gun.
   Each part block records the slot, part id, resolved recipe rows, the box from
   `LookupModelByKey`, fit scale, rotation and position, and one line per recipe

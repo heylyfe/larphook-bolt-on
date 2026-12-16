@@ -207,7 +207,7 @@ fn run() -> Result<(), String> {
             problems.push("missing startup line".to_string());
         }
         if !log
-            .contains("summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors")
+            .contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors")
         {
             problems.push("missing self-check 53/53 summary".to_string());
         }
@@ -240,7 +240,7 @@ fn run() -> Result<(), String> {
         match fs::read_to_string(&selfcheck_path) {
             Ok(text) => {
                 if !text.contains(
-                    "summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors",
+                    "summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors",
                 ) {
                     problems.push("self-check log has no 53/53 summary".to_string());
                 }

@@ -92,7 +92,7 @@ try {
         "result: PASS",
         "",
         "--- step 57: summary ---",
-        "summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors",
+        "summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors",
         "failures: none",
         "test objects left: 0; loadout restored: yes"
     )
@@ -189,7 +189,7 @@ try {
     Set-Content -LiteralPath (Join-Path $badLogs "bolt-on-selfcheck.log") -Value @(
         "Bolt-On self-check",
         "--- step 57: summary ---",
-        "summary: 52 of 53 parts spawned, 93 of 94 recipe models spawned, 1 errors",
+        "summary: 52 of 53 parts spawned, 87 of 88 recipe models spawned, 1 errors",
         "failures:",
         "- part 1/53: muzzle.suppressor: spawn failed",
         "test objects left: 0; loadout restored: yes"

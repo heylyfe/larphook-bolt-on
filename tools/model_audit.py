@@ -29,6 +29,7 @@ CATALOGUE = ROOT / "tools" / "bolt-on-gui" / "catalogue.json"
 CONFIG_MODELS = ROOT / "config-attachment-models.toml"
 MODEL_KEY_RS = ROOT / "native" / "bolt-on-mod" / "src" / "model_key.rs"
 REPORT = ROOT / "docs" / "MODEL-AUDIT.md"
+PART_MODELS_REPORT = ROOT / "docs" / "PART-MODELS.md"
 
 # ---------------------------------------------------------------------------
 # Source-of-truth table parsed from docs/ASSET-CREDITS.md (the repo copy of
@@ -931,23 +932,374 @@ def murmur_key64(name):
     return (h1 + h2) & mask
 
 
+def _bracket_balance(text):
+    depth = 0
+    quote = False
+    for ch in text:
+        if ch == '"':
+            quote = not quote
+        elif not quote:
+            if ch in "[{":
+                depth += 1
+            elif ch in "]}":
+                depth -= 1
+    return depth
+
+
+def _parse_recipe_spec(raw):
+    raw = raw.strip()
+    if not raw.startswith("["):
+        name = raw.strip().strip('"')
+        return [{
+            "model": name,
+            "offset": [0.0, 0.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0, 1.0],
+            "scale": 1.0,
+            "tint": [1.0, 1.0, 1.0, 1.0],
+        }]
+    inner = raw[1:-1].strip()
+    specs = []
+    for match in re.finditer(r'\{\s*model\s*=\s*"([^"]+)"([^}]*)\}', inner):
+        name = match.group(1)
+        body = match.group(2)
+
+        def numbers(field, count, default):
+            found = re.search(rf'\b{field}\s*=\s*\[([^\]]*)\]', body)
+            if not found:
+                return list(default)
+            values = [piece.strip() for piece in found.group(1).split(",") if piece.strip()]
+            if len(values) != count:
+                return list(default)
+            try:
+                return [float(value.replace("_", "")) for value in values]
+            except ValueError:
+                return list(default)
+
+        scale_match = re.search(r'\bscale\s*=\s*([-+0-9.eE_]+)', body)
+        try:
+            scale = float(scale_match.group(1).replace("_", "")) if scale_match else 1.0
+        except ValueError:
+            scale = 1.0
+        tint = [1.0, 1.0, 1.0, 1.0]
+        tint_match = re.search(r'\btint\s*=\s*(\[[^\]]*\]|"[^"]*")', body)
+        if tint_match:
+            raw_tint = tint_match.group(1)
+            if raw_tint.startswith("["):
+                parsed = numbers("tint", 4, [1.0, 1.0, 1.0, 1.0])
+                if len(parsed) == 4:
+                    tint = parsed
+            else:
+                tint = raw_tint.strip('"')
+        specs.append({
+            "model": name,
+            "offset": numbers("offset", 3, [0.0, 0.0, 0.0]),
+            "rotation": numbers("rotation", 4, [0.0, 0.0, 0.0, 1.0]),
+            "scale": scale,
+            "tint": tint,
+        })
+    return specs
+
+
+def parse_config_recipe_specs():
+    lines = CONFIG_MODELS.read_text(encoding="utf-8").splitlines()
+    table = {}
+    index = 0
+    while index < len(lines):
+        line = lines[index].split("#", 1)[0].strip()
+        if not line or (line.startswith("[") and line.endswith("]")):
+            index += 1
+            continue
+        if "=" not in line:
+            index += 1
+            continue
+        left, right = line.split("=", 1)
+        key = left.strip().strip('"')
+        value = right.strip()
+        while _bracket_balance(value) > 0 and index + 1 < len(lines):
+            index += 1
+            next_line = lines[index].split("#", 1)[0].strip()
+            if next_line:
+                value += " " + next_line
+        if key:
+            table[key] = _parse_recipe_spec(value)
+        index += 1
+    return table
+
+
 def parse_config_recipes():
-    text = CONFIG_MODELS.read_text(encoding="utf-8")
-    recipes = {}
-    for line in text.splitlines():
-        line = line.split("#", 1)[0].strip()
-        if not line or line.startswith("["):
-            continue
-        m = re.match(r'"([^"]+)"\s*=\s*(.+)$', line)
-        if not m:
-            continue
-        part, value = m.group(1), m.group(2).strip()
-        if value.startswith("["):
-            names = re.findall(r'model\s*=\s*"([^"]+)"', value)
-        else:
-            names = re.findall(r'"([^"]+)"', value)
-        recipes[part] = names
-    return recipes
+    return {
+        part: [spec["model"] for spec in specs]
+        for part, specs in parse_config_recipe_specs().items()
+    }
+
+
+def _spec_signature(spec):
+    tint = spec["tint"]
+    if isinstance(tint, list):
+        tint = tuple(round(float(value), 6) for value in tint)
+    return (
+        spec["model"],
+        tuple(round(float(value), 6) for value in spec["offset"]),
+        tuple(round(float(value), 6) for value in spec["rotation"]),
+        round(float(spec["scale"]), 6),
+        tint,
+    )
+
+
+def analyse_recipes(specs_by_part):
+    by_slot = defaultdict(list)
+    for part, specs in specs_by_part.items():
+        by_slot[part.split(".", 1)[0]].append((part, specs))
+    same_key = []
+    same_key_offset = []
+    exact = []
+    cross = defaultdict(set)
+    for slot, parts in sorted(by_slot.items()):
+        by_key = defaultdict(set)
+        by_key_offset = defaultdict(set)
+        by_signature = defaultdict(set)
+        for part, specs in parts:
+            for spec in specs:
+                by_key[spec["model"]].add(part)
+                by_key_offset[
+                    (spec["model"], tuple(round(float(value), 6) for value in spec["offset"]))
+                ].add(part)
+                cross[spec["model"]].add((slot, part))
+            by_signature[tuple(sorted(_spec_signature(spec) for spec in specs))].add(part)
+        for model, names in sorted(by_key.items()):
+            if len(names) > 1:
+                same_key.append((slot, model, sorted(names)))
+        for (model, offset), names in sorted(by_key_offset.items()):
+            if len(names) > 1:
+                same_key_offset.append((slot, model, list(offset), sorted(names)))
+        for names in by_signature.values():
+            if len(names) > 1:
+                exact.append((slot, sorted(names)))
+    cross_slot = []
+    for model, entries in sorted(cross.items()):
+        if len({slot for slot, _part in entries}) > 1:
+            cross_slot.append((model, sorted(entries)))
+    return {
+        "by_slot": by_slot,
+        "same_key": same_key,
+        "same_key_offset": same_key_offset,
+        "exact": exact,
+        "cross_slot": cross_slot,
+    }
+
+
+SLOT_NOTES = {
+    "muzzle": "All 6 use different muzzle models. Brake/flashhider are the closest pair (both rifle muzzle devices); oilcan/suppressor share a family but are different models.",
+    "barrel": "No true barrel model; all 5 are three-piece tube + collar + rail composites. `barrel.long`/`barrel.match` are long-tube close cousins; `barrel.short`/`barrel.light` are compact close cousins; `barrel.heavy` is thicker.",
+    "optic": "9 single optics. `optic.prism2x`/`optic.scope4x` are compact scope-tube cousins; `optic.thermal`/`optic.nightvision` are large scope-body cousins; `optic.canted`/`optic.micro` are small-dot cousins.",
+    "underbarrel": "Grips, bipod, laser, flashlight and loop sling have distinct model sets. `underbarrel.bipod` is a mirrored pair of `w_at_vertgrip_02`; `underbarrel.sling` has no true sling model and uses the pull loop only.",
+    "magazine": "Six magazine models exist for 5 parts; each part has its own key set. `magazine.drum`/`magazine.belt` are stacked-composite cousins; `magazine.extended`/`magazine.taped` are single box-mag cousins.",
+    "stock": "No true stock model; all 5 are composites of grip/rail/mount pieces. `stock.heavy`/`stock.light`/`stock.riser` are solid-stock cousins; `stock.folding`/`stock.skeleton` are open-frame cousins.",
+    "ammo": "5 distinct cartridge/shell models. The rifle rounds `ammo.ap`/`ammo.tracer`/`ammo.subsonic` are close cousins; `ammo.hollow` is a pistol round and `ammo.rubber` a 12g shell.",
+    "charm": "No true charm model; 6 two-piece chains use distinct key pairs. `charm.brass-olive`/`charm.medal` are disc cousins; `charm.spent-case`/`charm.shell` are ammo cousins; `charm.paracord`/`charm.dogtag` are bar/plate cousins.",
+    "paint": "No full-body finish model; 6 single SkinRail panel models, one per part. All six are close cousins as finish panels; colour comes from the part id, not the model.",
+}
+
+PART_ROLES = {
+    "muzzle.suppressor": "Exact pistol suppressor.",
+    "muzzle.oilcan": "Fat pistol suppressor; reads as an oil-can; close cousin of suppressor (same family, different model).",
+    "muzzle.compensator": "Pistol compensator; close cousin of suppressor in size but not shape.",
+    "muzzle.brake": "Rifle muzzle brake; close cousin of flash hider.",
+    "muzzle.flashhider": "Rifle flash hider; close cousin of brake.",
+    "muzzle.choke": "Shotgun choke; narrow ring; distinct.",
+    "barrel.long": "Long suppressor tube + sniper collar (`w_at_sr_muzzle_01`) + flat rail cover; close cousin of `barrel.match`.",
+    "barrel.short": "Compact tube + compact pistol collar + small rail plate; close cousin of `barrel.light`.",
+    "barrel.heavy": "Thick large-bore tube + heavy rifle collar + wide bottom rail; heaviest barrel.",
+    "barrel.light": "Slim compact tube + round pistol cap + short side rail; close cousin of `barrel.short`.",
+    "barrel.match": "Long thin sniper tube + long rifle collar + optic rail; close cousin of `barrel.long`.",
+    "optic.reddot": "Compact reflex dot; distinct optic model.",
+    "optic.holo": "Holographic sight; distinct optic model.",
+    "optic.prism2x": "Compact prism scope body; close cousin of `optic.scope4x`.",
+    "optic.scope4x": "Compact inner scope tube; close cousin of `optic.prism2x` (different model).",
+    "optic.scope8x": "Long 8x scope tube; distinct.",
+    "optic.thermal": "Large thermal scope body; close cousin of `optic.nightvision`.",
+    "optic.nightvision": "Large night-vision scope body; close cousin of `optic.thermal`.",
+    "optic.canted": "Small canted dot; close cousin of `optic.micro`.",
+    "optic.micro": "Micro dot; close cousin of `optic.canted`.",
+    "underbarrel.angled": "Exact angled foregrip.",
+    "underbarrel.vertical": "Exact vertical foregrip.",
+    "underbarrel.bipod": "Two mirrored short vertical grips tilted outward; close cousin of vertical grip.",
+    "underbarrel.laser": "Pistol light body + red lens rail plate; generic lens/plate reuse only.",
+    "underbarrel.flashlight": "Exact rail flashlight body; distinct from laser (no red lens piece).",
+    "underbarrel.sling": "Single magazine pull loop as sling loop; no true sling model; loop reuse is intentional.",
+    "magazine.extended": "Standard box magazine; distinct model.",
+    "magazine.drum": "Four copies of wide quad-stack magazine stacked side/low; own key set; close cousin of `magazine.belt`.",
+    "magazine.quickdraw": "Slim box magazine; distinct model.",
+    "magazine.taped": "Long box magazine; close cousin of `magazine.extended` (different model).",
+    "magazine.belt": "Wide box magazine + two fanned slim blocks; own key set; close cousin of `magazine.drum`.",
+    "stock.heavy": "Shell-saddle comb + rail-plate butt + angled-grip arm + rail cover; close cousin of `stock.light` and `stock.riser` (solid stocks).",
+    "stock.light": "Front-grip body + side-rail butt + shotgun-rail arm; slim open stock; close cousin of `stock.heavy`.",
+    "stock.folding": "Shotgun optic-mount hinge + bottom-rail butt + choke-tube hinge; compact folding stock; no shared keys.",
+    "stock.riser": "Optic-riser cheek comb + side-rail butt + optic rail spine; close cousin of `stock.heavy` (raised comb).",
+    "stock.skeleton": "Optic-riser top frame + bottom-rail lower frame + light-mount butt + light-mount brace; open skeleton frame.",
+    "ammo.ap": "Heavy .50 rifle cartridge; close cousin of tracer/subsonic (rifle rounds, different models).",
+    "ammo.hollow": "Heavy pistol cartridge; distinct; shares model with tiny spent-case charm.",
+    "ammo.tracer": "5.56 rifle cartridge; close cousin of ap/subsonic.",
+    "ammo.rubber": "12g shell; shares shell model with tiny shell charm; distinct in ammo slot.",
+    "ammo.subsonic": "7.62 rifle cartridge; close cousin of ap/tracer; distinct model.",
+    "charm.brass-olive": "Shotgun-follower link + magazine-follower olive disc; close cousin of `charm.medal` (round discs).",
+    "charm.spent-case": "Pull-loop ring + heavy pistol cartridge as spent case; close cousin of `charm.shell` (ammo charms).",
+    "charm.paracord": "Short side-rail tail + shotgun-rail wrapped bar; abstract cord; no true paracord charm model.",
+    "charm.dogtag": "Long bottom-rail chain bar + bottom-rail tag plate; flat tag; unique pair.",
+    "charm.medal": "Optic-riser ribbon bar + round muzzle cap as medal disc; close cousin of `charm.brass-olive`.",
+    "charm.shell": "Choke-tube ring + 12g shell; close cousin of `charm.spent-case`; shares 12g with `ammo.rubber`.",
+    "paint.olive": "Single flat rail-cover panel; close cousin of the other five paint panels (no full-body finish model).",
+    "paint.worn": "Single short side-rail panel; close cousin of the other paint panels.",
+    "paint.ranger": "Single long side-rail panel; close cousin of the other paint panels.",
+    "paint.desert": "Single bottom-rail panel; close cousin of the other paint panels.",
+    "paint.night": "Single long bottom-rail panel; close cousin of the other paint panels.",
+    "paint.rust": "Single shotgun-rail panel; close cousin of the other paint panels.",
+}
+
+PIECE_ROLES = {
+    "barrel.long": ["long tube", "sniper muzzle collar", "top rail cover"],
+    "barrel.short": ["compact tube", "compact pistol collar", "small rail plate"],
+    "barrel.heavy": ["heavy tube", "heavy muzzle collar", "wide bottom rail"],
+    "barrel.light": ["slim tube", "round pistol cap", "short side rail"],
+    "barrel.match": ["match tube", "long muzzle collar", "long optic rail"],
+    "stock.heavy": ["comb/body", "butt plate", "lower arm", "butt/cheek rail"],
+    "stock.light": ["slim body", "butt plate", "horizontal arm"],
+    "stock.folding": ["hinge body", "butt plate", "folded hinge tube"],
+    "stock.riser": ["raised cheek comb", "butt plate", "rail spine"],
+    "stock.skeleton": ["upper frame", "lower frame", "butt plate", "front brace"],
+    "underbarrel.bipod": ["left leg", "right leg (mirrored)"],
+    "underbarrel.laser": ["body", "red lens block"],
+    "magazine.drum": ["centre body", "left side stack", "right side stack", "lower step"],
+    "magazine.belt": ["centre body", "upper fanned block", "lower fanned block"],
+    "charm.brass-olive": ["brass link", "olive disc"],
+    "charm.spent-case": ["pull-loop ring", "heavy pistol case"],
+    "charm.paracord": ["cord tail", "knotted wrap"],
+    "charm.dogtag": ["chain link", "tag plate"],
+    "charm.medal": ["ribbon bar", "round medal disc"],
+    "charm.shell": ["brass ring", "12g shell"],
+}
+
+COMPOSITE_DESCRIPTIONS = {
+    "barrel.long": "Long sniper-suppressor tube + sniper muzzle collar + flat rail cover; aims for a long rifle barrel with a front collar and top rail.",
+    "barrel.short": "Compact rifle suppressor tube + compact pistol collar + small rail plate; aims for a short carbine barrel.",
+    "barrel.heavy": "Large-bore suppressor tube + heavy rifle collar + wide bottom rail; aims for a thick heavy-profile barrel.",
+    "barrel.light": "Compact suppressor tube + round pistol cap + short side rail; aims for a light slim barrel.",
+    "barrel.match": "Long sniper-suppressor tube + long rifle collar + optic rail; aims for a clean match barrel.",
+    "stock.heavy": "Shell saddle comb + rail-plate butt + angled-grip lower arm + rail cover cheek piece; aims for a heavy solid stock.",
+    "stock.light": "Front-grip body + side-rail butt + shotgun-rail horizontal arm; aims for a light open stock.",
+    "stock.folding": "Shotgun optic-mount hinge body + bottom-rail butt + small choke-tube hinge; aims for a compact folding stock.",
+    "stock.riser": "Raised optic-riser cheek comb + side-rail butt + optic rail spine; aims for an adjustable riser stock.",
+    "stock.skeleton": "Optic-riser upper frame + bottom-rail lower frame + light-mount butt + light-mount front brace; aims for an open skeleton stock.",
+    "underbarrel.bipod": "Two mirrored short vertical grips tilted outward at the mount; aims for two bipod legs.",
+    "underbarrel.laser": "Pistol light body + small red-tinted rail-plate lens; aims for a laser module with a visible lens.",
+    "magazine.drum": "Wide quad-stack magazine body + two side stacks + lower step, all from `w_at_ar_mag_02a`; aims for a wide stepped drum.",
+    "magazine.belt": "Wide box magazine + two fanned lower slim-magazine blocks; aims for a stepped belt box.",
+    "charm.brass-olive": "Shotgun-follower link + magazine-follower olive disc; aims for a small two-piece brass/olive charm.",
+    "charm.spent-case": "Pull-loop ring + heavy pistol cartridge; aims for a spent-casing charm on a loop.",
+    "charm.paracord": "Short side-rail tail + shotgun-rail wrapped bar; aims for a short wrapped-cord charm.",
+    "charm.dogtag": "Bottom-rail chain bar + bottom-rail plate; aims for a hanging flat dog-tag charm.",
+    "charm.medal": "Optic-riser ribbon bar + round muzzle cap as a disc; aims for a ribboned medal charm.",
+    "charm.shell": "Choke-tube ring + 12g shell; aims for a shell pendant charm.",
+}
+
+COLLISION_BEFORE_SAME_SLOT = [
+    ("barrel", "w_at_pi_muzzle_01", ["barrel.light", "barrel.long", "barrel.short"], "identical key and offset [0.0, 0.0, 0.0]"),
+    ("barrel", "w_at_railcover_01", ["barrel.heavy", "barrel.long", "barrel.match"], "shared rail piece, different offsets"),
+    ("barrel", "w_at_pi_railplate_01", ["barrel.light", "barrel.short"], "shared plate, different offsets"),
+    ("optic", "w_at_optic_scope_01", ["optic.prism2x", "optic.scope4x"], "identical full recipe"),
+    ("magazine", "w_at_ar_mag_01b", ["magazine.drum", "magazine.taped"], "shared magazine, different offsets"),
+    ("magazine", "w_at_ar_mag_03a", ["magazine.belt", "magazine.drum", "magazine.quickdraw"], "shared magazine, different offsets"),
+    ("stock", "w_at_pi_railplate_01", ["stock.folding", "stock.heavy", "stock.light", "stock.riser", "stock.skeleton"], "shared butt plate; folding/riser also share offset [-0.24, 0.0, 0.0]"),
+    ("stock", "w_at_railcover_01", ["stock.heavy", "stock.riser"], "shared rail cover, different offsets"),
+    ("stock", "w_at_ar_mag_03b", ["stock.light", "stock.skeleton"], "shared magazine model, different offsets"),
+    ("stock", "w_at_pi_muzzle_01", ["stock.folding", "stock.skeleton"], "shared muzzle model, different offsets"),
+    ("stock", "w_at_optic_rail_01", ["stock.riser", "stock.skeleton"], "shared optic rail, different offsets"),
+    ("ammo", "w_ammo_556mm_01", ["ammo.ap", "ammo.tracer"], "identical full recipe"),
+    ("ammo", "w_ammo_762mm_01", ["ammo.hollow", "ammo.subsonic"], "identical full recipe"),
+    ("charm", "w_at_pi_railplate_01", ["charm.brass-olive", "charm.dogtag", "charm.medal", "charm.paracord", "charm.shell", "charm.spent-case"], "shared plate; brass-olive/paracord share offset [0.0, -0.14, 0.0] and dogtag/medal share offset [0.0, -0.10, 0.0]"),
+    ("charm", "w_at_ar_mag_01a_follower_01", ["charm.brass-olive", "charm.medal", "charm.paracord", "charm.spent-case"], "shared follower, different offsets"),
+    ("charm", "w_at_sg_follower_01", ["charm.dogtag", "charm.medal", "charm.shell", "charm.spent-case"], "shared follower, different offsets"),
+    ("paint", "w_at_railcover_01", ["paint.desert", "paint.night", "paint.olive", "paint.ranger", "paint.rust", "paint.worn"], "identical full recipe and identical key and offset"),
+]
+
+COLLISION_BEFORE_WRONG_CROSS = [
+    ("w_at_ar_mag_02a", ["stock.heavy", "magazine.drum"], "stock looked like a drum magazine"),
+    ("w_at_ar_mag_03a", ["stock.folding", "magazine.belt", "magazine.drum", "magazine.quickdraw"], "stock looked like a magazine"),
+    ("w_at_ar_mag_03b", ["stock.light", "stock.skeleton", "magazine.belt"], "stock looked like a magazine"),
+    ("w_at_ar_muzzle_01", ["barrel.heavy", "muzzle.brake"], "barrel borrowed the muzzle brake model"),
+    ("w_at_ar_muzzle_02", ["barrel.match", "muzzle.flashhider"], "barrel borrowed the flash hider model"),
+    ("w_at_pi_muzzle_01", ["barrel.light", "barrel.long", "barrel.short", "stock.folding", "stock.skeleton", "muzzle.compensator"], "barrel and stock borrowed the compensator model"),
+    ("w_at_pi_suppressor_01", ["barrel.short", "muzzle.suppressor"], "barrel borrowed the suppressor model"),
+    ("w_at_pi_suppressor_02", ["barrel.light", "muzzle.oilcan"], "barrel borrowed the oil-can suppressor model"),
+    ("w_at_vertgrip_02", ["stock.light", "underbarrel.bipod"], "stock borrowed the bipod grip model"),
+]
+
+CROSS_SLOT_WHY = {
+    "w_ammo_12g_01": "Ammo `ammo.rubber` and tiny `charm.shell` pendant; literal shell charm reuse.",
+    "w_ammo_50cal_pistol_01": "Ammo `ammo.hollow` and tiny `charm.spent-case` pendant; literal cartridge charm reuse.",
+    "w_at_ar_magpull_01": "Underbarrel sling loop and tiny spent-case ring; loop hardware at different scale/mount.",
+    "w_at_optic_rail_01": "Barrel top rail and stock spine; generic rail strip.",
+    "w_at_optic_riser_02": "Stock upper frame and tiny medal ribbon; generic riser block.",
+    "w_at_pi_muzzle_03": "Barrel light collar and tiny medal disc; round cap at different scale.",
+    "w_at_pi_railplate_01": "Barrel rail plate, stock butt plate and laser lens block; generic flat plate.",
+    "w_at_rail_bottom_01": "Barrel rail, stock butt, dog-tag plate and paint panel; generic rail strip.",
+    "w_at_rail_bottom_02": "Stock lower frame, dog-tag chain and paint panel; generic rail strip.",
+    "w_at_rail_side_01": "Barrel rail, stock butt, charm cord tail and paint panel; generic side rail.",
+    "w_at_rail_side_02": "Stock butt and paint panel; generic side rail.",
+    "w_at_railcover_01": "Barrel rail cover, stock butt/cheek rail and paint panel; generic panel.",
+    "w_at_sg_choke_01_d01": "Stock hinge tube and tiny shell ring; generic short cylinder.",
+    "w_at_sg_rail_01": "Stock arm, charm knot and paint panel; generic rail strip.",
+}
+
+
+def _fmt_vec(values):
+    return "[" + ", ".join(str(v) for v in values) + "]"
+
+
+def _part_model_list(specs):
+    return " + ".join(f"`{spec['model']}`" for spec in specs)
+
+
+def distinctness_lines(specs_by_part, analysis):
+    lines = []
+    by_slot = analysis["by_slot"]
+    slot_order = [slot for slot in ("muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint") if slot in by_slot]
+    lines.append("### Per-slot summary")
+    lines.append("")
+    lines.append("| Slot | Parts | Parts with a unique model set | Shared-key groups in slot | Close cousins / how they read |")
+    lines.append("| --- | ---: | ---: | ---: | --- |")
+    for slot in slot_order:
+        parts = by_slot[slot]
+        shared_models = {model for s, model, _names in analysis["same_key"] if s == slot}
+        unique_parts = 0
+        for part, specs in parts:
+            own = {spec["model"] for spec in specs}
+            other = set()
+            for other_part, other_specs in parts:
+                if other_part != part:
+                    other.update(spec["model"] for spec in other_specs)
+            if own.isdisjoint(other):
+                unique_parts += 1
+        shared_groups = sum(1 for s, _model, _names in analysis["same_key"] if s == slot)
+        lines.append(
+            f"| {slot} | {len(parts)} | {unique_parts}/{len(parts)} | {shared_groups} | {SLOT_NOTES[slot]} |"
+        )
+    lines.append("")
+    lines.append("### Per-part distinctness")
+    lines.append("")
+    lines.append("| Slot | Part | Runtime game model(s) | Shared with another part in slot | Distinct silhouette / close-cousin note |")
+    lines.append("| --- | --- | --- | --- | --- |")
+    for slot in slot_order:
+        for part, specs in sorted(by_slot[slot], key=lambda item: item[0]):
+            own = {spec["model"] for spec in specs}
+            shared = sorted(
+                model for s, model, names in analysis["same_key"] if s == slot and part in names
+            )
+            shared_text = "none" if not shared else ", ".join(f"`{model}`" for model in shared)
+            lines.append(
+                f"| {slot} | `{part}` | {_part_model_list(specs)} | {shared_text} | {PART_ROLES.get(part, '')} |"
+            )
+    return lines
 
 
 def check_models():
@@ -1054,6 +1406,14 @@ def check_models():
         if len(names) > 6:
             problems.append(f"{part}: recipe has {len(names)} models (cap 6)")
 
+    analysis = analyse_recipes(parse_config_recipe_specs())
+    for slot, model, offset, parts in analysis["same_key_offset"]:
+        problems.append(
+            f"{slot}: {', '.join(parts)} share {model} at identical offset {list(offset)}"
+        )
+    for slot, parts in analysis["exact"]:
+        problems.append(f"{slot}: {', '.join(parts)} have identical game model recipes")
+
     if problems:
         print("model_audit: FAIL")
         for p in problems:
@@ -1075,10 +1435,15 @@ def check_models():
 def report_models():
     credits = parse_credits()
     by_part = {r["part_id"]: r for r in credits if not r["spare"]}
-    spare_rows = [r for r in credits if r["spare"]]
     catalogue = json.loads(CATALOGUE.read_text(encoding="utf-8"))
     addons = [item for item in catalogue["items"] if not item.get("default")]
+    specs_by_part = parse_config_recipe_specs()
     recipes = parse_config_recipes()
+    analysis = analyse_recipes(specs_by_part)
+    total_models = sum(len(specs) for specs in specs_by_part.values())
+    single = sum(1 for specs in specs_by_part.values() if len(specs) == 1)
+    composites = sum(1 for specs in specs_by_part.values() if len(specs) > 1)
+    used = sorted({spec["model"] for specs in specs_by_part.values() for spec in specs})
     lines = []
     lines.append("# Bolt-On model audit")
     lines.append("")
@@ -1101,6 +1466,17 @@ def report_models():
     lines.append("| Parts with no model / more than one model / unused model | 0 |")
     lines.append(
         f"| Multi-variant/multi-object source packs reduced to one chosen variant | {len(VARIANTS)} |"
+    )
+    lines.append(
+        f"| Single-model rows / composite recipes / recipe models | {single} / {composites} / {total_models} |"
+    )
+    lines.append(f"| Distinct game models used by recipes | {len(used)} |")
+    lines.append(
+        f"| Same-slot shared-key groups / identical key+offset groups / identical recipes | "
+        f"{len(analysis['same_key'])} / {len(analysis['same_key_offset'])} / {len(analysis['exact'])} |"
+    )
+    lines.append(
+        f"| Cross-slot shared-key groups (intentional hardware or charm ammo reuse) | {len(analysis['cross_slot'])} |"
     )
     lines.append("")
     lines.append(
@@ -1172,6 +1548,70 @@ def report_models():
             f"| `{part}` | {slot} | {source} | {author} | {licence} | {size:,} | {tris:,} | {variant} | {runtime} | {status} |"
         )
     lines.append("")
+    lines.append("## Collision report and distinctness pass")
+    lines.append("")
+    lines.append(
+        "The collision report grouped all 53 parts by the game model keys their "
+        "recipes spawn in each slot. **Before the fix** it found 17 same-slot "
+        "shared-key groups covering 32 parts, including 8 groups with an identical "
+        "model key and offset and 4 exact duplicate recipe groups (12 lookalike "
+        "parts). It also found 13 cross-slot shared-key groups, of which 9 made a "
+        "part look wrong (stocks built from magazine models, barrels built from "
+        "muzzle models, and a stock built from a bipod grip). All 17 same-slot "
+        "groups and all 9 wrong cross-slot groups were fixed."
+    )
+    lines.append("")
+    lines.append("### Same-slot shared-key groups found before the fix (17)")
+    lines.append("")
+    lines.append("| Slot | Game model key | Parts sharing the key | Collision severity |")
+    lines.append("| --- | --- | --- | --- |")
+    for slot, model, parts, note in COLLISION_BEFORE_SAME_SLOT:
+        lines.append(
+            f"| {slot} | `{model}` | " + ", ".join(f"`{part}`" for part in parts) + f" | {note} |"
+        )
+    lines.append("")
+    lines.append("### Cross-slot shared-key groups that looked wrong before the fix (9)")
+    lines.append("")
+    lines.append("| Game model key | Parts in different slots | Why it looked wrong |")
+    lines.append("| --- | --- | --- |")
+    for model, parts, why in COLLISION_BEFORE_WRONG_CROSS:
+        lines.append(
+            f"| `{model}` | " + ", ".join(f"`{part}`" for part in parts) + f" | {why} |"
+        )
+    lines.append("")
+    lines.append("### After the fix")
+    lines.append("")
+    lines.append(
+        f"Same-slot shared-key groups: **{len(analysis['same_key'])}**; identical "
+        f"key+offset groups: **{len(analysis['same_key_offset'])}**; identical "
+        f"recipes: **{len(analysis['exact'])}**. Every one of the 53 parts has its "
+        "own set of game model keys inside its slot. The fix uses alternatives "
+        "from the 76 spawnable names in the 121-name catalogue (the 45 weapon "
+        "root names are whole guns, not attachment models) and composites inside "
+        "the existing per-slot scale clamps. The default loadout still spawns 12 "
+        "recipe models (4 stock, 3 barrel, 1 each in the other five slots)."
+    )
+    lines.append("")
+    lines.append(
+        f"{len(analysis['cross_slot'])} cross-slot shared-key groups remain; all "
+        "are generic rail/hardware pieces or ammunition models used as tiny charm "
+        "pendants at a different slot scale/mount, and none makes two parts in "
+        "one slot look alike:"
+    )
+    lines.append("")
+    lines.append("| Game model key | Slots and parts | Why it is not a collision |")
+    lines.append("| --- | --- | --- |")
+    for model, entries in analysis["cross_slot"]:
+        parts = ", ".join(f"`{part}` ({slot})" for slot, part in entries)
+        why = CROSS_SLOT_WHY.get(
+            model, "generic rail/hardware piece at different slot scales."
+        )
+        lines.append(f"| `{model}` | {parts} | {why} |")
+    lines.append("")
+    lines.append("## Per-slot distinctness")
+    lines.append("")
+    lines.extend(distinctness_lines(specs_by_part, analysis))
+    lines.append("")
     lines.append("## What was wrong and what was fixed")
     lines.append("")
     lines.append(
@@ -1228,23 +1668,35 @@ def report_models():
         "the game spawns the game model keys in `config-attachment-models.toml` "
         "and the editor preview/self-check use those fitted game bounds."
     )
+    lines.append(
+        "7. **Runtime game model keys collided.** Different parts in the same "
+        "slot spawned the same model key (and some at the same offset), and "
+        "stocks/barrels borrowed magazine/muzzle/bipod models across slots. "
+        "The 17 same-slot shared-key groups and 9 wrong cross-slot groups are "
+        "fixed; the table above lists all of them, the remaining intentional "
+        "cross-slot hardware/ammo reuse, and every part's distinct key set and "
+        "close cousins."
+    )
     lines.append("")
     lines.append("## Runtime reachability")
     lines.append("")
     lines.append(
-        "For every one of the 53 add-on parts, `config-attachment-models.toml` "
-        "has an explicit row (33 single-model rows and 20 composite recipes, "
-        "94 recipe models total). Every recipe model name is in the 76-name "
-        "`GAME_MODEL_NAMES` catalog and resolves to a non-zero 64-bit key. "
-        "The native tests `every_shipped_part_resolves_to_a_renderable_game_model`, "
+        f"For every one of the 53 add-on parts, `config-attachment-models.toml` "
+        f"has an explicit row ({single} single-model rows and {composites} composite "
+        f"recipes, {total_models} recipe models total, {len(used)} distinct game "
+        "models). Every recipe model name is in the 76-name `GAME_MODEL_NAMES` "
+        "catalog and resolves to a non-zero 64-bit key. The native tests "
+        "`every_shipped_part_resolves_to_a_renderable_game_model`, "
         "`every_shipped_part_recipe_passes_the_clamps_on_every_compatible_family`, "
-        "`editor_preview_uses_the_same_game_fitted_bounds_as_the_runtime` and "
-        "`shipped_part_glbs_never_override_the_game_model_preview` prove that "
-        "the config resolves each part, the editor preview draws the fitted "
-        "game model bounds, and the self-check lists the game model name/key. "
-        "The engine has no verified call to inject an arbitrary GLB mesh, so "
-        "the external GLB is not spawned or drawn in game; the runtime spawns "
-        "the game model keys listed per part in the table above."
+        "`editor_preview_uses_the_same_game_fitted_bounds_as_the_runtime`, "
+        "`shipped_part_glbs_never_override_the_game_model_preview` and "
+        "`no_two_parts_in_a_slot_share_a_model_key_and_offset` prove that the "
+        "config resolves each part, the editor preview draws the fitted game "
+        "model bounds, the self-check lists the game model name/key, and no two "
+        "parts in one slot can have the same model key at the same offset or an "
+        "identical recipe. The engine has no verified call to inject an arbitrary "
+        "GLB mesh, so the external GLB is not spawned or drawn in game; the "
+        "runtime spawns the game model keys listed per part in the table above."
     )
     lines.append("")
     lines.append("## Verification")
@@ -1253,13 +1705,288 @@ def report_models():
         "`python3 tools/model_audit.py check` validates all 60 GLBs (53 add-on "
         "+ 7 stock defaults), the catalogue/index mapping, the 49-source "
         "cross-check, chosen-variant metadata, bounds, centring, slot scale "
-        "and orientation, and every recipe row. The full test pass also runs "
-        "root and native Rust suites, fmt, clippy, sound audit, pack, "
-        "verify-pack and the pack-size limit."
+        "and orientation, every recipe row, and that no two parts in a slot "
+        "share a model key at the same offset or have an identical recipe. "
+        "The full test pass also runs root and native Rust suites, fmt, clippy, "
+        "sound audit, pack, verify-pack and the pack-size limit."
     )
     lines.append("")
     REPORT.write_text("\n".join(lines), encoding="utf-8")
     print(f"model_audit: wrote {REPORT.relative_to(ROOT)}")
+
+
+def report_part_models():
+    specs_by_part = parse_config_recipe_specs()
+    analysis = analyse_recipes(specs_by_part)
+    total_models = sum(len(specs) for specs in specs_by_part.values())
+    single = sum(1 for specs in specs_by_part.values() if len(specs) == 1)
+    composites = sum(1 for specs in specs_by_part.values() if len(specs) > 1)
+    used = sorted({spec["model"] for specs in specs_by_part.values() for spec in specs})
+    lines = []
+    lines.append("# Bolt-On part model catalog and fit review")
+    lines.append("Checked on 16 December 2026 without the game running. No LarpCity game")
+    lines.append("file was read or changed.")
+    lines.append("")
+    lines.append("## Offline model assets")
+    lines.append("")
+    lines.append(
+        "All 53 add-on parts have one model in `assets/models/<part id>.glb`: 47 "
+        "third-party Sketchfab derivatives and 6 paint code shapes. Each third-party "
+        "GLB is centred on its attachment origin, oriented to its slot axis and scaled "
+        "to a realistic size for the slot; multi-variant source packs keep exactly one "
+        "chosen variant. These GLBs are used by the offline 3D viewer, the icon sheet "
+        "and `docs/MODEL-AUDIT.md`. They are **not** spawned or drawn in game: the "
+        "runtime, editor preview and self-check use the game model keys and fitted game "
+        "model boxes described below. See `docs/MODEL-AUDIT.md` for the per-part table, "
+        "chosen variants, collision report and audit totals."
+    )
+    lines.append("")
+    lines.append("## Where the model names come from")
+    lines.append("")
+    lines.append("- The 76 attachment and ammo names in `native/bolt-on-mod/src/model_key.rs`.")
+    lines.append("")
+    lines.append("- The 45 gun root model names in the repo sound table (`native/bolt-on-mod/src/sound.rs`) and docs.")
+    lines.append("")
+    lines.append("- The BBC-mods source tree (`/tmp/bbc-mods` from the earlier review) exposes no")
+    lines.append("  named attachment model list; it only carries `LookupModelByKey` and RVA hooks.")
+    lines.append("  No extra model names came from it.")
+    lines.append("")
+    lines.append("- Test-only names such as `w_test_barrel_01` are not real game models and are excluded.")
+    lines.append("")
+    lines.append("## Catalog groups")
+    lines.append("The catalog is in `model_key::MODEL_CATALOG`. Counts:")
+    lines.append("")
+    lines.append("| Group | Names |")
+    lines.append("| --- | ---: |")
+    lines.append("| barrel | 0 |")
+    lines.append("| muzzle device | 17 |")
+    lines.append("| optic | 17 |")
+    lines.append("| grip | 5 |")
+    lines.append("| magazine | 6 |")
+    lines.append("| stock | 0 |")
+    lines.append("| ammo | 6 |")
+    lines.append("| charm-sized prop | 4 |")
+    lines.append("| skin/rail | 15 |")
+    lines.append("| light/laser | 6 |")
+    lines.append("| weapon | 45 |")
+    lines.append("| **total** | **121** |")
+    lines.append(
+        "There are no true barrel, stock, sling, charm, bipod, laser or full-body paint "
+        "models in the collected set. The mapping below says so and uses composites or "
+        "the least wrong single model for each such slot instead of pretending it is a "
+        "match. Of the 121 names, only the 76 spawnable attachment/ammo names can appear "
+        "in `config-attachment-models.toml`; the 45 weapon root names are whole guns."
+    )
+    lines.append("")
+    lines.append("## Fit scale limits")
+    lines.append("")
+    lines.append(
+        "Every fitted part uses the same code in the runtime, editor preview and self-check: "
+        "`shape::fit_part_model_checked` for a single model and `shape::fit_part_recipe_checked` "
+        "for a recipe. A recipe first combines each model's bounds after its local offset, "
+        "rotation and scale, then clamps the whole recipe's raw uniform scale to these "
+        "per-slot limits and places the mounting face so it stays flush:"
+    )
+    lines.append("")
+    lines.append("| Slot | Min scale | Max scale |")
+    lines.append("| --- | ---: | ---: |")
+    lines.append("| muzzle | 0.25 | 2.50 |")
+    lines.append("| barrel | 0.25 | 3.00 |")
+    lines.append("| optic | 0.25 | 2.50 |")
+    lines.append("| underbarrel | 0.25 | 2.50 |")
+    lines.append("| magazine | 0.25 | 2.50 |")
+    lines.append("| stock | 0.25 | 3.00 |")
+    lines.append("| ammo | 0.30 | 3.00 |")
+    lines.append("| charm | 0.30 | 4.00 |")
+    lines.append("| paint | 0.25 | 3.00 |")
+    lines.append("| other | 0.25 | 2.50 |")
+    lines.append("")
+    lines.append(
+        "Self-check reports one line per recipe model with its name, key, local offset, "
+        "final world position and PASS or FAIL, then a summary that counts both parts "
+        "and recipe models. The `attach: spawned` log line also gives the final clamped scale."
+    )
+    lines.append("")
+    lines.append("## Tuning a fit offline")
+    lines.append("")
+    lines.append(
+        "The offline viewer doubles as a fitting editor. Open "
+        "`tools/parts-viewer/out/index.html` by double-clicking it. No server, install or "
+        "network is needed. Press the **Fit editor** tab, pick a part and a gun family, "
+        "then drag the offset, rotation and scale controls for each model in its recipe. "
+        "The preview draws the gun proxy and the part together on one scale in side, top "
+        "and front views, and the values update while you drag."
+    )
+    lines.append("")
+    lines.append(
+        "- The scale controls use the same per-slot limits as the mod, read from "
+        "`native/bolt-on-mod/src/fit_limits.rs`. A rotation is always normalised and a "
+        "recipe is capped at 6 models, so the editor does not write a value the loader rejects."
+    )
+    lines.append(
+        "- A warning appears when two recipe model boxes overlap, when the part stays "
+        "more than 30 mm from the gun proxy boxes, or when the mod will clamp the "
+        "fitted scale to the slot limit."
+    )
+    lines.append(
+        "- **Import config-attachment-models.toml** loads a file back into the editor. "
+        "**Download config-attachment-models.toml** writes the edited table with the "
+        "same keys and order. If the tuned part is not selected in `config.toml`, the "
+        "export also downloads a ready `config.toml` with that part selected."
+    )
+    lines.append(
+        "- Put the downloaded `config-attachment-models.toml` (and `config.toml` if you "
+        "downloaded it) in `<Larp>\\mods\\BoltOn\\`, then restart the game. In game, "
+        "pressing F3 with keybinds on reads the files again without a restart."
+    )
+    lines.append("")
+    lines.append("### Auto-fit")
+    lines.append("")
+    lines.append(
+        "The **Auto-fit** button works out the offset, rotation and scale for each model "
+        "in the chosen recipe. It uses the real model box from the in-game dump when one "
+        "exists, and a proxy box only when none exists. Each model is turned the way its "
+        "slot asks for: muzzle on the barrel end, barrel along the bore, optic on the top "
+        "rail centred in width, underbarrel under the front, magazine under the receiver, "
+        "stock at the rear, and charm hanging near the sling point. The models are placed "
+        "in a flush chain from the slot fit point with no gap and no overlap, and every "
+        "value is kept inside the shared slot clamps."
+    )
+    lines.append("")
+    lines.append(
+        "Auto-fit shows a preview in the side, top and front views with the same overlap "
+        "and distance warnings before it changes anything. **Keep it** fills the sliders "
+        "so you can still adjust by hand; **Discard** leaves the recipe unchanged. The "
+        "readout says plainly when a model uses a proxy box, because that fit is a guess "
+        "until the dump covers it."
+    )
+    lines.append("")
+    lines.append(
+        "**Auto-fit all parts** runs the same rule for all 53 parts on the chosen gun "
+        "preview family and shows a table with the part, slot, real or proxy box, any "
+        "clamp hit and any warning. **Download tuned config-attachment-models.toml** "
+        "writes the whole table with every tuned recipe."
+    )
+    lines.append("")
+    lines.append("To use real model boxes:")
+    lines.append("")
+    lines.append("```powershell")
+    lines.append('node tools\\import-model-boxes.js "C:\\Larp\\logs\\bolt-on-model-boxes.json"')
+    lines.append("```")
+    lines.append("")
+    lines.append(
+        "This fills `tools/parts-viewer/model-catalog.json` with the real boxes found in "
+        "the dump and rebuilds `tools/parts-viewer/out/index.html`. Open that page, press "
+        "**Fit editor**, choose the gun preview family, then use **Auto-fit** or "
+        "**Auto-fit all parts**."
+    )
+    lines.append("")
+    lines.append("## How a recipe row works")
+    lines.append("")
+    lines.append(
+        "`config-attachment-models.toml` holds one row per part id. A single string is a "
+        "one-row recipe with zero offset, identity rotation, scale 1 and white tint, so "
+        "all old single-model rows keep working. A recipe is an inline or multiline "
+        "array of `{ model = \"...\", offset = [x, y, z], rotation = [x, y, z, w], scale = 1.0, tint = [r, g, b, a] }` entries:"
+    )
+    lines.append("")
+    lines.append(
+        "- Offset is in metres in the model's raw local units, relative to the part mount point. Recipe space is **X forward, Y up, Z width**. The whole recipe is fitted together and the mount face stays flush."
+    )
+    lines.append("- Rotation is a quaternion `[x, y, z, w]`, normalised when parsed.")
+    lines.append(
+        "- Scale is a positive multiplier applied before the whole recipe is fitted; the final per-model scale is the fitted uniform recipe scale times this value."
+    )
+    lines.append(
+        "- Tint is `[r, g, b, a]` from 0 to 1 or `#RRGGBB`. The recipe stores it and the editor preview draws it; the game has no verified tint call yet, so runtime per-model tint is a safe no-op hook for now."
+    )
+    lines.append(
+        "- One part can list at most **6** models (`model_key::MAX_RECIPE_MODELS`); a larger row is rejected to the safe code-shape fallback, and the runtime has a second cap check before spawning."
+    )
+    lines.append(
+        "- Every spawned model is tracked under its part and freed together on part swap, unequip, spawn stop, self-check cleanup and mod shutdown. A failed spawn frees any earlier model in the same recipe."
+    )
+    lines.append("")
+    lines.append("## Per-slot distinctness")
+    lines.append("")
+    lines.append(
+        f"All 53 parts use explicit game model keys. {composites} parts are composite "
+        f"recipes and {single} are single-model rows; {total_models} recipe models use "
+        f"{len(used)} distinct game models from the 76 spawnable names. After the "
+        "collision pass every part in a slot has its own set of game model keys: there "
+        "are **0 same-slot shared-key groups, 0 identical key+offset groups and 0 "
+        "identical recipes**. The close cousins listed below still share a construction "
+        "style or model family, but they spawn different keys or different composites."
+    )
+    lines.append("")
+    lines.extend(distinctness_lines(specs_by_part, analysis))
+    lines.append("")
+    lines.append("## Composite recipes and what they try to look like")
+    lines.append("")
+    lines.append(
+        f"{composites} of the 53 non-stock parts are composite recipes; the other "
+        f"{single} stay single-model rows. All {total_models} recipe models come from "
+        f"the 76-name catalog ({len(used)} distinct game models)."
+    )
+    lines.append("")
+    lines.append("| Part | Models | What the recipe tries to look like |")
+    lines.append("| --- | ---: | --- |")
+    for part in (
+        "barrel.long",
+        "barrel.short",
+        "barrel.heavy",
+        "barrel.light",
+        "barrel.match",
+        "stock.heavy",
+        "stock.light",
+        "stock.folding",
+        "stock.riser",
+        "stock.skeleton",
+        "underbarrel.bipod",
+        "underbarrel.laser",
+        "magazine.drum",
+        "magazine.belt",
+        "charm.brass-olive",
+        "charm.spent-case",
+        "charm.paracord",
+        "charm.dogtag",
+        "charm.medal",
+        "charm.shell",
+    ):
+        specs = specs_by_part.get(part, [])
+        lines.append(
+            f"| `{part}` | {len(specs)} | {COMPOSITE_DESCRIPTIONS.get(part, '')} |"
+        )
+    lines.append("")
+    lines.append("## Every shipped part row (one row per recipe model)")
+    lines.append("")
+    lines.append(
+        "The key is the 64-bit MurmurHash3_x64_128 low half of the model name. Paint rows "
+        "stay single-model rows with no tint change. Every row uses a model name from the "
+        "76-name catalog."
+    )
+    lines.append("")
+    lines.append(
+        "| Part | Recipe model | Game model key | Local offset | Local rotation | Scale | Tint | Role / how close it looks |"
+    )
+    lines.append("| --- | --- | --- | --- | --- | ---: | --- | --- |")
+    for part, specs in specs_by_part.items():
+        roles = PIECE_ROLES.get(part, [])
+        for index, spec in enumerate(specs):
+            piece_role = roles[index] if index < len(roles) else ""
+            part_role = PART_ROLES.get(part, "")
+            role = f"{piece_role}. {part_role}" if piece_role else part_role
+            tint = spec["tint"]
+            tint_text = _fmt_vec(tint) if isinstance(tint, list) else str(tint)
+            lines.append(
+                f"| `{part}` | `{spec['model']}` | `0x{murmur_key64(spec['model']):016X}` | "
+                f"`{_fmt_vec(spec['offset'])}` | `{_fmt_vec(spec['rotation'])}` | "
+                f"`{spec['scale']}` | `{tint_text}` | {role} |"
+            )
+    lines.append("")
+    PART_MODELS_REPORT.write_text("\n".join(lines), encoding="utf-8")
+    print(f"model_audit: wrote {PART_MODELS_REPORT.relative_to(ROOT)}")
+
 
 
 def main(argv):
@@ -1272,6 +1999,7 @@ def main(argv):
     if argv[1] == "check":
         return check_models()
     report_models()
+    report_part_models()
     return 0
 
 

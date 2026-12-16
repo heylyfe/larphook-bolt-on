@@ -77,8 +77,9 @@ works on its own without the game.
   logs its plain reason and leaves the game running.
 - **Part fit from the gun's real box.** Every non-stock part resolves to one
   of the 76 real game model names from `config-attachment-models.toml`:
-  33 single-model rows and 20 composite recipes (61 models) for barrel, stock,
-  bipod, laser, drum, belt and charm, for 94 recipe models in total. Each
+  33 single-model rows and 20 composite recipes (55 models) for barrel, stock,
+  bipod, laser, drum, belt and charm, for 88 recipe models in total across 61
+  distinct game models. Each
   recipe is fitted flush as one part to the real gun model box and gun box
   from the last `LookupModelByKey` result: combined model box, uniform scale
   with a per-slot clamp, slot rotation, and the mount face kept flush. The

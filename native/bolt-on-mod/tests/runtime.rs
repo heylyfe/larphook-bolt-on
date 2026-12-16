@@ -2545,10 +2545,10 @@ fn runtime_uses_game_models_even_when_part_glbs_are_present() {
         .iter()
         .find(|part| part.slot == "charm")
         .unwrap();
-    assert_eq!(charm.model_name.as_deref(), Some("w_at_ar_magpull_01"));
+    assert_eq!(charm.model_name.as_deref(), Some("w_at_rail_side_01"));
     assert_eq!(
         charm.model_key,
-        Some(model_key::model_key64("w_at_ar_magpull_01"))
+        Some(model_key::model_key64("w_at_rail_side_01"))
     );
 
     let log = host.log_text();
@@ -2577,7 +2577,7 @@ fn runtime_uses_game_models_even_when_part_glbs_are_present() {
         host.spawned_parts
             .iter()
             .any(|(slot, key, _, _)| slot == "charm"
-                && *key == model_key::model_key64("w_at_ar_magpull_01")),
+                && *key == model_key::model_key64("w_at_rail_side_01")),
         "spawned: {:?}",
         host.spawned_parts
     );
@@ -3453,7 +3453,7 @@ fn runtime_partial_recipe_spawn_failure_frees_earlier_models() {
     make_composite_package(temp.path());
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
     seed_recipe_bounds(&mut host, temp.path());
-    host.fail_spawn_key = Some(model_key::model_key64("w_at_pi_muzzle_01"));
+    host.fail_spawn_key = Some(model_key::model_key64("w_at_sr_muzzle_01"));
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
     let barrel_spawns: Vec<usize> = host

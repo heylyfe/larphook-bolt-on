@@ -311,11 +311,11 @@ fn binding_uses_the_runtime_model_table_and_code_shape_fallback() {
     assert!(session.select_slot_name("charm"));
     session.pick_item("charm.paracord").unwrap();
     let detail = session.selected_detail();
-    assert!(detail.contains("game model w_at_ar_magpull_01"), "{detail}");
+    assert!(detail.contains("game model w_at_rail_side_01"), "{detail}");
     let part = session.preview_parts().remove(0);
     assert!(part.uses_game_model());
-    assert_eq!(part.model_name.as_deref(), Some("w_at_ar_magpull_01"));
-    assert_eq!(part.model_key, Some(model_key64("w_at_ar_magpull_01")));
+    assert_eq!(part.model_name.as_deref(), Some("w_at_rail_side_01"));
+    assert_eq!(part.model_key, Some(model_key64("w_at_rail_side_01")));
 
     // An empty table row still means no game model -> code shape, named plainly.
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
