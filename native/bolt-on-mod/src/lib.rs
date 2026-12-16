@@ -274,16 +274,19 @@ fn init_impl(base: usize, tls_index: u32) {
     let mut runtime = Runtime::new(root, Some(keys_path), &mut host);
     let worker = thread::Builder::new()
         .name("bolt-on-plugin".to_string())
-        .spawn(move || loop {
-            let result = catch_unwind(AssertUnwindSafe(|| runtime.tick(&mut host)));
-            if result.is_err() {
-                sdk::forward_log(
-                    LogLevel::Error,
-                    "Bolt-On: worker stopped after an internal error; game keeps running",
-                );
-                break;
+        .spawn(move || {
+            loop {
+                let result = catch_unwind(AssertUnwindSafe(|| runtime.tick(&mut host)));
+                if result.is_err() {
+                    sdk::forward_log(
+                        LogLevel::Error,
+                        "Bolt-On: worker stopped after an internal error; game keeps running",
+                    );
+                    break;
+                }
+                thread::sleep(Duration::from_millis(16));
             }
-            thread::sleep(Duration::from_millis(16));
+            let _ = catch_unwind(AssertUnwindSafe(|| runtime.shutdown(&mut host)));
         });
     if worker.is_err() {
         sdk.log(

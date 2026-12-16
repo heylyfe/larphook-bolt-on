@@ -130,6 +130,33 @@ pub fn shape_for_item(item: &str, slot: &str) -> ShapeSpec {
 /// `local_origin` is where the model origin goes relative to its slot bone
 /// (the mounting face touches the bone), `scale` is the model scale from its
 /// own bounds and the gun box, and `rotation` is applied in the bone frame.
+/// One recipe model plus its raw game-model bounds, ready to fit as a group.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeModelBounds {
+    pub name: String,
+    pub key: u64,
+    pub offset: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
+    pub tint: [f32; 4],
+    pub bounds: GunBounds,
+}
+
+/// One recipe model after the whole recipe is fitted to the gun. The local
+/// origin, rotation and scale are relative to the slot bone, so runtime,
+/// editor preview and self-check all place this exact transform.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedRecipeModel {
+    pub name: String,
+    pub key: u64,
+    pub offset: [f32; 3],
+    pub rotation: [f32; 4],
+    pub local_origin: [f32; 3],
+    pub scale: [f32; 3],
+    pub tint: [f32; 4],
+    pub bounds: GunBounds,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartPlacement {
     pub slot: String,
@@ -144,6 +171,9 @@ pub struct PartPlacement {
     pub model_key: Option<u64>,
     pub scale: [f32; 3],
     pub local_origin: [f32; 3],
+    /// Every fitted game model of this part, in recipe order. A single-model
+    /// part has one entry here with zero offset, identity rotation and scale 1.
+    pub recipe: Vec<PlacedRecipeModel>,
 }
 
 impl PartPlacement {
@@ -249,9 +279,21 @@ pub fn place_parts(
             model_key: None,
             scale: [1.0, 1.0, 1.0],
             local_origin: [center[0] - anchor[0], center[1] - anchor[1], center[2] - anchor[2]],
+            recipe: Vec::new(),
         });
     }
     (placements, fallbacks)
+}
+
+/// Compose two unit quaternions `[x, y, z, w]`: the result applies `right`
+/// first, then `left`.
+pub fn multiply_quaternions(left: [f32; 4], right: [f32; 4]) -> [f32; 4] {
+    [
+        left[3] * right[0] + left[0] * right[3] + left[1] * right[2] - left[2] * right[1],
+        left[3] * right[1] - left[0] * right[2] + left[1] * right[3] + left[2] * right[0],
+        left[3] * right[2] + left[0] * right[1] - left[1] * right[0] + left[2] * right[3],
+        left[3] * right[3] - left[0] * right[0] - left[1] * right[1] - left[2] * right[2],
+    ]
 }
 
 /// Columns of the rotation matrix for a unit quaternion `[x, y, z, w]`.
@@ -436,13 +478,18 @@ pub fn slot_scale_limits(slot: &str) -> (f32, f32) {
 /// the mounting face is placed, so the face stays flush. Returns an error when
 /// the bounds cannot give a sensible finite scale, so the caller can log it and
 /// keep the code shape.
-pub fn fit_part_model_checked(
-    placement: &mut PartPlacement,
+struct FitTransform {
+    rotation: [f32; 4],
+    scale: [f32; 3],
+    local_origin: [f32; 3],
+    size: [f32; 3],
+}
+
+fn compute_fit(
+    placement: &PartPlacement,
     gun: &GunBounds,
     part: &GunBounds,
-    model_name: String,
-    model_key: u64,
-) -> Result<(), String> {
+) -> Result<FitTransform, String> {
     if !gun.is_sane() || !part.is_sane() {
         return Err("model bounds are not finite or have zero size".to_string());
     }
@@ -486,17 +533,134 @@ pub fn fit_part_model_checked(
         }
         _ => {}
     }
-    placement.size = [
-        rotated_size[0] * scale[0],
-        rotated_size[1] * scale[1],
-        rotated_size[2] * scale[2],
-    ];
-    placement.scale = scale;
-    placement.local_origin = origin;
-    placement.rotation = rotation;
-    placement.model_name = Some(model_name);
+    Ok(FitTransform {
+        rotation,
+        scale,
+        local_origin: origin,
+        size: [
+            rotated_size[0] * scale[0],
+            rotated_size[1] * scale[1],
+            rotated_size[2] * scale[2],
+        ],
+    })
+}
+
+pub fn fit_part_model_checked(
+    placement: &mut PartPlacement,
+    gun: &GunBounds,
+    part: &GunBounds,
+    model_name: String,
+    model_key: u64,
+) -> Result<(), String> {
+    let fit = compute_fit(placement, gun, part)?;
+    placement.size = fit.size;
+    placement.scale = fit.scale;
+    placement.local_origin = fit.local_origin;
+    placement.rotation = fit.rotation;
+    placement.model_name = Some(model_name.clone());
     placement.model_key = Some(model_key);
     placement.fell_back = false;
+    placement.recipe = vec![PlacedRecipeModel {
+        name: model_name,
+        key: model_key,
+        offset: [0.0, 0.0, 0.0],
+        rotation: fit.rotation,
+        local_origin: fit.local_origin,
+        scale: fit.scale,
+        tint: crate::model_key::default_tint(),
+        bounds: *part,
+    }];
+    Ok(())
+}
+
+/// Fit a whole recipe as one part: each model's own box is first moved by its
+/// local offset, rotation and scale in recipe space, the combined bounds are
+/// fitted with the same slot rule and clamp as a single model, then every
+/// model gets its local transform so the whole recipe face stays flush.
+pub fn fit_part_recipe_checked(
+    placement: &mut PartPlacement,
+    gun: &GunBounds,
+    pieces: &[RecipeModelBounds],
+) -> Result<(), String> {
+    if pieces.is_empty() {
+        return Err("recipe has no models".to_string());
+    }
+    if pieces.len() > crate::model_key::MAX_RECIPE_MODELS {
+        return Err(format!(
+            "recipe has {} models; the limit is {}",
+            pieces.len(),
+            crate::model_key::MAX_RECIPE_MODELS
+        ));
+    }
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for piece in pieces {
+        if !piece.bounds.is_sane()
+            || !piece.offset.iter().all(|value| value.is_finite())
+            || !piece.rotation.iter().all(|value| value.is_finite())
+            || !piece.scale.is_finite()
+            || piece.scale <= 0.0
+        {
+            return Err("recipe model has invalid bounds or local transform".to_string());
+        }
+        let rotated = rotated_bounds(&piece.bounds, piece.rotation);
+        for axis in 0..3 {
+            let low = rotated.min[axis] * piece.scale + piece.offset[axis];
+            let high = rotated.max[axis] * piece.scale + piece.offset[axis];
+            min[axis] = min[axis].min(low);
+            max[axis] = max[axis].max(high);
+        }
+    }
+    let composite = GunBounds { min, max };
+    if !composite.is_sane() {
+        return Err("recipe combined bounds are not finite or have zero size".to_string());
+    }
+    let fit = compute_fit(placement, gun, &composite)?;
+    placement.size = fit.size;
+    placement.scale = fit.scale;
+    placement.local_origin = fit.local_origin;
+    placement.rotation = fit.rotation;
+    let first = &pieces[0];
+    placement.model_name = Some(first.name.clone());
+    placement.model_key = Some(first.key);
+    placement.fell_back = false;
+    let uniform = fit.scale[0];
+    let mut recipe = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        let rotated_offset = rotate_vector(fit.rotation, piece.offset);
+        let local_origin = [
+            fit.local_origin[0] + uniform * rotated_offset[0],
+            fit.local_origin[1] + uniform * rotated_offset[1],
+            fit.local_origin[2] + uniform * rotated_offset[2],
+        ];
+        let mut rotation = multiply_quaternions(fit.rotation, piece.rotation);
+        let length = (rotation[0] * rotation[0]
+            + rotation[1] * rotation[1]
+            + rotation[2] * rotation[2]
+            + rotation[3] * rotation[3])
+            .sqrt();
+        if length > 1e-8 && length.is_finite() {
+            rotation = [
+                rotation[0] / length,
+                rotation[1] / length,
+                rotation[2] / length,
+                rotation[3] / length,
+            ];
+        } else {
+            rotation = fit.rotation;
+        }
+        recipe.push(PlacedRecipeModel {
+            name: piece.name.clone(),
+            key: piece.key,
+            offset: piece.offset,
+            rotation,
+            local_origin,
+            scale: [uniform * piece.scale; 3],
+            tint: piece.tint,
+            bounds: piece.bounds,
+        });
+    }
+    placement.recipe = recipe;
     Ok(())
 }
 
@@ -511,6 +675,29 @@ pub fn fit_part_model(
     model_key: u64,
 ) {
     let _ = fit_part_model_checked(placement, gun, part, model_name, model_key);
+}
+
+/// Preview or self-check bounds of one fitted recipe model in gun-local
+/// space relative to the slot anchor.
+pub fn placed_model_bounds(placement: &PartPlacement, piece: &PlacedRecipeModel) -> GunBounds {
+    let rotated = rotated_bounds(&piece.bounds, piece.rotation);
+    let origin = [
+        placement.anchor[0] + piece.local_origin[0],
+        placement.anchor[1] + piece.local_origin[1],
+        placement.anchor[2] + piece.local_origin[2],
+    ];
+    GunBounds {
+        min: [
+            origin[0] + rotated.min[0] * piece.scale[0],
+            origin[1] + rotated.min[1] * piece.scale[1],
+            origin[2] + rotated.min[2] * piece.scale[2],
+        ],
+        max: [
+            origin[0] + rotated.max[0] * piece.scale[0],
+            origin[1] + rotated.max[1] * piece.scale[1],
+            origin[2] + rotated.max[2] * piece.scale[2],
+        ],
+    }
 }
 
 /// The mounting-face point of a game model relative to its slot bone.
@@ -827,5 +1014,170 @@ mod tests {
         assert_eq!(brake.anchor, [bounds.max[0], 0.0, 0.0]);
         let hider = shape_for_item("muzzle.flashhider", "muzzle");
         assert_eq!(hider.kind, ShapeKind::Ring);
+    }
+
+    #[test]
+    fn one_row_recipe_fits_exactly_like_the_old_single_model() {
+        let gun = GunBounds {
+            min: [-0.15, -0.062, -0.023],
+            max: [0.462, 0.045, 0.023],
+        };
+        let part = GunBounds {
+            min: [-0.12, -0.03, -0.03],
+            max: [0.13, 0.03, 0.03],
+        };
+        let mut items = BTreeMap::new();
+        items.insert("barrel".to_string(), "barrel.long".to_string());
+        let (mut single, _) = place_parts(&gun, &BTreeMap::new(), &items);
+        fit_part_model_checked(
+            &mut single[0],
+            &gun,
+            &part,
+            "w_at_sr_suppressor_02".to_string(),
+            42,
+        )
+        .unwrap();
+        let (mut recipe, _) = place_parts(&gun, &BTreeMap::new(), &items);
+        fit_part_recipe_checked(
+            &mut recipe[0],
+            &gun,
+            &[RecipeModelBounds {
+                name: "w_at_sr_suppressor_02".to_string(),
+                key: 42,
+                offset: [0.0, 0.0, 0.0],
+                rotation: crate::model_key::identity_rotation(),
+                scale: 1.0,
+                tint: crate::model_key::default_tint(),
+                bounds: part,
+            }],
+        )
+        .unwrap();
+        assert_eq!(single[0].size, recipe[0].size);
+        assert_eq!(single[0].scale, recipe[0].scale);
+        assert_eq!(single[0].local_origin, recipe[0].local_origin);
+        assert_eq!(single[0].rotation, recipe[0].rotation);
+        assert_eq!(single[0].model_key, recipe[0].model_key);
+        assert_eq!(single[0].model_name, recipe[0].model_name);
+        assert_eq!(recipe[0].recipe.len(), 1);
+        assert_eq!(recipe[0].recipe[0].local_origin, recipe[0].local_origin);
+        assert_eq!(recipe[0].recipe[0].rotation, recipe[0].rotation);
+        assert_eq!(recipe[0].recipe[0].scale, recipe[0].scale);
+        assert_eq!(recipe[0].recipe[0].tint, crate::model_key::default_tint());
+    }
+
+    #[test]
+    fn recipe_offsets_rotations_scale_and_tint_are_applied_to_each_model() {
+        let gun = GunBounds {
+            min: [-0.15, -0.062, -0.023],
+            max: [0.462, 0.045, 0.023],
+        };
+        let mut items = BTreeMap::new();
+        items.insert("barrel".to_string(), "barrel.long".to_string());
+        let (mut placed, _) = place_parts(&gun, &BTreeMap::new(), &items);
+        let placement = &mut placed[0];
+        let tube = GunBounds {
+            min: [-0.15, -0.02, -0.02],
+            max: [0.15, 0.02, 0.02],
+        };
+        let collar = GunBounds {
+            min: [-0.02, -0.03, -0.03],
+            max: [0.02, 0.03, 0.03],
+        };
+        let rotation = [0.0, 0.0, 0.7071068, 0.7071068];
+        let pieces = [
+            RecipeModelBounds {
+                name: "tube".to_string(),
+                key: 1,
+                offset: [0.10, 0.0, 0.0],
+                rotation: crate::model_key::identity_rotation(),
+                scale: 1.0,
+                tint: [0.3, 0.3, 0.3, 1.0],
+                bounds: tube,
+            },
+            RecipeModelBounds {
+                name: "collar".to_string(),
+                key: 2,
+                offset: [0.22, 0.05, 0.0],
+                rotation,
+                scale: 0.5,
+                tint: [0.7, 0.1, 0.1, 1.0],
+                bounds: collar,
+            },
+        ];
+        fit_part_recipe_checked(placement, &gun, &pieces).unwrap();
+        assert_eq!(placement.recipe.len(), 2);
+        let uniform = placement.scale[0];
+        assert!(uniform > 0.0);
+        assert_eq!(placement.recipe[0].offset, [0.10, 0.0, 0.0]);
+        assert_eq!(placement.recipe[0].scale, [uniform; 3]);
+        assert_eq!(placement.recipe[0].tint, [0.3, 0.3, 0.3, 1.0]);
+        let expected_origin_0 = [
+            placement.local_origin[0] + uniform * 0.10,
+            placement.local_origin[1],
+            placement.local_origin[2],
+        ];
+        for axis in 0..3 {
+            assert!(
+                (placement.recipe[0].local_origin[axis] - expected_origin_0[axis]).abs() < 1e-5,
+                "tube offset {axis}"
+            );
+        }
+        let expected_offset_1 = rotate_vector(placement.rotation, [0.22, 0.05, 0.0]);
+        for axis in 0..3 {
+            let expected = placement.local_origin[axis] + uniform * expected_offset_1[axis];
+            assert!(
+                (placement.recipe[1].local_origin[axis] - expected).abs() < 1e-5,
+                "collar offset {axis}: {} vs {expected}",
+                placement.recipe[1].local_origin[axis]
+            );
+        }
+        let combined = multiply_quaternions(placement.rotation, rotation);
+        for axis in 0..4 {
+            assert!(
+                (placement.recipe[1].rotation[axis] - combined[axis]).abs() < 1e-4,
+                "collar rotation {axis}"
+            );
+        }
+        assert_eq!(placement.recipe[1].scale, [uniform * 0.5; 3]);
+        assert_eq!(placement.recipe[1].tint, [0.7, 0.1, 0.1, 1.0]);
+        // The combined recipe mounts flush at the anchor.
+        let mut min_x = f32::INFINITY;
+        for piece in &placement.recipe {
+            let bounds = placed_model_bounds(placement, piece);
+            min_x = min_x.min(bounds.min[0]);
+        }
+        assert!(
+            (min_x - placement.anchor[0]).abs() < 1e-4,
+            "recipe mount face gap: {min_x} vs {}",
+            placement.anchor[0]
+        );
+    }
+
+    #[test]
+    fn recipe_fit_and_parse_enforce_the_fixed_model_cap() {
+        let gun = GunBounds {
+            min: [-0.15, -0.062, -0.023],
+            max: [0.462, 0.045, 0.023],
+        };
+        let mut items = BTreeMap::new();
+        items.insert("barrel".to_string(), "barrel.long".to_string());
+        let (mut placed, _) = place_parts(&gun, &BTreeMap::new(), &items);
+        let bounds = GunBounds {
+            min: [-0.02, -0.02, -0.02],
+            max: [0.02, 0.02, 0.02],
+        };
+        let pieces: Vec<RecipeModelBounds> = (0..crate::model_key::MAX_RECIPE_MODELS + 1)
+            .map(|index| RecipeModelBounds {
+                name: format!("m{index}"),
+                key: index as u64,
+                offset: [0.0, 0.0, 0.0],
+                rotation: crate::model_key::identity_rotation(),
+                scale: 1.0,
+                tint: crate::model_key::default_tint(),
+                bounds,
+            })
+            .collect();
+        let error = fit_part_recipe_checked(&mut placed[0], &gun, &pieces).unwrap_err();
+        assert!(error.contains("limit is 6"), "{error}");
     }
 }

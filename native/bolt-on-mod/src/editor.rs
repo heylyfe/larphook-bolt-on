@@ -111,10 +111,24 @@ impl EditorGun {
     }
 }
 
+/// One recipe model as the editor draws it, with the same fitted local
+/// offset/rotation/scale as the runtime spawns.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreviewModel {
+    pub name: String,
+    pub key: u64,
+    pub kind: ShapeKind,
+    pub offset: [f32; 3],
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub tint: [f32; 4],
+}
+
 /// One fitted part as the editor draws it. `min`/`max` are gun-local bounds:
 /// for a real game model they are the model's own bounds scaled and moved so
 /// its mounting face touches `anchor`; for a code shape they are the code
-/// shape box placed at the same anchor.
+/// shape box placed at the same anchor. `models` holds each fitted recipe
+/// model, so the preview draws every recipe piece at its local offset.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewPart {
     pub slot: String,
@@ -127,6 +141,7 @@ pub struct PreviewPart {
     pub min: [f32; 3],
     pub max: [f32; 3],
     pub fell_back: bool,
+    pub models: Vec<PreviewModel>,
 }
 
 impl PreviewPart {
@@ -362,26 +377,70 @@ impl EditorSession {
         };
         let (mut placements, _) = shape::place_parts(&bounds, &self.gun.nodes, &self.config.items);
         for placement in &mut placements {
-            let resolved = model_key::resolve_attachment_model(
+            let resolved = model_key::resolve_attachment_recipe_choice(
                 &placement.slot,
                 &placement.item,
                 &self.models,
                 &self.table,
             );
-            if let Some(found) = resolved {
-                match self.part_bounds.get(&found.key).copied() {
+            let Some(choice) = resolved else {
+                continue;
+            };
+            let first = &choice.models[0];
+            let mut pieces = Vec::with_capacity(choice.models.len());
+            let mut missing = false;
+            for model in &choice.models {
+                match self.part_bounds.get(&model.key).copied() {
+                    Some(part) if part.is_sane() => pieces.push(shape::RecipeModelBounds {
+                        name: model.name.clone(),
+                        key: model.key,
+                        offset: model.offset,
+                        rotation: model.rotation,
+                        scale: model.scale,
+                        tint: model.tint,
+                        bounds: part,
+                    }),
+                    _ => {
+                        missing = true;
+                        break;
+                    }
+                }
+            }
+            if !missing && pieces.len() == choice.models.len() {
+                match shape::fit_part_recipe_checked(placement, &bounds, &pieces) {
+                    Ok(()) => {}
+                    Err(_) => {
+                        placement.model_name = Some(first.name.clone());
+                        placement.model_key = Some(first.key);
+                        placement.recipe.clear();
+                        placement.fell_back = false;
+                    }
+                }
+            } else {
+                // Same safe single-model fallback as the runtime when a recipe
+                // model box is not available from the host yet.
+                let first_bounds = self.part_bounds.get(&first.key).copied();
+                match first_bounds {
                     Some(part) if part.is_sane() => {
-                        shape::fit_part_model(
+                        if shape::fit_part_model_checked(
                             placement,
                             &bounds,
                             &part,
-                            found.name.clone(),
-                            found.key,
-                        );
+                            first.name.clone(),
+                            first.key,
+                        )
+                        .is_err()
+                        {
+                            placement.model_name = Some(first.name.clone());
+                            placement.model_key = Some(first.key);
+                            placement.recipe.clear();
+                            placement.fell_back = false;
+                        }
                     }
                     _ => {
-                        placement.model_name = Some(found.name.clone());
-                        placement.model_key = Some(found.key);
+                        placement.model_name = Some(first.name.clone());
+                        placement.model_key = Some(first.key);
+                        placement.recipe.clear();
                         placement.fell_back = false;
                     }
                 }
@@ -426,13 +485,32 @@ impl EditorSession {
         if config::is_stock_item(id) {
             return format!("{} · stock", pretty_item_name(id));
         }
-        match model_key::resolve_attachment_model(slot, id, &self.models, &self.table) {
-            Some(found) => format!(
-                "{} · game model {} 0x{:016X}",
-                pretty_item_name(id),
-                found.name,
-                found.key
-            ),
+        match model_key::resolve_attachment_recipe_choice(slot, id, &self.models, &self.table) {
+            Some(choice) if choice.models.len() > 1 => {
+                let first = &choice.models[0];
+                format!(
+                    "{} · game model {} 0x{:016X} (recipe {} models: {})",
+                    pretty_item_name(id),
+                    first.name,
+                    first.key,
+                    choice.models.len(),
+                    choice
+                        .models
+                        .iter()
+                        .map(|model| format!("{} 0x{:016X}", model.name, model.key))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+            Some(choice) => {
+                let found = &choice.models[0];
+                format!(
+                    "{} · game model {} 0x{:016X}",
+                    pretty_item_name(id),
+                    found.name,
+                    found.key
+                )
+            }
             None => {
                 let kind = shape::shape_for_item(id, slot).kind;
                 format!(
@@ -445,38 +523,101 @@ impl EditorSession {
     }
 }
 
+fn preview_model_kind(name: &str, single_fallback: Option<ShapeKind>) -> ShapeKind {
+    if let Some(kind) = single_fallback {
+        return kind;
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("suppressor")
+        || lower.contains("scope")
+        || lower.contains("muzzle")
+        || lower.contains("choke")
+        || lower.contains("torch")
+        || lower.contains("flashlight")
+    {
+        ShapeKind::Tube
+    } else if lower.contains("grip") || lower.contains("vertgrip") || lower.contains("angledgrip") {
+        ShapeKind::Stick
+    } else if lower.contains("magpull") {
+        ShapeKind::Ring
+    } else {
+        ShapeKind::Block
+    }
+}
+
 fn preview_part(placement: &PartPlacement, part_bounds: &BTreeMap<u64, GunBounds>) -> PreviewPart {
     let model_box = placement
         .model_key
         .and_then(|key| part_bounds.get(&key).copied())
-        .filter(|bounds| bounds.is_sane());
-    let (min, max) = match (placement.model_name.as_ref(), placement.model_key, model_box) {
-        (Some(_), Some(_), Some(part)) => {
-            let rotated = shape::rotated_bounds(&part, placement.rotation);
-            let origin = [
-                placement.anchor[0] + placement.local_origin[0],
-                placement.anchor[1] + placement.local_origin[1],
-                placement.anchor[2] + placement.local_origin[2],
-            ];
-            let min = [
-                origin[0] + rotated.min[0] * placement.scale[0],
-                origin[1] + rotated.min[1] * placement.scale[1],
-                origin[2] + rotated.min[2] * placement.scale[2],
-            ];
-            let max = [
-                origin[0] + rotated.max[0] * placement.scale[0],
-                origin[1] + rotated.max[1] * placement.scale[1],
-                origin[2] + rotated.max[2] * placement.scale[2],
-            ];
-            if min.iter().chain(max.iter()).all(|value| value.is_finite())
-                && (0..3).all(|axis| max[axis] > min[axis])
-            {
-                (min, max)
-            } else {
-                (placement.min(), placement.max())
+        .filter(|bounds| bounds.is_sane())
+        .or_else(|| {
+            placement
+                .recipe
+                .first()
+                .map(|piece| piece.bounds)
+                .filter(|bounds| bounds.is_sane())
+        });
+    let mut models = Vec::new();
+    let single = placement.recipe.len() == 1;
+    for piece in &placement.recipe {
+        let bounds = shape::placed_model_bounds(placement, piece);
+        if bounds.is_sane() {
+            models.push(PreviewModel {
+                name: piece.name.clone(),
+                key: piece.key,
+                kind: preview_model_kind(&piece.name, single.then_some(placement.kind)),
+                offset: piece.offset,
+                min: bounds.min,
+                max: bounds.max,
+                tint: piece.tint,
+            });
+        }
+    }
+    let (min, max) = if !models.is_empty() {
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for model in &models {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(model.min[axis]);
+                max[axis] = max[axis].max(model.max[axis]);
             }
         }
-        _ => (placement.min(), placement.max()),
+        if min.iter().chain(max.iter()).all(|value| value.is_finite())
+            && (0..3).all(|axis| max[axis] > min[axis])
+        {
+            (min, max)
+        } else {
+            (placement.min(), placement.max())
+        }
+    } else {
+        match (placement.model_name.as_ref(), placement.model_key, model_box) {
+            (Some(_), Some(_), Some(part)) => {
+                let rotated = shape::rotated_bounds(&part, placement.rotation);
+                let origin = [
+                    placement.anchor[0] + placement.local_origin[0],
+                    placement.anchor[1] + placement.local_origin[1],
+                    placement.anchor[2] + placement.local_origin[2],
+                ];
+                let min = [
+                    origin[0] + rotated.min[0] * placement.scale[0],
+                    origin[1] + rotated.min[1] * placement.scale[1],
+                    origin[2] + rotated.min[2] * placement.scale[2],
+                ];
+                let max = [
+                    origin[0] + rotated.max[0] * placement.scale[0],
+                    origin[1] + rotated.max[1] * placement.scale[1],
+                    origin[2] + rotated.max[2] * placement.scale[2],
+                ];
+                if min.iter().chain(max.iter()).all(|value| value.is_finite())
+                    && (0..3).all(|axis| max[axis] > min[axis])
+                {
+                    (min, max)
+                } else {
+                    (placement.min(), placement.max())
+                }
+            }
+            _ => (placement.min(), placement.max()),
+        }
     };
     PreviewPart {
         slot: placement.slot.clone(),
@@ -489,6 +630,7 @@ fn preview_part(placement: &PartPlacement, part_bounds: &BTreeMap<u64, GunBounds
         min,
         max,
         fell_back: placement.fell_back,
+        models,
     }
 }
 

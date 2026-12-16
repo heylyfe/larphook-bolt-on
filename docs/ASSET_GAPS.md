@@ -67,14 +67,15 @@ works on its own without the game.
   threads are frozen. Each placed hook logs one plain line; a scan failure
   logs its plain reason and leaves the game running.
 - **Part fit from the gun's real box.** Every non-stock part resolves to one
-  of the 76 real game model names from `config-attachment-models.toml`: 28
-  direct attachment models and 25 closest-geometry fallbacks for barrel,
-  stock, bipod, laser, sling, charm and paint. Each is fitted flush to the
-  real gun model box and gun box from the last `LookupModelByKey` result:
-  centred on the slot anchor, scaled uniformly with a per-slot clamp and
-  rotated per slot so muzzles point forward and optics sit on top. The reviewed
-  catalogue and every part row are in `docs/PART-MODELS.md`. The in-game editor draws the same
-  fitted stock-model bounds. The 47 high-detail Sketchfab GLBs and six paint
+  of the 76 real game model names from `config-attachment-models.toml`:
+  33 single-model rows and 20 composite recipes (61 models) for barrel, stock,
+  bipod, laser, drum, belt and charm, for 94 recipe models in total. Each
+  recipe is fitted flush as one part to the real gun model box and gun box
+  from the last `LookupModelByKey` result: combined model box, uniform scale
+  with a per-slot clamp, slot rotation, and the mount face kept flush. The
+  reviewed catalogue and every recipe model row are in `docs/PART-MODELS.md`.
+  The in-game editor draws every recipe model with the same local offsets and
+  fitted bounds. The 47 high-detail Sketchfab GLBs and six paint
   swatches stay for the offline browser viewer, icons and asset report; they
   are not used in game. On the real host there are no verified `attach:<slot>`
   nodes, so every part uses the box edge and logs it. An empty model-table row

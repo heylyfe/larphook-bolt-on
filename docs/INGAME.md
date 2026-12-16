@@ -64,65 +64,67 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   near branches, and freezes other threads while writing each patch. Each
   placed hook logs one plain line; a byte mismatch or scan failure logs why in
   plain words and leaves the game running.
-- **Part fit uses the game's own models.** Each fitted part takes its game
-  model from `config-attachment-models.toml` (or the geometry fallback when a
-  row is missing/`auto`). It is placed at the slot bone, scaled from the
-  model's own box and the real gun box read from the last `LookupModelByKey`
-  result, and rotated with the slot bone, so it meets the gun with no gap or
-  float. Each slot clamps the uniform fit scale to a safe per-slot range so a
-  part cannot come out tiny or huge; `docs/PART-MODELS.md` has the reviewed
-  model table and fit limits. With no `attach:<slot>` node it uses the box edge and logs the
-  fallback. The game engine has no path-based mesh loader; the high-detail
-  GLBs are only for the offline browser viewer/icons and are never used as
-  in-game fit bounds.
+- **Part fit uses the game's own models as recipes.** Each fitted part takes
+  one or more game models from `config-attachment-models.toml` (a single name
+  is a one-row recipe; a recipe uses `offset`, `rotation`, `scale` and `tint`
+  per model, up to 6 models). The whole recipe is placed relative to the slot
+  bone, fitted from the combined model boxes and the real gun box read from
+  the last `LookupModelByKey` result, and rotated with the slot bone, so the
+  combined mount face meets the gun with no gap or float. Each slot clamps the
+  uniform recipe scale to a safe per-slot range so a part cannot come out tiny
+  or huge; `docs/PART-MODELS.md` has every recipe model and fit limit. Tint is
+  stored and drawn in the editor preview, while runtime tint is a safe no-op
+  hook because the game has no verified tint call. With no `attach:<slot>`
+  node it uses the box edge and logs the fallback. The game engine has no
+  path-based mesh loader; the high-detail GLBs are only for the offline
+  browser viewer/icons and are never used as in-game fit bounds.
 - **Startup model coverage is logged part by part.** Every non-stock part in
   the 60-part list is resolved once at startup and again after an F3 reload.
   Every part logs one line
-  `part model: <slot> <item> -> <model> 0x<key> (<table|closest game geometry>)`;
+  `part model: <slot> <item> -> <first model> 0x<key> (<table|closest game geometry>)`;
   the summary is `attachment coverage: 53 of 53 parts have a game model; 0 use
-  code shape fallback`. The game has no barrel, stock, bipod, laser, sling,
-  charm or paint attachment mesh, so those 25 parts bind the closest existing
-  game model geometry from the 76-name catalog:
-  - **Direct game model (28 parts):** all 6 muzzle parts (`muzzle.choke` uses
-    `w_at_sg_choke_01`), all 9 optic parts, `underbarrel.angled`,
-    `underbarrel.vertical`, `underbarrel.flashlight`, all 5 magazine parts and
-    all 5 ammo parts (`ammo.ap`/`ammo.tracer` use `w_ammo_556mm_01`,
-    `ammo.hollow`/`ammo.subsonic` use `w_ammo_762mm_01`, `ammo.rubber` uses
-    `w_ammo_12g_01`).
-  - **Closest game geometry (25 parts):** no true barrel, stock, sling, charm,
-    bipod, laser or full-body paint model exists in the catalog, so these use
-    the least wrong model by kind and size:
-    - barrels use round suppressor tubes (`w_at_sr_suppressor_02`,
-      `w_at_sr_suppressor_01`, `w_at_pi_suppressor_01/02`,
-      `w_at_sg_suppressor_01`) and still look like suppressor tubes;
-    - stocks use a shell saddle, slim magazines, a rail cover and an optic rail
-      (`w_at_sg_shellsaddle_01`, `w_at_ar_mag_03a/03b`,
-      `w_at_railcover_01`, `w_at_optic_rail_01`);
-    - `underbarrel.bipod` uses `w_at_vertgrip_02`, `underbarrel.laser` uses
-      `w_at_pi_flashlight_01`, and `underbarrel.sling` uses the strap-like
-      `w_at_ar_magpull_01`;
-    - charms use small props (`w_at_pi_railplate_01`,
-      `w_at_ar_mag_01a_follower_01`, `w_at_sg_follower_01`,
-      `w_at_ar_magpull_01`), with `charm.shell` still using `w_ammo_12g_01`
-      because it is a shell;
-    - paint binds `w_at_railcover_01` (a flat rail cover panel).
-    `docs/PART-MODELS.md` lists every part, its model, key and fit note. Edit
-    any line in `config-attachment-models.toml` to override it. A part with an
-    empty row still logs `part <name>: no game model (code shape <kind>)`.
+  code shape fallback`. All 94 shipped recipe models come from the 76-name
+  catalog, in 20 composite recipes plus 33 single-model rows:
+  - **Composite recipes (20 parts, 61 models):**
+    - barrels `long`, `short`, `heavy`, `light`, `match` compose a tube, a
+      muzzle collar and a top rail piece (`w_at_sr_suppressor_02/01`,
+      `w_at_pi_suppressor_01/02`, `w_at_sg_suppressor_01`, muzzle models and
+      rail plates/covers);
+    - stocks `heavy`, `light`, `folding`, `riser`, `skeleton` compose a comb or
+      body plus a rail-plate butt plate and one or two arm/frame pieces
+      (`w_at_sg_shellsaddle_01`, `w_at_ar_mag_03a/03b`, `w_at_railcover_01`,
+      `w_at_optic_rail_01`, grip and muzzle pieces);
+    - `underbarrel.bipod` is two mirrored vertical posts (`w_at_vertgrip_02`),
+      and `underbarrel.laser` is a light body plus a red-tinted lens plate
+      (`w_at_pi_flashlight_01`, `w_at_pi_railplate_01`);
+    - `magazine.drum` is four stepped/wide magazine pieces and
+      `magazine.belt` is three fanned magazine blocks;
+    - all six charms are three-piece hanging chains of tiny plates or a shell
+      with follower/plate pieces.
+  - **Single-model rows (33 parts):** all 6 muzzle parts, all 9 optic parts,
+    `underbarrel.angled`, `underbarrel.vertical`, `underbarrel.flashlight`,
+    `underbarrel.sling` (still the strap-like `w_at_ar_magpull_01`),
+    `magazine.extended/quickdraw/taped`, all 5 ammo parts, and the 6 paint rows
+    (unchanged `w_at_railcover_01` single rows with no tint change).
+    `docs/PART-MODELS.md` lists every recipe model, its key, local offset,
+    rotation, scale, tint and what the recipe tries to look like. Edit any row
+    in `config-attachment-models.toml` to override it. A part with an empty row
+    still logs `part <name>: no game model (code shape <kind>)`.
 - **Self-check.** Hold the gun you want to test, open pause menu > Mod Settings
   > **Bolt-On**, and turn on **Run self-check** (or press **F5** with keybinds
   on). The check walks all 53 non-stock parts one at a time on the held gun
   with a 200 ms delay between steps (about 12 seconds), writes one clear block
   per step to `<Larp>\logs\bolt-on-selfcheck.log`, and ends with
-  `summary: 53 of 53 parts spawned, 0 errors` or the failures. The header lists
-  the game build, mod version and held gun. Each part block records the slot,
-  part id, resolved model name and key, the box from `LookupModelByKey`, fit
-  scale, rotation and position, whether the spawned object exists and is in
-  the world, its final world position, and any error, then one
+  `summary: 53 of 53 parts spawned, 94 of 94 recipe models spawned, 0 errors` or
+  the failures. The header lists the game build, mod version and held gun.
+  Each part block records the slot, part id, resolved recipe rows, the box from
+  `LookupModelByKey`, fit scale, rotation and position, and one line per recipe
+  model: `recipe model <i>/<n>: PASS|FAIL name <model> key 0x<key> local offset
+  [...] final world position [...]`, then one
   `part <n>/53 <slot> <part>: PASS` or `FAIL: <reason>` line that includes the
   model name and the final scale after the per-slot clamp (for example
   `PASS model w_at_pi_suppressor_01 final scale [0.2500, 0.2500, 0.2500]`).
-  The self-check log now includes the scale. It also checks a
+  The summary counts both parts and recipe models. It also checks a
   gun with no attachments spawns no extra objects, the held gun model is
   untouched, part coordinates follow a gun move and stay put after one shot,
   and the attached-gun sound call works without changing the stock sound path.
@@ -131,12 +133,14 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   exactly at the end. **To report a problem, send back the whole
   `logs\bolt-on-selfcheck.log` file** (header, per-part lines and final
   summary).
-- **Spawned part objects.** One `CObject` is created per fitted part with the
-  checked BBC-mods `CObj*` calls using the part's game model key. Only a part
-  whose catalog/key is missing uses the gun's own `LookupModelByKey` key or
-  `stand_in_model` in `bolt-on-keys.ini`. Each object is moved with
-  `SetEntityMatrixFast` and freed with `QueueDestroyObject` when the part
-  changes, the path is switched off or the gun is unequipped. The 16-byte
+- **Spawned part objects.** One `CObject` is created per recipe model (one for
+  a single-model part, up to 6 for a recipe) with the checked BBC-mods `CObj*`
+  calls using each row's game model key; every spawned object is tracked under
+  its part. Only a part whose catalog/key is missing uses the gun's own
+  `LookupModelByKey` key or `stand_in_model` in `bolt-on-keys.ini`. Each object
+  is moved with `SetEntityMatrixFast` and freed with `QueueDestroyObject` when
+  the part changes, the path is switched off, the mod shuts down or the gun is
+  unequipped; a failed recipe spawn frees its earlier models immediately. The 16-byte
   `EntityRef16` is resolved by an inverse of `EntityToRef16` derived at runtime
   by disassembling its verified bytes with iced-x86. Logs are `handle: pool
   <addr> stride <n> mask <n>` once, `attach: matrix <ok|odd>` with the matrix

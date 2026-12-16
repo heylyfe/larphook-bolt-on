@@ -141,6 +141,9 @@ pub trait Host {
     ) -> Result<usize, AttachError> {
         Err(AttachError::Missing("CObjCreateSync"))
     }
+    /// Optional recipe tint. No verified game tint call exists yet, so the
+    /// default keeps the tint in recipe data, editor preview and logs.
+    fn attach_tint(&mut self, _object: usize, _tint: [f32; 4]) {}
     /// Move one spawned part to the current gun bone pose.
     fn attach_update(&mut self, _object: usize, _pose: &GunPose) -> Result<(), AttachError> {
         Err(AttachError::Missing("SetEntityMatrixFast"))

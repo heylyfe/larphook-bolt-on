@@ -70,7 +70,21 @@ pub fn unpack_world_pos(position: [u32; 4]) -> [f32; 3] {
 /// rotation are both applied in the bone basis, so the part follows the bone
 /// rotation (not world identity) and the scale stays on its own axes.
 pub fn place_on_bone(bone: &GunPose, placement: &PartPlacement) -> GunPose {
-    let local = placement.local_origin;
+    place_local_on_bone(
+        bone,
+        placement.local_origin,
+        placement.rotation,
+        placement.scale,
+    )
+}
+
+/// Put one recipe model on its slot bone from its final local transform.
+pub fn place_local_on_bone(
+    bone: &GunPose,
+    local: [f32; 3],
+    rotation: [f32; 4],
+    scale: [f32; 3],
+) -> GunPose {
     let position = [
         bone.position[0]
             + bone.right[0] * local[0]
@@ -85,7 +99,7 @@ pub fn place_on_bone(bone: &GunPose, placement: &PartPlacement) -> GunPose {
             + bone.forward[2] * local[1]
             + bone.up[2] * local[2],
     ];
-    let axes = crate::shape::rotation_axes(placement.rotation);
+    let axes = crate::shape::rotation_axes(rotation);
     let transform = |vector: [f32; 3]| {
         [
             bone.right[0] * vector[0] + bone.forward[0] * vector[1] + bone.up[0] * vector[2],
@@ -98,7 +112,7 @@ pub fn place_on_bone(bone: &GunPose, placement: &PartPlacement) -> GunPose {
         forward: transform(axes[1]),
         up: transform(axes[2]),
         position,
-        scale: placement.scale,
+        scale,
     }
 }
 

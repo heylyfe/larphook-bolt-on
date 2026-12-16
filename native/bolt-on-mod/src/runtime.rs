@@ -35,9 +35,17 @@ use crate::weapon::{
 };
 
 #[derive(Clone, Debug)]
+struct SpawnedModel {
+    object: usize,
+    local_origin: [f32; 3],
+    rotation: [f32; 4],
+    scale: [f32; 3],
+}
+
+#[derive(Clone, Debug)]
 struct SpawnedPart {
     item: String,
-    object: usize,
+    objects: Vec<SpawnedModel>,
     placement: shape::PartPlacement,
 }
 
@@ -61,11 +69,25 @@ struct SelfCheckHeld {
     model: GunModel,
 }
 
+#[derive(Clone, Debug)]
+struct SelfCheckModelInfo {
+    name: String,
+    key: u64,
+    local_offset: [f32; 3],
+}
+
+#[derive(Clone, Debug)]
+struct SelfCheckModelPrepared {
+    info: SelfCheckModelInfo,
+    pose: GunPose,
+}
+
 struct SelfCheckPrepared {
     placement: shape::PartPlacement,
     model_key: u64,
     gun_pose: GunPose,
     part_pose: GunPose,
+    models: Vec<SelfCheckModelPrepared>,
     details: Vec<String>,
 }
 
@@ -74,6 +96,7 @@ struct SelfCheckFailure {
     lines: Vec<String>,
     model: Option<String>,
     scale: Option<[f32; 3]>,
+    models: Vec<SelfCheckModelInfo>,
 }
 
 #[derive(Clone)]
@@ -107,6 +130,8 @@ struct SelfCheckRun {
     step: usize,
     total_parts: usize,
     parts_spawned: usize,
+    total_models: usize,
+    models_spawned: usize,
     errors: usize,
     failures: Vec<String>,
     tracked_objects: Vec<usize>,
@@ -554,6 +579,29 @@ impl Runtime {
         }
     }
 
+    /// Free every normal part object and any self-check object on mod
+    /// shutdown. Every recipe model is tracked under its part and freed here.
+    pub fn shutdown(&mut self, host: &mut dyn Host) {
+        let tracked = if let Some(run) = self.selfcheck.as_mut() {
+            run.probe = None;
+            std::mem::take(&mut run.tracked_objects)
+        } else {
+            Vec::new()
+        };
+        for object in tracked {
+            let _ = catch_unwind(AssertUnwindSafe(|| host.attach_free(object)));
+        }
+        let parts = self.parts.len();
+        let models: usize = self.parts.values().map(|part| part.objects.len()).sum();
+        self.free_all_parts(host);
+        if parts > 0 || models > 0 {
+            host.log(
+                LogLevel::Info,
+                &format!("shutdown: freed {models} model(s) in {parts} part(s)"),
+            );
+        }
+    }
+
     fn handle_keys(&mut self, host: &mut dyn Host) {
         let mut pressed = [false; ACTION_COUNT];
         for index in 0..ACTION_COUNT {
@@ -713,12 +761,15 @@ impl Runtime {
             if crate::config::is_stock_item(item.id) {
                 continue;
             }
-            if let Some(found) = model_key::resolve_attachment_model(
+            let Some(choice) = model_key::resolve_attachment_recipe_choice(
                 item.slot,
                 item.id,
                 &self.game_models,
                 &self.attachment_table,
-            ) {
+            ) else {
+                continue;
+            };
+            for found in &choice.models {
                 if part_bounds.contains_key(&found.key) {
                     continue;
                 }
@@ -1060,22 +1111,36 @@ impl Runtime {
         let (mut placements, missing_nodes) =
             shape::place_parts(&model.bounds, &model.nodes, items);
         for placement in &mut placements {
-            let resolved = model_key::resolve_attachment_model(
+            let resolved = model_key::resolve_attachment_recipe_choice(
                 &placement.slot,
                 &placement.item,
                 &self.game_models,
                 &self.attachment_table,
             );
             match resolved {
-                Some(found) => match host.part_model_bounds(found.key) {
-                    Some(part_bounds) if part_bounds.is_sane() => {
-                        match shape::fit_part_model_checked(
-                            placement,
-                            &model.bounds,
-                            &part_bounds,
-                            found.name.clone(),
-                            found.key,
-                        ) {
+                Some(choice) => {
+                    let first = &choice.models[0];
+                    let mut pieces = Vec::with_capacity(choice.models.len());
+                    let mut missing_name: Option<String> = None;
+                    for model_part in &choice.models {
+                        match host.part_model_bounds(model_part.key) {
+                            Some(bounds) if bounds.is_sane() => pieces.push(shape::RecipeModelBounds {
+                                name: model_part.name.clone(),
+                                key: model_part.key,
+                                offset: model_part.offset,
+                                rotation: model_part.rotation,
+                                scale: model_part.scale,
+                                tint: model_part.tint,
+                                bounds,
+                            }),
+                            _ => {
+                                missing_name = Some(model_part.name.clone());
+                                break;
+                            }
+                        }
+                    }
+                    if missing_name.is_none() && pieces.len() == choice.models.len() {
+                        match shape::fit_part_recipe_checked(placement, &model.bounds, &pieces) {
                             Ok(()) => {}
                             Err(why) => {
                                 let key = format!("{}:{}", placement.slot, placement.item);
@@ -1090,25 +1155,59 @@ impl Runtime {
                                 }
                                 placement.model_name = None;
                                 placement.model_key = None;
+                                placement.recipe.clear();
                             }
                         }
-                    }
-                    _ => {
-                        placement.model_name = Some(found.name.clone());
-                        placement.model_key = Some(found.key);
-                        placement.fell_back = false;
-                        let key = format!("{}:{}", placement.slot, found.name);
+                    } else {
+                        let missing = missing_name.unwrap_or_else(|| first.name.clone());
+                        let key = format!("{}:{}", placement.slot, missing);
                         if self.model_size_warned.insert(key) {
                             host.log(
                                 LogLevel::Warn,
                                 &format!(
-                                    "part {}: no model size for {}; using scale 1.0",
-                                    placement.item, found.name
+                                    "part {}: no model size for {}; using single model {} fallback",
+                                    placement.item, missing, first.name
                                 ),
                             );
                         }
+                        // Keep the old safe path: if the first model has a box,
+                        // fit it as a single part; otherwise keep scale 1.0.
+                        let first_bounds = pieces.first().map(|piece| piece.bounds).or_else(|| {
+                            host.part_model_bounds(first.key).filter(|bounds| bounds.is_sane())
+                        });
+                        match first_bounds {
+                            Some(bounds) => {
+                                if let Err(why) = shape::fit_part_model_checked(
+                                    placement,
+                                    &model.bounds,
+                                    &bounds,
+                                    first.name.clone(),
+                                    first.key,
+                                ) {
+                                    let key = format!("{}:{}", placement.slot, placement.item);
+                                    if self.model_size_warned.insert(key) {
+                                        host.log(
+                                            LogLevel::Warn,
+                                            &format!(
+                                                "part {}: {why}; using code shape fallback",
+                                                placement.item
+                                            ),
+                                        );
+                                    }
+                                    placement.model_name = None;
+                                    placement.model_key = None;
+                                    placement.recipe.clear();
+                                }
+                            }
+                            None => {
+                                placement.model_name = Some(first.name.clone());
+                                placement.model_key = Some(first.key);
+                                placement.recipe.clear();
+                                placement.fell_back = false;
+                            }
+                        }
                     }
-                },
+                }
                 None => {
                     let item = placement.item.clone();
                     if self.part_no_model_logged.insert(item.clone()) {
@@ -1276,16 +1375,19 @@ impl Runtime {
         if !settings::spawn_parts() || self.attach_disabled {
             return;
         }
-        let desired: BTreeMap<String, (String, Option<u64>)> = placements
+        let desired: BTreeMap<String, &shape::PartPlacement> = placements
             .iter()
-            .map(|part| (part.slot.clone(), (part.item.clone(), part.model_key)))
+            .map(|part| (part.slot.clone(), part))
             .collect();
         let unwanted: Vec<String> = self
             .parts
             .iter()
             .filter(|(slot, part)| match desired.get(*slot) {
-                Some((item, model_key)) => {
-                    *item != part.item || *model_key != part.placement.model_key
+                Some(next) => {
+                    next.item != part.item
+                        || next.model_key != part.placement.model_key
+                        || next.model_name != part.placement.model_name
+                        || next.recipe != part.placement.recipe
                 }
                 None => true,
             })
@@ -1311,18 +1413,59 @@ impl Runtime {
             if self.parts.contains_key(&placement.slot) {
                 continue;
             }
-            let model_key = match placement.model_key.or(fallback_key) {
-                Some(key) => key,
-                None => {
-                    if self.attach_warned.insert("model-key".to_string()) {
-                        host.log(
-                            LogLevel::Warn,
-                            "attach: no stand-in model key available; part objects skipped",
-                        );
+            let pieces: Vec<(u64, Option<String>, [f32; 3], [f32; 4], [f32; 3], [f32; 4])> =
+                if !placement.recipe.is_empty() {
+                    if placement.recipe.len() > model_key::MAX_RECIPE_MODELS {
+                        let key = format!("{}:recipe-cap", placement.slot);
+                        if self.attach_warned.insert(key) {
+                            host.log(
+                                LogLevel::Warn,
+                                &format!(
+                                    "attach: {} recipe has {} models; limit is {}; skipped",
+                                    placement.slot,
+                                    placement.recipe.len(),
+                                    model_key::MAX_RECIPE_MODELS
+                                ),
+                            );
+                        }
+                        continue;
                     }
-                    continue;
-                }
-            };
+                    placement
+                        .recipe
+                        .iter()
+                        .map(|piece| {
+                            (
+                                piece.key,
+                                Some(piece.name.clone()),
+                                piece.local_origin,
+                                piece.rotation,
+                                piece.scale,
+                                piece.tint,
+                            )
+                        })
+                        .collect()
+                } else {
+                    let model_key = match placement.model_key.or(fallback_key) {
+                        Some(key) => key,
+                        None => {
+                            if self.attach_warned.insert("model-key".to_string()) {
+                                host.log(
+                                    LogLevel::Warn,
+                                    "attach: no stand-in model key available; part objects skipped",
+                                );
+                            }
+                            continue;
+                        }
+                    };
+                    vec![(
+                        model_key,
+                        placement.model_name.clone(),
+                        placement.local_origin,
+                        placement.rotation,
+                        placement.scale,
+                        model_key::default_tint(),
+                    )]
+                };
             let pose = match host.gun_pose(&placement.slot) {
                 Ok(pose) => pose,
                 Err(error) => {
@@ -1335,35 +1478,82 @@ impl Runtime {
             if !self.note_matrix(host, &pose) {
                 continue;
             }
-            let part_pose = attach::place_on_bone(&pose, placement);
-            match host.attach_spawn(&placement.slot, model_key, &part_pose) {
-                Ok(object) => {
-                    self.parts.insert(
-                        placement.slot.clone(),
-                        SpawnedPart {
-                            item: placement.item.clone(),
+            let mut spawned = Vec::new();
+            let mut spawn_error: Option<AttachError> = None;
+            for (piece_key, _piece_name, local_origin, rotation, scale, tint) in &pieces {
+                let part_pose = attach::place_local_on_bone(&pose, *local_origin, *rotation, *scale);
+                match host.attach_spawn(&placement.slot, *piece_key, &part_pose) {
+                    Ok(object) => {
+                        if *tint != model_key::default_tint() {
+                            host.attach_tint(object, *tint);
+                        }
+                        spawned.push(SpawnedModel {
                             object,
-                            placement: placement.clone(),
-                        },
-                    );
-                    let log_key = format!("{}:{model_key}", placement.slot);
-                    if self.attach_logged.insert(log_key) {
-                        let line = match &placement.model_name {
-                            Some(name) => format!(
-                                "attach: spawned {} model 0x{model_key:016X} ({name}) final scale {}",
-                                placement.slot,
-                                selfcheck::fmt3(placement.scale)
-                            ),
-                            None => format!(
-                                "attach: spawned {} model 0x{model_key:016X} final scale {}",
-                                placement.slot,
-                                selfcheck::fmt3(placement.scale)
-                            ),
-                        };
-                        host.log(LogLevel::Info, &line);
+                            local_origin: *local_origin,
+                            rotation: *rotation,
+                            scale: *scale,
+                        });
+                    }
+                    Err(error) => {
+                        spawn_error = Some(error);
+                        break;
                     }
                 }
-                Err(error) => self.note_attach_error(host, &placement.slot, error),
+            }
+            if let Some(error) = spawn_error {
+                // A failed recipe spawn must leave no earlier model behind.
+                for model in spawned {
+                    if let Err(free_error) = host.attach_free(model.object) {
+                        self.note_attach_error(host, &placement.slot, free_error);
+                    }
+                }
+                self.note_attach_error(host, &placement.slot, error);
+                continue;
+            }
+            let first_key = pieces[0].0;
+            let first_name = pieces[0].1.clone();
+            self.parts.insert(
+                placement.slot.clone(),
+                SpawnedPart {
+                    item: placement.item.clone(),
+                    objects: spawned,
+                    placement: placement.clone(),
+                },
+            );
+            let log_key = format!(
+                "{}:{}:{}",
+                placement.slot,
+                first_key,
+                placement.recipe.len()
+            );
+            if self.attach_logged.insert(log_key) {
+                let base = match &first_name {
+                    Some(name) => format!(
+                        "attach: spawned {} model 0x{first_key:016X} ({name}) final scale {}",
+                        placement.slot,
+                        selfcheck::fmt3(placement.scale)
+                    ),
+                    None => format!(
+                        "attach: spawned {} model 0x{first_key:016X} final scale {}",
+                        placement.slot,
+                        selfcheck::fmt3(placement.scale)
+                    ),
+                };
+                let line = if placement.recipe.len() > 1 {
+                    format!(
+                        "{base} recipe {} models: {}",
+                        placement.recipe.len(),
+                        placement
+                            .recipe
+                            .iter()
+                            .map(|piece| format!("{} 0x{:016X}", piece.name, piece.key))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                } else {
+                    base
+                };
+                host.log(LogLevel::Info, &line);
             }
         }
     }
@@ -1386,9 +1576,16 @@ impl Runtime {
                     if !self.note_matrix(host, &pose) {
                         continue;
                     }
-                    let part_pose = attach::place_on_bone(&pose, &part.placement);
-                    if let Err(error) = host.attach_update(part.object, &part_pose) {
-                        self.note_attach_error(host, &slot, error);
+                    for model in &part.objects {
+                        let part_pose = attach::place_local_on_bone(
+                            &pose,
+                            model.local_origin,
+                            model.rotation,
+                            model.scale,
+                        );
+                        if let Err(error) = host.attach_update(model.object, &part_pose) {
+                            self.note_attach_error(host, &slot, error);
+                        }
                     }
                 }
                 Err(error) => {
@@ -1403,9 +1600,19 @@ impl Runtime {
         let Some(part) = self.parts.remove(slot) else {
             return;
         };
-        match host.attach_free(part.object) {
-            Ok(()) => host.log(LogLevel::Debug, &format!("attach: freed {slot}")),
-            Err(error) => self.note_attach_error(host, slot, error),
+        let count = part.objects.len();
+        let mut all_ok = true;
+        for model in part.objects {
+            if let Err(error) = host.attach_free(model.object) {
+                all_ok = false;
+                self.note_attach_error(host, slot, error);
+            }
+        }
+        if all_ok {
+            host.log(
+                LogLevel::Debug,
+                &format!("attach: freed {slot} ({count} model(s))"),
+            );
         }
     }
 
@@ -1649,6 +1856,17 @@ impl Runtime {
         let mod_version = env!("CARGO_PKG_VERSION").to_string();
         let all_parts = selfcheck::parts();
         let planned_total = all_parts.len().min(selfcheck::MAX_PARTS);
+        let planned_models: usize = all_parts
+            .iter()
+            .filter_map(|part| {
+                model_key::resolve_attachment_choice_count(
+                    part.slot,
+                    part.id,
+                    &self.game_models,
+                    &self.attachment_table,
+                )
+            })
+            .sum();
 
         let state = match host.weapon_read() {
             Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
@@ -1662,7 +1880,7 @@ impl Runtime {
                     "summary",
                     &[
                         "self-check did not start: no held gun".to_string(),
-                        format!("summary: 0 of {planned_total} parts spawned, 1 errors"),
+                        format!("summary: 0 of {planned_total} parts spawned, 0 of {planned_models} recipe models spawned, 1 errors"),
                         "failures:".to_string(),
                         "- held gun unavailable".to_string(),
                     ],
@@ -1696,7 +1914,7 @@ impl Runtime {
                 "summary",
                 &[
                     "self-check did not start: held gun model box is unavailable".to_string(),
-                    format!("summary: 0 of {planned_total} parts spawned, 1 errors"),
+                    format!("summary: 0 of {planned_total} parts spawned, 0 of {planned_models} recipe models spawned, 1 errors"),
                     "failures:".to_string(),
                     "- LookupModelByKey gave no usable held gun box".to_string(),
                 ],
@@ -1730,7 +1948,7 @@ impl Runtime {
             .as_ref()
             .map(|loaded| items_text(&loaded.config.items))
             .unwrap_or_else(|| "none".to_string());
-        let freed_normal = self.parts.len();
+        let freed_normal: usize = self.parts.values().map(|part| part.objects.len()).sum();
         self.free_all_parts(host);
         for weapon in saved.applied_weapons.clone() {
             self.restore_weapon(host, weapon);
@@ -1746,6 +1964,17 @@ impl Runtime {
         let capped = parts.len().saturating_sub(selfcheck::MAX_PARTS);
         parts.truncate(selfcheck::MAX_PARTS);
         let total_parts = parts.len();
+        let total_models: usize = parts
+            .iter()
+            .filter_map(|part| {
+                model_key::resolve_attachment_choice_count(
+                    part.slot,
+                    part.id,
+                    &self.game_models,
+                    &self.attachment_table,
+                )
+            })
+            .sum();
         let mut errors = 0usize;
         let mut failures = Vec::new();
         if capped > 0 {
@@ -1813,6 +2042,8 @@ impl Runtime {
             step: 1,
             total_parts,
             parts_spawned: 0,
+            total_models,
+            models_spawned: 0,
             errors,
             failures,
             tracked_objects: Vec::new(),
@@ -1900,7 +2131,10 @@ impl Runtime {
                 if !no_parts {
                     reasons.push(format!(
                         "{} attachment object(s) still present with no loadout",
-                        self.parts.len()
+                        self.parts
+                            .values()
+                            .map(|part| part.objects.len())
+                            .sum::<usize>()
                     ));
                 }
                 let mut lines = vec![
@@ -1915,7 +2149,10 @@ impl Runtime {
                     ),
                     format!(
                         "gun with no attachments: {} extra attachment object(s) present, 0 spawn calls made in this step",
-                        self.parts.len()
+                        self.parts
+                            .values()
+                            .map(|part| part.objects.len())
+                            .sum::<usize>()
                     ),
                     "stock sound path: no mod sound call with no attachment".to_string(),
                 ];
@@ -2262,13 +2499,7 @@ impl Runtime {
             format!("slot: {}", part.slot),
             format!("part id: {}", part.id),
         ];
-        let fail = |reason: String, lines: Vec<String>| SelfCheckFailure {
-            reason,
-            lines,
-            model: None,
-            scale: None,
-        };
-        let Some(choice) = model_key::resolve_attachment_model_choice(
+        let Some(choice) = model_key::resolve_attachment_recipe_choice(
             part.slot,
             part.id,
             &self.game_models,
@@ -2276,126 +2507,211 @@ impl Runtime {
         ) else {
             details.push("model: none (no game model resolved)".to_string());
             details.push("box from LookupModelByKey: none (no model resolved)".to_string());
-            return Err(fail("no game model resolved for part".to_string(), details));
+            return Err(SelfCheckFailure {
+                reason: "no game model resolved for part".to_string(),
+                lines: details,
+                model: None,
+                scale: None,
+                models: Vec::new(),
+            });
         };
-        let model_name = choice.model.name.clone();
-        let model_key = choice.model.key;
-        let fail_model = |reason: String, lines: Vec<String>| SelfCheckFailure {
-            reason,
-            lines,
-            model: Some(model_name.clone()),
-            scale: None,
-        };
+        let recipe_info: Vec<SelfCheckModelInfo> = choice
+            .models
+            .iter()
+            .map(|model| SelfCheckModelInfo {
+                name: model.name.clone(),
+                key: model.key,
+                local_offset: model.offset,
+            })
+            .collect();
+        let first = &choice.models[0];
+        let first_name = first.name.clone();
+        let first_key = first.key;
         let source = selfcheck::source_tag(choice.source);
         details.push(format!(
-            "model: {model_name} key=0x{model_key:016X} ({source})"
+            "model: {first_name} key=0x{first_key:016X} ({source})"
         ));
-        let bounds_result = catch_unwind(AssertUnwindSafe(|| host.part_model_bounds(model_key)));
-        let bounds = match bounds_result {
-            Ok(Some(bounds)) if bounds.is_sane() => {
+        if choice.models.len() > 1 {
+            details.push(format!("recipe: {} models", choice.models.len()));
+            for (index, model) in choice.models.iter().enumerate() {
                 details.push(format!(
-                    "box from LookupModelByKey: {}",
-                    selfcheck::fmt_box(&bounds)
-                ));
-                bounds
-            }
-            Ok(Some(_)) => {
-                details.push(
-                    "box from LookupModelByKey: not usable (non-finite or zero size)".to_string(),
-                );
-                return Err(fail_model(
-                    format!("LookupModelByKey 0x{model_key:016X} gave an unusable box"),
-                    details,
+                    "recipe row {}/{}: {} key=0x{:016X} local offset {}",
+                    index + 1,
+                    choice.models.len(),
+                    model.name,
+                    model.key,
+                    selfcheck::fmt3(model.offset)
                 ));
             }
-            Ok(None) => {
-                details.push(format!(
-                    "box from LookupModelByKey: none for 0x{model_key:016X}"
-                ));
-                return Err(fail_model(
-                    format!(
-                        "LookupModelByKey 0x{model_key:016X} returned no box or model not loaded"
-                    ),
-                    details,
-                ));
-            }
-            Err(_) => {
-                details.push("box from LookupModelByKey: call panicked".to_string());
-                return Err(fail_model(
-                    "LookupModelByKey part bounds call panicked".to_string(),
-                    details,
-                ));
+        }
+        let fail = |reason: String,
+                    lines: Vec<String>,
+                    model: Option<String>,
+                    scale: Option<[f32; 3]>|
+         -> SelfCheckFailure {
+            SelfCheckFailure {
+                reason,
+                lines,
+                model,
+                scale,
+                models: recipe_info.clone(),
             }
         };
+        let mut pieces = Vec::with_capacity(choice.models.len());
+        for model in &choice.models {
+            let bounds_result =
+                catch_unwind(AssertUnwindSafe(|| host.part_model_bounds(model.key)));
+            let bounds = match bounds_result {
+                Ok(Some(bounds)) if bounds.is_sane() => {
+                    details.push(format!(
+                        "box from LookupModelByKey: {} for {} 0x{:016X}",
+                        selfcheck::fmt_box(&bounds),
+                        model.name,
+                        model.key
+                    ));
+                    bounds
+                }
+                Ok(Some(_)) => {
+                    details.push(format!(
+                        "box from LookupModelByKey: not usable for {} 0x{:016X}",
+                        model.name, model.key
+                    ));
+                    return Err(fail(
+                        format!(
+                            "LookupModelByKey 0x{:016X} gave an unusable box",
+                            model.key
+                        ),
+                        details,
+                        Some(model.name.clone()),
+                        None,
+                    ));
+                }
+                Ok(None) => {
+                    details.push(format!(
+                        "box from LookupModelByKey: none for {} 0x{:016X}",
+                        model.name, model.key
+                    ));
+                    return Err(fail(
+                        format!(
+                            "LookupModelByKey 0x{:016X} returned no box or model not loaded",
+                            model.key
+                        ),
+                        details,
+                        Some(model.name.clone()),
+                        None,
+                    ));
+                }
+                Err(_) => {
+                    details.push(format!(
+                        "box from LookupModelByKey: call panicked for {} 0x{:016X}",
+                        model.name, model.key
+                    ));
+                    return Err(fail(
+                        "LookupModelByKey part bounds call panicked".to_string(),
+                        details,
+                        Some(model.name.clone()),
+                        None,
+                    ));
+                }
+            };
+            pieces.push(shape::RecipeModelBounds {
+                name: model.name.clone(),
+                key: model.key,
+                offset: model.offset,
+                rotation: model.rotation,
+                scale: model.scale,
+                tint: model.tint,
+                bounds,
+            });
+        }
         let mut items = BTreeMap::new();
         items.insert(part.slot.to_string(), part.id.to_string());
         let (mut placements, _) = shape::place_parts(&held.model.bounds, &held.model.nodes, &items);
         let Some(mut placement) = placements.pop() else {
             details.push("fit: none (shape placement produced no part)".to_string());
-            return Err(fail_model(
+            return Err(fail(
                 "shape placement produced no part".to_string(),
                 details,
+                Some(first_name),
+                None,
             ));
         };
-        if let Err(why) = shape::fit_part_model_checked(
-            &mut placement,
-            &held.model.bounds,
-            &bounds,
-            model_name.clone(),
-            model_key,
-        ) {
+        if let Err(why) = shape::fit_part_recipe_checked(&mut placement, &held.model.bounds, &pieces) {
             details.push("fit: failed".to_string());
-            return Err(fail_model(why, details));
+            return Err(fail(why, details, Some(first_name), None));
         }
         let fit_base = format!(
-            "fit: scale {} rotation {} local_origin {} gun_local_center {}",
+            "fit: scale {} rotation {} local_origin {} gun_local_center {} recipe models {}",
             selfcheck::fmt3(placement.scale),
             selfcheck::fmt4(placement.rotation),
             selfcheck::fmt3(placement.local_origin),
-            selfcheck::fmt3(placement.translation)
+            selfcheck::fmt3(placement.translation),
+            placement.recipe.len()
         );
         let gun_pose = match catch_unwind(AssertUnwindSafe(|| host.gun_pose(part.slot))) {
             Ok(Ok(pose)) => pose,
             Ok(Err(error)) => {
                 details.push(format!("{fit_base} world unavailable"));
-                return Err(SelfCheckFailure {
-                    reason: format!(
+                return Err(fail(
+                    format!(
                         "slot bone pose failed: {}",
                         selfcheck::attach_error_text(error)
                     ),
-                    lines: details,
-                    model: Some(model_name.clone()),
-                    scale: Some(placement.scale),
-                });
+                    details,
+                    Some(first_name),
+                    Some(placement.scale),
+                ));
             }
             Err(_) => {
                 details.push(format!("{fit_base} world unavailable"));
-                return Err(SelfCheckFailure {
-                    reason: "slot bone pose call panicked".to_string(),
-                    lines: details,
-                    model: Some(model_name.clone()),
-                    scale: Some(placement.scale),
-                });
+                return Err(fail(
+                    "slot bone pose call panicked".to_string(),
+                    details,
+                    Some(first_name),
+                    Some(placement.scale),
+                ));
             }
         };
-        let part_pose = attach::place_on_bone(&gun_pose, &placement);
+        let mut prepared_models = Vec::with_capacity(placement.recipe.len());
+        for piece in &placement.recipe {
+            let pose = attach::place_local_on_bone(
+                &gun_pose,
+                piece.local_origin,
+                piece.rotation,
+                piece.scale,
+            );
+            if !attach::pose_is_sane(&pose) {
+                return Err(fail(
+                    "fitted model world pose is not sane".to_string(),
+                    details,
+                    Some(first_name),
+                    Some(placement.scale),
+                ));
+            }
+            prepared_models.push(SelfCheckModelPrepared {
+                info: SelfCheckModelInfo {
+                    name: piece.name.clone(),
+                    key: piece.key,
+                    local_offset: piece.offset,
+                },
+                pose,
+            });
+        }
+        let part_pose = prepared_models[0].pose;
         details.push(format!(
             "{fit_base} position {}",
             selfcheck::fmt3(part_pose.position)
         ));
-        if !attach::pose_is_sane(&part_pose) {
-            return Err(SelfCheckFailure {
-                reason: "fitted world pose is not sane".to_string(),
-                lines: details,
-                model: Some(model_name.clone()),
-                scale: Some(placement.scale),
-            });
-        }
+        details.push(format!(
+            "final world position: {}",
+            selfcheck::fmt3(part_pose.position)
+        ));
         Ok(SelfCheckPrepared {
             placement,
-            model_key,
+            model_key: first_key,
             gun_pose,
             part_pose,
+            models: prepared_models,
             details,
         })
     }
@@ -2479,58 +2795,128 @@ impl Runtime {
                     .or_else(|| Some(format!("0x{:016X}", prepared.model_key)));
                 final_scale = Some(prepared.placement.scale);
                 lines.extend(prepared.details.iter().cloned());
-                match self.spawn_selfcheck_object(
-                    host,
-                    part.slot,
-                    prepared.model_key,
-                    &prepared.part_pose,
-                ) {
-                    Ok(object) => {
-                        run.tracked_objects.push(object);
+                let total_models = prepared.models.len();
+                let mut spawned_records: Vec<(usize, SelfCheckModelPrepared)> = Vec::new();
+                let mut spawn_failure: Option<(usize, String)> = None;
+                for (model_index, model) in prepared.models.iter().enumerate() {
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        host.attach_spawn(&part.slot, model.info.key, &model.pose)
+                    }));
+                    match result {
+                        Ok(Ok(object)) => {
+                            run.tracked_objects.push(object);
+                            spawned_records.push((object, model.clone()));
+                        }
+                        Ok(Err(error)) => {
+                            spawn_failure = Some((
+                                model_index,
+                                format!("spawn failed: {}", selfcheck::attach_error_text(error)),
+                            ));
+                            break;
+                        }
+                        Err(_) => {
+                            spawn_failure = Some((model_index, "spawn panicked".to_string()));
+                            break;
+                        }
+                    }
+                }
+                let mut model_failed = false;
+                for model_index in 0..total_models {
+                    let info = &prepared.models[model_index].info;
+                    if let Some((object, model)) = spawned_records.get(model_index).cloned() {
                         let exists = object >= 0x1_0000;
                         let readback = self.read_selfcheck_pose(host, object);
                         let in_world = readback.is_some();
                         let final_position = readback
                             .map(|pose| pose.position)
-                            .unwrap_or(prepared.part_pose.position);
-                        lines.push(format!(
-                            "spawn: object 0x{object:X} exists={} in_world={} (spawn returned after CObjCreateSync and GameWorldAdd)",
-                            yes_no(exists),
-                            yes_no(in_world)
-                        ));
-                        lines.push(format!(
-                            "final world position: {} (readback {})",
-                            selfcheck::fmt3(final_position),
-                            yes_no(in_world)
-                        ));
+                            .unwrap_or(model.pose.position);
+                        let mut model_reasons = Vec::new();
                         if !exists {
-                            reasons.push("object handle is not a valid pointer".to_string());
+                            model_reasons.push("object handle is not a valid pointer".to_string());
                         }
                         if !in_world {
-                            reasons.push("spawned object world matrix is not readable".to_string());
-                        } else {
-                            spawned_ok = true;
+                            model_reasons
+                                .push("spawned object world matrix is not readable".to_string());
+                        }
+                        if exists && in_world {
+                            run.models_spawned += 1;
                         }
                         match self.free_selfcheck_object(host, run, object) {
-                            Ok(()) => lines.push("free: ok".to_string()),
+                            Ok(()) => {}
                             Err(error) => {
-                                let reason = format!("free failed: {error}");
-                                lines.push(format!("free: {reason}"));
-                                reasons.push(reason);
+                                model_reasons.push(format!("free failed: {error}"));
                             }
                         }
-                    }
-                    Err(reason) => {
-                        lines.push(format!("spawn: failed: {reason} (exists=no in_world=no)"));
-                        lines.push("final world position: none".to_string());
-                        reasons.push(reason);
+                        if model_reasons.is_empty() {
+                            lines.push(format!(
+                                "recipe model {}/{}: PASS name {} key 0x{:016X} local offset {} final world position {} object 0x{:X}",
+                                model_index + 1,
+                                total_models,
+                                info.name,
+                                info.key,
+                                selfcheck::fmt3(info.local_offset),
+                                selfcheck::fmt3(final_position),
+                                object
+                            ));
+                        } else {
+                            let reason = model_reasons.join("; ");
+                            model_failed = true;
+                            reasons.push(format!("{} {}: {reason}", info.name, info.key));
+                            lines.push(format!(
+                                "recipe model {}/{}: FAIL: {reason} name {} key 0x{:016X} local offset {} final world position {} object 0x{:X}",
+                                model_index + 1,
+                                total_models,
+                                info.name,
+                                info.key,
+                                selfcheck::fmt3(info.local_offset),
+                                selfcheck::fmt3(final_position),
+                                object
+                            ));
+                        }
+                    } else {
+                        let reason = match &spawn_failure {
+                            Some((fail_index, failure)) if model_index == *fail_index => {
+                                failure.clone()
+                            }
+                            Some((_, failure)) => {
+                                format!("not spawned: earlier recipe model failed: {failure}")
+                            }
+                            None => "not spawned".to_string(),
+                        };
+                        model_failed = true;
+                        reasons.push(reason.clone());
+                        lines.push(format!(
+                            "recipe model {}/{}: FAIL: {reason} name {} key 0x{:016X} local offset {} final world position none",
+                            model_index + 1,
+                            total_models,
+                            info.name,
+                            info.key,
+                            selfcheck::fmt3(info.local_offset)
+                        ));
                     }
                 }
+                if spawn_failure.is_some() {
+                    model_failed = true;
+                }
+                spawned_ok = total_models > 0 && !model_failed;
             }
             Err(failure) => {
-                final_model = failure.model;
+                final_model = failure.model.clone();
                 final_scale = failure.scale;
-                lines.extend(failure.lines);
+                lines.extend(failure.lines.iter().cloned());
+                if !failure.models.is_empty() {
+                    for (model_index, info) in failure.models.iter().enumerate() {
+                        lines.push(format!(
+                            "recipe model {}/{}: FAIL: {} name {} key 0x{:016X} local offset {} final world position none",
+                            model_index + 1,
+                            failure.models.len(),
+                            failure.reason,
+                            info.name,
+                            info.key,
+                            selfcheck::fmt3(info.local_offset)
+                        ));
+                    }
+                }
                 lines.push("spawn: not attempted (exists=no in_world=no)".to_string());
                 lines.push("final world position: none".to_string());
                 reasons.push(failure.reason);
@@ -2653,13 +3039,21 @@ impl Runtime {
         let mut summary = Vec::new();
         if let Some(reason) = &stop_reason {
             summary.push(format!(
-                "summary: stopped ({reason}): {} of {} parts spawned, {} errors",
-                run.parts_spawned, run.total_parts, run.errors
+                "summary: stopped ({reason}): {} of {} parts spawned, {} of {} recipe models spawned, {} errors",
+                run.parts_spawned,
+                run.total_parts,
+                run.models_spawned,
+                run.total_models,
+                run.errors
             ));
         } else {
             summary.push(format!(
-                "summary: {} of {} parts spawned, {} errors",
-                run.parts_spawned, run.total_parts, run.errors
+                "summary: {} of {} parts spawned, {} of {} recipe models spawned, {} errors",
+                run.parts_spawned,
+                run.total_parts,
+                run.models_spawned,
+                run.total_models,
+                run.errors
             ));
         }
         if run.failures.is_empty() {
@@ -2725,7 +3119,15 @@ impl Runtime {
             && !saved.attach_disabled
             && settings::spawn_parts()
             && !fit_items.is_empty();
-        loadout_restore_line(&loaded_items, self.parts.len(), applied, expect_parts)
+        loadout_restore_line(
+            &loaded_items,
+            self.parts
+                .values()
+                .map(|part| part.objects.len())
+                .sum(),
+            applied,
+            expect_parts,
+        )
     }
 }
 

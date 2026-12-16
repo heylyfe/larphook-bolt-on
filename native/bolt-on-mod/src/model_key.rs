@@ -550,6 +550,46 @@ pub struct ModelChoice {
     pub source: ModelChoiceSource,
 }
 
+/// Small fixed guard: one part can never draw more game models than this.
+pub const MAX_RECIPE_MODELS: usize = 6;
+
+/// One parsed recipe row before model names are resolved against the catalog.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeModelSpec {
+    pub model: String,
+    pub offset: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
+    pub tint: [f32; 4],
+}
+
+/// One real game model in a fitted part recipe. `offset`, `rotation` and
+/// `scale` are local to the part mount point; `rotation` is a quaternion.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeModel {
+    pub name: String,
+    pub key: u64,
+    pub offset: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
+    pub tint: [f32; 4],
+}
+
+/// A complete resolved part recipe plus where it came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeChoice {
+    pub models: Vec<RecipeModel>,
+    pub source: ModelChoiceSource,
+}
+
+pub fn default_tint() -> [f32; 4] {
+    [1.0, 1.0, 1.0, 1.0]
+}
+
+pub fn identity_rotation() -> [f32; 4] {
+    [0.0, 0.0, 0.0, 1.0]
+}
+
 /// A plain file next to `config.toml` that maps each part id to one game
 /// model name or 64-bit key. Edit one line and press F3 or restart.
 pub const ATTACHMENT_MODELS_FILE: &str = "config-attachment-models.toml";
@@ -744,27 +784,57 @@ fn clean_token(text: &str) -> String {
     }
 }
 
-/// Parse the plain `config-attachment-models.toml` table. Returns the mapping
-/// and a list of readable warnings for bad lines.
+fn bracket_balance(text: &str) -> i32 {
+    let mut depth = 0i32;
+    let mut in_quote = false;
+    for byte in text.bytes() {
+        match byte {
+            b'"' => in_quote = !in_quote,
+            b'[' | b'{' if !in_quote => depth += 1,
+            b']' | b'}' if !in_quote => depth -= 1,
+            _ => {}
+        }
+    }
+    depth
+}
+
+fn clean_value(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+        trimmed[1..trimmed.len() - 1].trim().to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Parse the plain `config-attachment-models.toml` table. A row value is the
+/// raw text on the right: a single model name/key, or an inline array of
+/// recipe tables. Returns the mapping and a list of readable warnings.
 pub fn parse_attachment_model_table(text: &str) -> (BTreeMap<String, String>, Vec<String>) {
     let mut table = BTreeMap::new();
     let mut warnings = Vec::new();
     let mut section: Option<String> = None;
-    for (line_no, raw) in text.lines().enumerate() {
-        let line = strip_comment(raw).trim();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let line_no = index + 1;
+        let line = strip_comment(lines[index]).trim();
         if line.is_empty() {
+            index += 1;
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
             let name = clean_token(&line[1..line.len() - 1]);
             section = (!name.is_empty() && name != "models").then_some(name);
+            index += 1;
             continue;
         }
         let Some((left, right)) = line.split_once('=') else {
             warnings.push(format!(
-                "attachment models line {}: expected \"part.id\" = \"model name\"",
-                line_no + 1
+                "attachment models line {}: expected \"part.id\" = \"model name\" or recipe array",
+                line_no
             ));
+            index += 1;
             continue;
         };
         let mut key = clean_token(left);
@@ -776,13 +846,250 @@ pub fn parse_attachment_model_table(text: &str) -> (BTreeMap<String, String>, Ve
         if key.is_empty() || !key.contains('.') {
             warnings.push(format!(
                 "attachment models line {}: bad part name `{key}`",
-                line_no + 1
+                line_no
             ));
+            index += 1;
             continue;
         }
-        table.insert(key, clean_token(right));
+        let mut value = right.trim().to_string();
+        while bracket_balance(&value) > 0 && index + 1 < lines.len() {
+            index += 1;
+            let next = strip_comment(lines[index]).trim();
+            if !next.is_empty() {
+                value.push(' ');
+                value.push_str(next);
+            }
+        }
+        let value = if value.starts_with('[') {
+            value
+        } else {
+            clean_value(&value)
+        };
+        table.insert(key, value);
+        index += 1;
     }
     (table, warnings)
+}
+
+fn split_top_level(text: &str, separator: u8) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0i32;
+    let mut in_quote = false;
+    for byte in text.bytes() {
+        if byte == b'"' {
+            in_quote = !in_quote;
+            current.push(byte as char);
+            continue;
+        }
+        if !in_quote {
+            match byte {
+                b'[' | b'{' => depth += 1,
+                b']' | b'}' => depth -= 1,
+                _ => {}
+            }
+            if byte == separator && depth == 0 {
+                parts.push(current.trim().to_string());
+                current.clear();
+                continue;
+            }
+        }
+        current.push(byte as char);
+    }
+    let tail = current.trim();
+    if !tail.is_empty() {
+        parts.push(tail.to_string());
+    }
+    parts
+}
+
+fn parse_number_list(text: &str, expected: usize) -> Result<Vec<f32>, String> {
+    let trimmed = text.trim();
+    let inner = trimmed
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .ok_or_else(|| format!("`{trimmed}` is not a [..] number list"))?;
+    let values: Vec<f32> = split_top_level(inner, b',')
+        .iter()
+        .map(|part| {
+            part.trim()
+                .replace('_', "")
+                .parse::<f32>()
+                .map_err(|_| format!("`{part}` is not a number"))
+        })
+        .collect::<Result<_, _>>()?;
+    if values.len() != expected {
+        return Err(format!(
+            "expected {expected} numbers, got {}",
+            values.len()
+        ));
+    }
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err("numbers must be finite".to_string());
+    }
+    Ok(values)
+}
+
+fn parse_tint_value(text: &str) -> Result<[f32; 4], String> {
+    let trimmed = text.trim();
+    if trimmed.starts_with('[') {
+        let values = parse_number_list(trimmed, 4)
+            .or_else(|_| parse_number_list(trimmed, 3).map(|mut values| {
+                values.push(1.0);
+                values
+            }))?;
+        if values.iter().any(|value| !value.is_finite()) {
+            return Err("tint values must be finite".to_string());
+        }
+        return Ok([
+            values[0].clamp(0.0, 1.0),
+            values[1].clamp(0.0, 1.0),
+            values[2].clamp(0.0, 1.0),
+            values[3].clamp(0.0, 1.0),
+        ]);
+    }
+    let clean = clean_value(trimmed);
+    let hex = clean.trim_start_matches('#');
+    if (hex.len() == 6 || hex.len() == 8) && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        let channel = |start: usize| -> f32 {
+            let value = u8::from_str_radix(&hex[start..start + 2], 16).unwrap_or(255);
+            value as f32 / 255.0
+        };
+        let alpha = if hex.len() == 8 { channel(6) } else { 1.0 };
+        return Ok([channel(0), channel(2), channel(4), alpha]);
+    }
+    Err(format!("`{trimmed}` is not a tint [r, g, b, a] or #RRGGBB"))
+}
+
+fn normalize_quaternion(values: [f32; 4]) -> Result<[f32; 4], String> {
+    let length = (values[0] * values[0]
+        + values[1] * values[1]
+        + values[2] * values[2]
+        + values[3] * values[3])
+        .sqrt();
+    if !length.is_finite() || length < 1e-8 {
+        return Err("rotation quaternion has zero length".to_string());
+    }
+    Ok([
+        values[0] / length,
+        values[1] / length,
+        values[2] / length,
+        values[3] / length,
+    ])
+}
+
+fn parse_single_recipe_spec(text: &str) -> Result<RecipeModelSpec, String> {
+    let model = clean_value(text);
+    if model.is_empty() {
+        return Err("empty model name".to_string());
+    }
+    if model.eq_ignore_ascii_case("auto") {
+        return Err("auto is not a model recipe row".to_string());
+    }
+    Ok(RecipeModelSpec {
+        model,
+        offset: [0.0, 0.0, 0.0],
+        rotation: identity_rotation(),
+        scale: 1.0,
+        tint: default_tint(),
+    })
+}
+
+fn parse_inline_recipe_spec(text: &str) -> Result<RecipeModelSpec, String> {
+    let trimmed = text.trim();
+    let inner = trimmed
+        .strip_prefix('{')
+        .and_then(|value| value.strip_suffix('}'))
+        .ok_or_else(|| format!("`{trimmed}` is not a {{ ... }} recipe model"))?;
+    let mut spec = RecipeModelSpec {
+        model: String::new(),
+        offset: [0.0, 0.0, 0.0],
+        rotation: identity_rotation(),
+        scale: 1.0,
+        tint: default_tint(),
+    };
+    for field in split_top_level(inner, b',') {
+        let Some((left, right)) = field.split_once('=') else {
+            return Err(format!("recipe field `{field}` has no ="));
+        };
+        let name = clean_token(left);
+        let value = right.trim();
+        match name.as_str() {
+            "model" => {
+                spec.model = clean_value(value);
+                if spec.model.is_empty() {
+                    return Err("recipe model field is empty".to_string());
+                }
+            }
+            "offset" => {
+                let values = parse_number_list(value, 3)?;
+                spec.offset = [values[0], values[1], values[2]];
+            }
+            "rotation" => {
+                let values = parse_number_list(value, 4)?;
+                spec.rotation = normalize_quaternion([values[0], values[1], values[2], values[3]])?;
+            }
+            "scale" => {
+                let value = value
+                    .replace('_', "")
+                    .parse::<f32>()
+                    .map_err(|_| format!("recipe scale `{value}` is not a number"))?;
+                if !value.is_finite() || value <= 0.0 {
+                    return Err("recipe scale must be finite and above zero".to_string());
+                }
+                spec.scale = value;
+            }
+            "tint" => spec.tint = parse_tint_value(value)?,
+            other => return Err(format!("unknown recipe field `{other}`")),
+        }
+    }
+    if spec.model.is_empty() {
+        return Err("recipe model row has no model field".to_string());
+    }
+    if spec.model.eq_ignore_ascii_case("auto") {
+        return Err("auto is not a game model".to_string());
+    }
+    Ok(spec)
+}
+
+/// Parse one row value: either a plain single model name/key or a recipe
+/// array `[ { model = "...", offset = [x, y, z], rotation = [x, y, z, w],
+/// scale = 1.0, tint = [r, g, b, a] }, ... ]`. Single-model rows keep the
+/// old defaults: zero offset, identity rotation, scale 1 and white tint.
+pub fn parse_recipe_row(raw: &str) -> Result<Vec<RecipeModelSpec>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("empty model row".to_string());
+    }
+    let specs = if trimmed.starts_with('[') {
+        let inner = trimmed
+            .strip_prefix('[')
+            .and_then(|value| value.strip_suffix(']'))
+            .ok_or_else(|| "recipe array is missing its closing ]".to_string())?;
+        if inner.trim().is_empty() {
+            return Err("recipe array is empty".to_string());
+        }
+        let mut specs = Vec::new();
+        for item in split_top_level(inner, b',') {
+            if item.trim().is_empty() {
+                continue;
+            }
+            specs.push(parse_inline_recipe_spec(&item)?);
+        }
+        specs
+    } else {
+        vec![parse_single_recipe_spec(trimmed)?]
+    };
+    if specs.is_empty() {
+        return Err("recipe has no model rows".to_string());
+    }
+    if specs.len() > MAX_RECIPE_MODELS {
+        return Err(format!(
+            "recipe has {} models; the limit is {MAX_RECIPE_MODELS}",
+            specs.len()
+        ));
+    }
+    Ok(specs)
 }
 
 /// Load the model table next to `config.toml`. A missing file is fine: every
@@ -813,31 +1120,44 @@ fn parse_hex_key(text: &str) -> Option<u64> {
     u64::from_str_radix(hex, 16).ok()
 }
 
-/// Resolve one part to a game model and say how it was chosen. An explicit
-/// row wins; an empty row means no game model; an `auto` row or a missing row
-/// uses the geometry fallback from the 76-name catalog, then name matching.
-pub fn resolve_attachment_model_choice(
+/// Resolve one part to a full recipe and say how it was chosen. An explicit
+/// row wins; an empty row means no game model; an `auto` or missing row uses
+/// the single-model geometry fallback from the 76-name catalog, then name
+/// matching. A recipe row with an unknown model or more than the fixed model
+/// cap resolves to `None`, so the runtime keeps its safe code-shape fallback.
+pub fn resolve_attachment_recipe_choice(
     slot: &str,
     item: &str,
     models: &[NamedModel],
     table: &BTreeMap<String, String>,
-) -> Option<ModelChoice> {
+) -> Option<RecipeChoice> {
     if let Some(choice) = table.get(item) {
         let choice = choice.trim();
         if choice.is_empty() {
             return None;
         }
         if !choice.eq_ignore_ascii_case("auto") {
-            let model = if let Some(key) = parse_hex_key(choice) {
-                models.iter().find(|model| model.key == key).cloned()
-            } else {
-                models
-                    .iter()
-                    .find(|model| model.name.eq_ignore_ascii_case(choice))
-                    .cloned()
-            };
-            return model.map(|model| ModelChoice {
-                model,
+            let specs = parse_recipe_row(choice).ok()?;
+            let mut resolved = Vec::with_capacity(specs.len());
+            for spec in specs {
+                let model = if let Some(key) = parse_hex_key(&spec.model) {
+                    models.iter().find(|model| model.key == key)
+                } else {
+                    models
+                        .iter()
+                        .find(|model| model.name.eq_ignore_ascii_case(&spec.model))
+                }?;
+                resolved.push(RecipeModel {
+                    name: model.name.clone(),
+                    key: model.key,
+                    offset: spec.offset,
+                    rotation: spec.rotation,
+                    scale: spec.scale,
+                    tint: spec.tint,
+                });
+            }
+            return Some(RecipeChoice {
+                models: resolved,
                 source: ModelChoiceSource::Table,
             });
         }
@@ -847,15 +1167,60 @@ pub fn resolve_attachment_model_choice(
             .iter()
             .find(|model| model.name.eq_ignore_ascii_case(name))
         {
-            return Some(ModelChoice {
-                model: model.clone(),
+            return Some(RecipeChoice {
+                models: vec![RecipeModel {
+                    name: model.name.clone(),
+                    key: model.key,
+                    offset: [0.0, 0.0, 0.0],
+                    rotation: identity_rotation(),
+                    scale: 1.0,
+                    tint: default_tint(),
+                }],
                 source: ModelChoiceSource::GeometryFallback,
             });
         }
     }
-    match_attachment_model(slot, item, models).map(|model| ModelChoice {
-        model,
+    match_attachment_model(slot, item, models).map(|model| RecipeChoice {
+        models: vec![RecipeModel {
+            name: model.name.clone(),
+            key: model.key,
+            offset: [0.0, 0.0, 0.0],
+            rotation: identity_rotation(),
+            scale: 1.0,
+            tint: default_tint(),
+        }],
         source: ModelChoiceSource::NameMatch,
+    })
+}
+
+/// How many game models one part resolves to, for log summaries.
+pub fn resolve_attachment_choice_count(
+    slot: &str,
+    item: &str,
+    models: &[NamedModel],
+    table: &BTreeMap<String, String>,
+) -> Option<usize> {
+    resolve_attachment_recipe_choice(slot, item, models, table)
+        .map(|choice| choice.models.len())
+}
+
+/// Resolve one part to a game model and say how it was chosen. Kept for
+/// callers that need only the first/primary model; a one-row recipe is the
+/// same as the old single-model row.
+pub fn resolve_attachment_model_choice(
+    slot: &str,
+    item: &str,
+    models: &[NamedModel],
+    table: &BTreeMap<String, String>,
+) -> Option<ModelChoice> {
+    let choice = resolve_attachment_recipe_choice(slot, item, models, table)?;
+    let first = choice.models.into_iter().next()?;
+    Some(ModelChoice {
+        model: NamedModel {
+            name: first.name,
+            key: first.key,
+        },
+        source: choice.source,
     })
 }
 
@@ -1171,6 +1536,162 @@ mod tests {
             .filter(|item| crate::config::is_stock_item(item.id))
         {
             assert!(!table.contains_key(stock.id), "{} must not have a row", stock.id);
+        }
+    }
+
+    #[test]
+    fn single_model_row_keeps_the_old_default_transform() {
+        let specs = parse_recipe_row("w_at_pi_suppressor_01").unwrap();
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].model, "w_at_pi_suppressor_01");
+        assert_eq!(specs[0].offset, [0.0, 0.0, 0.0]);
+        assert_eq!(specs[0].rotation, identity_rotation());
+        assert_eq!(specs[0].scale, 1.0);
+        assert_eq!(specs[0].tint, default_tint());
+
+        let models = catalog_with(&["w_at_pi_suppressor_01", "w_at_pi_suppressor_02"]);
+        let mut table = BTreeMap::new();
+        table.insert(
+            "muzzle.suppressor".to_string(),
+            "w_at_pi_suppressor_01".to_string(),
+        );
+        let choice =
+            resolve_attachment_recipe_choice("muzzle", "muzzle.suppressor", &models, &table)
+                .unwrap();
+        assert_eq!(choice.source, ModelChoiceSource::Table);
+        assert_eq!(choice.models.len(), 1);
+        assert_eq!(choice.models[0].name, "w_at_pi_suppressor_01");
+        assert_eq!(
+            resolve_attachment_model("muzzle", "muzzle.suppressor", &models, &table),
+            Some(models[0].clone())
+        );
+    }
+
+    #[test]
+    fn recipe_row_parses_offsets_rotation_scale_and_tints() {
+        let row = "[\
+            { model = \"w_at_sr_suppressor_02\", offset = [0.12, 0.0, -0.02], \
+              rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.5, tint = [0.2, 0.4, 0.6, 1.0] }, \
+            { model = \"w_at_pi_railplate_01\", offset = [0.0, 0.02, 0.0], \
+              rotation = [0.0, 0.0, 0.0, 2.0], scale = 0.25, tint = \"#ff8000\" }\
+        ]";
+        let specs = parse_recipe_row(row).unwrap();
+        assert_eq!(specs.len(), 2);
+        assert_eq!(specs[0].model, "w_at_sr_suppressor_02");
+        assert_eq!(specs[0].offset, [0.12, 0.0, -0.02]);
+        assert!((specs[0].rotation[2] - 0.7071068).abs() < 1e-5);
+        assert!((specs[0].rotation[3] - 0.7071068).abs() < 1e-5);
+        assert_eq!(specs[0].scale, 0.5);
+        assert_eq!(specs[0].tint, [0.2, 0.4, 0.6, 1.0]);
+        assert_eq!(specs[1].model, "w_at_pi_railplate_01");
+        assert_eq!(specs[1].offset, [0.0, 0.02, 0.0]);
+        assert_eq!(specs[1].rotation, identity_rotation());
+        assert_eq!(specs[1].scale, 0.25);
+        assert!((specs[1].tint[0] - 1.0).abs() < 1e-4);
+        assert!((specs[1].tint[1] - 128.0 / 255.0).abs() < 1e-4);
+        assert_eq!(specs[1].tint[2], 0.0);
+        assert_eq!(specs[1].tint[3], 1.0);
+
+        let models = catalog_with(&["w_at_sr_suppressor_02", "w_at_pi_railplate_01"]);
+        let mut table = BTreeMap::new();
+        table.insert("barrel.long".to_string(), row.to_string());
+        let choice =
+            resolve_attachment_recipe_choice("barrel", "barrel.long", &models, &table).unwrap();
+        assert_eq!(choice.source, ModelChoiceSource::Table);
+        assert_eq!(choice.models.len(), 2);
+        assert_eq!(choice.models[0].key, model_key64("w_at_sr_suppressor_02"));
+        assert_eq!(choice.models[0].offset, [0.12, 0.0, -0.02]);
+        assert_eq!(choice.models[0].scale, 0.5);
+        assert_eq!(choice.models[1].tint[0], 1.0);
+    }
+
+    #[test]
+    fn table_parses_multiline_recipes_and_enforces_the_model_cap() {
+        let text = "[models]\n\"barrel.long\" = [\n  { model = \"w_at_sr_suppressor_02\", offset = [0.1, 0.0, 0.0] },\n  { model = \"w_at_pi_muzzle_01\", scale = 0.4 },\n]\n";
+        let (table, warnings) = parse_attachment_model_table(text);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let specs = parse_recipe_row(table.get("barrel.long").unwrap()).unwrap();
+        assert_eq!(specs.len(), 2);
+        assert_eq!(specs[0].offset, [0.1, 0.0, 0.0]);
+        assert_eq!(specs[1].scale, 0.4);
+
+        let six = format!(
+            "[{}]",
+            (0..MAX_RECIPE_MODELS)
+                .map(|i| format!("{{ model = \"m{i}\", offset = [{i}, 0, 0] }}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        assert_eq!(parse_recipe_row(&six).unwrap().len(), MAX_RECIPE_MODELS);
+        let seven = format!(
+            "[{}]",
+            (0..MAX_RECIPE_MODELS + 1)
+                .map(|i| format!("{{ model = \"m{i}\" }}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let error = parse_recipe_row(&seven).unwrap_err();
+        assert!(error.contains("limit is 6"), "{error}");
+        assert!(parse_recipe_row("[]").is_err());
+        assert!(parse_recipe_row("[{ model = \"m\", unknown = 1 }]").is_err());
+        assert!(parse_recipe_row("[{ model = \"m\", rotation = [0, 0, 0, 0] }]").is_err());
+        assert!(parse_recipe_row("[{ model = \"m\", scale = 0.0 }]").is_err());
+
+        let models = catalog_with(&["m0", "m1", "m2", "m3", "m4", "m5", "m6"]);
+        let mut table = BTreeMap::new();
+        table.insert("barrel.long".to_string(), seven);
+        assert!(resolve_attachment_recipe_choice("barrel", "barrel.long", &models, &table).is_none());
+        let mut table = BTreeMap::new();
+        table.insert(
+            "barrel.long".to_string(),
+            "[{ model = \"m0\" }, { model = \"missing\" }]".to_string(),
+        );
+        assert!(resolve_attachment_recipe_choice("barrel", "barrel.long", &models, &table).is_none());
+    }
+
+    #[test]
+    fn shipped_composites_have_the_required_shape_and_paint_stays_single() {
+        let catalog = game_model_catalog();
+        let (table, warnings) =
+            parse_attachment_model_table(include_str!("../../../config-attachment-models.toml"));
+        assert!(warnings.is_empty());
+        let choice = |slot: &str, item: &str| {
+            resolve_attachment_recipe_choice(slot, item, &catalog, &table)
+                .unwrap_or_else(|| panic!("{item} did not resolve"))
+        };
+        for item in ["barrel.long", "barrel.short", "barrel.heavy", "barrel.light", "barrel.match"] {
+            let recipe = choice("barrel", item);
+            assert_eq!(recipe.models.len(), 3, "{item}");
+            assert!(recipe.models.iter().any(|m| m.name.contains("rail")), "{item} needs a rail piece");
+            assert!(recipe.models.iter().any(|m| m.name.contains("muzzle")), "{item} needs a collar");
+        }
+        for item in ["stock.heavy", "stock.light", "stock.folding", "stock.riser", "stock.skeleton"] {
+            let recipe = choice("stock", item);
+            assert!(recipe.models.len() >= 3, "{item} needs butt plate and arms/frame");
+            assert!(recipe.models.len() <= MAX_RECIPE_MODELS);
+        }
+        let bipod = choice("underbarrel", "underbarrel.bipod");
+        assert_eq!(bipod.models.len(), 2);
+        assert_eq!(bipod.models[0].offset[2], -bipod.models[1].offset[2]);
+        assert!(bipod.models[0].offset[2] > 0.0);
+        assert!((bipod.models[0].rotation[0] + bipod.models[1].rotation[0]).abs() < 1e-6);
+        let laser = choice("underbarrel", "underbarrel.laser");
+        assert_eq!(laser.models.len(), 2);
+        assert!(laser.models.iter().any(|m| m.tint[0] > m.tint[1] + 0.2), "laser lens is red tinted");
+        for item in ["charm.brass-olive", "charm.spent-case", "charm.paracord", "charm.dogtag", "charm.medal", "charm.shell"] {
+            let recipe = choice("charm", item);
+            assert!(recipe.models.len() >= 2 && recipe.models.len() <= 3, "{item}");
+            for pair in recipe.models.windows(2) {
+                assert!(pair[1].offset[1] < pair[0].offset[1], "{item} hangs downward");
+            }
+        }
+        assert_eq!(choice("magazine", "magazine.drum").models.len(), 4);
+        assert!(choice("magazine", "magazine.drum").models.iter().any(|m| m.offset[2] != 0.0));
+        assert_eq!(choice("magazine", "magazine.belt").models.len(), 3);
+        for item in ["paint.olive", "paint.worn", "paint.ranger", "paint.desert", "paint.night", "paint.rust"] {
+            let recipe = choice("paint", item);
+            assert_eq!(recipe.models.len(), 1, "{item} stays a single row");
+            assert_eq!(recipe.models[0].tint, default_tint());
         }
     }
 }

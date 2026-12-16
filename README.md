@@ -168,25 +168,28 @@ Checked on 15 December 2026. No game was started and no game file was changed.
   boundary, relocated for short/near branches and patched with other threads
   frozen. Each placed hook logs one plain line; a scan failure logs why and
   leaves the game running.
-- **Model fit.** Every non-stock part resolves to one of the 76 real game
-  model names by kind first and size second; the reviewed table is in
-  `docs/PART-MODELS.md`. The 28 direct-kind parts keep their real attachment
-  model, and the other 25 (barrel, stock, bipod, laser, sling, charm, paint)
-  use the least wrong existing model and note it. Each is fitted flush to the
-  real gun model box and gun box from `LookupModelByKey`: centred on the slot
-  anchor, scaled uniformly with a per-slot clamp, and rotated per slot so
-  muzzles point forward and optics sit on top. On the real host
-  there are no verified `attach:<slot>` nodes, so the fit uses the box edge and
-  logs it. The in-game editor draws those same fitted stock-model bounds. The
-  high-detail Sketchfab GLBs are not used in game; an empty model-table row is
-  the only path back to code shapes, and an optional old gun GLB is an override
-  only.
-- **Spawned part objects.** One `CObject` is created per fitted part with the
-  checked BBC-mods `CObj*` calls, using the part's resolved game model key (or
-  the `stand_in_model` key if its catalog entry is missing). It follows the gun
-  with `SetEntityMatrixFast`, and is freed with `QueueDestroyObject` when a
-  part changes, the switch goes off or the gun is unequipped. Fake-host tests
-  cover this path.
+- **Model fit and recipes.** Every non-stock part resolves to one or more of
+  the 76 real game model names from `config-attachment-models.toml`; the
+  reviewed rows are in `docs/PART-MODELS.md`. A single string is a one-row
+  recipe; 20 parts use composite recipes (barrels, stocks, bipod, laser, drum,
+  belt and all charms) of up to 6 game models with local offset, rotation,
+  scale and tint, using only catalog models. The whole recipe is fitted flush
+  to the real gun model box and gun box from `LookupModelByKey`: combined box,
+  uniform scale with the per-slot clamp, and slot rotation, with the mount
+  face kept flush. Tint is stored and drawn in the editor preview; runtime
+  tint is a safe no-op hook because the game has no verified tint call. On the
+  real host there are no verified `attach:<slot>` nodes, so the fit uses the box
+  edge and logs it. The in-game editor draws every recipe model with the same
+  local offsets and fitted bounds. The high-detail Sketchfab GLBs are not used
+  in game; an empty model-table row is the only path back to code shapes, and
+  an optional old gun GLB is an override only.
+- **Spawned part objects.** One `CObject` is created per recipe model (up to
+  the fixed 6-model cap) with the checked BBC-mods `CObj*` calls, using the
+  part's resolved game model key (or the `stand_in_model` key if its catalog
+  entry is missing). Every model is tracked under its part, follows the gun
+  with `SetEntityMatrixFast`, and is freed with `QueueDestroyObject` when a part
+  changes, the switch goes off, the gun is unequipped or the mod shuts down.
+  Fake-host tests cover this path, including partial-spawn cleanup.
 - **Handle inverse and model keys.** `EntityToRef16` bytes are checked and
   disassembled at runtime; the inverse uses the pool base, stride and index
   mask found in the code, with checked entity reads. It logs the pool line

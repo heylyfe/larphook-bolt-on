@@ -3,12 +3,13 @@
 //! against a fake image, keybind parsing, sound loading, attachment logic and
 //! the runtime against a fake host.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use bolt_on_mod::attach;
 use bolt_on_mod::config::{
     build_write_state, family_allows, filter_for_family, item_by_id, load_keybinds, parse_and_plan,
     parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items, DEFAULT_KEYS,
@@ -32,7 +33,7 @@ use bolt_on_mod::pattern::{Pattern, SliceImage};
 use bolt_on_mod::sdk::PluginApi;
 use bolt_on_mod::sets::{load_set, SET_NAMES};
 use bolt_on_mod::settings;
-use bolt_on_mod::shape::GunBounds;
+use bolt_on_mod::shape::{self, GunBounds};
 use bolt_on_mod::sound::{
     loudness_lu, reload_case, shot_case, validate_wav, SoundBank, SourceKind, SOUND_TABLE,
 };
@@ -210,6 +211,7 @@ struct FakeHost {
     part_bounds: BTreeMap<u64, GunBounds>,
     attach_pose: Option<GunPose>,
     attach_missing: Option<&'static str>,
+    fail_spawn_key: Option<u64>,
     spawned_parts: Vec<(String, u64, usize, GunPose)>,
     updated_parts: Vec<(usize, GunPose)>,
     freed_parts: Vec<usize>,
@@ -372,6 +374,9 @@ impl Host for FakeHost {
     ) -> Result<usize, AttachError> {
         if let Some(call) = self.attach_missing {
             return Err(AttachError::Missing(call));
+        }
+        if self.fail_spawn_key == Some(model_key) {
+            return Err(AttachError::Code(42));
         }
         let object = self.next_part;
         self.next_part += 1;
@@ -2333,4 +2338,350 @@ fn hook_report_requires_every_feature_hook() {
     assert!(report.feature_ready(FEATURE_SOUND_EVENTS));
     let pattern = Pattern::parse("48 8B 05").unwrap();
     assert_eq!(pattern.exact_bytes(), Some(vec![0x48, 0x8B, 0x05]));
+}
+
+fn make_composite_package(root: &Path) {
+    make_package(root);
+    fs::copy(
+        repo_root().join("config-attachment-models.toml"),
+        root.join("config-attachment-models.toml"),
+    )
+    .unwrap();
+}
+
+fn seed_recipe_bounds(host: &mut FakeHost, root: &Path) {
+    let (table, warnings) = model_key::load_attachment_model_table(Some(root));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let catalog = model_key::game_model_catalog();
+    let bounds = GunBounds {
+        min: [-0.10, -0.03, -0.03],
+        max: [0.10, 0.03, 0.03],
+    };
+    for raw in table.values() {
+        let specs = model_key::parse_recipe_row(raw).unwrap();
+        for spec in specs {
+            let model = catalog
+                .iter()
+                .find(|model| model.name.eq_ignore_ascii_case(&spec.model))
+                .unwrap_or_else(|| panic!("recipe model {} not in catalog", spec.model));
+            host.part_bounds.insert(model.key, bounds);
+        }
+    }
+}
+
+fn pose_close(left: &GunPose, right: &GunPose) -> bool {
+    let vector_close = |a: [f32; 3], b: [f32; 3]| {
+        (0..3).all(|axis| (a[axis] - b[axis]).abs() < 1e-4)
+    };
+    vector_close(left.right, right.right)
+        && vector_close(left.forward, right.forward)
+        && vector_close(left.up, right.up)
+        && vector_close(left.position, right.position)
+}
+
+fn active_objects(host: &FakeHost) -> BTreeSet<usize> {
+    let freed: BTreeSet<usize> = host.freed_parts.iter().copied().collect();
+    host.spawned_parts
+        .iter()
+        .map(|(_, _, object, _)| *object)
+        .filter(|object| !freed.contains(object))
+        .collect()
+}
+
+#[test]
+fn runtime_spawns_composite_recipe_models_and_editor_preview_matches() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("recipe-preview");
+    make_composite_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    seed_recipe_bounds(&mut host, temp.path());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+
+    assert_eq!(host.spawned_parts.len(), 12, "spawned: {:?}", host.spawned_parts);
+    let catalog = model_key::game_model_catalog();
+    let (table, _) = model_key::load_attachment_model_table(Some(temp.path()));
+    let recipe_for = |slot: &str, item: &str| {
+        model_key::resolve_attachment_recipe_choice(slot, item, &catalog, &table)
+            .unwrap()
+            .models
+    };
+    let barrel_recipe = recipe_for("barrel", "barrel.long");
+    assert_eq!(barrel_recipe.len(), 3);
+    let barrel_spawns: Vec<(String, u64, usize, GunPose)> = host
+        .spawned_parts
+        .iter()
+        .filter(|(slot, _, _, _)| slot == "barrel")
+        .cloned()
+        .collect();
+    assert_eq!(barrel_spawns.len(), 3);
+    let stock_spawns = host
+        .spawned_parts
+        .iter()
+        .filter(|(slot, _, _, _)| slot == "stock")
+        .count();
+    assert_eq!(stock_spawns, 4);
+    let runtime_placements = host.models.last().unwrap().1.placements.clone();
+    let barrel_placement = runtime_placements
+        .iter()
+        .find(|placement| placement.slot == "barrel")
+        .unwrap();
+    assert_eq!(barrel_placement.recipe.len(), 3);
+    for (index, piece) in barrel_placement.recipe.iter().enumerate() {
+        assert_eq!(barrel_spawns[index].1, piece.key);
+        assert_eq!(barrel_spawns[index].1, barrel_recipe[index].key);
+        assert_eq!(piece.offset, barrel_recipe[index].offset);
+        let expected = attach::place_local_on_bone(
+            &host.attach_pose.unwrap(),
+            piece.local_origin,
+            piece.rotation,
+            piece.scale,
+        );
+        assert!(
+            pose_close(&barrel_spawns[index].3, &expected),
+            "spawn pose {}: {:?} vs {:?}",
+            index,
+            barrel_spawns[index].3,
+            expected
+        );
+    }
+
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    assert_eq!(session.placements(), runtime_placements);
+    let preview = session
+        .preview_parts()
+        .into_iter()
+        .find(|part| part.slot == "barrel")
+        .unwrap();
+    assert_eq!(preview.models.len(), 3);
+    for (index, piece) in barrel_placement.recipe.iter().enumerate() {
+        let model = &preview.models[index];
+        assert_eq!(model.name, piece.name);
+        assert_eq!(model.key, piece.key);
+        assert_eq!(model.offset, piece.offset);
+        assert_eq!(model.tint, piece.tint);
+        let bounds = shape::placed_model_bounds(barrel_placement, piece);
+        assert_eq!(model.min, bounds.min);
+        assert_eq!(model.max, bounds.max);
+    }
+}
+
+#[test]
+fn runtime_recipe_cleanup_is_exact_on_swap_unequip_stop_and_shutdown() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("recipe-cleanup");
+    make_composite_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    seed_recipe_bounds(&mut host, temp.path());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.spawned_parts.len(), 12);
+    let old_barrel: BTreeSet<usize> = host
+        .spawned_parts
+        .iter()
+        .filter(|(slot, _, _, _)| slot == "barrel")
+        .map(|(_, _, object, _)| *object)
+        .collect();
+    assert_eq!(old_barrel.len(), 3);
+
+    // Swap the barrel part: every old barrel model is freed and the new
+    // recipe's models replace them with no orphan left behind.
+    let config_path = temp.path().join("config.toml");
+    let text = fs::read_to_string(&config_path).unwrap();
+    fs::write(
+        &config_path,
+        text.replace("barrel = \"barrel.long\"", "barrel = \"barrel.short\""),
+    )
+    .unwrap();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    for object in &old_barrel {
+        assert!(host.freed_parts.contains(object), "swap left old model {object}");
+    }
+    let active = active_objects(&host);
+    let active_barrel_keys: Vec<u64> = host
+        .spawned_parts
+        .iter()
+        .filter(|(slot, _, object, _)| slot == "barrel" && active.contains(object))
+        .map(|(_, key, _, _)| *key)
+        .collect();
+    let catalog = model_key::game_model_catalog();
+    let (table, _) = model_key::load_attachment_model_table(Some(temp.path()));
+    let short_recipe = model_key::resolve_attachment_recipe_choice(
+        "barrel",
+        "barrel.short",
+        &catalog,
+        &table,
+    )
+    .unwrap()
+    .models;
+    assert_eq!(active_barrel_keys.len(), 3);
+    let mut expected_keys: Vec<u64> = short_recipe.iter().map(|model| model.key).collect();
+    expected_keys.sort();
+    let mut active_sorted = active_barrel_keys.clone();
+    active_sorted.sort();
+    assert_eq!(active_sorted, expected_keys);
+    assert_eq!(active.len(), 12);
+
+    // Unequip the weapon: every model of every recipe is freed.
+    host.equipped = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(active_objects(&host).is_empty(), "unequip left objects");
+
+    // Stop attachment spawning: every model is freed.
+    let temp_stop = TempRoot::new("recipe-stop");
+    make_composite_package(temp_stop.path());
+    let mut host_stop = FakeHost::normal(WeaponState::stock(7, 30));
+    seed_recipe_bounds(&mut host_stop, temp_stop.path());
+    let mut runtime_stop = runtime_for(temp_stop.path(), &mut host_stop);
+    runtime_stop.tick(&mut host_stop);
+    assert_eq!(host_stop.spawned_parts.len(), 12);
+    settings::set_spawn_parts(false);
+    runtime_stop.tick(&mut host_stop);
+    assert!(active_objects(&host_stop).is_empty(), "stop left objects");
+    assert!(host_stop.log_text().contains("attach: off"));
+    settings::set_spawn_parts(true);
+
+    // Mod shutdown: every model is freed and counted.
+    let temp_shutdown = TempRoot::new("recipe-shutdown");
+    make_composite_package(temp_shutdown.path());
+    let mut host_shutdown = FakeHost::normal(WeaponState::stock(7, 30));
+    seed_recipe_bounds(&mut host_shutdown, temp_shutdown.path());
+    let mut runtime_shutdown = runtime_for(temp_shutdown.path(), &mut host_shutdown);
+    runtime_shutdown.tick(&mut host_shutdown);
+    assert_eq!(host_shutdown.spawned_parts.len(), 12);
+    runtime_shutdown.shutdown(&mut host_shutdown);
+    assert!(active_objects(&host_shutdown).is_empty(), "shutdown left objects");
+    assert!(
+        host_shutdown
+            .log_text()
+            .contains("shutdown: freed 12 model(s) in 7 part(s)"),
+        "{}",
+        host_shutdown.log_text()
+    );
+}
+
+#[test]
+fn runtime_partial_recipe_spawn_failure_frees_earlier_models() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("recipe-partial");
+    make_composite_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    seed_recipe_bounds(&mut host, temp.path());
+    host.fail_spawn_key = Some(model_key::model_key64("w_at_pi_muzzle_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let barrel_spawns: Vec<usize> = host
+        .spawned_parts
+        .iter()
+        .filter(|(slot, _, _, _)| slot == "barrel")
+        .map(|(_, _, object, _)| *object)
+        .collect();
+    assert!(
+        !barrel_spawns.is_empty(),
+        "the first tube spawned before the failure"
+    );
+    for object in &barrel_spawns {
+        assert!(
+            host.freed_parts.contains(object),
+            "partial recipe spawn left model {object}"
+        );
+    }
+    let active_barrel = host
+        .spawned_parts
+        .iter()
+        .filter(|(slot, _, object, _)| slot == "barrel" && active_objects(&host).contains(object))
+        .count();
+    assert_eq!(active_barrel, 0);
+    assert!(
+        host.log_text().contains("attach: barrel failed (code 42)"),
+        "{}",
+        host.log_text()
+    );
+}
+
+#[test]
+fn runtime_never_spawns_more_than_the_recipe_cap_for_an_oversized_row() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("recipe-cap-runtime");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nbarrel = \"barrel.long\"\n",
+    )
+    .unwrap();
+    let names = &model_key::GAME_MODEL_NAMES[..model_key::MAX_RECIPE_MODELS + 1];
+    let row = format!(
+        "[{}]",
+        names
+            .iter()
+            .map(|name| format!("{{ model = \"{name}\" }}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    fs::write(
+        temp.path().join("config-attachment-models.toml"),
+        format!("[models]\n\"barrel.long\" = {row}\n"),
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let barrel_spawns = host
+        .spawned_parts
+        .iter()
+        .filter(|(slot, _, _, _)| slot == "barrel")
+        .count();
+    assert!(
+        barrel_spawns <= 1,
+        "oversized recipe must fall back, not spawn {} models",
+        barrel_spawns
+    );
+    assert!(barrel_spawns <= model_key::MAX_RECIPE_MODELS);
+    let placement = host
+        .models
+        .last()
+        .unwrap()
+        .1
+        .placements
+        .iter()
+        .find(|placement| placement.slot == "barrel")
+        .unwrap();
+    assert!(placement.recipe.is_empty());
+    assert!(placement.model_key.is_none());
+}
+
+#[test]
+fn composite_recipes_leave_a_stock_gun_shape_and_sounds_untouched() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("recipe-stock");
+    make_composite_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    seed_recipe_bounds(&mut host, temp.path());
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert!(host.spawned_parts.is_empty(), "stock gun spawned parts");
+    assert!(host.sounds.is_empty(), "stock gun played mod sounds");
+    assert!(host
+        .models
+        .iter()
+        .all(|(_, model)| model.override_glb.is_none() && model.placements.is_empty()));
+    assert!(host
+        .writes
+        .iter()
+        .all(|write| write.slot_text(0).is_empty() && (write.stats[0] - 100.0).abs() < 0.001));
+    assert!(host.log_text().contains("sound clip: matched Duke 556 -> duke-556"));
 }

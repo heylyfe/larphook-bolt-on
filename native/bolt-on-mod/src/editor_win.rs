@@ -846,27 +846,53 @@ mod windows_impl {
         }
         let selected_slot = session.selected_slot();
         // Fitted parts, drawn at their runtime placements inside the panel.
-        // Paint is included: the game shows its bound stock model shape, so
-        // the editor draws that same fitted shape rather than a tinted body.
+        // Every recipe model is drawn with the same local offset and fitted
+        // bounds as the runtime spawn: what the editor shows is what spawns.
         for part in session.preview_parts() {
-            let rect = projection.rect(part.min, part.max);
             let selected = part.slot == selected_slot;
-            let fill = if selected {
-                COLOR_SELECTED_PART
-            } else if part.uses_game_model() {
-                COLOR_PART
+            if part.models.is_empty() {
+                let rect = projection.rect(part.min, part.max);
+                let fill = if selected {
+                    COLOR_SELECTED_PART
+                } else if part.uses_game_model() {
+                    COLOR_PART
+                } else {
+                    COLOR_PART_DARK
+                };
+                unsafe {
+                    paint_part_shape(hdc, rect, part.kind, fill);
+                    if selected {
+                        stroke_rect(
+                            hdc,
+                            Rect::new(rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h.max(3.0) + 4.0),
+                            COLOR_BORDER_SELECTED,
+                            1,
+                        );
+                    }
+                }
             } else {
-                COLOR_PART_DARK
-            };
-            unsafe {
-                paint_part_shape(hdc, rect, &part, fill);
-                if selected {
-                    stroke_rect(
-                        hdc,
-                        Rect::new(rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h.max(3.0) + 4.0),
-                        COLOR_BORDER_SELECTED,
-                        1,
-                    );
+                for model in &part.models {
+                    let rect = projection.rect(model.min, model.max);
+                    let fill = if selected {
+                        COLOR_SELECTED_PART
+                    } else if model.tint != [1.0, 1.0, 1.0, 1.0] {
+                        tint_color(model.tint)
+                    } else if part.uses_game_model() {
+                        COLOR_PART
+                    } else {
+                        COLOR_PART_DARK
+                    };
+                    unsafe {
+                        paint_part_shape(hdc, rect, model.kind, fill);
+                        if selected {
+                            stroke_rect(
+                                hdc,
+                                Rect::new(rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h.max(3.0) + 4.0),
+                                COLOR_BORDER_SELECTED,
+                                1,
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -888,10 +914,15 @@ mod windows_impl {
         );
     }
 
+    fn tint_color(tint: [f32; 4]) -> COLORREF {
+        let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+        rgb(channel(tint[0]), channel(tint[1]), channel(tint[2]))
+    }
+
     unsafe fn paint_part_shape(
         hdc: *mut c_void,
         rect: Rect,
-        part: &crate::editor::PreviewPart,
+        kind: crate::shape::ShapeKind,
         fill: COLORREF,
     ) {
         let r = Rect::new(
@@ -900,7 +931,7 @@ mod windows_impl {
             rect.w.max(5.0).round(),
             rect.h.max(3.0).round(),
         );
-        match part.kind {
+        match kind {
             crate::shape::ShapeKind::Tube => unsafe {
                 fill_round(hdc, r, fill, (r.h.min(r.w) * 0.7).clamp(3.0, 12.0) as i32);
                 line(
