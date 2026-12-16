@@ -44,6 +44,8 @@ jobs:
         run: cargo test --manifest-path native/bolt-on-mod/Cargo.toml
       - name: Balance check
         run: python3 tools/balance_check.py
+      - name: Sound clip audit
+        run: python3 tools/sound_audit.py
       - name: Editor catalogue
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
@@ -126,8 +128,12 @@ jobs:
           retention-days: 7
       - name: First-run and doctor script tests
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-start-here.ps1
+      - name: Acceptance script tests
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-acceptance.ps1
       - name: Balance check
         run: python tools/balance_check.py
+      - name: Sound clip audit
+        run: python tools/sound_audit.py
       - name: Editor catalogue
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
