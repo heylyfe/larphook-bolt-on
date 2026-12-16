@@ -1,0 +1,352 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fresh-install rehearsal for Windows PowerShell and CI.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-install.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-install.ps1 -Dll dist-mod\BoltOn.dll
+#
+# Makes a fake game folder in a temp path (dummy LarpCity.exe and an empty bin
+# folder), installs with the real tools\install-mod.ps1, checks the installed
+# files, runs tools\doctor.ps1 (installed, missing DLL, missing mod folder,
+# and the real repo), tests tools\uninstall-mod.ps1, and runs
+# tools\acceptance.ps1 on a folder with no logs. It never starts LarpCity and
+# never touches a real game install.
+
+param(
+    [string]$Dll,
+    [switch]$KeepTemp
+)
+
+$ErrorActionPreference = "Stop"
+$script:Passed = 0
+$script:Failures = 0
+
+function Check([string]$Name, [bool]$Ok, [string]$Detail) {
+    if ($Ok) {
+        $script:Passed += 1
+        if ($Detail) {
+            Write-Output ("PASS " + $Name + " (" + $Detail + ")")
+        } else {
+            Write-Output ("PASS " + $Name)
+        }
+    } else {
+        $script:Failures += 1
+        if ($Detail) {
+            Write-Output ("FAIL " + $Name + " (" + $Detail + ")")
+        } else {
+            Write-Output ("FAIL " + $Name)
+        }
+    }
+}
+
+function Invoke-Child([string]$Path, [string[]]$Arguments) {
+    $oldPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $lines = @()
+        & $script:PowerShellExe -NoProfile -ExecutionPolicy Bypass -File $Path @Arguments 2>&1 | ForEach-Object {
+            $lines += "$_"
+        }
+        $code = $LASTEXITCODE
+        return @{ Code = $code; Text = ($lines -join "`n"); Lines = $lines }
+    } finally {
+        $ErrorActionPreference = $oldPreference
+    }
+}
+
+function Resolve-FullPath([string]$Path) {
+    if (-not [System.IO.Path]::IsPathRooted($Path)) {
+        $Path = Join-Path (Get-Location).ProviderPath $Path
+    }
+    return [System.IO.Path]::GetFullPath($Path)
+}
+
+function Get-TreeSnapshot([string]$Root) {
+    $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd("\")
+    $items = @("ROOT")
+    $all = @(Get-ChildItem -LiteralPath $rootFull -Recurse -Force -ErrorAction Stop | Sort-Object FullName)
+    foreach ($item in $all) {
+        $rel = $item.FullName.Substring($rootFull.Length).TrimStart("\")
+        if ($item.PSIsContainer) {
+            $items += ("D " + $rel)
+        } else {
+            $hash = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
+            $items += ("F " + $rel + " " + $hash)
+        }
+    }
+    return ($items -join "`n")
+}
+
+function Count-Wavs([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        return 0
+    }
+    return @(Get-ChildItem -LiteralPath $Path -Filter "*.wav" -File -ErrorAction SilentlyContinue).Count
+}
+
+function Count-Glbs([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        return 0
+    }
+    return @(Get-ChildItem -LiteralPath $Path -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
+}
+
+function Test-LoadoutConfig([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return $false
+    }
+    $text = [System.IO.File]::ReadAllText($Path)
+    if ($text -notmatch '(?m)^\s*family\s*=\s*"[a-z]+"') { return $false }
+    if ($text -notmatch '(?m)^\s*\[items\]\s*$') { return $false }
+    if ($text -notmatch '(?m)^\s*muzzle\s*=\s*"[a-z]+\.[a-z0-9-]+"') { return $false }
+    if ($text -notmatch '(?m)^\s*magazine\s*=\s*"[a-z]+\.[a-z0-9-]+"') { return $false }
+    return $true
+}
+
+$script:PowerShellExe = (Get-Process -Id $PID).Path
+if (-not $script:PowerShellExe) {
+    $script:PowerShellExe = "powershell.exe"
+}
+
+$tempBase = $null
+try {
+    $repo = Split-Path -Parent $PSScriptRoot
+    if (-not $Dll) {
+        $candidate = Join-Path $repo "dist\BoltOn.dll"
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            $candidate = Join-Path $repo "dist-mod\BoltOn.dll"
+        }
+        $Dll = $candidate
+    }
+    $Dll = Resolve-FullPath $Dll
+    if (-not (Test-Path -LiteralPath $Dll -PathType Leaf)) {
+        throw "DLL not found: $Dll (build it with tools\build-mod.ps1 or pass -Dll)"
+    }
+
+    $installer = Join-Path $PSScriptRoot "install-mod.ps1"
+    $doctor = Join-Path $PSScriptRoot "doctor.ps1"
+    $uninstaller = Join-Path $PSScriptRoot "uninstall-mod.ps1"
+    $acceptance = Join-Path $PSScriptRoot "acceptance.ps1"
+    foreach ($tool in @($installer, $doctor, $uninstaller, $acceptance)) {
+        if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
+            throw "tool script missing: $tool"
+        }
+    }
+
+    $tempBase = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-install-test-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $tempBase -Force | Out-Null
+    $fake = Join-Path $tempBase "game"
+    $fakeBin = Join-Path $fake "bin"
+    New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fake "LarpCity.exe") -Value "fake game exe" -Encoding ASCII
+    $startingSnapshot = Get-TreeSnapshot $fake
+    $outsideFile = Join-Path $tempBase "outside-sentinel.txt"
+    Set-Content -LiteralPath $outsideFile -Value "do not touch" -Encoding ASCII
+    $outsideHash = (Get-FileHash -LiteralPath $outsideFile -Algorithm SHA256).Hash
+
+    # ---- 1. Install into the fake game folder --------------------------
+    $installed = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll)
+    Check "install-mod.ps1 -GamePath exits 0 on fake folder" ($installed.Code -eq 0) ("exit " + $installed.Code)
+
+    $targetDll = Join-Path $fake "bin\mods\BoltOn.dll"
+    Check "bin\mods\BoltOn.dll exists and is non-zero" (
+        (Test-Path -LiteralPath $targetDll -PathType Leaf) -and ((Get-Item -LiteralPath $targetDll).Length -gt 0)
+    )
+
+    $configPath = Join-Path $fake "mods\BoltOn\config.toml"
+    Check "mods\Bolt-On\config.toml exists and parses" (Test-LoadoutConfig $configPath)
+
+    $modelsConfig = Join-Path $fake "mods\BoltOn\config-attachment-models.toml"
+    Check "mods\Bolt-On\config-attachment-models.toml exists" (Test-Path -LiteralPath $modelsConfig -PathType Leaf)
+
+    $installedModels = Count-Glbs (Join-Path $fake "mods\BoltOn\assets\models")
+    $sourceModels = Count-Glbs (Join-Path $repo "assets\models")
+    Check "mods\Bolt-On\assets\models\ has 60 GLB files" (
+        $installedModels -eq 60 -and $sourceModels -eq 60
+    ) ("installed " + $installedModels + ", repo " + $sourceModels)
+
+    $expectedShots = Count-Wavs (Join-Path $repo "sound-clips")
+    $expectedReloads = Count-Wavs (Join-Path $repo "sound-clips\reloads")
+    $expectedAttach = Count-Wavs (Join-Path $repo "sound-clips\attachment_sounds")
+    $expectedBase = Count-Wavs (Join-Path $repo "assets\sounds\base")
+    $gotShots = Count-Wavs (Join-Path $fake "mods\BoltOn\assets")
+    $gotReloads = Count-Wavs (Join-Path $fake "mods\BoltOn\assets\reloads")
+    $gotAttach = Count-Wavs (Join-Path $fake "mods\BoltOn\assets\attachment_sounds")
+    $gotBase = Count-Wavs (Join-Path $fake "mods\BoltOn\assets\sounds\base")
+    $expectedClips = $expectedShots + $expectedReloads + $expectedAttach
+    $gotClips = $gotShots + $gotReloads + $gotAttach
+    Check "sound clips present with the pack count" (
+        $expectedClips -eq 970 -and
+        $gotClips -eq $expectedClips -and
+        $gotShots -eq $expectedShots -and
+        $gotReloads -eq $expectedReloads -and
+        $gotAttach -eq $expectedAttach -and
+        $gotBase -eq $expectedBase -and
+        $expectedBase -eq 2
+    ) ("clips " + $gotClips + "/" + $expectedClips + ", base " + $gotBase + "/" + $expectedBase + " (shots " + $gotShots + ", reloads " + $gotReloads + ", variants " + $gotAttach + ")")
+
+    $streamDir = Join-Path $fake "mods\BoltOn\stream"
+    Check "mods\Bolt-On\stream\ exists" (Test-Path -LiteralPath $streamDir -PathType Container)
+
+    # ---- 2. Doctor on the fake folder and the real repo ----------------
+    $docFake = Invoke-Child $doctor @("-Root", $fake)
+    Check "doctor reports OK for installed files on fake folder" (
+        $docFake.Code -eq 0 -and
+        $docFake.Text -match "OK mod DLL:" -and
+        $docFake.Text -match "OK mod folders: mods\\BoltOn, stream," -and
+        $docFake.Text -match "OK config: valid" -and
+        $docFake.Text -match "OK keys: valid" -and
+        $docFake.Text -match "OK models: 60 model files" -and
+        $docFake.Text -match "OK parts: 60 catalogue items" -and
+        $docFake.Text -notmatch "(?m)^FAIL " -and
+        $docFake.Text -notmatch "doctor error"
+    ) ("exit " + $docFake.Code)
+    if ($docFake.Code -ne 0 -or $docFake.Text -match "(?m)^FAIL " -or $docFake.Text -match "doctor error") {
+        Write-Output $docFake.Text
+    }
+
+    $docRepo = Invoke-Child $doctor @("-Root", $repo)
+    Check "doctor handles the real repo path with FAIL and no crash" (
+        $docRepo.Code -ne 0 -and
+        $docRepo.Text -match "(?m)^FAIL game root:" -and
+        $docRepo.Text -notmatch "doctor error|Exception|CategoryInfo"
+    ) ("exit " + $docRepo.Code)
+
+    # ---- 3. Doctor with BoltOn.dll deleted -----------------------------
+    Remove-Item -LiteralPath $targetDll -Force
+    $docNoDll = Invoke-Child $doctor @("-Root", $fake)
+    Check "doctor reports FAIL when BoltOn.dll is missing" (
+        $docNoDll.Code -ne 0 -and
+        $docNoDll.Text -match "(?m)^FAIL mod DLL: missing or empty .*BoltOn\.dll" -and
+        $docNoDll.Text -notmatch "doctor error|Exception|CategoryInfo"
+    ) ("exit " + $docNoDll.Code)
+    if ($docNoDll.Code -eq 0) { Write-Output $docNoDll.Text }
+
+    $reinstalled = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll, "-Force")
+    Check "install-mod.ps1 restores the deleted DLL" ($reinstalled.Code -eq 0 -and (Test-Path -LiteralPath $targetDll -PathType Leaf)) ("exit " + $reinstalled.Code)
+
+    # ---- 4. Doctor with mods\Bolt-On missing ---------------------------
+    $dataDir = Join-Path $fake "mods\BoltOn"
+    Remove-Item -LiteralPath $dataDir -Recurse -Force
+    $docNoMod = Invoke-Child $doctor @("-Root", $fake)
+    Check "doctor reports FAIL and names missing mods\Bolt-On folder" (
+        $docNoMod.Code -ne 0 -and
+        $docNoMod.Text -match "(?m)^FAIL mod folders: missing .*mods\\BoltOn" -and
+        $docNoMod.Text -match "mods\\BoltOn" -and
+        $docNoMod.Text -notmatch "doctor error|Exception|CategoryInfo"
+    ) ("exit " + $docNoMod.Code)
+    if ($docNoMod.Code -eq 0) { Write-Output $docNoMod.Text }
+
+    $reinstalled = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll, "-Force")
+    Check "install-mod.ps1 restores the missing mod folder" ($reinstalled.Code -eq 0 -and (Test-Path -LiteralPath $configPath -PathType Leaf)) ("exit " + $reinstalled.Code)
+
+    # ---- 5. Uninstall refuses without -Force, then removes the mod -----
+    $refused = Invoke-Child $uninstaller @("-GamePath", $fake)
+    Check "uninstall-mod.ps1 refuses without -Force" (
+        $refused.Code -ne 0 -and
+        $refused.Text -match "Force" -and
+        (Test-Path -LiteralPath $targetDll -PathType Leaf)
+    ) ("exit " + $refused.Code)
+
+    $uninstalled = Invoke-Child $uninstaller @("-GamePath", $fake, "-Force")
+    Check "uninstall-mod.ps1 -Force exits 0 and prints removals" (
+        $uninstalled.Code -eq 0 -and
+        $uninstalled.Text -match "removed .*BoltOn\.dll" -and
+        $uninstalled.Text -match "removed .*mods\\BoltOn"
+    ) ("exit " + $uninstalled.Code)
+    if ($uninstalled.Code -ne 0) { Write-Output $uninstalled.Text }
+
+    $afterSnapshot = Get-TreeSnapshot $fake
+    Check "uninstall restores fake folder to its starting files" ($afterSnapshot -eq $startingSnapshot)
+    if ($afterSnapshot -ne $startingSnapshot) {
+        Write-Output ("before:`n" + $startingSnapshot + "`nafter:`n" + $afterSnapshot)
+    }
+
+    $outsideHashAfter = (Get-FileHash -LiteralPath $outsideFile -Algorithm SHA256).Hash
+    $baseEntries = @(Get-ChildItem -LiteralPath $tempBase -Force | ForEach-Object { $_.Name } | Sort-Object)
+    Check "uninstall leaves files outside the game folder untouched" (
+        $outsideHashAfter -eq $outsideHash -and
+        $baseEntries.Count -eq 2 -and
+        $baseEntries -contains "outside-sentinel.txt" -and
+        $baseEntries -contains "game"
+    ) ($baseEntries -join ", ")
+
+    # ---- 6. Acceptance on the fake folder with no logs -----------------
+    $acc = Invoke-Child $acceptance @("-Root", $fake)
+    Check "acceptance.ps1 exits 0 with no logs and does not throw" (
+        $acc.Code -eq 0 -and
+        $acc.Text -notmatch "Exception|CategoryInfo|At line:"
+    ) ("exit " + $acc.Code)
+    Check "acceptance.ps1 prints UNKNOWN or FAIL lines with no logs" (
+        $acc.Text -match "(?m)^(UNKNOWN|FAIL)\s"
+    )
+    $reportPath = Join-Path $fake "logs\bolt-on-acceptance.txt"
+    $reportExists = Test-Path -LiteralPath $reportPath -PathType Leaf
+    $featureLines = @()
+    if ($reportExists) {
+        $reportLines = @(Get-Content -LiteralPath $reportPath -ErrorAction Stop)
+        $featureLines = @($reportLines | Where-Object { $_ -match "^(PASS|FAIL|UNKNOWN)\s" })
+    }
+    Check "acceptance report exists and has one line per feature" (
+        $reportExists -and
+        $featureLines.Count -eq 13 -and
+        @($featureLines | Where-Object { $_ -match "^UNKNOWN\s" }).Count -eq 13
+    ) ("lines " + $featureLines.Count)
+    if (-not $reportExists) {
+        Write-Output $acc.Text
+    }
+
+    # ---- 7. Backup restore and mods.ini key cleanup --------------------
+    $fake2 = Join-Path $tempBase "game2"
+    $fake2BinMods = Join-Path $fake2 "bin\mods"
+    New-Item -ItemType Directory -Path $fake2BinMods -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fake2 "LarpCity.exe") -Value "fake game exe 2" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake2 "mods.ini") -Value @("bolt_on.sounds=1", "keep.me=yes") -Encoding ASCII
+    $oldDll = Join-Path $fake2BinMods "BoltOn.dll"
+    Set-Content -LiteralPath $oldDll -Value "old-dll" -NoNewline -Encoding ASCII
+
+    $installed2 = Invoke-Child $installer @("-GamePath", $fake2, "-Dll", $Dll, "-Force")
+    $iniBackup = Join-Path $fake2 "mods.ini.bolt-on.bak"
+    Check "install -Force over an older install exits 0 and backs up mods.ini" (
+        $installed2.Code -eq 0 -and
+        (Test-Path -LiteralPath $iniBackup -PathType Leaf)
+    ) ("exit " + $installed2.Code)
+
+    # Simulate the mod writing keys and another change after install.
+    Set-Content -LiteralPath (Join-Path $fake2 "mods.ini") -Value @("bolt_on.sounds=1", "changed=1") -Encoding ASCII
+    $uninstalled2 = Invoke-Child $uninstaller @("-GamePath", $fake2, "-Force")
+    $iniText = ""
+    if (Test-Path -LiteralPath (Join-Path $fake2 "mods.ini") -PathType Leaf) {
+        $iniText = [System.IO.File]::ReadAllText((Join-Path $fake2 "mods.ini"))
+    }
+    Check "uninstall removes bolt_on keys from mods.ini and keeps other keys" (
+        $uninstalled2.Code -eq 0 -and
+        $iniText -match "keep\.me=yes" -and
+        $iniText -notmatch "(?m)^\s*bolt_on\."
+    ) ("exit " + $uninstalled2.Code)
+    Check "uninstall restores the mods.ini backup made by install" (
+        $iniText -match "keep\.me=yes" -and
+        $iniText -notmatch "changed=1" -and
+        -not (Test-Path -LiteralPath $iniBackup)
+    )
+    Check "uninstall removes the old DLL and mod folder" (
+        -not (Test-Path -LiteralPath $oldDll) -and
+        -not (Test-Path -LiteralPath (Join-Path $fake2 "bin\mods")) -and
+        -not (Test-Path -LiteralPath (Join-Path $fake2 "mods\BoltOn"))
+    )
+} catch {
+    $script:Failures += 1
+    $message = "test-install.ps1: " + $_.Exception.Message
+    [Console]::Error.WriteLine($message)
+    Write-Output ("FAIL " + $message)
+} finally {
+    if ($tempBase -and -not $KeepTemp -and (Test-Path -LiteralPath $tempBase)) {
+        Remove-Item -LiteralPath $tempBase -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if ($script:Failures -gt 0) {
+    [Console]::Error.WriteLine("install rehearsal: " + $script:Failures + " failed, " + $script:Passed + " passed")
+    exit 1
+}
+Write-Output ("install rehearsal: " + $script:Passed + " checks passed")
+exit 0

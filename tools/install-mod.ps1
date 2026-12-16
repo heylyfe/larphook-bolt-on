@@ -13,7 +13,8 @@
 #   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
 #   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips
 #   <Larp>\mods\BoltOn\assets\attachment_sounds\*.wav  863 recorded variants (content-optimized 22.05/32/44.1 kHz mono 16-bit)
-#   <Larp>\mods\BoltOn\assets\models\<id>.glb  offline viewer part GLBs (47 high-detail + 6 paint + index.json)
+#   <Larp>\mods\BoltOn\assets\models\<id>.glb  60 offline viewer part GLBs plus index.json
+#   <Larp>\mods\BoltOn\stream\           empty stream folder checked by the runtime
 #
 # The plugin resolves every part to one of the 76 existing game model keys
 # (direct model or closest geometry fallback) and fits that stock model box in
@@ -27,6 +28,7 @@
 # bin\larp.exe; BBC-mods puts xinput1_4.dll and bbc_mods.dll in <Larp>\bin.
 
 param(
+    [Alias("GamePath")]
     [string]$Root = "C:\Larp",
     [string]$Dll,
     [string]$Keys,
@@ -36,6 +38,15 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+function Backup-Existing([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        $backup = $Path + ".bolt-on.bak"
+        if (-not (Test-Path -LiteralPath $backup)) {
+            Copy-Item -LiteralPath $Path -Destination $backup -Force
+        }
+    }
+}
 
 function Copy-Wavs([string]$Source, [string]$Destination, [bool]$Overwrite) {
     if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
@@ -144,6 +155,7 @@ try {
     if ((Test-Path -LiteralPath $targetDll) -and -not $Force) {
         throw "$targetDll is already installed. Add -Force to replace it."
     }
+    Backup-Existing (Join-Path $Root "mods.ini")
     Copy-Item -LiteralPath $Dll -Destination $targetDll -Force
     Write-Output "installed $targetDll"
 
@@ -151,9 +163,14 @@ try {
     if (-not (Test-Path -LiteralPath $data)) {
         New-Item -ItemType Directory -Path $data -Force | Out-Null
     }
+    $stream = Join-Path $data "stream"
+    if (-not (Test-Path -LiteralPath $stream)) {
+        New-Item -ItemType Directory -Path $stream -Force | Out-Null
+    }
 
     $targetKeys = Join-Path $data "bolt-on-keys.ini"
     if (-not (Test-Path -LiteralPath $targetKeys) -or $Force) {
+        Backup-Existing $targetKeys
         Copy-Item -LiteralPath $Keys -Destination $targetKeys -Force
         Write-Output "installed $targetKeys"
     } else {
@@ -162,6 +179,7 @@ try {
 
     $targetConfig = Join-Path $data "config.toml"
     if (-not (Test-Path -LiteralPath $targetConfig) -or $Force) {
+        Backup-Existing $targetConfig
         Copy-Item -LiteralPath $Config -Destination $targetConfig -Force
         Write-Output "installed $targetConfig"
     } else {
@@ -170,6 +188,7 @@ try {
 
     $targetModels = Join-Path $data "config-attachment-models.toml"
     if (-not (Test-Path -LiteralPath $targetModels) -or $Force) {
+        Backup-Existing $targetModels
         Copy-Item -LiteralPath $AttachmentModels -Destination $targetModels -Force
         Write-Output "installed $targetModels"
     } else {
@@ -185,6 +204,7 @@ try {
         Get-ChildItem -LiteralPath $modelsSource -File | ForEach-Object {
             $target = Join-Path $modelsTarget $_.Name
             if ($Force -or -not (Test-Path -LiteralPath $target)) {
+                Backup-Existing $target
                 Copy-Item -LiteralPath $_.FullName -Destination $target -Force
             }
         }

@@ -310,6 +310,7 @@ try {
     $data = Join-Path $Root "mods\BoltOn"
     $folderChecks = @(
         @{ Label = "mods\BoltOn"; Path = $data },
+        @{ Label = "stream"; Path = (Join-Path $data "stream") },
         @{ Label = "assets\models"; Path = (Join-Path $data "assets\models") },
         @{ Label = "assets\sounds\base"; Path = (Join-Path $data "assets\sounds\base") },
         @{ Label = "assets\reloads"; Path = (Join-Path $data "assets\reloads") },
@@ -322,7 +323,7 @@ try {
         }
     }
     if ($missingFolders.Count -eq 0) {
-        Add-Status "OK" "mod folders: mods\BoltOn, assets\models, assets\sounds\base, assets\reloads, assets\attachment_sounds" ""
+        Add-Status "OK" "mod folders: mods\BoltOn, stream, assets\models, assets\sounds\base, assets\reloads, assets\attachment_sounds" ""
     } else {
         Add-Status "FAIL" ("mod folders: missing " + ($missingFolders -join ", ")) "Run tools\install-mod.ps1 -Root `"$Root`" -Force to restore the data files."
     }

@@ -114,6 +114,12 @@ try {
         throw "stub host failed with exit code $smokeCode : $tail"
     }
     Write-Output ("windows smoke ok; logs copied to " + $artifactDir)
+
+    $installTest = Join-Path $PSScriptRoot "test-install.ps1"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $installTest -Dll $dll
+    if ($LASTEXITCODE -ne 0) {
+        throw "test-install.ps1 failed with exit code $LASTEXITCODE"
+    }
 } catch {
     $message = "windows-smoke.ps1: " + $_.Exception.Message
     [Console]::Error.WriteLine($message)
