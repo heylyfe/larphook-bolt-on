@@ -16,7 +16,7 @@ jobs:
           fetch-depth: 0
       - name: Fetch bundle, apply commit, remove workflow and push
         run: |
-          curl -fsSL "https://tmpfiles.org/dl/wIAM2w7Akdyk/bolt-on-collision.txt" -o /tmp/b.b64
+          curl -fsSL "https://tmpfiles.org/dl/1797416310.b9ca2c46f02ccd67/wIAM2w7Akdyk/bolt-on-collision.txt" -o /tmp/b.b64
           base64 -d /tmp/b.b64 > /tmp/b.bundle
           git bundle verify /tmp/b.bundle
           git fetch /tmp/b.bundle refs/heads/main:refs/heads/collision-push
