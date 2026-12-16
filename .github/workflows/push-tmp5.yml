@@ -12,7 +12,11 @@ jobs:
           fetch-depth: 0
       - name: Take the bundle onto main
         run: |
-          curl -fsSL https://tmpfiles.org/dl/wtAt21K9CLd7/push5.zip -o push5.zip
+          curl -fsSL https://tmpfiles.org/wtAt21K9CLd7/push5.zip -o page.html
+          url=$(grep -o 'https://tmpfiles.org/dl/[^"]*push5.zip' page.html | head -1)
+          echo "download: $url"
+          test -n "$url"
+          curl -fsSL "$url" -o push5.zip
           unzip -o push5.zip
           git bundle verify push5.bundle
           git fetch push5.bundle refs/heads/main:refs/remotes/bundle/main
