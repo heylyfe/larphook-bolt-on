@@ -8,14 +8,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bolt_on_mod::config::parse_config;
+use bolt_on_mod::config::{family_allows, is_stock_item, parse_config};
 use bolt_on_mod::editor::{EditorGun, EditorSession, PreviewSource};
 use bolt_on_mod::glb::{
     load_part_model_bounds, part_model_path, part_models_present, validate_glb, AttachmentNode,
     GunModel,
 };
-use bolt_on_mod::model_key::{self, load_attachment_model_table, local_part_key, model_key64};
-use bolt_on_mod::shape::{self, GunBounds};
+use bolt_on_mod::model_key::{
+    self, load_attachment_model_table, local_part_key, model_key64, MAX_RECIPE_MODELS,
+};
+use bolt_on_mod::shape::{self, GunBounds, RecipeModelBounds};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -209,6 +211,197 @@ fn every_mapped_part_resolves_to_a_valid_shipped_glb() {
             "{item}: normalized longest span is {longest}"
         );
     }
+}
+
+fn parse_numbers_after(text: &str, marker: &str) -> Vec<f32> {
+    let at = text
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing marker {marker}"))
+        + marker.len();
+    let open = text[at..]
+        .find('[')
+        .unwrap_or_else(|| panic!("missing [ after {marker}"))
+        + at;
+    let close = text[open + 1..]
+        .find(']')
+        .unwrap_or_else(|| panic!("missing ] after {marker}"))
+        + open
+        + 1;
+    text[open + 1..close]
+        .split(',')
+        .map(|value| {
+            value
+                .trim()
+                .parse::<f32>()
+                .unwrap_or_else(|_| panic!("bad number `{value}` after {marker}"))
+        })
+        .collect()
+}
+
+fn model_proxy_bounds(catalog_text: &str, model: &str) -> GunBounds {
+    let marker = format!("\"{model}\": {{");
+    let start = catalog_text
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{model}: missing from tools/parts-viewer/model-catalog.json"));
+    let dims = parse_numbers_after(&catalog_text[start..], "\"dims\":");
+    assert_eq!(dims.len(), 3, "{model}: dims");
+    GunBounds {
+        min: [-dims[0] / 2.0, -dims[1] / 2.0, -dims[2] / 2.0],
+        max: [dims[0] / 2.0, dims[1] / 2.0, dims[2] / 2.0],
+    }
+}
+
+fn gun_proxy_bounds(proxies_text: &str, family: &str) -> GunBounds {
+    let marker = format!("\"{family}\": {{");
+    let start = proxies_text
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{family}: missing from tools/parts-viewer/gun-proxies.json"));
+    let tail = &proxies_text[start..];
+    let min = parse_numbers_after(tail, "\"min\":");
+    let max = parse_numbers_after(tail, "\"max\":");
+    assert_eq!(min.len(), 3, "{family}: min");
+    assert_eq!(max.len(), 3, "{family}: max");
+    GunBounds {
+        min: [min[0], min[1], min[2]],
+        max: [max[0], max[1], max[2]],
+    }
+}
+
+#[test]
+fn every_non_stock_part_has_a_valid_shipped_glb() {
+    let root = repo_root();
+    let mut count = 0usize;
+    for item in bolt_on_mod::catalogue::ITEMS {
+        if is_stock_item(item.id) {
+            continue;
+        }
+        count += 1;
+        let path = part_model_path(&root, item.id);
+        assert!(path.is_file(), "{}: missing {}", item.id, path.display());
+        let info = validate_glb(&path).unwrap_or_else(|why| panic!("{}: {why}", item.id));
+        assert!(info.file_len > 20, "{}: empty GLB", item.id);
+        let bounds = load_part_model_bounds(&root, item.id)
+            .unwrap_or_else(|why| panic!("{}: {why}", item.id));
+        assert!(bounds.is_sane(), "{}: bad bounds {bounds:?}", item.id);
+    }
+    assert_eq!(count, 53, "non-stock parts");
+}
+
+#[test]
+fn every_shipped_part_recipe_passes_the_clamps_on_every_compatible_family() {
+    let catalog = model_key::game_model_catalog();
+    let (table, warnings) = load_attachment_model_table(Some(&repo_root()));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let catalog_text =
+        fs::read_to_string(repo_root().join("tools/parts-viewer/model-catalog.json")).unwrap();
+    let proxies_text =
+        fs::read_to_string(repo_root().join("tools/parts-viewer/gun-proxies.json")).unwrap();
+    let families = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+    let mut parts = 0usize;
+    let mut fits = 0usize;
+    let mut models = 0usize;
+    for item in bolt_on_mod::catalogue::ITEMS {
+        if is_stock_item(item.id) {
+            continue;
+        }
+        parts += 1;
+        let choice = model_key::resolve_attachment_recipe_choice(
+            item.slot,
+            item.id,
+            &catalog,
+            &table,
+        )
+        .unwrap_or_else(|| panic!("{}: recipe did not resolve", item.id));
+        assert!(!choice.models.is_empty(), "{}: empty recipe", item.id);
+        assert!(
+            choice.models.len() <= MAX_RECIPE_MODELS,
+            "{}: recipe has {} models",
+            item.id,
+            choice.models.len()
+        );
+        for family in families {
+            if !family_allows(item.slot, family) {
+                continue;
+            }
+            let gun = gun_proxy_bounds(&proxies_text, family);
+            let mut items = BTreeMap::new();
+            items.insert(item.slot.to_string(), item.id.to_string());
+            let (mut placed, _) = shape::place_parts(&gun, &BTreeMap::new(), &items);
+            assert_eq!(placed.len(), 1, "{} on {family}", item.id);
+            let mut pieces = Vec::with_capacity(choice.models.len());
+            for model in &choice.models {
+                pieces.push(RecipeModelBounds {
+                    name: model.name.clone(),
+                    key: model.key,
+                    offset: model.offset,
+                    rotation: model.rotation,
+                    scale: model.scale,
+                    tint: model.tint,
+                    bounds: model_proxy_bounds(&catalog_text, &model.name),
+                });
+            }
+            let placement = &mut placed[0];
+            shape::fit_part_recipe_checked(placement, &gun, &pieces)
+                .unwrap_or_else(|why| panic!("{} on {family}: {why}", item.id));
+            let (low, high) = shape::slot_scale_limits(item.slot);
+            assert!(
+                placement
+                    .scale
+                    .iter()
+                    .all(|value| value.is_finite() && *value >= low - 1e-5 && *value <= high + 1e-5),
+                "{} on {family}: scale {:?} outside [{low}, {high}]",
+                item.id,
+                placement.scale
+            );
+            assert_eq!(
+                placement.recipe.len(),
+                choice.models.len(),
+                "{} on {family}: recipe pieces",
+                item.id
+            );
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
+            for piece in &placement.recipe {
+                assert!(
+                    piece
+                        .scale
+                        .iter()
+                        .all(|value| value.is_finite() && *value > 0.0),
+                    "{} on {family}: bad piece scale",
+                    item.id
+                );
+                let bounds = shape::placed_model_bounds(placement, piece);
+                for axis in 0..3 {
+                    min[axis] = min[axis].min(bounds.min[axis]);
+                    max[axis] = max[axis].max(bounds.max[axis]);
+                }
+            }
+            let mount = match item.slot {
+                "muzzle" | "barrel" => (0, min[0]),
+                "stock" => (0, max[0]),
+                "optic" | "paint" => (1, min[1]),
+                _ => (1, max[1]),
+            };
+            let anchor = placement.anchor[mount.0];
+            assert!(
+                (mount.1 - anchor).abs() < 2e-3,
+                "{} on {family}: mounting face {} is not at anchor {anchor}",
+                item.id,
+                mount.1
+            );
+            fits += 1;
+            models += choice.models.len();
+        }
+        assert!(
+            families.iter().any(|family| family_allows(item.slot, family)),
+            "{}: no family allows slot {}",
+            item.id,
+            item.slot
+        );
+    }
+    assert_eq!(parts, 53, "non-stock parts");
+    assert!(fits > 200, "only {fits} family fits checked");
+    println!("recipe clamp proof: {parts} parts, {fits} fits, {models} recipe models");
 }
 
 #[test]

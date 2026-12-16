@@ -46,8 +46,9 @@ fn stop_alloc_count() -> usize {
 
 use bolt_on_mod::attach;
 use bolt_on_mod::config::{
-    build_write_state, family_allows, filter_for_family, item_by_id, load_keybinds, parse_and_plan,
-    parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items, DEFAULT_KEYS,
+    build_write_state, family_allows, filter_for_family, is_stock_item, item_by_id, load_keybinds,
+    parse_and_plan, parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items,
+    render_config_items, DEFAULT_KEYS,
 };
 use bolt_on_mod::detour::DetourPlan;
 use bolt_on_mod::editor::PreviewSource;
@@ -70,7 +71,8 @@ use bolt_on_mod::sets::{load_set, SET_NAMES};
 use bolt_on_mod::settings;
 use bolt_on_mod::shape::{self, GunBounds};
 use bolt_on_mod::sound::{
-    loudness_lu, reload_case, shot_case, validate_wav, SoundBank, SourceKind, SOUND_TABLE,
+    loudness_lu, part_changes_sound, reload_case, reload_spec_for_items, shot_case,
+    shot_spec_for_items, spec_for_part, validate_wav, SoundBank, SourceKind, SOUND_TABLE,
 };
 use bolt_on_mod::weapon::{WeaponState, WEAPON_EQUIPPED};
 use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
@@ -1087,6 +1089,146 @@ fn sidearm_and_reload_assets_are_preferred_when_present() {
             "{part} does not change the shot"
         );
     }
+}
+
+#[test]
+fn every_config_gun_with_no_attachments_keeps_stock_shape_and_plays_no_mod_sounds() {
+    let _guard = lock_settings();
+    let shipped = fs::read_to_string(repo_root().join("config.toml")).unwrap();
+    let parsed = parse_config(&shipped).unwrap();
+    assert_eq!(parsed.guns.len(), 59, "config gun list");
+    let temp = TempRoot::new("all-guns-stock");
+    make_package(temp.path());
+    let empty = render_config_items(&shipped, &BTreeMap::new()).unwrap();
+    fs::write(temp.path().join("config.toml"), &empty).unwrap();
+
+    for gun in &parsed.guns {
+        let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+        host.gun_name = Some(gun.name.clone());
+        host.events.push_back(EVENT_SHOT);
+        host.events.push_back(EVENT_RELOAD);
+        let mut runtime = runtime_for(temp.path(), &mut host);
+        runtime.tick(&mut host);
+        runtime.tick(&mut host);
+        assert!(
+            host.sounds.is_empty(),
+            "{} with no attachments played mod sounds: {:?}",
+            gun.name,
+            host.sounds
+        );
+        assert!(
+            host.spawned_parts.is_empty(),
+            "{} with no attachments spawned parts: {:?}",
+            gun.name,
+            host.spawned_parts
+        );
+        assert!(
+            host.models
+                .iter()
+                .all(|(_, model)| model.override_glb.is_none() && model.placements.is_empty()),
+            "{} with no attachments changed its model: {:?}",
+            gun.name,
+            host.models
+        );
+        let stock = WeaponState::stock(7, 30);
+        assert_eq!(
+            host.writes.last().copied(),
+            Some(stock),
+            "{} with no attachments wrote a non-stock state",
+            gun.name
+        );
+    }
+}
+
+#[test]
+fn only_fitted_sound_parts_play_mod_sounds_and_other_parts_stay_stock() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("sound-matrix");
+    make_package(temp.path());
+    let families = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+    let mut sound_parts = 0usize;
+    let mut quiet_parts = 0usize;
+    for item in bolt_on_mod::catalogue::ITEMS {
+        let family = families
+            .iter()
+            .copied()
+            .find(|family| family_allows(item.slot, family))
+            .unwrap_or_else(|| panic!("{} fits no family", item.id));
+        fs::write(
+            temp.path().join("config.toml"),
+            format!(
+                "family = \"{family}\"\nrounds = 30\n[items]\n{} = \"{}\"\n",
+                item.slot, item.id
+            ),
+        )
+        .unwrap();
+        let mut items = BTreeMap::new();
+        items.insert(item.slot.to_string(), item.id.to_string());
+        let shot_expected = shot_spec_for_items(&items).is_some();
+        let reload_expected = reload_spec_for_items(&items).is_some();
+        assert_eq!(
+            part_changes_sound(item.id),
+            spec_for_part(item.id).is_some(),
+            "{} sound-change predicate disagrees with the table",
+            item.id
+        );
+
+        let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+        host.events.push_back(EVENT_SHOT);
+        host.events.push_back(EVENT_RELOAD);
+        let mut runtime = runtime_for(temp.path(), &mut host);
+        runtime.tick(&mut host);
+        runtime.tick(&mut host);
+        let shots = host
+            .sounds
+            .iter()
+            .filter(|(_, channel, _)| *channel == SoundChannel::Shot)
+            .count();
+        let reloads = host
+            .sounds
+            .iter()
+            .filter(|(_, channel, _)| *channel == SoundChannel::Reload)
+            .count();
+        assert_eq!(
+            shots,
+            usize::from(shot_expected),
+            "{} shot sound count: {:?}",
+            item.id,
+            host.sounds
+        );
+        assert_eq!(
+            reloads,
+            usize::from(reload_expected),
+            "{} reload sound count: {:?}",
+            item.id,
+            host.sounds
+        );
+        if shot_expected || reload_expected {
+            sound_parts += 1;
+        } else {
+            quiet_parts += 1;
+        }
+        if is_stock_item(item.id) {
+            assert!(
+                host.spawned_parts.is_empty(),
+                "stock item {} spawned parts",
+                item.id
+            );
+            assert!(
+                host.models.iter().all(|(_, model)| model.placements.is_empty()),
+                "stock item {} changed the gun model",
+                item.id
+            );
+        } else {
+            assert!(
+                !host.spawned_parts.is_empty(),
+                "fitted part {} spawned nothing",
+                item.id
+            );
+        }
+    }
+    assert_eq!(sound_parts, SOUND_TABLE.len());
+    assert!(quiet_parts >= 7, "stock and non-sound parts were not checked");
 }
 
 #[test]
@@ -2289,7 +2431,7 @@ fn runtime_missing_attachment_node_falls_back_and_logs() {
 }
 
 #[test]
-fn asset_root_finds_the_larp_drop_layout() {
+fn asset_root_finds_both_bbc_mods_drop_layouts() {
     let temp = TempRoot::new("layout");
     let larp = temp.path().join("Larp");
     let dll_dir = larp.join("bin").join("mods");
@@ -2305,6 +2447,10 @@ fn asset_root_finds_the_larp_drop_layout() {
     assert_eq!(larp_root_from_dir(&larp), larp);
     let found = resolve_asset_root_from(Some(&dll_dir), None).unwrap();
     assert_eq!(found, data);
+    let user_drop = resolve_asset_root_from(Some(&larp.join("mods")), None).unwrap();
+    assert_eq!(user_drop, data);
+    let exe_bin = resolve_asset_root_from(None, Some(&larp.join("bin"))).unwrap();
+    assert_eq!(exe_bin, data);
     let keys = resolve_keys_path(Some(&found));
     assert_eq!(keys, data.join("bolt-on-keys.ini"));
 }

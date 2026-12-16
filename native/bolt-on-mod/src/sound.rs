@@ -1846,18 +1846,9 @@ pub fn reload_spec_for_items(items: &BTreeMap<String, String>) -> Option<&'stati
         .find(|spec| items.values().any(|item| item == spec.part))
 }
 
-/// True for a non-stock part in a slot that can change a sound.
+/// True only when the part has a shot or reload recipe in the sound table.
 pub fn part_changes_sound(part: &str) -> bool {
-    if matches!(
-        part,
-        "muzzle.none" | "barrel.none" | "magazine.standard" | "ammo.standard"
-    ) {
-        return false;
-    }
-    part.starts_with("muzzle.")
-        || part.starts_with("barrel.")
-        || part.starts_with("magazine.")
-        || part.starts_with("ammo.")
+    spec_for_part(part).is_some()
 }
 
 /// The shot case for a loadout: the first fitted shot part in the sound table wins.

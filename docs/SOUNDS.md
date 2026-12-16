@@ -10,8 +10,9 @@ cached in `audio.rs`, so startup does not read 51 MB.
 
 A gun with no attachments, or with only optic or cosmetic parts, keeps the
 game's own shot and reload sound and the mod plays nothing. When a fitted
-muzzle, barrel, ammo or magazine part changes the sound, the plugin identifies
-the held gun at runtime and picks that gun's variant clip for the fitted part.
+muzzle, barrel or magazine part that has a sound recipe changes the sound, the
+plugin identifies the held gun at runtime and picks that gun's variant clip for
+the fitted part.
 If the gun or part has no clip, it falls back to the recipe WAVs described
 below.
 

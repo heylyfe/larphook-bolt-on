@@ -85,8 +85,8 @@ works on its own without the game.
   gun GLB can still supply nodes; the old rifle GLBs are an override and are
   not installed or packed.
 - **Shot and reload WAVs.** A gun with no fitted sound-changing part plays no
-  mod sound. With a fitted muzzle, barrel, ammo or magazine part, the plugin
-  matches the held gun at runtime from `GetCurWpnEnt` (display name/`[gun_ids]`,
+  mod sound. With a fitted muzzle, barrel or magazine part that has a sound
+  recipe, the plugin matches the held gun at runtime from `GetCurWpnEnt` (display name/`[gun_ids]`,
   exact weapon hash or unique model key; `gun = "<id>"` overrides) and picks
   the recorded variant clip under `assets\attachment_sounds\`, or falls back
   to the recipe WAVs built from the two base files with the Rust filter table.

@@ -10,7 +10,8 @@
  * until the second press, and the list of saved builds still works.
  *
  * It also writes a picture of the share panel at 1024x768 and 390x844, so the
- * two boxes can be looked at. No Chrome, no page half: it says so and skips it.
+ * two boxes can be looked at. No Chrome is a failure by default; set
+ * BOLT_ON_ALLOW_NO_CHROME=1 only for a local machine without a browser.
  */
 
 "use strict";
@@ -230,8 +231,12 @@ if (!fs.existsSync(page)) {
 const cdp = require("./cdp.js");
 const chrome = cdp.findChrome();
 if (!chrome) {
-  console.log("share: " + results.length + " checks without a browser; the page half was skipped, no Chrome");
-  process.exit(0);
+  if (process.env.BOLT_ON_ALLOW_NO_CHROME === "1") {
+    console.log("share: " + results.length + " checks without a browser; the page half was skipped, no Chrome (BOLT_ON_ALLOW_NO_CHROME=1)");
+    process.exit(0);
+  }
+  console.error("share: no Chrome or Chromium found; install one or set BOLT_ON_CHROME");
+  process.exit(1);
 }
 
 const READY = "Boolean(window.BoltOnPage && window.BoltOnPage.ready())";

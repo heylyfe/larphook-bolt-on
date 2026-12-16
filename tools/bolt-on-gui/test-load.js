@@ -7,8 +7,8 @@
  * fitted part is decoded when it is fitted, and the part rows show their
  * picture after the sheet arrives. The page still has to come from file://.
  *
- * No Chrome, no test: it prints a skip line and exits 0, so a runner without a
- * browser stays green.
+ * No Chrome is a failure by default, so CI cannot skip this test silently.
+ * Set BOLT_ON_ALLOW_NO_CHROME=1 only for a local machine without a browser.
  */
 
 "use strict";
@@ -138,8 +138,12 @@ async function main() {
   }
   const chrome = cdp.findChrome();
   if (!chrome) {
-    console.log("load: skipped, no Chrome or Chromium on this machine");
-    return;
+    if (process.env.BOLT_ON_ALLOW_NO_CHROME === "1") {
+      console.log("load: skipped, no Chrome or Chromium on this machine (BOLT_ON_ALLOW_NO_CHROME=1)");
+      return;
+    }
+    console.error("load: no Chrome or Chromium found; install one or set BOLT_ON_CHROME");
+    process.exit(1);
   }
 
   const browser = await cdp.launch(chrome, ["--window-size=1280,900"]);

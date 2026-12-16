@@ -10,7 +10,8 @@
  * The same run writes one picture per size into shots/sizes/ so a person can
  * look at 1024x768, 820x1180 and 390x844.
  *
- * No Chrome, no test: it prints a skip line and exits 0.
+ * No Chrome is a failure by default; set BOLT_ON_ALLOW_NO_CHROME=1 only for a
+ * local machine without a browser.
  */
 
 "use strict";
@@ -104,8 +105,12 @@ async function main() {
   }
   const chrome = cdp.findChrome();
   if (!chrome) {
-    console.log("touch: skipped, no Chrome or Chromium on this machine");
-    return;
+    if (process.env.BOLT_ON_ALLOW_NO_CHROME === "1") {
+      console.log("touch: skipped, no Chrome or Chromium on this machine (BOLT_ON_ALLOW_NO_CHROME=1)");
+      return;
+    }
+    console.error("touch: no Chrome or Chromium found; install one or set BOLT_ON_CHROME");
+    process.exit(1);
   }
 
   fs.mkdirSync(outDir, { recursive: true });

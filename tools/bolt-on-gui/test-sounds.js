@@ -13,7 +13,8 @@
  * made before the first play.
  *
  * It also writes the page size, which the load test and docs/LOADING.md
- * quote. No Chrome, no test: it prints a skip line and exits 0. Nothing here
+ * quote. No Chrome is a failure by default; set BOLT_ON_ALLOW_NO_CHROME=1
+ * only for a local machine without a browser. Nothing here
  * listens to a sound: the page has no speaker in a headless Chrome, and the
  * numbers are measurements of the samples.
  */
@@ -79,8 +80,12 @@ async function main() {
   }
   const chrome = cdp.findChrome();
   if (!chrome) {
-    console.log("sounds: skipped, no Chrome or Chromium on this machine");
-    return;
+    if (process.env.BOLT_ON_ALLOW_NO_CHROME === "1") {
+      console.log("sounds: skipped, no Chrome or Chromium on this machine (BOLT_ON_ALLOW_NO_CHROME=1)");
+      return;
+    }
+    console.error("sounds: no Chrome or Chromium found; install one or set BOLT_ON_CHROME");
+    process.exit(1);
   }
 
   const expectedRows = registry.sound_cases.flatMap((entry) =>

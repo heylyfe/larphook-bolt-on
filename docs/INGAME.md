@@ -181,8 +181,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   no-model lines above.
 - **Shot and reload WAVs.** A gun with no fitted sound-changing part keeps
   the game's own shot and reload sound; the mod plays nothing. When a fitted
-  muzzle, barrel, ammo or magazine part changes the sound, the plugin matches
-  the held gun from `GetCurWpnEnt` (game name via `[gun_ids]`, exact weapon
+  muzzle, barrel or magazine part that has a sound recipe changes the sound,
+  the plugin matches the held gun from `GetCurWpnEnt` (game name via `[gun_ids]`, exact weapon
   hash, or unique model key; a `gun = "<id>"` line still overrides) and uses
   the recorded variant clip under `assets\attachment_sounds\`. Each gun change
   logs `sound clip: matched <game name> -> <gun id>` once, or
