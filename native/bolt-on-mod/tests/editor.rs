@@ -12,10 +12,11 @@ use bolt_on_mod::config::{
     parse_and_plan, parse_config, parse_keybinds, plan_for_items, render_config_items, EditorKeys,
 };
 use bolt_on_mod::editor::{
-    ActionOutcome, CompareSide, CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout,
-    EditorSession, PhotoBackground, PreviewProjection, PreviewSource, Rect, ScreenRect,
-    WindowRect, COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS,
-    WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+    clamp_window_rect, mouse_leave_keeps_drag, window_size_is_minimized, ActionOutcome,
+    CompareSide, CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout, EditorSession,
+    PhotoBackground, PreviewProjection, PreviewSource, Rect, ScreenRect, WindowRect,
+    COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
+    WINDOW_PREFERRED_WIDTH,
 };
 use bolt_on_mod::photo::{self, PHOTO_HEIGHT, PHOTO_PAN_LIMIT, PHOTO_WIDTH, PHOTO_ZOOM_MAX, PHOTO_ZOOM_MIN};
 use bolt_on_mod::user_settings;
@@ -1997,4 +1998,137 @@ fn loadout_card_save_writes_1280x720_png_and_does_not_change_settings() {
         .join("shots")
         .join("loadout-duke-556_20261217-024755.png")
         .exists());
+}
+
+#[test]
+fn held_non_repeatable_editor_keys_run_once() {
+    let temp = TempDir::new("key-repeat");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    assert_eq!(
+        session.handle_key_event(EditorKey::Photo, false),
+        ActionOutcome::NoChange
+    );
+    assert!(session.photo.open);
+    assert_eq!(
+        session.handle_key_event(EditorKey::Photo, true),
+        ActionOutcome::NoChange
+    );
+    assert!(session.photo.open, "held Photo closed the photo view");
+    assert_eq!(
+        session.handle_key_event(EditorKey::Escape, false),
+        ActionOutcome::NoChange
+    );
+    assert!(!session.photo.open);
+    assert_eq!(
+        session.handle_key_event(EditorKey::Escape, true),
+        ActionOutcome::NoChange
+    );
+    assert!(!session.photo.open);
+
+    assert_eq!(
+        session.handle_key_event(EditorKey::Compare, false),
+        ActionOutcome::NoChange
+    );
+    assert!(session.compare_open);
+    assert_eq!(
+        session.handle_key_event(EditorKey::Compare, true),
+        ActionOutcome::NoChange
+    );
+    assert!(session.compare_open);
+    assert_eq!(
+        session.handle_key_event(EditorKey::Escape, true),
+        ActionOutcome::NoChange
+    );
+    assert!(session.compare_open);
+    assert_eq!(
+        session.handle_key_event(EditorKey::Escape, false),
+        ActionOutcome::NoChange
+    );
+    assert!(!session.compare_open);
+    assert_eq!(
+        session.handle_key_event(EditorKey::Escape, true),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(
+        session.handle_key_event(EditorKey::Escape, false),
+        ActionOutcome::Close
+    );
+
+    // Held Enter/Save writes one photo and held Card writes one card.
+    let mut photo_session =
+        make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    photo_session.screenshot_dir = Some(temp.path().join("photos"));
+    photo_session.open_photo();
+    assert_eq!(
+        photo_session.handle_key_event(EditorKey::Enter, false),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(fs::read_dir(temp.path().join("photos")).unwrap().count(), 1);
+    assert_eq!(
+        photo_session.handle_key_event(EditorKey::Enter, true),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(
+        fs::read_dir(temp.path().join("photos")).unwrap().count(),
+        1,
+        "held Enter wrote another photo"
+    );
+
+    let mut card_session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    card_session.screenshot_dir = Some(temp.path().join("cards"));
+    assert_eq!(
+        card_session.handle_key_event(EditorKey::Card, false),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(fs::read_dir(temp.path().join("cards")).unwrap().count(), 1);
+    assert_eq!(
+        card_session.handle_key_event(EditorKey::Card, true),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(
+        fs::read_dir(temp.path().join("cards")).unwrap().count(),
+        1,
+        "held Card wrote another card"
+    );
+
+    // Photo pan and zoom repeat while held.
+    let mut pan_session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    pan_session.open_photo();
+    assert_eq!(
+        pan_session.handle_key_event(EditorKey::Right, true),
+        ActionOutcome::NoChange
+    );
+    assert!(pan_session.photo.pan_x > 0.0);
+    let zoom_before = pan_session.photo.zoom;
+    assert_eq!(
+        pan_session.handle_key_event(EditorKey::ZoomIn, true),
+        ActionOutcome::NoChange
+    );
+    assert!(pan_session.photo.zoom > zoom_before);
+}
+
+#[test]
+fn minimized_window_rect_and_wm_size_stay_untouched() {
+    let screen = ScreenRect::new(0, 0, 1280, 720);
+    let minimized = WindowRect {
+        x: -32000,
+        y: -32000,
+        width: 160,
+        height: 28,
+    };
+    assert_eq!(clamp_window_rect(minimized, screen, true), minimized);
+    assert_eq!(
+        clamp_window_rect(minimized, screen, false),
+        WindowRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 28,
+        }
+    );
+    assert!(window_size_is_minimized(1));
+    assert!(!window_size_is_minimized(0));
+    assert!(!window_size_is_minimized(2));
+    assert!(mouse_leave_keeps_drag(true));
+    assert!(!mouse_leave_keeps_drag(false));
 }

@@ -14,7 +14,7 @@ use crate::boxdump;
 use crate::catalogue::SLOTS;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds_from_settings,
-    match_gun_names, plan_for_items_with_effects, plan_with_effects, quick_cycle_step,
+    match_gun_names, plan_for_items_with_effects, plan_with_effects, quick_cycle_step_for_families,
     save_items_to_config, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES,
     ACTION_OPEN_EDITOR, ACTION_QUICK_CYCLE, ACTION_RELOAD, ACTION_SELFCHECK,
     ACTION_STATS_READOUT, ACTION_TOGGLE,
@@ -493,10 +493,24 @@ fn preload_clip_paths(
     let mut kept = Vec::new();
     for path in paths {
         match host.sound_preload(&path) {
-            Ok(()) => {
-                *preload_count += 1;
-                kept.push(path);
-            }
+            Ok(()) => match crate::sound::validate_wav(&path) {
+                Ok(_) => {
+                    *preload_count += 1;
+                    kept.push(path);
+                }
+                Err(why) => {
+                    let key = format!("{label}:{}", path.display());
+                    if warned.insert(key) {
+                        host.log(
+                            LogLevel::Warn,
+                            &format!(
+                                "sound clip invalid for {}: {why}; game keeps running",
+                                path.display()
+                            ),
+                        );
+                    }
+                }
+            },
             Err(code) => {
                 let key = format!("{label}:{}", path.display());
                 if warned.insert(key) {
@@ -1918,11 +1932,20 @@ impl Runtime {
                 return;
             }
         };
-        let family = host
+        let host_family = host
             .weapon_family()
             .unwrap_or_else(|| loaded.config.family.clone());
-        let Some(step) = quick_cycle_step(&family, &loaded.config.items, self.quick_cycle_slot)
-        else {
+        let config_family = loaded.config.family.as_str();
+        let families: Vec<&str> = if host_family == config_family {
+            vec![host_family.as_str()]
+        } else {
+            vec![host_family.as_str(), config_family]
+        };
+        let Some(step) = quick_cycle_step_for_families(
+            &families,
+            &loaded.config.items,
+            self.quick_cycle_slot,
+        ) else {
             host.log(LogLevel::Info, "quick cycle: no parts fit this gun");
             return;
         };
@@ -2246,29 +2269,35 @@ impl Runtime {
                 &self.game_models,
                 &self.attachment_table,
             ));
-            let bank = SoundBank::load(&root, None);
-            for warning in &bank.warnings {
-                host.log(LogLevel::Warn, &format!("sound: {warning}"));
+            if settings::sounds() {
+                let bank = SoundBank::load(&root, None);
+                for warning in &bank.warnings {
+                    host.log(LogLevel::Warn, &format!("sound: {warning}"));
+                }
+                host.log(
+                    LogLevel::Info,
+                    &format!(
+                        "reload: sounds 1 base + {} generated, {} magazine reloads, {} SideArmSounds, {} reload overrides; clips {} shot, {} reload, {} attachment variants",
+                        bank.shot_file_count(),
+                        bank.reload_file_count(),
+                        bank.sidearm.len(),
+                        bank.reloads.len(),
+                        bank.clip_shot_count(),
+                        bank.clip_reload_count(),
+                        bank.clip_variant_count()
+                    ),
+                );
+                for line in bank.clip_log_lines() {
+                    host.log(LogLevel::Info, &line);
+                }
+                self.sounds = Some(bank);
+                self.sounds_loaded = true;
+                self.sound_dirty = true;
+            } else {
+                self.sounds = None;
+                self.sounds_loaded = false;
+                self.prepared_sounds = None;
             }
-            host.log(
-                LogLevel::Info,
-                &format!(
-                    "reload: sounds 1 base + {} generated, {} magazine reloads, {} SideArmSounds, {} reload overrides; clips {} shot, {} reload, {} attachment variants",
-                    bank.shot_file_count(),
-                    bank.reload_file_count(),
-                    bank.sidearm.len(),
-                    bank.reloads.len(),
-                    bank.clip_shot_count(),
-                    bank.clip_reload_count(),
-                    bank.clip_variant_count()
-                ),
-            );
-            for line in bank.clip_log_lines() {
-                host.log(LogLevel::Info, &line);
-            }
-            self.sounds = Some(bank);
-            self.sounds_loaded = true;
-            self.sound_dirty = true;
         }
         self.reload_loadout(host, false);
     }
@@ -2342,19 +2371,29 @@ impl Runtime {
         }
     }
 
+    fn restore_applied(&mut self, host: &mut dyn Host) {
+        let ids: Vec<u32> = self.applied.iter().copied().collect();
+        for weapon_id in ids {
+            self.restore_weapon(host, weapon_id);
+        }
+    }
+
     fn apply_weapon(&mut self, host: &mut dyn Host) {
         if !self.effects_active() {
             host.optic_zoom(1.0);
+            self.restore_applied(host);
             self.needs_apply = false;
             return;
         }
         if !host.has_weapon_hook() {
             host.optic_zoom(1.0);
+            self.restore_applied(host);
             self.needs_apply = false;
             return;
         }
         let Some(loaded) = self.loadout.clone() else {
             host.optic_zoom(1.0);
+            self.restore_applied(host);
             self.needs_apply = false;
             return;
         };
@@ -2365,6 +2404,7 @@ impl Runtime {
                 self.swapped = None;
                 self.free_all_parts(host);
                 self.parts_dirty = false;
+                self.restore_applied(host);
                 return;
             }
             Err(UNSUPPORTED) => {
@@ -2372,6 +2412,7 @@ impl Runtime {
                 self.swapped = None;
                 self.free_all_parts(host);
                 self.parts_dirty = false;
+                self.restore_applied(host);
                 host.log(
                     LogLevel::Warn,
                     "weapon hook not placed; attachments stay planned only, game keeps running",
@@ -2384,6 +2425,7 @@ impl Runtime {
                 self.swapped = None;
                 self.free_all_parts(host);
                 self.parts_dirty = false;
+                self.restore_applied(host);
                 return;
             }
             Err(code) => {
@@ -2391,6 +2433,7 @@ impl Runtime {
                 self.swapped = None;
                 self.free_all_parts(host);
                 self.parts_dirty = false;
+                self.restore_applied(host);
                 if !self.read_warned {
                     host.log(
                         LogLevel::Warn,
@@ -2407,6 +2450,7 @@ impl Runtime {
             self.swapped = None;
             self.free_all_parts(host);
             self.parts_dirty = false;
+            self.restore_applied(host);
             return;
         }
         let stats_ready = state.flags & WEAPON_STATS_VALID != 0;
@@ -2425,6 +2469,7 @@ impl Runtime {
             .unwrap_or(false)
         {
             self.free_all_parts(host);
+            self.swapped = None;
         }
         let other_ids: Vec<u32> = self
             .applied
@@ -2458,6 +2503,10 @@ impl Runtime {
                 Ok(plan) => plan,
                 Err(why) => {
                     host.optic_zoom(1.0);
+                    self.swapped = None;
+                    self.free_all_parts(host);
+                    self.parts_dirty = false;
+                    self.restore_applied(host);
                     host.log(
                         LogLevel::Error,
                         &format!("loadout plan failed: {why}; weapon write skipped"),
@@ -3751,6 +3800,10 @@ impl Runtime {
                 );
             }
             Err(code) => {
+                if code == -1 {
+                    self.sound_dirty = true;
+                    self.prepared_sounds = None;
+                }
                 if !self.sound_warned {
                     self.sound_warned = true;
                     host.log(
@@ -3795,6 +3848,10 @@ impl Runtime {
                 );
             }
             Err(code) => {
+                if code == -1 {
+                    self.sound_dirty = true;
+                    self.prepared_sounds = None;
+                }
                 if !self.sound_warned {
                     self.sound_warned = true;
                     host.log(

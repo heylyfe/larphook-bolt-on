@@ -50,7 +50,7 @@ use bolt_on_mod::audio::{WavCache, WAV_CACHE_BUDGET_BYTES};
 use bolt_on_mod::config::{
     build_write_state, family_allows, filter_for_family, is_stock_item, item_by_id, load_keybinds,
     parse_and_plan, parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items,
-    quick_cycle_step, render_config_items, DEFAULT_KEYS,
+    quick_cycle_step, quick_cycle_step_for_families, render_config_items, DEFAULT_KEYS,
 };
 use bolt_on_mod::detour::DetourPlan;
 use bolt_on_mod::editor::PreviewSource;
@@ -64,7 +64,7 @@ use bolt_on_mod::hooks::{
 };
 use bolt_on_mod::host::{
     AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
-    EVENT_WEAPON_CHANGED, UNSUPPORTED,
+    EVENT_WEAPON_CHANGED, NO_WEAPON, UNSUPPORTED,
 };
 use bolt_on_mod::model_key::{self, NamedModel};
 use bolt_on_mod::pattern::{Pattern, SliceImage};
@@ -6116,4 +6116,374 @@ fn f8_off_retries_failed_laser_free_before_respawning() {
     );
     runtime.shutdown(&mut host);
     assert!(active_objects(&host).is_empty());
+}
+
+#[test]
+fn high_stock_raw_damage_applies_without_999_clamp() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("raw-damage-high");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut base = WeaponState::stock(7, 30);
+    base.game.raw_damage = 1500.0;
+    base.raw_damage_min = 750.0;
+    let mut host = FakeHost::normal(base);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let write = host.writes.last().expect("high raw weapon was not written");
+    assert!(
+        (write.game.raw_damage - 1482.0).abs() < 0.001,
+        "raw damage: {}",
+        write.game.raw_damage
+    );
+    assert!(
+        (write.raw_damage_min - 741.0).abs() < 0.001,
+        "min raw damage: {}",
+        write.raw_damage_min
+    );
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn gun_change_to_missing_or_unreadable_weapon_restores_applied_stats() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("restore-early");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+
+    // Holstered gun (Ok(None)).
+    let before = host.restores.len();
+    host.equipped = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.is_empty(), "holstered gun left stats applied");
+    assert_eq!(host.restores.len(), before + 1);
+    assert_eq!(host.restores.last(), Some(&7));
+
+    // Re-equip, then NO_WEAPON read error.
+    host.equipped = Some(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    let before = host.restores.len();
+    host.read_error = Some(NO_WEAPON);
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.is_empty(), "NO_WEAPON left stats applied");
+    assert_eq!(host.restores.len(), before + 1);
+    assert_eq!(host.restores.last(), Some(&7));
+
+    // Re-equip, then an unreadable weapon block (Err(code)).
+    host.read_error = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    let before = host.restores.len();
+    host.read_error = Some(5);
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.is_empty(), "read error left stats applied");
+    assert_eq!(host.restores.len(), before + 1);
+    assert_eq!(host.restores.last(), Some(&7));
+
+    // Re-equip, then an unsupported read error.
+    host.read_error = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    let before = host.restores.len();
+    host.read_error = Some(UNSUPPORTED);
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.is_empty(), "UNSUPPORTED left stats applied");
+    assert_eq!(host.restores.len(), before + 1);
+    assert_eq!(host.restores.last(), Some(&7));
+
+    // Re-equip, then weapon flags without the equipped bit.
+    host.read_error = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    let before = host.restores.len();
+    host.equipped = Some(WeaponState {
+        flags: 0,
+        ..WeaponState::stock(7, 30)
+    });
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(
+        runtime.applied.is_empty(),
+        "unequipped flags left stats applied"
+    );
+    assert_eq!(host.restores.len(), before + 1);
+    assert_eq!(host.restores.last(), Some(&7));
+
+    // Re-equip, then lose the weapon hook: tracking is dropped.
+    host.equipped = Some(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    let before = host.restores.len();
+    host.has_weapon = false;
+    runtime.needs_apply = true;
+    runtime.tick(&mut host);
+    assert!(
+        runtime.applied.is_empty(),
+        "lost weapon hook left stats applied"
+    );
+    assert_eq!(host.restores.len(), before);
+
+    // Re-enable the hook, re-equip, then lose the loadout.
+    host.has_weapon = true;
+    host.equipped = Some(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    let before = host.restores.len();
+    runtime.loadout = None;
+    runtime.needs_apply = true;
+    runtime.tick(&mut host);
+    assert!(runtime.applied.is_empty(), "missing loadout left stats applied");
+    assert_eq!(host.restores.len(), before + 1);
+    assert_eq!(host.restores.last(), Some(&7));
+}
+
+#[test]
+fn quick_cycle_picks_parts_that_fit_host_and_config_families() {
+    let mut items = BTreeMap::new();
+    let mut cursor = 0;
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        let step = quick_cycle_step_for_families(&["rifle", "pistol"], &items, cursor).unwrap();
+        seen.push(step.slot);
+        items.insert(step.slot.to_string(), step.item.to_string());
+        cursor = step.next_slot;
+    }
+    assert_eq!(
+        seen,
+        vec!["muzzle", "optic", "magazine", "ammo", "charm", "paint"]
+    );
+
+    let _guard = lock_settings();
+    let temp = TempRoot::new("quick-cycle-family-mix");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"pistol\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("rifle".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let f9 = DEFAULT_KEYS[5];
+    let expected = [
+        ("muzzle", "muzzle.suppressor"),
+        ("optic", "optic.reddot"),
+        ("magazine", "magazine.extended"),
+        ("ammo", "ammo.ap"),
+        ("charm", "charm.brass-olive"),
+        ("paint", "paint.olive"),
+    ];
+    for (index, (slot, item)) in expected.iter().enumerate() {
+        press_key(&mut host, &mut runtime, f9);
+        let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+        let parsed = parse_config(&saved)
+            .unwrap_or_else(|why| panic!("press {index} saved invalid config: {why}\n{saved}"));
+        assert_eq!(
+            parsed.items.get(*slot).map(String::as_str),
+            Some(*item),
+            "{saved}"
+        );
+        assert_eq!(
+            runtime
+                .loadout
+                .as_ref()
+                .unwrap()
+                .config
+                .items
+                .get(*slot)
+                .map(String::as_str),
+            Some(*item),
+            "press {index} reload rejected {slot}"
+        );
+        assert!(
+            !host.log_text().contains("keeping previous loadout"),
+            "press {index}: {}",
+            host.log_text()
+        );
+        assert!(host.writes.last().is_some());
+    }
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn f3_reload_with_sounds_off_does_not_build_sound_bank() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f3-sounds-off");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    settings::set_sounds(false);
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!temp.path().join("assets/sounds/generated").exists());
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(
+        !temp.path().join("assets/sounds/generated").exists(),
+        "F3 built the sound bank while sounds were off"
+    );
+    assert!(!host.log_text().contains("reload: sounds"), "{}", host.log_text());
+    assert!(!host.log_text().contains("sound preload:"), "{}", host.log_text());
+    assert!(host.sounds.is_empty());
+    settings::set_sounds(true);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert!(temp.path().join("assets/sounds/generated").exists());
+    assert_eq!(host.sounds.len(), 1);
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn missing_clip_at_play_time_reprepares_and_falls_back_to_recipe() {
+    let _guard = lock_settings();
+    for (label, event, expected) in [
+        ("shot", EVENT_SHOT, "assets/sounds/generated/suppressed.wav"),
+        (
+            "reload",
+            EVENT_RELOAD,
+            "assets/sounds/generated/reload-extended.wav",
+        ),
+    ] {
+        let temp = TempRoot::new(&format!("play-missing-clip-{label}"));
+        make_package(temp.path());
+        let clip_dir = temp.path().join("assets/attachment_sounds");
+        let shot_clip = clip_dir.join("Duke 556_suppressor.wav");
+        let reload_clip = clip_dir.join("Duke 556_extended-mag.wav");
+        write_valid_wav(&shot_clip);
+        write_valid_wav(&reload_clip);
+        fs::write(
+            temp.path().join("config.toml"),
+            "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+        )
+        .unwrap();
+        let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+        host.sound_cache = Some(WavCache::default());
+        let mut runtime = runtime_for(temp.path(), &mut host);
+        runtime.tick(&mut host);
+        assert!(host.sound_preload_count >= 2);
+
+        host.sound_error = Some(-1);
+        host.events.push_back(event);
+        runtime.tick(&mut host);
+        assert!(
+            host.sounds.is_empty(),
+            "{label}: missing clip should not play: {:?}",
+            host.sounds
+        );
+        fs::remove_file(&shot_clip).unwrap();
+        fs::remove_file(&reload_clip).unwrap();
+        host.sound_error = None;
+        host.sound_cache = Some(WavCache::default());
+        host.events.push_back(event);
+        runtime.tick(&mut host);
+        assert_eq!(
+            host.sounds.len(),
+            1,
+            "{label}: sounds: {:?}",
+            host.sounds
+        );
+        assert!(
+            host.sounds[0].0.ends_with(expected),
+            "{label}: {}",
+            host.sounds[0].0.display()
+        );
+        runtime.shutdown(&mut host);
+    }
+}
+
+#[test]
+fn invalid_clip_wav_falls_back_to_recipe_at_preload() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("invalid-clip");
+    make_package(temp.path());
+    let clip_dir = temp.path().join("assets/attachment_sounds");
+    fs::create_dir_all(&clip_dir).unwrap();
+    fs::write(clip_dir.join("Duke 556_suppressor.wav"), b"not a wav file").unwrap();
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.events.push_back(EVENT_SHOT);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1, "sounds: {:?}", host.sounds);
+    assert!(
+        host.sounds[0]
+            .0
+            .ends_with("assets/sounds/generated/suppressed.wav"),
+        "{}",
+        host.sounds[0].0.display()
+    );
+    assert!(host.log_text().contains("sound clip invalid"), "{}", host.log_text());
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn gun_change_without_model_clears_stale_parts_and_laser() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("stale-swap");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let (beam, dot) = laser_object_ids(&host);
+    let spawned_before = host.spawned_parts.len();
+    assert!(runtime.swapped.as_ref().is_some_and(|(id, _)| *id == 7));
+    host.equipped = Some(WeaponState::stock(9, 60));
+    host.gun_model = None;
+    runtime.needs_apply = true;
+    runtime.tick(&mut host);
+    assert!(
+        runtime.swapped.is_none(),
+        "stale swap plan kept after model missing"
+    );
+    assert!(host.freed_parts.contains(&beam), "old laser beam kept");
+    assert!(host.freed_parts.contains(&dot), "old laser dot kept");
+    assert_eq!(
+        host.spawned_parts.len(),
+        spawned_before,
+        "old parts respawned: {:?}",
+        &host.spawned_parts[spawned_before..]
+    );
+    assert!(
+        active_objects(&host).is_empty(),
+        "active: {:?}",
+        active_objects(&host)
+    );
+    runtime.shutdown(&mut host);
 }

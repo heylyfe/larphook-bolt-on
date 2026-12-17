@@ -195,6 +195,22 @@ pub enum EditorKey {
     Escape,
 }
 
+impl EditorKey {
+    /// True for keys that should repeat while held: navigation and photo
+    /// pan/zoom. Toggles, saves, staging and Escape run once per press.
+    pub fn repeats_when_held(self) -> bool {
+        matches!(
+            self,
+            EditorKey::Up
+                | EditorKey::Down
+                | EditorKey::Left
+                | EditorKey::Right
+                | EditorKey::ZoomIn
+                | EditorKey::ZoomOut
+        )
+    }
+}
+
 /// One side of the side-by-side compare view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompareSource {
@@ -454,6 +470,15 @@ impl EditorSession {
         self.notice = Some(format!("Removed {slot} from config.toml"));
         self.focused_part = 0;
         Ok(true)
+    }
+
+    /// Handle one key event. A held key sends repeated key-down messages;
+    /// only navigation and photo pan/zoom act on repeats.
+    pub fn handle_key_event(&mut self, key: EditorKey, repeat: bool) -> ActionOutcome {
+        if repeat && !key.repeats_when_held() {
+            return ActionOutcome::NoChange;
+        }
+        self.handle_key(key)
     }
 
     pub fn handle_key(&mut self, key: EditorKey) -> ActionOutcome {
@@ -1654,6 +1679,28 @@ impl WindowRect {
             height,
         }
     }
+}
+
+/// Clamp a window rectangle to the screen unless the window is minimized.
+/// A minimized window reports off-screen coordinates and must keep them so
+/// Windows can restore it to its old size and position.
+pub fn clamp_window_rect(current: WindowRect, screen: ScreenRect, minimized: bool) -> WindowRect {
+    if minimized {
+        current
+    } else {
+        current.clamp_to(screen)
+    }
+}
+
+/// True for the WM_SIZE wparam that means the window was minimized.
+pub fn window_size_is_minimized(wparam: usize) -> bool {
+    wparam == 1
+}
+
+/// A mouse-leave message must not end a photo drag: the window holds mouse
+/// capture until button-up, so the drag continues outside the panel.
+pub fn mouse_leave_keeps_drag(photo_dragging: bool) -> bool {
+    photo_dragging
 }
 
 /// Projection shared by the Windows GDI painter and the offscreen screenshot

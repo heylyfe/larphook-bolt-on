@@ -178,19 +178,28 @@ fn cached_wav(path: &Path) -> Result<Arc<Vec<u8>>, i32> {
     cache.get(path)
 }
 
+#[cfg(any(windows, test))]
+const SND_ASYNC: u32 = 0x0001;
+#[cfg(any(windows, test))]
+const SND_NODEFAULT: u32 = 0x0002;
+#[cfg(any(windows, test))]
+const SND_MEMORY: u32 = 0x0004;
+
+/// PlaySoundW flags for one shot or reload. `SND_NOSTOP` is left out so a
+/// rapid shot or reload replaces the current sound instead of being dropped.
+#[cfg(any(windows, test))]
+fn playback_flags() -> u32 {
+    SND_MEMORY | SND_ASYNC | SND_NODEFAULT
+}
+
 #[cfg(windows)]
 fn play_bytes(bytes: &[u8]) -> Result<(), i32> {
-    const SND_ASYNC: u32 = 0x0001;
-    const SND_NODEFAULT: u32 = 0x0002;
-    const SND_MEMORY: u32 = 0x0004;
-    const SND_NOSTOP: u32 = 0x0010;
-
     #[link(name = "winmm")]
     extern "system" {
         fn PlaySoundW(psz_sound: *const u16, hmod: usize, fdw_sound: u32) -> i32;
     }
 
-    let flags = SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP;
+    let flags = playback_flags();
     // SAFETY: `bytes` is a valid WAV image. `play_wav` keeps the Arc alive
     // until the next successful PlaySoundW call replaces it, even if the
     // bounded cache evicts this entry while the sound is still playing.
@@ -235,4 +244,18 @@ pub fn take_cache_log() -> Vec<String> {
     };
     let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     cache.take_log()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playback_flags_allow_rapid_overlapping_sounds() {
+        let flags = playback_flags();
+        assert_eq!(flags & 0x0010, 0, "SND_NOSTOP drops rapid shots");
+        assert_eq!(flags & SND_MEMORY, SND_MEMORY);
+        assert_eq!(flags & SND_ASYNC, SND_ASYNC);
+        assert_eq!(flags & SND_NODEFAULT, SND_NODEFAULT);
+    }
 }

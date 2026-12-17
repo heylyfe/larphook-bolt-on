@@ -350,7 +350,7 @@ pub fn apply_effect(stock: GameStats, effect: GameEffect) -> GameStats {
     let handling = (finite_or(stock.handling, 0.0) + finite_or(effect.handling, 0.0)).clamp(0.0, 10.0);
     let range = (finite_or(stock.range, 0.0) + finite_or(effect.range, 0.0)).clamp(0.0, 10.0);
     let base_raw = finite_or(stock.raw_damage, 1.0).max(0.0);
-    let raw_damage = (base_raw * (1.0 + (damage - stock_damage) * 0.04)).clamp(1.0, 999.0);
+    let raw_damage = (base_raw * (1.0 + (damage - stock_damage) * 0.04)).clamp(1.0, 50000.0);
     GameStats {
         damage,
         accuracy,
@@ -606,5 +606,21 @@ mod tests {
     fn zero_effect_keeps_raw_damage() {
         let stock = GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0);
         assert_eq!(apply_effect(stock, GameEffect::ZERO), stock);
+    }
+
+    #[test]
+    fn high_stock_raw_damage_keeps_game_limit() {
+        let stock = GameStats::new(5.0, 6.0, 5.8, 6.2, 1500.0);
+        assert_eq!(apply_effect(stock, GameEffect::ZERO).raw_damage, 1500.0);
+        let boosted = apply_effect(
+            stock,
+            GameEffect {
+                damage: 1.0,
+                ..GameEffect::ZERO
+            },
+        );
+        assert!((boosted.raw_damage - 1560.0).abs() < 0.001);
+        let huge = GameStats::new(5.0, 6.0, 5.8, 6.2, 60000.0);
+        assert_eq!(apply_effect(huge, GameEffect::ZERO).raw_damage, 50000.0);
     }
 }

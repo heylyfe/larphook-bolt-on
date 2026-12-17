@@ -1121,7 +1121,17 @@ pub fn quick_cycle_options(
     family: &str,
     items: &BTreeMap<String, String>,
 ) -> Vec<&'static Item> {
-    if !family_allows(slot, family) {
+    quick_cycle_options_for_families(slot, &[family], items)
+}
+
+/// Non-stock parts for one slot that fit every family in `families` and do
+/// not conflict with the rest of the loadout. The order is the catalogue order.
+pub fn quick_cycle_options_for_families(
+    slot: &str,
+    families: &[&str],
+    items: &BTreeMap<String, String>,
+) -> Vec<&'static Item> {
+    if families.is_empty() || !families.iter().all(|family| family_allows(slot, family)) {
         return Vec::new();
     }
     ITEMS
@@ -1140,11 +1150,22 @@ pub fn quick_cycle_step(
     items: &BTreeMap<String, String>,
     cursor: usize,
 ) -> Option<QuickCycleStep> {
+    quick_cycle_step_for_families(&[family], items, cursor)
+}
+
+/// Advance the quick-test cycle one press, keeping only parts that fit every
+/// family in `families`. The runtime passes both the held gun family and the
+/// config family so a saved choice always parses on the next reload.
+pub fn quick_cycle_step_for_families(
+    families: &[&str],
+    items: &BTreeMap<String, String>,
+    cursor: usize,
+) -> Option<QuickCycleStep> {
     let start = cursor % SLOTS.len();
     for offset in 0..SLOTS.len() {
         let slot_index = (start + offset) % SLOTS.len();
         let slot = SLOTS[slot_index];
-        let options = quick_cycle_options(slot, family, items);
+        let options = quick_cycle_options_for_families(slot, families, items);
         if options.is_empty() {
             continue;
         }

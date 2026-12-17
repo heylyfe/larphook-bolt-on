@@ -68,8 +68,9 @@ mod windows_impl {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-        GetSystemMetrics, GetWindowRect, LoadCursorW, PeekMessageW, RegisterClassExW, SetCursor,
-        SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
+        GetSystemMetrics, GetWindowRect, IsIconic, LoadCursorW, PeekMessageW, RegisterClassExW,
+        SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
+        TranslateMessage,
         HWND_TOPMOST, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_ACTIVATEAPP, WM_CLOSE,
         WM_DESTROY, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
@@ -183,6 +184,7 @@ mod windows_impl {
     }
 
     fn clamp_window_to_screen(hwnd: HWND) {
+        let minimized = unsafe { IsIconic(hwnd) } != 0;
         let mut rc = RECT::default();
         if unsafe { GetWindowRect(hwnd, &mut rc) } == 0 {
             return;
@@ -193,7 +195,7 @@ mod windows_impl {
             width: (rc.right - rc.left).max(1),
             height: (rc.bottom - rc.top).max(1),
         };
-        let fitted = current.clamp_to(work_area());
+        let fitted = crate::editor::clamp_window_rect(current, work_area(), minimized);
         if fitted != current {
             unsafe {
                 SetWindowPos(
@@ -223,6 +225,16 @@ mod windows_impl {
             }
             WM_ERASEBKGND => 1,
             WM_SIZE => {
+                if crate::editor::window_size_is_minimized(wparam) {
+                    if editor.photo_dragging {
+                        unsafe { ReleaseCapture() };
+                    }
+                    editor.photo_dragging = false;
+                    editor.last_mouse = None;
+                    editor.tracking_mouse = false;
+                    editor.hover = None;
+                    return 0;
+                }
                 let mut rc = RECT::default();
                 if unsafe { GetClientRect(hwnd, &mut rc) } != 0 {
                     editor.width = (rc.right - rc.left).max(1);
@@ -238,7 +250,7 @@ mod windows_impl {
                 0
             }
             WM_ACTIVATEAPP => {
-                if wparam != 0 {
+                if wparam != 0 && unsafe { IsIconic(hwnd) } == 0 {
                     unsafe {
                         SetWindowPos(
                             hwnd,
@@ -277,11 +289,9 @@ mod windows_impl {
             }
             WM_MOUSELEAVE => {
                 editor.tracking_mouse = false;
-                if editor.photo_dragging {
-                    unsafe { ReleaseCapture() };
+                if !crate::editor::mouse_leave_keeps_drag(editor.photo_dragging) {
+                    editor.last_mouse = None;
                 }
-                editor.photo_dragging = false;
-                editor.last_mouse = None;
                 if editor.hover.take().is_some() {
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                 }
@@ -406,9 +416,10 @@ mod windows_impl {
             }
             WM_KEYDOWN => {
                 let vk = wparam as u32;
+                let repeat = ((lparam as u32) & (1 << 30)) != 0;
                 if let Some(key) = EditorSession::editor_key_for_vk(vk, &editor.session.keys) {
-                    let outcome = editor.session.handle_key(key);
-                    if key == EditorKey::Card {
+                    let outcome = editor.session.handle_key_event(key, repeat);
+                    if key == EditorKey::Card && !repeat {
                         editor.message = editor.session.notice.clone();
                     }
                     match outcome {
@@ -427,7 +438,7 @@ mod windows_impl {
                     editor.hover = None;
                     editor.layout = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
-                } else if !editor.session.compare_open && !editor.session.photo.open {
+                } else if !repeat && !editor.session.compare_open && !editor.session.photo.open {
                     if let Some(index) = EditorSession::slot_shortcut_for_vk(vk) {
                         editor.session.select_slot(index);
                         editor.hover = None;
