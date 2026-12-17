@@ -36,9 +36,11 @@ pub use windows_impl::{close, open, pump};
 mod windows_impl {
     use super::*;
     use crate::editor::{
-        ActionOutcome, EditorAction, EditorKey, EditorLayout, PreviewProjection, Rect, ScreenRect,
-        WindowRect, KEY_HINTS, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+        ActionOutcome, ComparePanelLayout, CompareSide, CompareSource, CompareStatRow, EditorAction,
+        EditorKey, EditorLayout, PreviewPart, PreviewProjection, Rect, ScreenRect, WindowRect,
+        COMPARE_KEY_HINTS, KEY_HINTS, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
     };
+    use crate::shape::GunBounds;
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -177,6 +179,7 @@ mod windows_impl {
             0x27 => Some(EditorKey::Right),
             0x0D => Some(EditorKey::Enter),
             0x08 => Some(EditorKey::Backspace),
+            0x43 => Some(EditorKey::Compare),
             0x1B => Some(EditorKey::Escape),
             _ => None,
         }
@@ -302,6 +305,16 @@ mod windows_impl {
                             }
                             unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                         }
+                        EditorAction::CompareToggle => {
+                            editor.session.toggle_compare();
+                            editor.hover = None;
+                            unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                        }
+                        EditorAction::CompareSource(side, source) => {
+                            editor.session.set_compare_source(side, source);
+                            editor.hover = None;
+                            unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                        }
                     }
                 }
                 0
@@ -324,9 +337,9 @@ mod windows_impl {
                     }
                     editor.hover = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
-                } else if vk == 0x30 {
+                } else if !editor.session.compare_open && vk == 0x30 {
                     editor.session.select_slot(9);
-                } else if (0x31..=0x39).contains(&vk) {
+                } else if !editor.session.compare_open && (0x31..=0x39).contains(&vk) {
                     editor.session.select_slot((vk - 0x31) as usize);
                     editor.hover = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
@@ -791,7 +804,7 @@ mod windows_impl {
                 COLOR_BORDER,
             );
 
-            // Header: brand, gun name, model key, close button.
+            // Header: brand, gun name, model key, compare and close buttons.
             draw_text(
                 hdc,
                 "BOLT-ON  /  ATTACHMENTS",
@@ -821,12 +834,35 @@ mod windows_impl {
                 Rect::new(
                     layout.header.x + 250.0,
                     layout.header.y + 6.0,
-                    (layout.close.x - layout.header.x - 262.0).max(80.0),
+                    (layout.compare_toggle.x - layout.header.x - 262.0).max(80.0),
                     30.0,
                 ),
                 fonts.body,
                 COLOR_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            let compare_hover = editor.hover == Some(EditorAction::CompareToggle);
+            fill_round(
+                hdc,
+                layout.compare_toggle,
+                if compare_hover {
+                    COLOR_CARD_HOVER
+                } else {
+                    COLOR_CARD
+                },
+                4,
+            );
+            draw_text(
+                hdc,
+                if session.compare_open {
+                    "Back  C"
+                } else {
+                    "Compare  C"
+                },
+                layout.compare_toggle,
+                fonts.small,
+                COLOR_TEXT,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             );
             let close_hover = editor.hover == Some(EditorAction::Close);
             fill_round(
@@ -841,46 +877,63 @@ mod windows_impl {
             );
             draw_text(
                 hdc,
-                "Esc  Close",
+                if session.compare_open {
+                    "Close"
+                } else {
+                    "Esc  Close"
+                },
                 layout.close,
                 fonts.small,
                 COLOR_TEXT,
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             );
 
-            // Centre preview panel.
-            fill_round(hdc, layout.preview, COLOR_PANEL_DARK, 4);
-            stroke_rect(hdc, layout.preview, COLOR_BORDER, 1);
-            draw_text(
-                hdc,
-                "HELD GUN  ·  SIDE VIEW",
-                Rect::new(
-                    layout.preview.x + 14.0,
-                    layout.preview.y + 8.0,
-                    layout.preview.w - 28.0,
-                    18.0,
-                ),
-                fonts.label,
-                COLOR_MUTED,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            paint_preview(hdc, &layout, session, &fonts);
-            paint_slot_cards(hdc, &layout, session, editor.hover.as_ref(), &fonts);
-            let preview_item = match editor.hover.as_ref() {
-                Some(EditorAction::PickItem(id)) => Some(id.as_str()),
-                _ => session.focused_item_id(),
-            };
-            paint_stats(hdc, &layout, session, preview_item, &fonts);
-            paint_items(hdc, &layout, session, editor.hover.as_ref(), &fonts);
-            fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
-            draw_text(
-                hdc,
-                KEY_HINTS,
-                layout.hints,
-                fonts.small,
-                COLOR_MUTED,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-            );
+            if session.compare_open {
+                paint_compare(hdc, &layout, session, editor.hover.as_ref(), &fonts);
+                fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
+                draw_text(
+                    hdc,
+                    COMPARE_KEY_HINTS,
+                    layout.hints,
+                    fonts.small,
+                    COLOR_MUTED,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                );
+            } else {
+                // Centre preview panel.
+                fill_round(hdc, layout.preview, COLOR_PANEL_DARK, 4);
+                stroke_rect(hdc, layout.preview, COLOR_BORDER, 1);
+                draw_text(
+                    hdc,
+                    "HELD GUN  ·  SIDE VIEW",
+                    Rect::new(
+                        layout.preview.x + 14.0,
+                        layout.preview.y + 8.0,
+                        layout.preview.w - 28.0,
+                        18.0,
+                    ),
+                    fonts.label,
+                    COLOR_MUTED,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                );
+                paint_preview(hdc, &layout, session, &fonts);
+                paint_slot_cards(hdc, &layout, session, editor.hover.as_ref(), &fonts);
+                let preview_item = match editor.hover.as_ref() {
+                    Some(EditorAction::PickItem(id)) => Some(id.as_str()),
+                    _ => session.focused_item_id(),
+                };
+                paint_stats(hdc, &layout, session, preview_item, &fonts);
+                paint_items(hdc, &layout, session, editor.hover.as_ref(), &fonts);
+                fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
+                draw_text(
+                    hdc,
+                    KEY_HINTS,
+                    layout.hints,
+                    fonts.small,
+                    COLOR_MUTED,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                );
+            }
         }
         unsafe { fonts.delete() };
     }
@@ -891,15 +944,56 @@ mod windows_impl {
         session: &EditorSession,
         fonts: &GdiFonts,
     ) {
+        let view = session.preview_bounds();
+        let parts = session.preview_parts();
+        let missing = session.missing_box_note();
+        let detail = match &missing {
+            Some(note) => format!("{}  ·  {note}", session.selected_detail()),
+            None => format!(
+                "{}  ·  {}",
+                session.selected_detail(),
+                session.gun.source.label()
+            ),
+        };
+        unsafe {
+            paint_gun_view(
+                hdc,
+                layout.preview,
+                session,
+                view,
+                &parts,
+                Some(session.selected_slot()),
+                missing.as_deref(),
+                Some(&detail),
+                fonts,
+            )
+        };
+    }
+
+    /// Draw one gun side view with its fitted parts. Used by the normal editor
+    /// preview and by both compare panels, so both sides use the same model
+    /// boxes, fit placement and drawing style.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn paint_gun_view(
+        hdc: *mut c_void,
+        rect: Rect,
+        session: &EditorSession,
+        view: Option<GunBounds>,
+        parts: &[PreviewPart],
+        selected_slot: Option<&str>,
+        missing_note: Option<&str>,
+        footer: Option<&str>,
+        fonts: &GdiFonts,
+    ) {
         let Some(gun) = session.gun.bounds.filter(|bounds| bounds.is_sane()) else {
             let note = "No gun model box from the game yet";
             draw_text(
                 hdc,
                 note,
                 Rect::new(
-                    layout.preview.x + 20.0,
-                    layout.preview.y + layout.preview.h / 2.0 - 28.0,
-                    layout.preview.w - 40.0,
+                    rect.x + 20.0,
+                    rect.y + rect.h / 2.0 - 28.0,
+                    rect.w - 40.0,
                     24.0,
                 ),
                 fonts.heading,
@@ -910,9 +1004,9 @@ mod windows_impl {
                 hdc,
                 "Equip a gun so LookupModelByKey can give its real box, then open the editor again.",
                 Rect::new(
-                    layout.preview.x + 30.0,
-                    layout.preview.y + layout.preview.h / 2.0,
-                    layout.preview.w - 60.0,
+                    rect.x + 30.0,
+                    rect.y + rect.h / 2.0,
+                    rect.w - 60.0,
                     44.0,
                 ),
                 fonts.body,
@@ -921,18 +1015,18 @@ mod windows_impl {
             );
             return;
         };
-        let view = session.preview_bounds().unwrap_or(gun);
-        let projection = PreviewProjection::new(view, layout.preview);
+        let view = view.unwrap_or(gun);
+        let projection = PreviewProjection::new(view, rect);
         let gun_rect = projection.rect(gun.min, gun.max);
         stroke_rect(hdc, gun_rect, COLOR_GUN_EDGE, 1);
-        if let Some(note) = session.missing_box_note() {
+        if let Some(note) = missing_note {
             draw_text(
                 hdc,
-                &note,
+                note,
                 Rect::new(
-                    layout.preview.x + 14.0,
-                    layout.preview.y + 8.0,
-                    layout.preview.w - 210.0,
+                    rect.x + 14.0,
+                    rect.y + 8.0,
+                    (rect.w - 210.0).max(60.0),
                     18.0,
                 ),
                 fonts.small,
@@ -1037,12 +1131,11 @@ mod windows_impl {
                 COLOR_GUN_EDGE,
             );
         }
-        let selected_slot = session.selected_slot();
         // Fitted parts, drawn at their runtime placements inside the panel.
         // Every recipe model is drawn with the same local offset and fitted
         // bounds as the runtime spawn: what the editor shows is what spawns.
-        for part in session.preview_parts() {
-            let selected = part.slot == selected_slot;
+        for part in parts {
+            let selected = selected_slot == Some(part.slot.as_str());
             if part.box_missing {
                 let (mx, my) = projection.point(part.anchor);
                 let color = if selected {
@@ -1117,29 +1210,252 @@ mod windows_impl {
                 }
             }
         }
-        // Preview footer: real model binding or code shape, and the renderer
-        // limit stated plainly.
-        let detail = match session.missing_box_note() {
-            Some(note) => format!("{}  ·  {note}", session.selected_detail()),
-            None => format!(
-                "{}  ·  {}",
-                session.selected_detail(),
-                session.gun.source.label()
-            ),
+        if let Some(detail) = footer {
+            draw_text(
+                hdc,
+                detail,
+                Rect::new(
+                    rect.x + 14.0,
+                    rect.bottom() - 30.0,
+                    rect.w - 28.0,
+                    22.0,
+                ),
+                fonts.small,
+                COLOR_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+        }
+    }
+
+    unsafe fn paint_compare(
+        hdc: *mut c_void,
+        layout: &EditorLayout,
+        session: &EditorSession,
+        hover: Option<&EditorAction>,
+        fonts: &GdiFonts,
+    ) {
+        let Some(compare) = &layout.compare else {
+            return;
         };
+        let left_source = session.compare_left;
+        let right_source = session.compare_right;
+        let rows = session.compare_stat_rows(left_source, right_source);
+        let view = session.compare_preview_bounds(left_source, right_source);
+        let left_parts = session.compare_preview_parts(left_source);
+        let right_parts = session.compare_preview_parts(right_source);
+        let left_missing = crate::editor::missing_box_note_for_parts(&left_parts);
+        let right_missing = crate::editor::missing_box_note_for_parts(&right_parts);
+        unsafe {
+            paint_compare_panel(
+                hdc,
+                &compare.left,
+                left_source,
+                session,
+                view,
+                &left_parts,
+                left_missing.as_deref(),
+                &rows,
+                true,
+                hover,
+                fonts,
+            );
+            paint_compare_panel(
+                hdc,
+                &compare.right,
+                right_source,
+                session,
+                view,
+                &right_parts,
+                right_missing.as_deref(),
+                &rows,
+                false,
+                hover,
+                fonts,
+            );
+            let stats = compare.left.stats;
+            let row_h = ((stats.h - 8.0) / 5.0).max(10.0);
+            let header_y = compare.left.source_buttons[0].1.y;
+            draw_text(
+                hdc,
+                "CHANGE",
+                Rect::new(compare.delta.x, header_y, compare.delta.w, 24.0),
+                fonts.small,
+                COLOR_MUTED,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            for (index, row) in rows.iter().enumerate() {
+                let y = stats.y + 4.0 + index as f32 * row_h;
+                let delta = row.delta_text();
+                let (text, color) = if delta.is_empty() {
+                    ("0.0".to_string(), COLOR_FAINT)
+                } else if row.delta() > 0.0 {
+                    (delta, COLOR_ACCENT)
+                } else {
+                    (delta, COLOR_WARN)
+                };
+                draw_text(
+                    hdc,
+                    &text,
+                    Rect::new(compare.delta.x, y, compare.delta.w, row_h),
+                    fonts.small,
+                    color,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn paint_compare_panel(
+        hdc: *mut c_void,
+        panel: &ComparePanelLayout,
+        source: CompareSource,
+        session: &EditorSession,
+        view: Option<GunBounds>,
+        parts: &[PreviewPart],
+        missing: Option<&str>,
+        rows: &[CompareStatRow; 5],
+        is_left: bool,
+        hover: Option<&EditorAction>,
+        fonts: &GdiFonts,
+    ) {
+        unsafe {
+            fill_round(hdc, panel.rect, COLOR_PANEL_DARK, 4);
+            stroke_rect(hdc, panel.rect, COLOR_BORDER, 1);
+        }
+        let side = if is_left {
+            CompareSide::Left
+        } else {
+            CompareSide::Right
+        };
+        for (button_source, rect) in &panel.source_buttons {
+            let selected = *button_source == source;
+            let hovered = hover == Some(&EditorAction::CompareSource(side, *button_source));
+            let bg = if selected {
+                COLOR_CARD_SELECTED
+            } else if hovered {
+                COLOR_CARD_HOVER
+            } else {
+                COLOR_CARD
+            };
+            unsafe {
+                fill_round(hdc, *rect, bg, 4);
+                if selected {
+                    stroke_rect(hdc, *rect, COLOR_BORDER_SELECTED, 1);
+                }
+            }
+            draw_text(
+                hdc,
+                button_source.label(),
+                *rect,
+                fonts.small,
+                if selected { COLOR_TEXT } else { COLOR_MUTED },
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+        }
+        unsafe {
+            fill_round(hdc, panel.preview, COLOR_BG, 4);
+            stroke_rect(hdc, panel.preview, COLOR_BORDER, 1);
+            paint_gun_view(
+                hdc,
+                panel.preview,
+                session,
+                view,
+                parts,
+                None,
+                missing,
+                None,
+                fonts,
+            );
+            fill_round(hdc, panel.stats, COLOR_PANEL, 4);
+            stroke_rect(hdc, panel.stats, COLOR_BORDER, 1);
+        }
+        let row_h = ((panel.stats.h - 8.0) / 5.0).max(10.0);
+        let label_w = (panel.stats.w * 0.20).clamp(52.0, 84.0);
+        let value_w = 44.0;
+        let bar_x = panel.stats.x + 8.0 + label_w + 4.0;
+        let value_x = panel.stats.right() - 8.0 - value_w;
+        let bar_w = (value_x - bar_x - 6.0).max(24.0);
+        for (index, row) in rows.iter().enumerate() {
+            let y = panel.stats.y + 4.0 + index as f32 * row_h;
+            draw_text(
+                hdc,
+                &row.label.to_uppercase(),
+                Rect::new(panel.stats.x + 8.0, y, label_w, row_h),
+                fonts.small,
+                COLOR_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            let value = if is_left { row.left } else { row.right };
+            if row.has_bar() {
+                let bar_y = y + row_h / 2.0 - 3.0;
+                unsafe {
+                    fill_rect(hdc, Rect::new(bar_x, bar_y, bar_w, 6.0), COLOR_CARD);
+                    let width = bar_w * (value / row.max).clamp(0.0, 1.0);
+                    fill_rect(hdc, Rect::new(bar_x, bar_y, width, 6.0), COLOR_ACCENT);
+                }
+            }
+            let text = if is_left {
+                row.left_text()
+            } else {
+                row.right_text()
+            };
+            draw_text(
+                hdc,
+                &text,
+                Rect::new(value_x, y, value_w, row_h),
+                fonts.small,
+                COLOR_TEXT,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+            );
+        }
+        unsafe {
+            fill_round(hdc, panel.parts, COLOR_PANEL, 4);
+            stroke_rect(hdc, panel.parts, COLOR_BORDER, 1);
+        }
         draw_text(
             hdc,
-            &detail,
+            "FITTED PARTS",
             Rect::new(
-                layout.preview.x + 14.0,
-                layout.preview.bottom() - 30.0,
-                layout.preview.w - 28.0,
-                22.0,
+                panel.parts.x + 8.0,
+                panel.parts.y + 3.0,
+                panel.parts.w - 16.0,
+                12.0,
             ),
             fonts.small,
             COLOR_MUTED,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
+        let names = session.compare_slot_names(source);
+        let list_y = panel.parts.y + 16.0;
+        let list_h = (panel.parts.bottom() - 4.0 - list_y).max(20.0);
+        let slot_h = (list_h / names.len().max(1) as f32).clamp(10.0, 18.0);
+        let slot_label_w = (panel.parts.w * 0.30).clamp(52.0, 92.0);
+        for (index, (slot, name)) in names.iter().enumerate() {
+            let y = list_y + index as f32 * slot_h;
+            draw_text(
+                hdc,
+                &crate::editor::pretty_slot(slot).to_uppercase(),
+                Rect::new(panel.parts.x + 8.0, y, slot_label_w, slot_h),
+                fonts.small,
+                COLOR_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            let fitted = name != "Stock";
+            draw_text(
+                hdc,
+                name,
+                Rect::new(
+                    panel.parts.x + 8.0 + slot_label_w + 4.0,
+                    y,
+                    panel.parts.w - slot_label_w - 20.0,
+                    slot_h,
+                ),
+                fonts.small,
+                if fitted { COLOR_TEXT } else { COLOR_FAINT },
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+        }
     }
 
     fn tint_color(tint: [f32; 4]) -> COLORREF {

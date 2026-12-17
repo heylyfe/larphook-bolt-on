@@ -53,11 +53,13 @@ gun.
 | Key / control | Action |
 | --- | --- |
 | `F1` | Open the attachment editor (close with `Esc`) |
-| `Esc` | Close the editor panel |
+| `Esc` | Close compare first, then the editor panel |
 | Up / Down | Move the editor cursor between slots |
 | Left / Right | Move the editor cursor between parts |
 | `Enter` | Stage the highlighted part (writes `config.toml`) |
 | `Backspace` | Remove the fitted part in the chosen slot |
+| `C` | Open or close the side-by-side compare view |
+| Compare buttons | Pick Stock, Current build or Last compared on either side |
 | Left click | Fire one shot |
 | `R` | Reload the gun |
 | `F5` | Run the 54-part self-check (wait for it to finish) |

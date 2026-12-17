@@ -23,7 +23,9 @@ use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
 pub const KEY_HINTS: &str =
-    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  Esc: close";
+    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  C: compare  ·  Esc: close";
+pub const COMPARE_KEY_HINTS: &str =
+    "C: back to editor  ·  Click a source on each side  ·  Esc: back";
 
 /// Short editor header status for `settings.ini` state.
 pub fn settings_status_line(mod_enabled: bool, gun_allowed: bool) -> String {
@@ -181,13 +183,46 @@ pub enum EditorKey {
     Right,
     Enter,
     Backspace,
+    Compare,
     Escape,
+}
+
+/// One side of the side-by-side compare view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareSource {
+    Stock,
+    Current,
+    LastCompared,
+}
+
+impl CompareSource {
+    pub const ALL: [CompareSource; 3] = [
+        CompareSource::Stock,
+        CompareSource::Current,
+        CompareSource::LastCompared,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CompareSource::Stock => "Stock",
+            CompareSource::Current => "Current build",
+            CompareSource::LastCompared => "Last compared",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareSide {
+    Left,
+    Right,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorAction {
     SelectSlot(usize),
     PickItem(String),
+    CompareToggle,
+    CompareSource(CompareSide, CompareSource),
     Close,
 }
 
@@ -212,6 +247,10 @@ pub struct EditorSession {
     pub mod_enabled: bool,
     pub gun_allowed: bool,
     pub only_listed: bool,
+    pub compare_open: bool,
+    pub compare_left: CompareSource,
+    pub compare_right: CompareSource,
+    pub last_compared: Option<BTreeMap<String, String>>,
 }
 
 impl EditorSession {
@@ -240,6 +279,10 @@ impl EditorSession {
             mod_enabled: true,
             gun_allowed: true,
             only_listed: false,
+            compare_open: false,
+            compare_left: CompareSource::Stock,
+            compare_right: CompareSource::Current,
+            last_compared: None,
         }
     }
 
@@ -384,8 +427,116 @@ impl EditorSession {
                 Ok(true) => ActionOutcome::Changed,
                 Ok(false) | Err(_) => ActionOutcome::NoChange,
             },
-            EditorKey::Escape => ActionOutcome::Close,
+            EditorKey::Compare => {
+                self.toggle_compare();
+                ActionOutcome::NoChange
+            }
+            EditorKey::Escape => {
+                if self.compare_open {
+                    self.close_compare();
+                    ActionOutcome::NoChange
+                } else {
+                    ActionOutcome::Close
+                }
+            }
         }
+    }
+
+    /// Open the side-by-side compare view. The first open remembers the
+    /// current build as the last compared build; later opens keep the build
+    /// saved when compare was last closed, so the previous build can be
+    /// compared with the new one.
+    pub fn open_compare(&mut self) {
+        if self.compare_open {
+            return;
+        }
+        self.compare_open = true;
+        if self.last_compared.is_none() {
+            self.last_compared = Some(self.config.items.clone());
+        }
+        self.compare_left = CompareSource::Stock;
+        self.compare_right = CompareSource::Current;
+    }
+
+    pub fn close_compare(&mut self) {
+        if !self.compare_open {
+            return;
+        }
+        self.compare_open = false;
+        self.last_compared = Some(self.config.items.clone());
+    }
+
+    pub fn toggle_compare(&mut self) -> bool {
+        if self.compare_open {
+            self.close_compare();
+            false
+        } else {
+            self.open_compare();
+            true
+        }
+    }
+
+    pub fn set_compare_source(&mut self, side: CompareSide, source: CompareSource) {
+        match side {
+            CompareSide::Left => self.compare_left = source,
+            CompareSide::Right => self.compare_right = source,
+        }
+    }
+
+    /// The item map for one compare source. Stock is empty (no parts);
+    /// last compared falls back to the current build before the first close.
+    pub fn compare_items(&self, source: CompareSource) -> BTreeMap<String, String> {
+        match source {
+            CompareSource::Stock => BTreeMap::new(),
+            CompareSource::Current => self.config.items.clone(),
+            CompareSource::LastCompared => self
+                .last_compared
+                .clone()
+                .unwrap_or_else(|| self.config.items.clone()),
+        }
+    }
+
+    /// Real game-stat rows for both compare sides, in the same order and with
+    /// the same calculation as the editor stats panel.
+    pub fn compare_stat_rows(
+        &self,
+        left: CompareSource,
+        right: CompareSource,
+    ) -> [CompareStatRow; 5] {
+        let left_stats = self.stats_for_items(&self.compare_items(left));
+        let right_stats = self.stats_for_items(&self.compare_items(right));
+        [
+            CompareStatRow::bar("Damage", left_stats.damage, right_stats.damage),
+            CompareStatRow::bar("Accuracy", left_stats.accuracy, right_stats.accuracy),
+            CompareStatRow::bar("Handling", left_stats.handling, right_stats.handling),
+            CompareStatRow::bar("Range", left_stats.range, right_stats.range),
+            CompareStatRow::raw(
+                "Raw damage",
+                left_stats.raw_damage,
+                right_stats.raw_damage,
+            ),
+        ]
+    }
+
+    /// Fitted part names per slot for one compare side. Stock slots read
+    /// "Stock" so both sides show every slot in the same order.
+    pub fn compare_slot_names(&self, source: CompareSource) -> Vec<(&'static str, String)> {
+        let items = self.compare_items(source);
+        SLOTS
+            .iter()
+            .map(|slot| {
+                let name = match source {
+                    CompareSource::Stock => "Stock".to_string(),
+                    _ => match items.get(*slot) {
+                        Some(id) if !config::is_stock_item(id) => {
+                            pretty_item_name(id).to_string()
+                        }
+                        _ => "Stock".to_string(),
+                    },
+                };
+                (*slot, name)
+            })
+            .collect()
     }
 
     pub fn select_slot_name(&mut self, slot: &str) -> bool {
@@ -482,8 +633,7 @@ impl EditorSession {
 
     /// Current fitted game stats and the preview after applying one part id.
     pub fn stat_values(&self, preview_item: Option<&str>) -> (crate::weapon::GameStats, crate::weapon::GameStats) {
-        let stock = stats::stock_for_name(&self.gun.name, &self.gun.family);
-        let current = stats::apply_effect(stock, stats::effects_for_items(&self.config.items));
+        let current = self.stats_for_items(&self.config.items);
         let preview = match preview_item {
             Some(id) => {
                 let mut items = self.config.items.clone();
@@ -494,11 +644,16 @@ impl EditorSession {
                         items.insert(item.slot.to_string(), id.to_string());
                     }
                 }
-                stats::apply_effect(stock, stats::effects_for_items(&items))
+                self.stats_for_items(&items)
             }
             None => current,
         };
         (current, preview)
+    }
+
+    fn stats_for_items(&self, items: &BTreeMap<String, String>) -> crate::weapon::GameStats {
+        let stock = stats::stock_for_name(&self.gun.name, &self.gun.family);
+        stats::apply_effect(stock, stats::effects_for_items(items))
     }
 
     pub fn price(&self) -> i64 {
@@ -593,16 +748,29 @@ impl EditorSession {
                     ActionOutcome::NoChange
                 }
             }
+            EditorAction::CompareToggle => {
+                self.toggle_compare();
+                ActionOutcome::NoChange
+            }
+            EditorAction::CompareSource(side, source) => {
+                self.set_compare_source(side, source);
+                ActionOutcome::NoChange
+            }
             EditorAction::Close => ActionOutcome::Close,
         }
     }
 
     /// Fit the current parts exactly like the runtime's model swap path.
     pub fn placements(&self) -> Vec<PartPlacement> {
+        self.placements_for_items(&self.config.items)
+    }
+
+    /// Fit an arbitrary item map with the same runtime model swap path.
+    pub fn placements_for_items(&self, items: &BTreeMap<String, String>) -> Vec<PartPlacement> {
         let Some(bounds) = self.gun.bounds.filter(|bounds| bounds.is_sane()) else {
             return Vec::new();
         };
-        let (mut placements, _) = shape::place_parts(&bounds, &self.gun.nodes, &self.config.items);
+        let (mut placements, _) = shape::place_parts(&bounds, &self.gun.nodes, items);
         for placement in &mut placements {
             let resolved = model_key::resolve_attachment_recipe_choice(
                 &placement.slot,
@@ -677,47 +845,72 @@ impl EditorSession {
     }
 
     pub fn preview_parts(&self) -> Vec<PreviewPart> {
-        self.placements()
+        self.preview_parts_for_items(&self.config.items)
+    }
+
+    pub fn preview_parts_for_items(&self, items: &BTreeMap<String, String>) -> Vec<PreviewPart> {
+        self.placements_for_items(items)
             .into_iter()
             .map(|placement| preview_part(&placement, &self.part_bounds))
             .collect()
     }
 
+    pub fn compare_preview_parts(&self, source: CompareSource) -> Vec<PreviewPart> {
+        self.preview_parts_for_items(&self.compare_items(source))
+    }
+
     /// One plain line for parts that have no model box yet, so the window can
     /// draw a marker in the slot place and say why it is a marker.
     pub fn missing_box_note(&self) -> Option<String> {
-        let missing: Vec<String> = self
-            .preview_parts()
-            .into_iter()
-            .filter(|part| part.box_missing)
-            .map(|part| {
-                format!(
-                    "{} {}",
-                    pretty_slot(&part.slot),
-                    pretty_item_name(&part.item)
-                )
-            })
-            .collect();
-        if missing.is_empty() {
-            None
-        } else {
-            Some(format!("{NO_BOX_NOTE}: {}", missing.join(", ")))
-        }
+        missing_box_note_for_parts(&self.preview_parts())
+    }
+
+    pub fn compare_missing_box_note(&self, source: CompareSource) -> Option<String> {
+        missing_box_note_for_parts(&self.compare_preview_parts(source))
     }
 
     /// Gun box plus every fitted part, so the whole gun and all parts stay
     /// inside the preview panel.
     pub fn preview_bounds(&self) -> Option<GunBounds> {
+        self.preview_bounds_for_items(&self.config.items)
+    }
+
+    pub fn preview_bounds_for_items(&self, items: &BTreeMap<String, String>) -> Option<GunBounds> {
         let gun = self.gun.bounds.filter(|bounds| bounds.is_sane())?;
         let mut min = gun.min;
         let mut max = gun.max;
-        for part in self.preview_parts() {
+        for part in self.preview_parts_for_items(items) {
             for axis in 0..3 {
                 let low = part.min[axis].min(gun.min[axis]);
                 let high = part.max[axis].max(gun.max[axis]);
                 if low.is_finite() && high.is_finite() {
                     min[axis] = min[axis].min(low);
                     max[axis] = max[axis].max(high);
+                }
+            }
+        }
+        Some(GunBounds { min, max })
+    }
+
+    /// Shared view box for both compare sides: the gun plus every fitted part
+    /// on either side, so both guns use the same scale and line up.
+    pub fn compare_preview_bounds(
+        &self,
+        left: CompareSource,
+        right: CompareSource,
+    ) -> Option<GunBounds> {
+        let gun = self.gun.bounds.filter(|bounds| bounds.is_sane())?;
+        let mut min = gun.min;
+        let mut max = gun.max;
+        for source in [left, right] {
+            for part in self.compare_preview_parts(source) {
+                for axis in 0..3 {
+                    let low = part.min[axis].min(gun.min[axis]);
+                    let high = part.max[axis].max(gun.max[axis]);
+                    if low.is_finite() && high.is_finite() {
+                        min[axis] = min[axis].min(low);
+                        max[axis] = max[axis].max(high);
+                    }
                 }
             }
         }
@@ -769,6 +962,27 @@ impl EditorSession {
                 )
             }
         }
+    }
+}
+
+/// One plain line for parts that have no model box yet, so the window can
+/// draw a marker in the slot place and say why it is a marker.
+pub fn missing_box_note_for_parts(parts: &[PreviewPart]) -> Option<String> {
+    let missing: Vec<String> = parts
+        .iter()
+        .filter(|part| part.box_missing)
+        .map(|part| {
+            format!(
+                "{} {}",
+                pretty_slot(&part.slot),
+                pretty_item_name(&part.item)
+            )
+        })
+        .collect();
+    if missing.is_empty() {
+        None
+    } else {
+        Some(format!("{NO_BOX_NOTE}: {}", missing.join(", ")))
     }
 }
 
@@ -1270,6 +1484,78 @@ impl EditorStatRow {
     }
 }
 
+/// One row of the side-by-side compare stats: the left value, the right value
+/// and the change from left to right, using the same real stat calculation as
+/// the editor stats panel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompareStatRow {
+    pub label: &'static str,
+    pub left: f32,
+    pub right: f32,
+    pub max: f32,
+}
+
+impl CompareStatRow {
+    fn bar(label: &'static str, left: f32, right: f32) -> Self {
+        Self {
+            label,
+            left,
+            right,
+            max: 10.0,
+        }
+    }
+
+    fn raw(label: &'static str, left: f32, right: f32) -> Self {
+        Self {
+            label,
+            left,
+            right,
+            max: 0.0,
+        }
+    }
+
+    pub fn has_bar(&self) -> bool {
+        self.max > 0.0
+    }
+
+    pub fn delta(&self) -> f32 {
+        self.right - self.left
+    }
+
+    pub fn left_text(&self) -> String {
+        format!("{:.1}", self.left)
+    }
+
+    pub fn right_text(&self) -> String {
+        format!("{:.1}", self.right)
+    }
+
+    pub fn delta_text(&self) -> String {
+        let delta = self.delta();
+        if delta.abs() < 0.05 {
+            return String::new();
+        }
+        format!("{:+.1}", delta)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ComparePanelLayout {
+    pub rect: Rect,
+    pub source_buttons: Vec<(CompareSource, Rect)>,
+    pub preview: Rect,
+    pub stats: Rect,
+    pub parts: Rect,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompareLayout {
+    pub area: Rect,
+    pub left: ComparePanelLayout,
+    pub right: ComparePanelLayout,
+    pub delta: Rect,
+}
+
 /// the gun large in the centre/right preview, then stats and key hints.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditorLayout {
@@ -1277,6 +1563,7 @@ pub struct EditorLayout {
     pub height: f32,
     pub header: Rect,
     pub close: Rect,
+    pub compare_toggle: Rect,
     pub preview: Rect,
     pub stats: Rect,
     pub price: Rect,
@@ -1284,6 +1571,7 @@ pub struct EditorLayout {
     pub hints: Rect,
     pub slot_cards: Vec<(usize, Rect)>,
     pub item_cards: Vec<(String, Rect)>,
+    pub compare: Option<CompareLayout>,
 }
 
 impl EditorLayout {
@@ -1299,6 +1587,12 @@ impl EditorLayout {
         };
         let header = Rect::new(margin, margin, width - margin * 2.0, 38.0);
         let close = Rect::new(header.right() - 72.0, header.y + 5.0, 66.0, header.h - 10.0);
+        let compare_toggle = Rect::new(
+            close.x - 104.0,
+            header.y + 5.0,
+            98.0,
+            header.h - 10.0,
+        );
         let hints = Rect::new(margin, height - margin - 20.0, width - margin * 2.0, 20.0);
         let content_bottom = hints.y - 6.0;
         let gap = 8.0f32;
@@ -1312,9 +1606,12 @@ impl EditorLayout {
         let main_h = (content_bottom - main_y).max(160.0);
 
         let slot_gap = 4.0f32;
-        let slot_card_h = ((main_h - 4.0 - slot_gap * 8.0) / 9.0).clamp(24.0, 66.0);
+        let slot_count = SLOTS.len();
+        let slot_card_h = ((main_h - 4.0 - slot_gap * (slot_count as f32 - 1.0))
+            / slot_count as f32)
+            .clamp(24.0, 66.0);
         let mut slot_cards = Vec::new();
-        for index in 0..9 {
+        for index in 0..slot_count {
             slot_cards.push((
                 index,
                 Rect::new(
@@ -1357,11 +1654,17 @@ impl EditorLayout {
             preview_w,
             (stats.y - gap - main_y).max(90.0),
         );
+        let compare = if session.compare_open {
+            Some(compute_compare_layout(width, margin, header, hints))
+        } else {
+            None
+        };
         Self {
             width,
             height,
             header,
             close,
+            compare_toggle,
             preview,
             stats,
             price,
@@ -1369,12 +1672,29 @@ impl EditorLayout {
             hints,
             slot_cards,
             item_cards,
+            compare,
         }
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<EditorAction> {
         if self.close.contains(x, y) {
             return Some(EditorAction::Close);
+        }
+        if self.compare_toggle.contains(x, y) {
+            return Some(EditorAction::CompareToggle);
+        }
+        if let Some(compare) = &self.compare {
+            for (source, rect) in &compare.left.source_buttons {
+                if rect.contains(x, y) {
+                    return Some(EditorAction::CompareSource(CompareSide::Left, *source));
+                }
+            }
+            for (source, rect) in &compare.right.source_buttons {
+                if rect.contains(x, y) {
+                    return Some(EditorAction::CompareSource(CompareSide::Right, *source));
+                }
+            }
+            return None;
         }
         for (slot, rect) in &self.slot_cards {
             if rect.contains(x, y) {
@@ -1387,6 +1707,78 @@ impl EditorLayout {
             }
         }
         None
+    }
+}
+
+fn compute_compare_layout(
+    width: f32,
+    margin: f32,
+    header: Rect,
+    hints: Rect,
+) -> CompareLayout {
+    let gap = 8.0f32;
+    let top = header.bottom() + gap;
+    let area = Rect::new(
+        margin,
+        top,
+        width - margin * 2.0,
+        (hints.y - 6.0 - top).max(120.0),
+    );
+    let delta_w = (area.w * 0.06).clamp(36.0, 64.0);
+    let panel_w = ((area.w - delta_w - gap * 2.0) / 2.0).max(80.0);
+    let left = Rect::new(area.x, area.y, panel_w, area.h);
+    let delta = Rect::new(left.right() + gap, area.y, delta_w, area.h);
+    let right = Rect::new(delta.right() + gap, area.y, panel_w, area.h);
+    CompareLayout {
+        area,
+        left: compute_compare_panel(left),
+        right: compute_compare_panel(right),
+        delta,
+    }
+}
+
+fn compute_compare_panel(rect: Rect) -> ComparePanelLayout {
+    let pad = 8.0f32;
+    let source_y = rect.y + 6.0;
+    let source_h = 24.0f32;
+    let button_gap = 4.0f32;
+    let button_w = ((rect.w - pad * 2.0 - button_gap * 2.0) / 3.0).max(30.0);
+    let mut source_buttons = Vec::new();
+    for (index, source) in CompareSource::ALL.iter().enumerate() {
+        source_buttons.push((
+            *source,
+            Rect::new(
+                rect.x + pad + index as f32 * (button_w + button_gap),
+                source_y,
+                button_w,
+                source_h,
+            ),
+        ));
+    }
+    let body_y = source_y + source_h + 6.0;
+    let body_h = (rect.bottom() - 6.0 - body_y).max(60.0);
+    let stats_h = (body_h * 0.20).clamp(64.0, 98.0);
+    let preview_h = ((body_h - stats_h - 12.0) * 0.48).max(50.0);
+    let parts_h = (body_h - preview_h - stats_h - 12.0).max(30.0);
+    let preview = Rect::new(rect.x + pad, body_y, rect.w - pad * 2.0, preview_h);
+    let stats = Rect::new(
+        rect.x + pad,
+        preview.bottom() + 6.0,
+        rect.w - pad * 2.0,
+        stats_h,
+    );
+    let parts = Rect::new(
+        rect.x + pad,
+        stats.bottom() + 6.0,
+        rect.w - pad * 2.0,
+        parts_h,
+    );
+    ComparePanelLayout {
+        rect,
+        source_buttons,
+        preview,
+        stats,
+        parts,
     }
 }
 
@@ -1423,7 +1815,7 @@ mod tests {
             .all(|(_, rect)| rect.right() < layout.items_panel.x));
         assert!(layout.items_panel.right() < layout.preview.x);
         assert!(layout.preview.w > layout.items_panel.w * 2.0);
-        assert_eq!(layout.slot_cards.len(), 9);
+        assert_eq!(layout.slot_cards.len(), 10);
         assert!(layout.hints.y > layout.preview.bottom());
         let slot = layout.slot_cards[0].1;
         assert_eq!(

@@ -90,8 +90,8 @@ Hold a gun with no fitted parts, fire one shot and reload.
    the game and stays on screen. At 1280×720 it is about 1200×680 and centred.
    On a smaller screen it shrinks and stays fully on screen.
 3. Check the layout and the keys on screen:
-   - Down the left side: the 9 slot cards (Muzzle, Barrel, Optic, Underbarrel,
-     Magazine, Stock, Ammo, Charm, Paint). The chosen slot is lit.
+   - Down the left side: the 10 slot cards (Muzzle, Barrel, Optic, Underbarrel,
+     Laser, Magazine, Stock, Ammo, Charm, Paint). The chosen slot is lit.
    - Beside the slot list: every part for the chosen slot. The fitted part is
      marked, and the keyboard cursor has a bright outline.
    - Large in the centre/right: the held gun in side view, drawn from the real
@@ -102,7 +102,7 @@ Hold a gun with no fitted parts, fire one shot and reload.
      the price box. See `docs/STATS.md` for part effects and the verified
      memory fields.
    - Bottom line: `Up/Down: slot · Left/Right: part · Enter: stage ·
-     Backspace: remove · Esc: close`.
+     Backspace: remove · C: compare · Esc: close`.
    - If a part has no model box yet, a cross marker is drawn at its slot place
      and the panel says `No model box yet: marker in slot place`. That is a
      placeholder, not a real model box; get the real box with the model box
@@ -111,7 +111,10 @@ Hold a gun with no fitted parts, fire one shot and reload.
    The offscreen test screenshot
    [docs\preview\editor-window-1280x720.png](preview/editor-window-1280x720.png)
    shows the expected 1280×720 layout, slot list, part list, keys, stats and a
-   fitted suppressor on the gun.
+   fitted suppressor on the gun. The compare view screenshot
+   [docs\preview\editor-compare-1280x720.png](preview/editor-compare-1280x720.png)
+   shows Stock beside Current build with both guns, stat bars, changes and
+   fitted part names.
 
 4. Use the keyboard:
 
@@ -121,7 +124,13 @@ Hold a gun with no fitted parts, fire one shot and reload.
    | Left / Right | Move the part cursor through every part in that slot |
    | Enter | Stage the highlighted part: write `config.toml` and switch to Config file set |
    | Backspace | Remove the fitted part in the chosen slot and write `config.toml` |
-   | Esc | Close the panel |
+   | C | Open or close the side-by-side compare view |
+   | Esc | Close compare first, then the panel |
+
+   In compare view, click **Stock**, **Current build** or **Last compared** on
+   either side to choose the two builds. The default is Stock vs Current build.
+   **Last compared** is the build saved when compare was last closed. Press
+   **C**, **Back** or **Esc** to return to the normal editor.
 
    The mouse still works too: click a slot card, then click a part card.
    For example choose **Muzzle**, press Right to **Suppressor**, then Enter;

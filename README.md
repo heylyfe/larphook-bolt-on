@@ -12,7 +12,7 @@
 
 - **54 add-on parts across 10 slots:** muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo, charm and paint.
 - **Real laser slot:** `laser.dbla` fits SMGs, rifles, snipers and LMGs and spawns a thin beam and dot entity that follow the gun and aim. See [docs/LASER.md](docs/LASER.md) for what is real and the limits.
-- **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it.
+- **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it. Press **C** (or **Compare**) for a side-by-side compare of stock vs the current build, or any two of stock, current build and the last compared build, with real stat bars, per-stat changes, fitted models and fitted part names on both sides.
 - **Attachment models:** every add-on part maps to one or more game models in `config-attachment-models.toml`. The offline viewer shows the GLB models and lets you tune fit.
 - **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [docs/SOUND-AUDIT.md](docs/SOUND-AUDIT.md).
 - **F5 self-check:** walks all 54 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
@@ -89,7 +89,7 @@ Common fixes:
 - All part fits are guesses until you run the **F7** box dump and import the real boxes. See [docs/TEST-PLAN.md](docs/TEST-PLAN.md).
 - **F8**, **F3** reload and stock restore are tested with a fake host only. They are untested in the live game.
 - The laser beam, dot and `WorldProbe` raycast are tested with a fake host only. A real game session must confirm the beam is visible, the dot lands where it should, and cleanup works on gun change and F8 off; see [docs/LASER.md](docs/LASER.md).
-- No live LarpCity session was run in this repo. The in-game editor window and live hooks also need a real PC test.
+- No live LarpCity session was run in this repo. The in-game editor window and live hooks also need a real PC test. The side-by-side compare view is covered by editor state tests and an offscreen screenshot; a real PC should confirm the two-gun layout, source buttons and C/Esc keys in the live window.
 
 ## Docs and credits
 

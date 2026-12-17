@@ -9,13 +9,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bolt_on_mod::config::{parse_and_plan, parse_config, plan_for_items, render_config_items};
 use bolt_on_mod::editor::{
-    ActionOutcome, EditorAction, EditorGun, EditorKey, EditorLayout, EditorSession,
-    PreviewProjection, PreviewSource, ScreenRect, WindowRect, KEY_HINTS, NO_BOX_NOTE,
-    WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+    ActionOutcome, CompareSide, CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout,
+    EditorSession, PreviewProjection, PreviewSource, ScreenRect, WindowRect, COMPARE_KEY_HINTS,
+    KEY_HINTS, NO_BOX_NOTE, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
 };
 use bolt_on_mod::glb::{AttachmentNode, GunModel};
 use bolt_on_mod::model_key::{self, load_attachment_model_table, model_key64};
 use bolt_on_mod::shape::{GunBounds, ShapeKind};
+use bolt_on_mod::stats;
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -441,7 +442,7 @@ fn hit_test_covers_every_slot_card_part_card_and_the_close_button() {
     let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
     let layout = EditorLayout::compute(1200.0, 680.0, &session);
-    assert_eq!(layout.slot_cards.len(), 9);
+    assert_eq!(layout.slot_cards.len(), 10);
     for (_, rect) in &layout.slot_cards {
         assert!(rect.right() < layout.items_panel.x);
     }
@@ -453,6 +454,13 @@ fn hit_test_covers_every_slot_card_part_card_and_the_close_button() {
     assert_eq!(
         layout.hit_test(layout.close.x + 2.0, layout.close.y + 2.0),
         Some(EditorAction::Close)
+    );
+    assert_eq!(
+        layout.hit_test(
+            layout.compare_toggle.x + 2.0,
+            layout.compare_toggle.y + 2.0
+        ),
+        Some(EditorAction::CompareToggle)
     );
     // Every rendered part card can be picked, and the hit test agrees with
     // the session's catalogue and blocked state.
@@ -550,6 +558,237 @@ fn editor_stats_panel_previews_part_changes_and_ignores_optics() {
         assert_eq!(row.delta(), 0.0, "{}", row.label);
         assert!(row.delta_text().is_empty());
     }
+}
+
+#[test]
+fn compare_stats_match_real_stat_calculation_for_stock_and_fitted() {
+    let temp = TempDir::new("compare-stock-fitted");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    session.pick_item("muzzle.suppressor").unwrap();
+    session.pick_item("barrel.long").unwrap();
+    let rows = session.compare_stat_rows(CompareSource::Stock, CompareSource::Current);
+    let labels: Vec<&str> = rows.iter().map(|row| row.label).collect();
+    assert_eq!(
+        labels,
+        vec!["Damage", "Accuracy", "Handling", "Range", "Raw damage"]
+    );
+    let stock = stats::stock_for_name("Duke 556", "rifle");
+    let current = stats::apply_effect(stock, stats::effects_for_items(&session.config.items));
+    let left = [
+        stock.damage,
+        stock.accuracy,
+        stock.handling,
+        stock.range,
+        stock.raw_damage,
+    ];
+    let right = [
+        current.damage,
+        current.accuracy,
+        current.handling,
+        current.range,
+        current.raw_damage,
+    ];
+    for (index, row) in rows.iter().enumerate() {
+        assert!((row.left - left[index]).abs() < 0.001, "{} left", row.label);
+        assert!(
+            (row.right - right[index]).abs() < 0.001,
+            "{} right",
+            row.label
+        );
+        assert!(
+            (row.delta() - (right[index] - left[index])).abs() < 0.001,
+            "{} delta",
+            row.label
+        );
+        assert_eq!(row.has_bar(), index < 4);
+        assert_eq!(row.max, if index < 4 { 10.0 } else { 0.0 });
+    }
+    // The right side matches the normal stats panel exactly.
+    let panel = session.stat_rows(None);
+    for (index, row) in rows.iter().enumerate() {
+        assert!((row.right - panel[index].current).abs() < 0.001);
+    }
+    assert!(rows[1].delta() > 0.0, "suppressor and long barrel raise accuracy");
+    assert!(rows[2].delta() < 0.0, "suppressor and long barrel lower handling");
+    assert!(rows[3].delta() > 0.0, "long barrel raises range");
+    assert_eq!(rows[3].delta_text(), format!("{:+.1}", rows[3].delta()));
+}
+
+#[test]
+fn compare_stats_between_two_builds_and_last_compared_snapshot() {
+    let temp = TempDir::new("compare-builds");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    session.pick_item("muzzle.suppressor").unwrap();
+    session.pick_item("barrel.long").unwrap();
+    let build_a = session.config.items.clone();
+    session.open_compare();
+    assert!(session.compare_open);
+    assert_eq!(session.compare_left, CompareSource::Stock);
+    assert_eq!(session.compare_right, CompareSource::Current);
+    assert_eq!(session.last_compared.as_ref(), Some(&build_a));
+    session.close_compare();
+    assert!(!session.compare_open);
+
+    // Change to build B, then compare it with the last compared build A.
+    session.pick_item("muzzle.compensator").unwrap();
+    session.pick_item("barrel.short").unwrap();
+    session.pick_item("optic.reddot").unwrap();
+    let build_b = session.config.items.clone();
+    assert_ne!(build_a, build_b);
+    session.open_compare();
+    assert_eq!(session.last_compared.as_ref(), Some(&build_a));
+    let rows = session.compare_stat_rows(CompareSource::Current, CompareSource::LastCompared);
+    let stock = stats::stock_for_name("Duke 556", "rifle");
+    let a = stats::apply_effect(stock, stats::effects_for_items(&build_a));
+    let b = stats::apply_effect(stock, stats::effects_for_items(&build_b));
+    assert!((rows[0].left - b.damage).abs() < 0.001);
+    assert!((rows[0].right - a.damage).abs() < 0.001);
+    assert!((rows[0].delta() - (a.damage - b.damage)).abs() < 0.001);
+    assert!((rows[3].left - b.range).abs() < 0.001);
+    assert!((rows[3].right - a.range).abs() < 0.001);
+
+    let names_a = session.compare_slot_names(CompareSource::LastCompared);
+    let names_b = session.compare_slot_names(CompareSource::Current);
+    let find = |names: &[(&'static str, String)], slot: &str| {
+        names
+            .iter()
+            .find(|(name, _)| *name == slot)
+            .map(|(_, part)| part.clone())
+            .unwrap()
+    };
+    assert_eq!(names_a.len(), 10);
+    assert_eq!(find(&names_a, "muzzle"), "Suppressor");
+    assert_eq!(find(&names_a, "barrel"), "Long barrel");
+    assert_eq!(find(&names_a, "optic"), "Stock");
+    assert_eq!(find(&names_b, "muzzle"), "Compensator");
+    assert_eq!(find(&names_b, "barrel"), "Short barrel");
+    assert_eq!(find(&names_b, "optic"), "Red dot");
+    assert_eq!(find(&names_b, "stock"), "Stock");
+
+    // Closing compare saves build B as the next last compared build.
+    session.close_compare();
+    assert_eq!(session.last_compared.as_ref(), Some(&build_b));
+    session.open_compare();
+    assert_eq!(session.last_compared.as_ref(), Some(&build_b));
+}
+
+#[test]
+fn compare_identical_builds_show_no_change() {
+    let temp = TempDir::new("compare-same");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    session.pick_item("muzzle.suppressor").unwrap();
+    session.pick_item("stock.heavy").unwrap();
+    session.open_compare();
+    for (left, right) in [
+        (CompareSource::Current, CompareSource::Current),
+        (CompareSource::LastCompared, CompareSource::Current),
+        (CompareSource::Stock, CompareSource::Stock),
+    ] {
+        let rows = session.compare_stat_rows(left, right);
+        for row in &rows {
+            assert_eq!(row.delta(), 0.0, "{} {left:?} vs {right:?}", row.label);
+            assert!(row.delta_text().is_empty(), "{}", row.label);
+            assert!((row.left - row.right).abs() < 0.001);
+        }
+    }
+    let stock_names = session.compare_slot_names(CompareSource::Stock);
+    assert!(stock_names.iter().all(|(_, name)| name == "Stock"));
+}
+
+#[test]
+fn compare_layout_and_hit_test_cover_toggle_and_source_buttons() {
+    let temp = TempDir::new("compare-layout");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    let normal = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(normal.compare.is_none());
+    assert_eq!(
+        normal.hit_test(
+            normal.compare_toggle.x + 2.0,
+            normal.compare_toggle.y + 2.0
+        ),
+        Some(EditorAction::CompareToggle)
+    );
+    assert_eq!(
+        session.handle_action(EditorAction::CompareToggle),
+        ActionOutcome::NoChange
+    );
+    assert!(session.compare_open);
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    let compare = layout.compare.as_ref().unwrap();
+    assert!(compare.left.rect.right() < compare.delta.x);
+    assert!(compare.delta.right() < compare.right.rect.x);
+    assert!(compare.left.preview.w > 100.0 && compare.right.preview.w > 100.0);
+    assert!(compare.left.stats.h > 0.0 && compare.right.stats.h > 0.0);
+    assert!(compare.left.parts.h > 0.0 && compare.right.parts.h > 0.0);
+    assert_eq!(compare.left.source_buttons.len(), 3);
+    assert_eq!(compare.right.source_buttons.len(), 3);
+    for (source, rect) in &compare.left.source_buttons {
+        assert_eq!(
+            layout.hit_test(rect.x + 2.0, rect.y + 2.0),
+            Some(EditorAction::CompareSource(CompareSide::Left, *source))
+        );
+    }
+    for (source, rect) in &compare.right.source_buttons {
+        assert_eq!(
+            layout.hit_test(rect.x + 2.0, rect.y + 2.0),
+            Some(EditorAction::CompareSource(CompareSide::Right, *source))
+        );
+    }
+    let last = compare
+        .left
+        .source_buttons
+        .iter()
+        .find(|(source, _)| *source == CompareSource::LastCompared)
+        .map(|(_, rect)| *rect)
+        .unwrap();
+    let action = layout.hit_test(last.x + 2.0, last.y + 2.0).unwrap();
+    assert_eq!(session.handle_action(action), ActionOutcome::NoChange);
+    assert_eq!(session.compare_left, CompareSource::LastCompared);
+    // Esc leaves compare first, then closes the window on the next press.
+    assert_eq!(session.handle_key(EditorKey::Escape), ActionOutcome::NoChange);
+    assert!(!session.compare_open);
+    assert_eq!(session.handle_key(EditorKey::Escape), ActionOutcome::Close);
+    // C toggles compare open and closed.
+    assert_eq!(session.handle_key(EditorKey::Compare), ActionOutcome::NoChange);
+    assert!(session.compare_open);
+    assert_eq!(session.handle_key(EditorKey::Compare), ActionOutcome::NoChange);
+    assert!(!session.compare_open);
+}
+
+#[test]
+fn compare_preview_parts_and_bounds_show_fitted_models_on_both_sides() {
+    let temp = TempDir::new("compare-preview");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let mut part_bounds = BTreeMap::new();
+    part_bounds.insert(model_key64("w_at_pi_suppressor_01"), part_box());
+    let mut session = make_session(&temp, text, Some(test_gun_model()), part_bounds);
+    session.pick_item("muzzle.suppressor").unwrap();
+    session.open_compare();
+    let stock_parts = session.compare_preview_parts(CompareSource::Stock);
+    let current_parts = session.compare_preview_parts(CompareSource::Current);
+    assert!(stock_parts.is_empty());
+    assert_eq!(current_parts.len(), 1);
+    assert_eq!(current_parts[0].slot, "muzzle");
+    assert!(!current_parts[0].box_missing);
+    assert!(!current_parts[0].models.is_empty());
+    let stock_bounds = session.preview_bounds_for_items(&BTreeMap::new()).unwrap();
+    let current_bounds = session.preview_bounds().unwrap();
+    let shared = session
+        .compare_preview_bounds(CompareSource::Stock, CompareSource::Current)
+        .unwrap();
+    for axis in 0..3 {
+        assert!(shared.min[axis] <= stock_bounds.min[axis]);
+        assert!(shared.min[axis] <= current_bounds.min[axis]);
+        assert!(shared.max[axis] >= stock_bounds.max[axis]);
+        assert!(shared.max[axis] >= current_bounds.max[axis]);
+    }
+    let names = session.compare_slot_names(CompareSource::Current);
+    assert_eq!(names[0], ("muzzle", "Suppressor".to_string()));
+    assert!(names[1..].iter().all(|(_, name)| name == "Stock"));
 }
 
 #[test]
@@ -792,8 +1031,11 @@ fn window_rect_clamps_for_small_and_offscreen_cases() {
 
 #[test]
 fn on_screen_key_hints_and_missing_box_marker_are_plain() {
-    for phrase in ["Up/Down", "Left/Right", "Enter", "Backspace", "Esc"] {
+    for phrase in ["Up/Down", "Left/Right", "Enter", "Backspace", "C", "Esc"] {
         assert!(KEY_HINTS.contains(phrase), "{phrase}");
+    }
+    for phrase in ["C", "Esc"] {
+        assert!(COMPARE_KEY_HINTS.contains(phrase), "{phrase}");
     }
     let temp = TempDir::new("marker");
     let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n";

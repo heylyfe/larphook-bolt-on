@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use bolt_on_mod::config::parse_config;
 use bolt_on_mod::editor::{
     EditorGun, EditorLayout, EditorSession, PreviewProjection, PreviewSource, Rect, ScreenRect,
-    WindowRect, KEY_HINTS, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+    WindowRect, COMPARE_KEY_HINTS, KEY_HINTS, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
 };
 use bolt_on_mod::glb::GunModel;
 use bolt_on_mod::model_key::{self, load_attachment_model_table, model_key64};
@@ -386,6 +386,15 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
         1,
         MUTED,
     );
+    canvas.fill(offset(layout.compare_toggle, ox, oy), CARD);
+    canvas.frame(offset(layout.compare_toggle, ox, oy), BORDER);
+    canvas.text(
+        "COMPARE C",
+        ox + layout.compare_toggle.x + 9.0,
+        oy + layout.compare_toggle.y + 10.0,
+        1,
+        TEXT,
+    );
     canvas.fill(offset(layout.close, ox, oy), CARD);
     canvas.frame(offset(layout.close, ox, oy), BORDER);
     canvas.text(
@@ -665,6 +674,239 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
         .join("docs")
         .join("preview")
         .join("editor-window-1280x720.png");
+    write_png(&path, &canvas);
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(
+        &bytes[..8],
+        &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]
+    );
+    assert_eq!(&bytes[16..24], &[0, 0, 5, 0, 0, 0, 2, 208], "1280x720 PNG");
+    assert!(canvas.palette.len() > 6);
+    assert!(bytes.len() > 10_000);
+}
+
+#[test]
+fn editor_compare_offscreen_screenshot_saved_under_docs_preview() {
+    let screen = ScreenRect::new(0, 0, 1280, 720);
+    let window = WindowRect::fit_to(
+        screen,
+        WINDOW_PREFERRED_WIDTH,
+        WINDOW_PREFERRED_HEIGHT,
+        None,
+    );
+    let mut session = session_for_screenshot();
+    session.open_compare();
+    let layout = EditorLayout::compute(window.width as f32, window.height as f32, &session);
+    let compare = layout.compare.as_ref().unwrap();
+    let ox = window.x as f32;
+    let oy = window.y as f32;
+    let mut canvas = Canvas::new(1280, 720, DESKTOP);
+    canvas.fill(offset(Rect::new(0.0, 0.0, 1200.0, 680.0), ox, oy), BG);
+    canvas.frame(offset(Rect::new(0.0, 0.0, 1200.0, 680.0), ox, oy), BORDER);
+    canvas.fill(offset(layout.header, ox, oy), PANEL_DARK);
+    canvas.line(
+        ox as i32,
+        (oy + layout.header.bottom()) as i32,
+        (ox + 1200.0) as i32,
+        (oy + layout.header.bottom()) as i32,
+        BORDER,
+    );
+    canvas.text(
+        "BOLT-ON / ATTACHMENTS",
+        ox + layout.header.x + 12.0,
+        oy + layout.header.y + 12.0,
+        1,
+        ACCENT,
+    );
+    canvas.text(
+        "DUKE 556 · RIFLE · REAL GUN BOX (SIDE VIEW)",
+        ox + layout.header.x + 250.0,
+        oy + layout.header.y + 14.0,
+        1,
+        MUTED,
+    );
+    canvas.fill(offset(layout.compare_toggle, ox, oy), CARD);
+    canvas.frame(offset(layout.compare_toggle, ox, oy), BORDER);
+    canvas.text(
+        "BACK C",
+        ox + layout.compare_toggle.x + 9.0,
+        oy + layout.compare_toggle.y + 10.0,
+        1,
+        TEXT,
+    );
+    canvas.fill(offset(layout.close, ox, oy), CARD);
+    canvas.frame(offset(layout.close, ox, oy), BORDER);
+    canvas.text(
+        "CLOSE",
+        ox + layout.close.x + 9.0,
+        oy + layout.close.y + 10.0,
+        1,
+        TEXT,
+    );
+
+    let rows = session.compare_stat_rows(session.compare_left, session.compare_right);
+    let view = session
+        .compare_preview_bounds(session.compare_left, session.compare_right)
+        .unwrap();
+    let gun = session.gun.bounds.unwrap();
+    for (panel, source, is_left) in [
+        (&compare.left, session.compare_left, true),
+        (&compare.right, session.compare_right, false),
+    ] {
+        let rect = offset(panel.rect, ox, oy);
+        canvas.fill(rect, PANEL_DARK);
+        canvas.frame(rect, BORDER);
+        for (button_source, button_rect) in &panel.source_buttons {
+            let button = offset(*button_rect, ox, oy);
+            let selected = *button_source == source;
+            canvas.fill(button, if selected { CARD_SELECTED } else { CARD });
+            canvas.frame(button, if selected { BORDER_SELECTED } else { BORDER });
+            canvas.text(
+                button_source.label(),
+                button.x + 6.0,
+                button.y + 8.0,
+                1,
+                if selected { TEXT } else { MUTED },
+            );
+        }
+        let preview = offset(panel.preview, ox, oy);
+        canvas.fill(preview, BG);
+        canvas.frame(preview, BORDER);
+        let projection = PreviewProjection::new(view, panel.preview);
+        let gun_rect = offset(projection.rect(gun.min, gun.max), ox, oy);
+        canvas.fill(gun_rect, GUN_BODY);
+        canvas.frame(gun_rect, GUN_EDGE);
+        let barrel = Rect::new(
+            gun_rect.x + gun_rect.w * 0.56,
+            gun_rect.y + gun_rect.h * 0.43,
+            gun_rect.w * 0.38,
+            gun_rect.h * 0.13,
+        );
+        canvas.fill(barrel, GUN_LIGHT);
+        let stock = Rect::new(
+            gun_rect.x + gun_rect.w * 0.02,
+            gun_rect.y + gun_rect.h * 0.28,
+            gun_rect.w * 0.19,
+            gun_rect.h * 0.44,
+        );
+        canvas.fill(stock, GUN_DARK);
+        for part in session.compare_preview_parts(source) {
+            for model in &part.models {
+                let part_rect = offset(projection.rect(model.min, model.max), ox, oy);
+                canvas.fill(part_rect, PART);
+                canvas.frame(part_rect, GUN_EDGE);
+            }
+        }
+        let stats = offset(panel.stats, ox, oy);
+        canvas.fill(stats, PANEL);
+        canvas.frame(stats, BORDER);
+        let row_h = ((panel.stats.h - 8.0) / 5.0).max(10.0);
+        let label_w = (panel.stats.w * 0.20).clamp(52.0, 84.0);
+        let value_w = 44.0;
+        let bar_x = panel.stats.x + 8.0 + label_w + 4.0;
+        let value_x = panel.stats.right() - 8.0 - value_w;
+        let bar_w = (value_x - bar_x - 6.0).max(24.0);
+        for (index, row) in rows.iter().enumerate() {
+            let y = panel.stats.y + 4.0 + index as f32 * row_h;
+            canvas.text(
+                row.label,
+                ox + panel.stats.x + 8.0,
+                oy + y + 3.0,
+                1,
+                MUTED,
+            );
+            let value = if is_left { row.left } else { row.right };
+            if row.has_bar() {
+                let bar_y = y + row_h / 2.0 - 3.0;
+                canvas.fill(
+                    Rect::new(ox + bar_x, oy + bar_y, bar_w, 6.0),
+                    CARD,
+                );
+                canvas.fill(
+                    Rect::new(
+                        ox + bar_x,
+                        oy + bar_y,
+                        bar_w * (value / row.max).clamp(0.0, 1.0),
+                        6.0,
+                    ),
+                    ACCENT,
+                );
+            }
+            canvas.text(
+                &if is_left {
+                    row.left_text()
+                } else {
+                    row.right_text()
+                },
+                ox + value_x,
+                oy + y + 3.0,
+                1,
+                TEXT,
+            );
+        }
+        let parts = offset(panel.parts, ox, oy);
+        canvas.fill(parts, PANEL);
+        canvas.frame(parts, BORDER);
+        canvas.text("FITTED PARTS", parts.x + 8.0, parts.y + 6.0, 1, MUTED);
+        let names = session.compare_slot_names(source);
+        let list_y = panel.parts.y + 16.0;
+        let list_h = (panel.parts.bottom() - 4.0 - list_y).max(20.0);
+        let slot_h = (list_h / names.len().max(1) as f32).clamp(10.0, 18.0);
+        let slot_label_w = (panel.parts.w * 0.30).clamp(52.0, 92.0);
+        for (index, (slot, name)) in names.iter().enumerate() {
+            let y = list_y + index as f32 * slot_h;
+            canvas.text(
+                &bolt_on_mod::editor::pretty_slot(slot).to_uppercase(),
+                ox + panel.parts.x + 8.0,
+                oy + y + 3.0,
+                1,
+                MUTED,
+            );
+            canvas.text(
+                name,
+                ox + panel.parts.x + 8.0 + slot_label_w + 4.0,
+                oy + y + 3.0,
+                1,
+                if name == "Stock" { MUTED } else { TEXT },
+            );
+        }
+    }
+    let stats = compare.left.stats;
+    let row_h = ((stats.h - 8.0) / 5.0).max(10.0);
+    canvas.text(
+        "CHANGE",
+        ox + compare.delta.x,
+        oy + compare.left.source_buttons[0].1.y + 8.0,
+        1,
+        MUTED,
+    );
+    for (index, row) in rows.iter().enumerate() {
+        let y = stats.y + 4.0 + index as f32 * row_h;
+        let delta = row.delta_text();
+        let (text, color) = if delta.is_empty() {
+            ("0.0".to_string(), MUTED)
+        } else if row.delta() > 0.0 {
+            (delta, ACCENT)
+        } else {
+            (delta, WARN)
+        };
+        canvas.text(&text, ox + compare.delta.x, oy + y + 3.0, 1, color);
+    }
+    canvas.fill(offset(layout.hints, ox, oy), PANEL_DARK);
+    canvas.text(
+        COMPARE_KEY_HINTS,
+        ox + layout.hints.x + 8.0,
+        oy + layout.hints.y + 7.0,
+        1,
+        MUTED,
+    );
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("docs")
+        .join("preview")
+        .join("editor-compare-1280x720.png");
     write_png(&path, &canvas);
     let bytes = fs::read(&path).unwrap();
     assert_eq!(

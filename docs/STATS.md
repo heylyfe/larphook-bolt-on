@@ -176,6 +176,14 @@ a `+`/`-` number beside each stat. Optics preview no menu-bar change; their
 zoom is in `docs/OPTICS.md`. The laser slot shows its Accuracy and Handling
 preview like any other fitted part.
 
+The compare view (press **C** or click **Compare**) shows the same five rows
+for both sides in the same order, using the same `stats::stock_for_name` +
+`stats::apply_effect` calculation as the panel. The left side defaults to
+Stock and the right side to Current build; either side can be switched to
+Stock, Current build or Last compared. The middle column shows the change from
+left to right (`+`/`-` to one decimal, `0.0` when equal). Both sides draw the
+fitted attachment models and list the fitted part name per slot.
+
 Stock baselines for the editor: Hillinger Heathen `5.0 / 6.2 / 5.8 / 6.2`,
 raw `30.0`; Kozlov KZ-59 `5.4 / 5.2 / 5.2 / 6.5`, raw `20.0`; Duke 556
 `5.0 / 6.0 / 5.8 / 6.2`, raw `25.0`. Other guns use a family placeholder for

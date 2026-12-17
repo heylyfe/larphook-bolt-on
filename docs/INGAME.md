@@ -38,10 +38,23 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   no model box yet, a marker is drawn at its slot place and the panel says so.
   Keys: **Up/Down** moves the slot, **Left/Right** moves the part, **Enter**
   stages the highlighted part, **Backspace** removes the part in the chosen
-  slot, **Esc** closes. Mouse clicks still work. Every stage or remove writes
+  slot, **C** opens or closes the compare view, **Esc** closes compare first
+  and then the panel. Mouse clicks still work. Every stage or remove writes
   `mods\BoltOn\config.toml` and makes the config set active, so it survives a
   restart. The key line is shown at the bottom of the panel; the expected
-  layout is in `docs\preview\editor-window-1280x720.png`. If the window cannot
+  layout is in `docs\preview\editor-window-1280x720.png`.
+- **Side-by-side compare.** Press **C** or click **Compare** in the editor
+  header. The panel switches to two guns side by side: **Stock** on the left
+  and **Current build** on the right by default. Each side has three source
+  buttons: **Stock**, **Current build** and **Last compared**, so any two can
+  be compared. **Last compared** is the build saved when compare was last
+  closed; the first open uses the current build. Both sides draw the same
+  fitted attachment models on the rail with the editor preview code, at one
+  shared scale, and list the fitted part name for every slot. Each side shows
+  the real Damage, Accuracy, Handling and Range bars out of 10 plus raw damage
+  per shot, with the change per stat in the middle column. **C**, **Back** or
+  **Esc** returns to the normal editor without changing the loadout. The
+  expected layout is in `docs\preview\editor-compare-1280x720.png`. If the window cannot
   be created or assets are missing, the mod logs one clear error line and keeps
   running; Mod Settings still works with the four editor fallback switches.
   The panel is a topmost Windows GDI window; if an exclusive-fullscreen mode
