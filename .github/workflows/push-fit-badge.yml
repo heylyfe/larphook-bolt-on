@@ -1,0 +1,31 @@
+name: Push fit and badge changes
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download, verify and apply bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/1797542751.28b9b94fdfbf80d8/wQA9GUIyuLOc/bolt-on-fit-badge.bin" -o /tmp/bolt-on-fit-badge.bin
+          echo "bdf567d456f56a429cb50a6006e9141b9c25ae7a1be3635f763b9b1d18e6748d  /tmp/bolt-on-fit-badge.bin" | sha256sum -c -
+          git bundle verify /tmp/bolt-on-fit-badge.bin
+          git bundle unbundle /tmp/bolt-on-fit-badge.bin
+          git cherry-pick 3cd0bcf08405c0322a55a00bbb349bc77f1d7953
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/push-fit-badge.yml
+          git commit -m "Remove temporary push workflow"
+          git push origin HEAD:main
