@@ -12,7 +12,7 @@
 
 - **54 add-on parts across 10 slots:** muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo, charm and paint.
 - **Real laser slot:** `laser.dbla` fits SMGs, rifles, snipers and LMGs and spawns a thin beam and dot entity that follow the gun and aim. See [docs/LASER.md](docs/LASER.md) for what is real and the limits.
-- **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it. With an add-on optic fitted, select the Optic slot and press **R** (or click **Reticle**) to cycle crosshair, dot, holo, chevron and ring; the choice is saved in `settings.ini` under `[reticles]` and drawn in the editor preview, side-by-side compare, photo mode and the optic slot card. It is not yet drawn over the live aimed view. Press **C** (or **Compare**) for a side-by-side compare of stock vs the current build, or any two of stock, current build and the last compared build, with real stat bars, per-stat changes, fitted models and fitted part names on both sides. Press **P** (or **Photo**) for photo mode: it hides every panel and shows only the gun and fitted parts on a clean background. Drag or use the arrow keys to move the gun, use the mouse wheel or +/- to zoom, and press **B** to cycle plain dark, plain light and the editor backdrop. Press **Enter** or **S** to save a 1280×720 PNG to `<Larp>\screenshots\bolt-on\<gun-name>_<timestamp>.png`; the saved picture has no hint line, buttons or window frame. **Esc** or **P** returns to the normal editor unchanged. Press **L** (or click **Loadout Card**) to save a 1280×720 loadout card PNG to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`; a second save in the same second gets a `-2` suffix. The card shows the gun side view with the chosen reticle, the gun name, every fitted part by slot and display name, and the changed stats. A stock gun exports a card that says it is stock. The card is read-only and does not change the loadout, `settings.ini` or the game.
+- **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it. With an add-on optic fitted, select the Optic slot and press **R** (or click **Reticle**) to cycle crosshair, dot, holo, chevron and ring; the choice is saved in `settings.ini` under `[reticles]` and drawn in the editor preview, side-by-side compare, photo mode, loadout card and the optic slot card. It is not yet drawn over the live aimed view. Press **C** (or **Compare**) for a side-by-side compare of stock vs the current build, or any two of stock, current build and the last compared build, with real stat bars, per-stat changes, fitted models and fitted part names on both sides. Press **P** (or **Photo**) for photo mode: it hides every panel and shows only the gun and fitted parts on a clean background. Drag or use the arrow keys to move the gun, use the mouse wheel or +/- to zoom, and press **B** to cycle plain dark, plain light and the editor backdrop. Press **Enter** or **S** to save a 1280×720 PNG to `<Larp>\screenshots\bolt-on\<gun-name>_<timestamp>.png`; the saved picture has no hint line, buttons or window frame. **Esc** or **P** returns to the normal editor unchanged. Press **L** (or click **Loadout Card**) to save a 1280×720 loadout card PNG to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`; a second save in the same second gets a `-2` suffix. The card shows the gun side view with the chosen reticle, the gun name, every fitted part by slot and display name, and the changed stats. A stock gun exports a card that says it is stock. The card is read-only and does not change the loadout, `settings.ini` or the game.
 - **Attachment models:** every add-on part maps to one or more game models in `config-attachment-models.toml`. The offline viewer shows the GLB models and lets you tune fit.
 - **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [docs/SOUND-AUDIT.md](docs/SOUND-AUDIT.md).
 - **F5 self-check:** walks all 54 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
@@ -43,7 +43,7 @@ Settings live in `<Larp>\mods\BoltOn\settings.ini`.
 - `mod_enabled`: master switch. `0` turns the mod off, restores stock and logs `mod disabled by settings.ini`.
 - `only_listed`: `1` allows only guns set to `1` under `[guns]`. `0` allows every gun except ones set to `0`.
 - `[guns]`: all 59 gun names. `1` allows attachments, `0` keeps that gun stock.
-- `[reticles]`: optional per-optic reticle choice. One line per optic, for example `optic.reddot = dot`. Choices are `crosshair`, `dot`, `holo`, `chevron` and `ring`. Missing optics use their built-in default; bad values warn in the log and use the default. The choice is shown in the editor preview, compare, photo mode and optic slot card, and recorded in the log and F10 readout. It is not yet drawn over the live aimed view.
+- `[reticles]`: optional per-optic reticle choice. One line per optic, for example `optic.reddot = dot`. Choices are `crosshair`, `dot`, `holo`, `chevron` and `ring`. Missing optics use their built-in default; bad values warn in the log and use the default. The choice is shown in the editor preview, compare, photo mode, loadout card and optic slot card, and recorded in the log and F10 readout. It is not yet drawn over the live aimed view.
 - **F8** flips `mod_enabled` and writes the new value back to `settings.ini`, keeping comments and `[reticles]`.
 - **F9** quick-tests parts on the held gun without opening the editor. Each press fits the next part in the next slot for that gun, saves it to `config.toml` the same way the editor does, applies stats, model and sound at once, and shows a short on-screen line such as `Muzzle: Suppressor`. It does nothing when the mod is off, no gun is held, or the gun is not allowed.
 - **F10** writes one stats block for the held gun to `logs\bolt-on.log` (gun name, each slot and fitted part, Damage/Accuracy/Handling/Range stock/fitted/diff, raw and minimum raw damage stock/fitted/diff, fitted optic zoom and chosen reticle) and shows `Stats: <gun> -> log`. It uses the same stat calculation as the editor stats panel. If the gun is not in the weapon database it logs that plainly. It does nothing when the mod is off, no gun is held, or the gun is not allowed.
@@ -64,7 +64,25 @@ See [docs/SETTINGS.md](docs/SETTINGS.md).
 | F9 | Quick-test parts on the held gun (no editor) |
 | F10 | Write the held gun's stats block to `logs\bolt-on.log` |
 
-Change F1, F2, F3, F5, F7, F9 and F10 in `<Larp>\mods\BoltOn\bolt-on-keys.ini`, then press F3 or restart. F8 is fixed. F9 is `quick_cycle` and F10 is `stats_readout`; if the game overlay uses either key, rebind it in the keybind file. The repo copy is [bolt-on-keys.ini](bolt-on-keys.ini).
+Editor keys (active while the F1 panel is open):
+
+| Key | Action |
+| --- | --- |
+| Up / Down | Move between slots |
+| Left / Right | Move between parts in the slot |
+| 1 to 9 / 0 | Pick slots 0 to 8 / slot 9 (Paint) |
+| Enter | Stage the highlighted part |
+| Backspace | Remove the part in the selected slot |
+| R | Cycle the fitted optic's reticle |
+| C | Open or close side-by-side compare |
+| P | Open or close photo mode |
+| L | Save a loadout card |
+| B | Cycle the photo background (photo mode) |
+| Enter or S | Save a photo PNG (photo mode) |
+| + / - | Zoom in or out (photo mode) |
+| Esc | Close compare first, then the panel |
+
+Change F1, F2, F3, F5, F7, F9 and F10 (actions `open_editor`, `toggle`, `reload`, `selfcheck`, `dump_boxes`, `quick_cycle`, `stats_readout`) and the editor keys (`editor_up` through `editor_zoom_out`) in `<Larp>\mods\BoltOn\bolt-on-keys.ini`, then press F3 or restart. F8 is fixed. The defaults avoid the BBC-mods First Person (F4) and Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`) keys. F9 is `quick_cycle` and F10 is `stats_readout`; if the game overlay uses either key, rebind it in the keybind file. The repo copy is [bolt-on-keys.ini](bolt-on-keys.ini).
 
 ## Troubleshooting
 

@@ -75,8 +75,15 @@ gun.
 | `Backspace` | Remove the fitted part in the chosen slot |
 | `C` | Open or close the side-by-side compare view |
 | Compare buttons | Pick Stock, Current build or Last compared on either side |
+| `P` | Open or close photo mode (editor) |
+| `B` | Cycle photo background (photo mode) |
+| `Enter` / `S` | Save a photo PNG (photo mode) |
+| `+` / `-`, wheel | Zoom photo mode in or out |
+| `L` | Save the loadout card PNG (editor) |
+| `R` | Cycle the fitted optic's reticle (editor Optic slot) |
+| `1` to `9`, `0` | Pick editor slots 0 to 8, or slot 9 (Paint) |
 | Left click | Fire one shot |
-| `R` | Reload the gun |
+| `R` | Reload the gun (outside the editor) |
 | `F5` | Run the 54-part self-check (wait for it to finish) |
 | `F7` | Run the model box dump once (wait for it to finish) |
 | `F9` | Quick-test parts on the held gun without the editor; each press fits the next valid part and shows a short on-screen line |

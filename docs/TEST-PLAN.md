@@ -230,10 +230,19 @@ instead of dragging the sliders.
 | `F7` | Start or stop the model box dump (`logs\bolt-on-model-boxes.json`) |
 | `F9` | Quick-test parts on the held gun without the editor: each press fits the next valid part in the next slot, saves `config.toml`, and shows a short on-screen line |
 | `F10` | Write one stats block for the held gun to `logs\bolt-on.log` and show `Stats: <gun> -> log` |
+| `P` | Editor: open or close photo mode |
+| `R` | Editor Optic slot: cycle the fitted optic's reticle |
+| `L` | Editor: save the loadout card PNG |
+| `B` | Photo mode: cycle background |
+| `Enter` / `S` | Photo mode: save the photo PNG |
+| `+` / `-`, wheel | Photo mode: zoom in or out |
+| `1` to `9`, `0` | Editor: pick slots 0 to 8, or slot 9 (Paint) |
 | Mod Settings > Bolt-On | Open editor, editor fallback (next slot, next part, stage, remove), self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
 
 Key names come from `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (defaults
-F1/F2/F3/F5/F7/F9/F10). If a key does nothing, check `bolt_on.keybinds` is on
+F1/F2/F3/F5/F7/F9/F10, plus every editor key default: stage Enter, remove
+Backspace, reticle R, compare C, photo P, card L, background B, save S, escape
+Esc, arrows, zoom +/-). If a key does nothing, check `bolt_on.keybinds` is on
 and `keys: keybind file` or `keys: defaults` in the log. **F9** is
 `quick_cycle` and **F10** is `stats_readout`; if the game overlay uses either
 key, rebind it. F9 and F10 do nothing when the mod is off, no gun is held, or

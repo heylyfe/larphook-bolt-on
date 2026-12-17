@@ -22,7 +22,7 @@ missing.
 | Bolt-On plugin DLL | `<Larp>\bin\mods\BoltOn.dll` | Exports `bbc_mod_init`; scanned by BBC-mods from `bin\mods\*.dll` |
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
-| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, F5, F7, F9, F10, plus optional `stand_in_model` |
+| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; global defaults F1, F2, F3, F5, F7, F9, F10, editor key defaults, plus optional `stand_in_model` |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback and variants |
 | Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 863 attachment variants (mono 16-bit PCM, content-optimized 22.05/32/44.1 kHz); indexed lazily by filename |
 | Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace generated shot / reload recipe fallbacks |
@@ -99,11 +99,11 @@ that set active, so the active set always survives a restart through
 2. Turn on **Open attachment editor**. The switch reads back off and asks the
    plugin worker to open the panel; **F1** does the same when keybinds are on.
 3. The dark panel sits over the game. The held gun is drawn large in the
-   centre in side view, with four slot cards on the left (Muzzle, Barrel,
-   Optic, Underbarrel) and five on the right (Magazine, Stock, Ammo, Charm,
-   Paint). Click a slot card, then click a part card in the bottom picker.
-   Clicking a slot card can also be done with Tab/arrow keys; keys 1 to 9 pick
-   a slot.
+   centre in side view, with ten slot cards down the left (Muzzle, Barrel,
+   Optic, Underbarrel, Laser, Magazine, Stock, Ammo, Charm, Paint). Click a
+   slot card, then click a part card in the bottom picker. Clicking a slot
+   card can also be done with Up/Down; keys 1 to 9 pick slots 0 to 8 and key 0
+   picks slot 9 (Paint).
 4. Each pick shows the part on the gun in its fitted bounds, updates the stat
    strip and price, and writes `mods\BoltOn\config.toml` at once. The plugin
    switches the active set to Config file and reloads the loadout, so the
@@ -111,8 +111,8 @@ that set active, so the active set always survives a restart through
    browser editor. With an add-on optic fitted, select the Optic slot and
    press **R** or click **Reticle** to cycle crosshair, dot, holo, chevron and
    ring. The choice is saved in `mods\BoltOn\settings.ini` under `[reticles]`
-   and is drawn in the editor preview, compare, photo mode and optic slot
-   card. It is not yet drawn over the live aimed view.
+   and is drawn in the editor preview, compare, photo mode, loadout card and
+   optic slot card. It is not yet drawn over the live aimed view.
 5. Press **P** or click **Photo** for photo mode. Drag or use the arrow keys
    to move the gun, use the mouse wheel or **+/-** to zoom, and press **B** to
    cycle the plain dark, plain light and editor backdrop backgrounds. Press
@@ -186,12 +186,30 @@ selfcheck = F5
 dump_boxes = F7
 quick_cycle = F9
 stats_readout = F10
+# Attachment editor keys (active while the F1 panel is open)
+editor_up = Up
+editor_down = Down
+editor_left = Left
+editor_right = Right
+editor_stage = Enter
+editor_remove = Backspace
+editor_reticle = R
+editor_compare = C
+editor_photo = P
+editor_card = L
+editor_background = B
+editor_save = S
+editor_escape = Esc
+editor_zoom_in = +
+editor_zoom_out = -
 # empty or auto = the gun's own model key
 stand_in_model =
 ```
 
-These do not clash with F1 to F9 or the BBC-mods defaults used by
-First Person (F4) and Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`).
+The global defaults avoid the BBC-mods keys used by First Person (F4) and
+Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`). F8 is fixed. Editor keys
+apply only while the F1 panel has focus; numbers 1 to 9 pick slots 0 to 8 and
+0 picks slot 9 (Paint).
 `open_editor` opens the attachment editor and logs the current plan, `toggle`
 turns attachment application on or off, `reload` rereads `config.toml`,
 the active set, the keybind file and the sound files, `quick_cycle` steps

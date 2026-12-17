@@ -276,12 +276,14 @@ Format: `price` in game money, then only the fields the item changes.
 - `optic.scope4x`: price 700. zoom 4.0, ads +14, spread -14, range +25.
 - `optic.scope8x`: price 1100. zoom 8.0, ads +28, spread -18, range +40,
   move -4.
-- `optic.thermal`: price 2200. zoom 3.0, ads +18, range +20, spread -6, move -5.
-  Tag `heat`: enemies show as bright shapes.
-- `optic.nightvision`: price 1300. zoom 1.6, ads +6, move -3. Tag `dark`: the
-  view gets brighter at night.
+- `optic.thermal`: price 2200. zoom 3.0, ads +16, range +30, spread -10,
+  move -4. Tag `heat`: enemies show as bright shapes.
+- `optic.nightvision`: price 1300. zoom 1.6, ads +4, range +8, spread -2,
+  move -2. Tag `dark`: the view gets brighter at night.
 - `optic.canted`: price 90. ads -6, spread -2, move -1. No zoom. A cheap fast
   sight.
+- `optic.micro`: price 110. zoom 1.1, ads -7, spread -1, move -1. Small red
+  dot.
 
 The optic `zoom` values now drive the aimed camera FOV through the checked
 camera frame hook. Edit `[optic_zoom]` in `config.toml` to change them; see

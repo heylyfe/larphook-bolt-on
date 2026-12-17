@@ -110,8 +110,10 @@ optic.holo = holo
   allowed. See [STATS.md](STATS.md).
 - **F9** default is `quick_cycle = F9` and **F10** default is
   `stats_readout = F10` in `bolt-on-keys.ini`. Rebind either if the game
-  overlay uses it; they are separate from F1 to F8 and the BBC-mods defaults
-  (F4, F6).
+  overlay uses it; they are separate from the other global defaults (F1, F2,
+  F3, F5, F7, the fixed F8, and the BBC-mods F4/F6 keys). The same file also
+  lists every editor key with its default, active only while the F1 panel has
+  focus.
 
 Gun stat fields, part effects and the verified memory path are documented in
 [STATS.md](STATS.md).

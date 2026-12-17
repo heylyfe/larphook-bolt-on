@@ -46,7 +46,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `mods\BoltOn\config.toml` and makes the config set active, so it survives a
   restart. The reticle choice is written to `mods\BoltOn\settings.ini` under
   `[reticles]` and is drawn in the editor preview, side-by-side compare, photo
-  mode and optic slot card; it is not yet drawn over the live aimed view. The
+  mode, loadout card and optic slot card; it is not yet drawn over the live
+  aimed view. The
   key line is shown at the bottom of the panel; the expected layout is in
   `docs\preview\editor-window-1280x720.png`.
 - **Side-by-side compare.** Press **C** or click **Compare** in the editor
@@ -132,13 +133,18 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   attachment model table and sounds), F5 (start or stop the self-check), F7
   (start or stop the model box dump), F9 (quick-test part cycle on the held
   gun, named `quick_cycle`) and F10 (write the held gun's stats block to the
-  log, named `stats_readout`).
+  log, named `stats_readout`). The same file lists every editor key with its
+  default (`editor_up`, `editor_down`, `editor_left`, `editor_right`,
+  `editor_stage`, `editor_remove`, `editor_reticle`, `editor_compare`,
+  `editor_photo`, `editor_card`, `editor_background`, `editor_save`,
+  `editor_escape`, `editor_zoom_in`, `editor_zoom_out`); editor keys apply only
+  while the F1 panel has focus. F8 is fixed.
   `stand_in_model` is one optional 64-bit fallback model key for parts with no
   game model; leave it empty to use the gun's own model key. The part-to-game
   model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
   press F3, no rebuild. `docs/ATTACHMENTS.md` has the full table. The defaults
-  do not clash with F1 to F9 or BBC-mods First Person (F4) and Custom Radio
-  (F6). If the game overlay uses F9 or F10, rebind `quick_cycle` or
+  global keys avoid the BBC-mods First Person (F4) and Custom Radio (F6,
+  Home, End, PgUp, PgDn, `[`, `]`) keys. If the game overlay uses F9 or F10, rebind `quick_cycle` or
   `stats_readout` in `bolt-on-keys.ini`.
 - **Checked hooks, in order.** At startup the plugin checks the bytes for the
   weapon-stat writer, weapon spec lookup, shot event and model lookup hooks.
