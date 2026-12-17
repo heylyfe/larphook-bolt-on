@@ -229,8 +229,9 @@ pub fn render_loadout_card_png(session: &EditorSession) -> Result<Vec<u8>, Strin
         .bounds
         .filter(|bounds| bounds.is_sane())
         .ok_or_else(|| "no gun model box from the game yet; loadout card not saved".to_string())?;
+    let parts = session.preview_parts();
     let view = session
-        .preview_bounds()
+        .preview_bounds_for_parts(&parts)
         .ok_or_else(|| "no gun model box from the game yet; loadout card not saved".to_string())?;
     let data = card_data(session);
     let layout = LoadoutCardLayout::compute(CARD_WIDTH as f32, CARD_HEIGHT as f32);
@@ -248,7 +249,6 @@ pub fn render_loadout_card_png(session: &EditorSession) -> Result<Vec<u8>, Strin
     draw_fitted_text_right(&mut canvas, "BOLT-ON", layout.brand, 2, CARD_ACCENT);
     let scene_rect = layout.gun_panel.inset(14.0);
     let projection = photo::photo_projection(view, scene_rect, &PhotoState::default());
-    let parts = session.preview_parts();
     photo::draw_scene(
         &mut canvas,
         &projection,

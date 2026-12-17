@@ -290,10 +290,11 @@ pub fn render_photo_png(session: &EditorSession) -> Result<Vec<u8>, String> {
         session.photo.background.rgb(),
     );
     let rect = Rect::new(0.0, 0.0, PHOTO_WIDTH as f32, PHOTO_HEIGHT as f32);
-    let projection = session
-        .photo_projection(rect)
-        .ok_or_else(|| "no gun model box from the game yet; photo not saved".to_string())?;
     let parts = session.preview_parts();
+    let view = session
+        .preview_bounds_for_parts(&parts)
+        .ok_or_else(|| "no gun model box from the game yet; photo not saved".to_string())?;
+    let projection = photo_projection(view, rect, &session.photo);
     draw_scene(
         &mut canvas,
         &projection,
@@ -532,9 +533,13 @@ pub(crate) struct Canvas {
 
 impl Canvas {
     pub(crate) fn new(width: usize, height: usize, background: (u8, u8, u8)) -> Self {
+        let mut row = Vec::with_capacity(width * 3);
+        for _ in 0..width {
+            row.extend_from_slice(&[background.0, background.1, background.2]);
+        }
         let mut pixels = Vec::with_capacity(width * height * 3);
-        for _ in 0..width * height {
-            pixels.extend_from_slice(&[background.0, background.1, background.2]);
+        for _ in 0..height {
+            pixels.extend_from_slice(&row);
         }
         Self {
             width,
@@ -571,13 +576,20 @@ impl Canvas {
     }
 
     pub(crate) fn fill_rect(&mut self, rect: Rect, color: (u8, u8, u8)) {
-        let x0 = rect.x.round() as i32;
-        let y0 = rect.y.round() as i32;
-        let x1 = (rect.x + rect.w).round() as i32;
-        let y1 = (rect.y + rect.h).round() as i32;
-        for y in y0..y1 {
-            for x in x0..x1 {
-                self.set(x, y, color);
+        let x0 = (rect.x.round() as i32).clamp(0, self.width as i32);
+        let y0 = (rect.y.round() as i32).clamp(0, self.height as i32);
+        let x1 = ((rect.x + rect.w).round() as i32).clamp(0, self.width as i32);
+        let y1 = ((rect.y + rect.h).round() as i32).clamp(0, self.height as i32);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let pixel = [color.0, color.1, color.2];
+        let (x0, x1) = (x0 as usize, x1 as usize);
+        for y in y0 as usize..y1 as usize {
+            let start = (y * self.width + x0) * 3;
+            let end = (y * self.width + x1) * 3;
+            for out in self.pixels[start..end].chunks_exact_mut(3) {
+                out.copy_from_slice(&pixel);
             }
         }
     }
@@ -668,26 +680,46 @@ impl Canvas {
     }
 }
 
+const fn crc32_table() -> [u32; 256] {
+    let mut table = [0u32; 256];
+    let mut index = 0usize;
+    while index < 256 {
+        let mut crc = index as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            bit += 1;
+        }
+        table[index] = crc;
+        index += 1;
+    }
+    table
+}
+
+const CRC32_TABLE: [u32; 256] = crc32_table();
+
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for byte in data {
-        crc ^= *byte as u32;
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
+        let index = ((crc ^ *byte as u32) & 0xFF) as usize;
+        crc = (crc >> 8) ^ CRC32_TABLE[index];
     }
     !crc
 }
 
-fn adler32(data: &[u8]) -> u32 {
-    let mut a = 1u32;
-    let mut b = 0u32;
-    for byte in data {
-        a = (a + *byte as u32) % 65_521;
-        b = (b + a) % 65_521;
+fn adler32_update(a: u32, b: u32, data: &[u8]) -> (u32, u32) {
+    let mut s1 = a as u64;
+    let mut s2 = b as u64;
+    for chunk in data.chunks(5552) {
+        for byte in chunk {
+            s1 += *byte as u64;
+            s2 += s1;
+        }
+        s1 %= 65_521;
+        s2 %= 65_521;
     }
-    (b << 16) | a
+    (s1 as u32, s2 as u32)
 }
 
 fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
@@ -701,25 +733,42 @@ fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 
 pub(crate) fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     let stride = width as usize * 3;
-    let mut raw = Vec::with_capacity((stride + 1) * height as usize);
-    for y in 0..height as usize {
-        raw.push(0);
-        let start = y * stride;
-        raw.extend_from_slice(&rgb[start..start + stride]);
-    }
-    let mut zlib = vec![0x78, 0x01];
+    let raw_len = (stride + 1) * height as usize;
+    let block_count = raw_len.div_ceil(65_535).max(1);
+    let mut zlib = Vec::with_capacity(2 + raw_len + block_count * 5 + 4);
+    zlib.extend_from_slice(&[0x78, 0x01]);
     let mut offset = 0usize;
-    while offset < raw.len() {
-        let len = (raw.len() - offset).min(65_535);
-        let last = offset + len == raw.len();
+    let (mut a, mut b) = (1u32, 0u32);
+    while offset < raw_len {
+        let len = (raw_len - offset).min(65_535);
+        let last = offset + len == raw_len;
         zlib.push(if last { 1 } else { 0 });
         let len16 = len as u16;
         zlib.extend_from_slice(&len16.to_le_bytes());
         zlib.extend_from_slice(&(!len16).to_le_bytes());
-        zlib.extend_from_slice(&raw[offset..offset + len]);
+        let mut copied = 0usize;
+        while copied < len {
+            let pos = offset + copied;
+            let row = pos / (stride + 1);
+            let in_row = pos % (stride + 1);
+            if in_row == 0 {
+                zlib.push(0);
+                a = (a + 0) % 65_521;
+                b = (b + a) % 65_521;
+                copied += 1;
+            } else {
+                let src = row * stride + (in_row - 1);
+                let take = (stride + 1 - in_row).min(len - copied);
+                let chunk = &rgb[src..src + take];
+                zlib.extend_from_slice(chunk);
+                (a, b) = adler32_update(a, b, chunk);
+                copied += take;
+            }
+        }
         offset += len;
     }
-    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+    let adler = (b << 16) | a;
+    zlib.extend_from_slice(&adler.to_be_bytes());
 
     let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     let mut ihdr = Vec::with_capacity(13);
@@ -730,4 +779,121 @@ pub(crate) fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     png_chunk(&mut out, b"IDAT", &zlib);
     png_chunk(&mut out, b"IEND", &[]);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reference_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
+        let stride = width as usize * 3;
+        let mut raw = Vec::with_capacity((stride + 1) * height as usize);
+        for y in 0..height as usize {
+            raw.push(0);
+            let start = y * stride;
+            raw.extend_from_slice(&rgb[start..start + stride]);
+        }
+        let mut zlib = vec![0x78, 0x01];
+        let mut offset = 0usize;
+        while offset < raw.len() {
+            let len = (raw.len() - offset).min(65_535);
+            let last = offset + len == raw.len();
+            zlib.push(if last { 1 } else { 0 });
+            let len16 = len as u16;
+            zlib.extend_from_slice(&len16.to_le_bytes());
+            zlib.extend_from_slice(&(!len16).to_le_bytes());
+            zlib.extend_from_slice(&raw[offset..offset + len]);
+            offset += len;
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for byte in &raw {
+            a = (a + *byte as u32) % 65_521;
+            b = (b + a) % 65_521;
+        }
+        zlib.extend_from_slice(&(((b << 16) | a).to_be_bytes()));
+        let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let mut ihdr = Vec::with_capacity(13);
+        ihdr.extend_from_slice(&width.to_be_bytes());
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        png_chunk(&mut out, b"IHDR", &ihdr);
+        png_chunk(&mut out, b"IDAT", &zlib);
+        png_chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    fn crc32_bitwise(data: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for byte in data {
+            crc ^= *byte as u32;
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+            }
+        }
+        !crc
+    }
+
+    #[test]
+    fn crc32_table_matches_bitwise_and_standard_check_value() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        let rgb: Vec<u8> = (0..4096).map(|index| (index * 73 % 251) as u8).collect();
+        assert_eq!(crc32(&rgb), crc32_bitwise(&rgb));
+    }
+
+    #[test]
+    fn streaming_png_encoder_matches_reference_bytes() {
+        for (width, height) in [(3u32, 2u32), (17, 5), (320, 80)] {
+            let rgb: Vec<u8> = (0..width as usize * height as usize * 3)
+                .map(|index| (index * 37 % 251) as u8)
+                .collect();
+            assert_eq!(
+                encode_png(width, height, &rgb),
+                reference_png(width, height, &rgb),
+                "{width}x{height}"
+            );
+        }
+    }
+
+    #[test]
+    fn fill_rect_clips_and_matches_set_pixels() {
+        let mut fast = Canvas::new(8, 5, (1, 2, 3));
+        let mut slow = Canvas::new(8, 5, (1, 2, 3));
+        let rect = Rect::new(-2.0, 1.0, 6.0, 9.0);
+        fast.fill_rect(rect, (9, 8, 7));
+        let x0 = rect.x.round() as i32;
+        let y0 = rect.y.round() as i32;
+        let x1 = (rect.x + rect.w).round() as i32;
+        let y1 = (rect.y + rect.h).round() as i32;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                slow.set(x, y, (9, 8, 7));
+            }
+        }
+        assert_eq!(fast.pixels, slow.pixels);
+    }
+
+    #[test]
+    #[ignore]
+    fn photo_canvas_and_png_benchmark() {
+        let iterations = 20u32;
+        let start = std::time::Instant::now();
+        for _ in 0..iterations {
+            let mut canvas = Canvas::new(1280, 720, (10, 12, 14));
+            for index in 0..30 {
+                canvas.fill_rect(
+                    Rect::new(40.0 + index as f32 * 18.0, 80.0, 220.0, 120.0),
+                    (90, 96, 104),
+                );
+            }
+            let bytes = encode_png(1280, 720, &canvas.pixels);
+            std::hint::black_box(bytes);
+        }
+        let elapsed = start.elapsed();
+        eprintln!(
+            "photo canvas+png: {} runs, average {:?}",
+            iterations,
+            elapsed / iterations
+        );
+    }
 }
