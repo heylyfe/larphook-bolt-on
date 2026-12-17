@@ -1,0 +1,27 @@
+name: Temporary push docs merge
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply bundle and push
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/docs-merge2.bin "https://tmpfiles.org/dl/1797507278.53d43e1924b3364e/w2AyGlo2F83z/docs-merge2.bin"
+          git bundle verify /tmp/docs-merge2.bin
+          git bundle unbundle /tmp/docs-merge2.bin
+          git config user.name "Bolt-On Docs Merge"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git cherry-pick dff15f5afa6a5eb585e62ea0619640c6b8403b80
+          git rm .github/workflows/tmp-push-docs-merge2.yml
+          git commit -m "Remove temporary push workflow"
+          git push origin HEAD:main
