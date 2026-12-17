@@ -378,7 +378,7 @@ try {
     if (Test-Path -LiteralPath $modelsDir -PathType Container) {
         $modelCount = @(Get-ChildItem -LiteralPath $modelsDir -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
     }
-    $expectedModels = 60
+    $expectedModels = 62
     $sourceModelsDir = Join-Path $repo "assets\models"
     if (Test-Path -LiteralPath $sourceModelsDir -PathType Container) {
         $expectedModels = @(Get-ChildItem -LiteralPath $sourceModelsDir -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
