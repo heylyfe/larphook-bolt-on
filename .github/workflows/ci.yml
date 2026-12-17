@@ -112,6 +112,8 @@ jobs:
           node tools/parts-viewer/build.js
       - name: Mod tests
         run: cargo test
+      - name: Native plugin tests
+        run: cargo test --manifest-path native\bolt-on-mod\Cargo.toml
       - name: Build Bolt-On BBC-mods plugin DLL with PowerShell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod
       - name: BBC-mods plugin tests with PowerShell
