@@ -584,7 +584,7 @@ fn shipped_part_glbs_never_override_the_game_model_preview() {
 
     // A corrupt GLB is still reported by the asset validator, but it does not
     // break the game model preview.
-    let err = load_part_model_bounds(&temp.path().to_path_buf(), "charm.paracord").unwrap_err();
+    let err = load_part_model_bounds(temp.path(), "charm.paracord").unwrap_err();
     assert!(err.contains("not a binary glTF"), "{err}");
 }
 
@@ -832,9 +832,9 @@ fn editor_preview_uses_the_same_game_fitted_bounds_as_the_runtime() {
             placement.anchor[1] + placement.local_origin[1],
             placement.anchor[2] + placement.local_origin[2],
         ];
-        for axis in 0..3 {
-            let min = origin[axis] + rotated.min[axis] * placement.scale[axis];
-            let max = origin[axis] + rotated.max[axis] * placement.scale[axis];
+        for (axis, origin_axis) in origin.iter().enumerate() {
+            let min = *origin_axis + rotated.min[axis] * placement.scale[axis];
+            let max = *origin_axis + rotated.max[axis] * placement.scale[axis];
             assert!((part.min[axis] - min).abs() < 1e-4, "{} min {axis}", placement.slot);
             assert!((part.max[axis] - max).abs() < 1e-4, "{} max {axis}", placement.slot);
         }

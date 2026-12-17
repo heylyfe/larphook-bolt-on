@@ -438,7 +438,7 @@ pub const MODEL_CATALOG: &[CatalogGroup] = &[
 pub fn model_catalog_group(name: &str) -> Option<ModelGroup> {
     MODEL_CATALOG
         .iter()
-        .find(|group| group.names.iter().any(|candidate| *candidate == name))
+        .find(|group| group.names.contains(&name))
         .map(|group| group.group)
 }
 
@@ -1584,8 +1584,8 @@ mod tests {
         assert_eq!(specs.len(), 2);
         assert_eq!(specs[0].model, "w_at_sr_suppressor_02");
         assert_eq!(specs[0].offset, [0.12, 0.0, -0.02]);
-        assert!((specs[0].rotation[2] - 0.7071068).abs() < 1e-5);
-        assert!((specs[0].rotation[3] - 0.7071068).abs() < 1e-5);
+        assert!((specs[0].rotation[2] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        assert!((specs[0].rotation[3] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
         assert_eq!(specs[0].scale, 0.5);
         assert_eq!(specs[0].tint, [0.2, 0.4, 0.6, 1.0]);
         assert_eq!(specs[1].model, "w_at_pi_railplate_01");

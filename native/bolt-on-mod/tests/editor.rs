@@ -530,7 +530,7 @@ fn save_failure_leaves_the_previous_choice_and_reports_the_error() {
     let err = session.pick_item("muzzle.suppressor").unwrap_err();
     assert!(err.contains("cannot read"), "{err}");
     assert_eq!(session.plan(), before);
-    assert!(session.config.items.get("muzzle").is_none());
+    assert!(!session.config.items.contains_key("muzzle"));
     assert!(session
         .notice
         .as_deref()

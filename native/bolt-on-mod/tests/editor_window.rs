@@ -595,7 +595,7 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
             .selected_item_id(slot)
             .map(bolt_on_mod::editor::pretty_item_name)
             .unwrap_or("Stock");
-        canvas.text(&current, rect.x + 8.0, rect.y + 24.0, 1, TEXT);
+        canvas.text(current, rect.x + 8.0, rect.y + 24.0, 1, TEXT);
         if slot == "optic" {
             if let Some(reticle) = session.current_reticle() {
                 let (cx, cy, radius) = bolt_on_mod::editor::slot_card_reticle_placement(rect);

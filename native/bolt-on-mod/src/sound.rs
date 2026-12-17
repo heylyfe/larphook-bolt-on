@@ -468,7 +468,7 @@ fn wav_chunks(data: &[u8]) -> Result<(WavInfo, usize, usize), String> {
     if channels == 0 || channels > 8 {
         return Err(format!("bad channel count {channels}"));
     }
-    if sample_rate < 8000 || sample_rate > 192_000 {
+    if !(8000..=192_000).contains(&sample_rate) {
         return Err(format!("bad sample rate {sample_rate}"));
     }
     if bits != 16 {
@@ -1190,9 +1190,7 @@ fn band_noise(length: usize, low: f32, high: f32, seed: u64, rate: f32) -> Vec<f
     normalize_rms(&out)
 }
 
-fn add_noise_layer(
-    out: &mut [f32],
-    rate: f32,
+struct NoiseLayer {
     low: f32,
     high: f32,
     seed: u64,
@@ -1200,7 +1198,18 @@ fn add_noise_layer(
     attack_s: f32,
     tau_s: f32,
     level_db: f32,
-) {
+}
+
+fn add_noise_layer(out: &mut [f32], rate: f32, layer: NoiseLayer) {
+    let NoiseLayer {
+        low,
+        high,
+        seed,
+        start_ms,
+        attack_s,
+        tau_s,
+        level_db,
+    } = layer;
     let length = out.len();
     let noise = normalize_peak(&band_noise(length, low, high, seed, rate));
     let start = ((start_ms / 1000.0) * rate).round() as usize;
@@ -1288,10 +1297,10 @@ fn add_rattle(out: &mut [f32], rate: f32, start_ms: f32, tau_s: f32, level_db: f
     for (index, &hz) in partials.iter().enumerate() {
         let tau = tau_s * (0.75 + index as f32 * 0.18);
         let step = 2.0 * std::f32::consts::PI * hz / rate;
-        for local in 0..length {
+        for (local, sample) in metal.iter_mut().enumerate() {
             let time = local as f32 / rate;
             let env = (-time / tau).exp();
-            metal[local] += (step * local as f32).sin() * env * (1.0 - index as f32 * 0.16);
+            *sample += (step * local as f32).sin() * env * (1.0 - index as f32 * 0.16);
         }
     }
     for (local, sample) in metal.iter_mut().enumerate() {
@@ -1315,7 +1324,17 @@ fn add_signature(out: &mut [f32], spec: &SoundSpec, base: &[f32], rate: f32) {
     match spec.signature {
         Signature::SuppressorHiss { level_db } => {
             add_noise_layer(
-                out, rate, 2500.0, 6000.0, seed, 2.0, 0.004, 0.110, level_db,
+                out,
+                rate,
+                NoiseLayer {
+                    low: 2500.0,
+                    high: 6000.0,
+                    seed,
+                    start_ms: 2.0,
+                    attack_s: 0.004,
+                    tau_s: 0.110,
+                    level_db,
+                },
             );
         }
         Signature::Oilcan {
@@ -1329,7 +1348,17 @@ fn add_signature(out: &mut [f32], spec: &SoundSpec, base: &[f32], rate: f32) {
             echo2_gain,
         } => {
             add_noise_layer(
-                out, rate, 2500.0, 6000.0, seed, 2.0, 0.004, 0.110, hiss_db,
+                out,
+                rate,
+                NoiseLayer {
+                    low: 2500.0,
+                    high: 6000.0,
+                    seed,
+                    start_ms: 2.0,
+                    attack_s: 0.004,
+                    tau_s: 0.110,
+                    level_db: hiss_db,
+                },
             );
             add_sine_layer(out, rate, peak_hz, 4.0, 0.001, peak_tau, peak_db);
             let dry = out.to_vec();
@@ -1356,12 +1385,32 @@ fn add_signature(out: &mut [f32], spec: &SoundSpec, base: &[f32], rate: f32) {
         }
         Signature::FlashHiderAir { level_db } => {
             add_noise_layer(
-                out, rate, 5000.0, 8000.0, seed, 3.0, 0.004, 0.060, level_db,
+                out,
+                rate,
+                NoiseLayer {
+                    low: 5000.0,
+                    high: 8000.0,
+                    seed,
+                    start_ms: 3.0,
+                    attack_s: 0.004,
+                    tau_s: 0.060,
+                    level_db,
+                },
             );
         }
         Signature::ChokeTight { level_db } => {
             add_noise_layer(
-                out, rate, 1100.0, 2600.0, seed, 1.0, 0.0008, 0.030, level_db,
+                out,
+                rate,
+                NoiseLayer {
+                    low: 1100.0,
+                    high: 2600.0,
+                    seed,
+                    start_ms: 1.0,
+                    attack_s: 0.0008,
+                    tau_s: 0.030,
+                    level_db,
+                },
             );
         }
         Signature::LongBarrelEcho { delay_ms, gain } => {
@@ -1370,7 +1419,17 @@ fn add_signature(out: &mut [f32], spec: &SoundSpec, base: &[f32], rate: f32) {
         }
         Signature::ShortBarrelSnap { level_db } => {
             add_noise_layer(
-                out, rate, 700.0, 3500.0, seed, 1.0, 0.0005, 0.020, level_db,
+                out,
+                rate,
+                NoiseLayer {
+                    low: 700.0,
+                    high: 3500.0,
+                    seed,
+                    start_ms: 1.0,
+                    attack_s: 0.0005,
+                    tau_s: 0.020,
+                    level_db,
+                },
             );
         }
         Signature::MatchBarrelTick { hz, level_db } => {
@@ -1381,7 +1440,17 @@ fn add_signature(out: &mut [f32], spec: &SoundSpec, base: &[f32], rate: f32) {
         }
         Signature::LightBarrelAir { level_db } => {
             add_noise_layer(
-                out, rate, 4500.0, 8000.0, seed, 2.0, 0.002, 0.035, level_db,
+                out,
+                rate,
+                NoiseLayer {
+                    low: 4500.0,
+                    high: 8000.0,
+                    seed,
+                    start_ms: 2.0,
+                    attack_s: 0.002,
+                    tau_s: 0.035,
+                    level_db,
+                },
             );
         }
         Signature::Magazine {
@@ -1439,9 +1508,9 @@ fn biquad(samples: &[f32], b: [f32; 3], a: [f32; 3]) -> Vec<f32> {
 /// K-weighting for an approximate integrated loudness, used to keep every
 /// generated sound close to the base shot. Mono only.
 fn k_weighted(samples: &[f32], rate: f32) -> Vec<f32> {
-    let shelf_f0 = 1681.974450955533f32;
-    let shelf_gain = 3.999843853973347f32;
-    let shelf_q = 0.7071752369554196f32;
+    let shelf_f0 = 1_681.974_5_f32;
+    let shelf_gain = 3.999_843_8_f32;
+    let shelf_q = 0.707_175_25_f32;
     let a = 10.0f32.powf(shelf_gain / 40.0);
     let w0 = 2.0 * std::f32::consts::PI * shelf_f0 / rate;
     let cos = w0.cos();
@@ -1461,8 +1530,8 @@ fn k_weighted(samples: &[f32], rate: f32) -> Vec<f32> {
     ];
     let after_shelf = biquad(samples, shelf_b, shelf_a);
 
-    let high_f0 = 38.13547087602444f32;
-    let high_q = 0.5003270373238773f32;
+    let high_f0 = 38.135_47_f32;
+    let high_q = 0.500_327_05_f32;
     let w0 = 2.0 * std::f32::consts::PI * high_f0 / rate;
     let cos = w0.cos();
     let sin = w0.sin();

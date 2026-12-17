@@ -594,8 +594,8 @@ impl Canvas {
         for y in y0 as usize..y1 as usize {
             let start = (y * self.width + x0) * 3;
             let end = (y * self.width + x1) * 3;
-            for out in self.pixels[start..end].chunks_exact_mut(3) {
-                out.copy_from_slice(&pixel);
+            for out in self.pixels[start..end].as_chunks_mut::<3>().0 {
+                *out = pixel;
             }
         }
     }
@@ -759,7 +759,7 @@ pub(crate) fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
             let in_row = pos % (stride + 1);
             if in_row == 0 {
                 zlib.push(0);
-                a = (a + 0) % 65_521;
+                a %= 65_521;
                 b = (b + a) % 65_521;
                 copied += 1;
             } else {

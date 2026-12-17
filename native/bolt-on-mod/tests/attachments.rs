@@ -591,8 +591,8 @@ fn rotation_follows_the_slot_bone_not_the_world() {
         bone.position[1] + bone.right[1] * local[0] + bone.forward[1] * local[1] + bone.up[1] * local[2],
         bone.position[2] + bone.right[2] * local[0] + bone.forward[2] * local[1] + bone.up[2] * local[2],
     ];
-    for axis in 0..3 {
-        assert!((pose.position[axis] - expected[axis]).abs() < 1e-5);
+    for (axis, value) in pose.position.iter().enumerate() {
+        assert!((*value - expected[axis]).abs() < 1e-5);
     }
 
     host.updated_parts.clear();

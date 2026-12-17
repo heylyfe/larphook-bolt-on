@@ -1286,7 +1286,7 @@ mod windows_impl {
             );
 
             if session.compare_open {
-                paint_compare(hdc, &layout, session, editor.hover.as_ref(), &fonts);
+                paint_compare(hdc, layout, session, editor.hover.as_ref(), &fonts);
                 fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
                 draw_text(
                     hdc,
@@ -1313,14 +1313,14 @@ mod windows_impl {
                     COLOR_MUTED,
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                 );
-                paint_preview(hdc, &layout, session, &fonts);
-                paint_slot_cards(hdc, &layout, session, editor.hover.as_ref(), &fonts);
+                paint_preview(hdc, layout, session, &fonts);
+                paint_slot_cards(hdc, layout, session, editor.hover.as_ref(), &fonts);
                 let preview_item = match editor.hover.as_ref() {
                     Some(EditorAction::PickItem(id)) => Some(id.as_str()),
                     _ => session.focused_item_id(),
                 };
-                paint_stats(hdc, &layout, session, preview_item, &fonts);
-                paint_items(hdc, &layout, session, editor.hover.as_ref(), &fonts);
+                paint_stats(hdc, layout, session, preview_item, &fonts);
+                paint_items(hdc, layout, session, editor.hover.as_ref(), &fonts);
                 fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
                 draw_text(
                     hdc,

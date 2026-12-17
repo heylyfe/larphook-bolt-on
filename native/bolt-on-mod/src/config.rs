@@ -763,7 +763,7 @@ pub fn family_allows(slot: &str, family: &str) -> bool {
 pub fn known_family(family: &str) -> bool {
     FAMILIES
         .iter()
-        .any(|(_, families)| families.iter().any(|name| *name == family))
+        .any(|(_, families)| families.contains(&family))
 }
 
 fn parse_quoted(value: &str) -> Result<String, String> {

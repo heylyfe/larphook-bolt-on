@@ -67,6 +67,8 @@ const LASER_RETRY_MS: u64 = 500;
 /// How often the worker logs the tick timing summary, in milliseconds.
 const TIMING_LOG_INTERVAL_MS: u128 = 60_000;
 
+type AttachedPiece = (u64, Option<String>, [f32; 3], [f32; 4], [f32; 3], [f32; 4]);
+
 #[derive(Clone, Debug)]
 struct SpawnedModel {
     object: usize,
@@ -448,6 +450,8 @@ fn laser_fit_scale(dims: [f32; 3], target: [f32; 3]) -> [f32; 3] {
     scale
 }
 
+// Per-frame laser path: keep the fixed axis loop for stable hot-path timing.
+#[allow(clippy::needless_range_loop)]
 fn laser_pose(
     gun: &GunPose,
     center_world: [f32; 3],
@@ -1265,6 +1269,8 @@ impl Runtime {
         }
     }
 
+    // Per-frame input poll: keep the fixed-index loop for stable hot-path timing.
+    #[allow(clippy::needless_range_loop)]
     fn handle_keys(&mut self, host: &mut dyn Host) {
         let mut pressed = [false; ACTION_COUNT];
         for index in 0..ACTION_COUNT {
@@ -2892,7 +2898,7 @@ impl Runtime {
             if self.parts.contains_key(&placement.slot) {
                 continue;
             }
-            let pieces: Vec<(u64, Option<String>, [f32; 3], [f32; 4], [f32; 3], [f32; 4])> =
+            let pieces: Vec<AttachedPiece> =
                 if !placement.recipe.is_empty() {
                     if placement.recipe.len() > model_key::MAX_RECIPE_MODELS {
                         if self.attach_warned.allow(&placement.slot, "recipe-cap") {
@@ -3627,9 +3633,9 @@ impl Runtime {
                 );
                 if clip.paths.is_empty() && clip.source == "clip" {
                     let fallback: Vec<PathBuf> = if is_shot {
-                        sounds.shot_paths(&clip.case_id)
+                        sounds.shot_paths(clip.case_id)
                     } else {
-                        sounds.reload_paths_for(Some(&clip.case_id))
+                        sounds.reload_paths_for(Some(clip.case_id))
                     }
                     .into_iter()
                     .map(|path| std::path::absolute(&path).unwrap_or(path))
@@ -4229,8 +4235,8 @@ impl Runtime {
                         .unwrap_or(probe.initial_pose);
                     let mut moved_gun = probe.gun_pose;
                     let move_by = [0.25, -0.15, 0.10];
-                    for axis in 0..3 {
-                        moved_gun.position[axis] += move_by[axis];
+                    for (slot, delta) in moved_gun.position.iter_mut().zip(move_by.iter().copied()) {
+                        *slot += delta;
                     }
                     let expected = attach::place_on_bone(&moved_gun, &probe.placement);
                     let initial_relative = subtract3(start_pose.position, probe.gun_pose.position);
@@ -4764,7 +4770,7 @@ impl Runtime {
                 let mut spawn_failure: Option<(usize, String)> = None;
                 for (model_index, model) in prepared.models.iter().enumerate() {
                     let result = catch_unwind(AssertUnwindSafe(|| {
-                        host.attach_spawn(&part.slot, model.info.key, &model.pose)
+                        host.attach_spawn(part.slot, model.info.key, &model.pose)
                     }));
                     match result {
                         Ok(Ok(object)) => {

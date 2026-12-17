@@ -7,6 +7,7 @@
 //! 1. no config, no key file, no assets
 //! 2. an old config.toml (version 2)
 //! 3. the full shipped files at `mods\BoltOn\`
+//!
 //! The shipped case also checks both BBC-mods drop paths.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -483,8 +484,10 @@ fn fresh_install_walk_with_stub_loader() {
         assert!(shipped_keys.from_file);
         let gun_names = config.guns.iter().map(|gun| gun.name.clone()).collect();
 
-        let mut host = StubLoader::default();
-        host.gun_names = Some(gun_names);
+        let mut host = StubLoader {
+            gun_names: Some(gun_names),
+            ..StubLoader::default()
+        };
         let mut runtime = start_stub(&larp, &mut host);
         runtime.tick(&mut host);
         let log = host.log_text();

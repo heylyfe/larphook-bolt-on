@@ -223,11 +223,11 @@ fn row_chunk<'a>(json: &'a str, name: &str) -> &'a str {
 
 #[test]
 fn dump_names_are_capped_at_the_full_catalog_and_sound_models() {
+    const _: () = assert!(boxdump::STEP_DELAY_MS > 0);
+    const _: () = assert!(boxdump::MAX_TIME_MS > 0);
     let names = boxdump::dump_names();
     assert_eq!(names.len(), 121);
     assert_eq!(names.len(), boxdump::MAX_MODELS);
-    assert!(boxdump::STEP_DELAY_MS > 0);
-    assert!(boxdump::MAX_TIME_MS > 0);
 }
 
 #[test]

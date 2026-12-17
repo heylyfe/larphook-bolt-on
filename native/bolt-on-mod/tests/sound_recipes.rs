@@ -41,8 +41,10 @@ fn read_wav_samples(path: &Path) -> Vec<f32> {
         let size = u32::from_le_bytes([data[at + 4], data[at + 5], data[at + 6], data[at + 7]]) as usize;
         if id == b"data" {
             return data[at + 8..at + 8 + size]
-                .chunks_exact(2)
-                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| i16::from_le_bytes(*pair) as f32 / 32768.0)
                 .collect();
         }
         at += 8 + size + (size & 1);
@@ -100,10 +102,10 @@ fn spectrum(samples: &[f32]) -> Vec<f32> {
     while start < samples.len() {
         let mut real = vec![0.0f32; WINDOW];
         let mut imag = vec![0.0f32; WINDOW];
-        for index in 0..WINDOW {
+        for (index, slot) in real.iter_mut().enumerate() {
             let value = samples.get(start + index).copied().unwrap_or(0.0);
             let hann = 0.5 - 0.5 * (2.0 * std::f32::consts::PI * index as f32 / (WINDOW - 1) as f32).cos();
-            real[index] = value * hann;
+            *slot = value * hann;
         }
         fft(&mut real, &mut imag);
         for bin in 1..=WINDOW / 2 {

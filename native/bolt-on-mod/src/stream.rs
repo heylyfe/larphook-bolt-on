@@ -722,12 +722,10 @@ mod win {
         let planned: Vec<PlannedFile> = plan
             .entries
             .iter()
-            .filter_map(|entry| {
-                Some(PlannedFile {
-                    model_name: entry.model_name.clone(),
-                    model_key: entry.model_key,
-                    path: entry.path.to_string_lossy().into_owned(),
-                })
+            .map(|entry| PlannedFile {
+                model_name: entry.model_name.clone(),
+                model_key: entry.model_key,
+                path: entry.path.to_string_lossy().into_owned(),
             })
             .collect();
         if planned.is_empty() {
@@ -765,11 +763,11 @@ mod win {
         if !crate::engine::read_game_bytes(slot, &mut buf) {
             return None;
         }
-        let mut addr = usize::from_le_bytes(buf);
+        let addr = usize::from_le_bytes(buf);
         if addr < 0x1_0000 {
             return None;
         }
-        Some(std::mem::transmute_copy::<usize, T>(&mut addr))
+        Some(std::mem::transmute_copy::<usize, T>(&addr))
     }
 
     /// Our detour on `strPackfileManager::RegisterStreamingFile`.

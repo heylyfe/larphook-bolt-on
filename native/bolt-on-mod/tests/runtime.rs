@@ -160,8 +160,10 @@ fn test_wav_samples(path: &Path) -> Vec<f32> {
             u32::from_le_bytes([data[at + 4], data[at + 5], data[at + 6], data[at + 7]]) as usize;
         if id == b"data" {
             return data[at + 8..at + 8 + size]
-                .chunks_exact(2)
-                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| i16::from_le_bytes(*pair) as f32 / 32768.0)
                 .collect();
         }
         at += 8 + size + (size & 1);
@@ -1210,9 +1212,9 @@ fn keybind_defaults_and_parsing() {
     assert_eq!(parse_vk("F9"), Some(0x78));
     assert_eq!(parse_vk("F10"), Some(0x79));
     assert!(DEFAULT_KEYS.iter().all(|vk| *vk != 0x77));
-    for i in 0..DEFAULT_KEYS.len() {
-        for j in (i + 1)..DEFAULT_KEYS.len() {
-            assert_ne!(DEFAULT_KEYS[i], DEFAULT_KEYS[j], "default keys must not clash");
+    for (i, key) in DEFAULT_KEYS.iter().enumerate() {
+        for other in &DEFAULT_KEYS[i + 1..] {
+            assert_ne!(key, other, "default keys must not clash");
         }
     }
     let quick = parse_keybinds("quick_cycle = F11\n");
@@ -3945,8 +3947,8 @@ fn attachment_matrix_conversion_from_known_bone() {
         bolt_on_mod::attach::pack_world_pos(pose.position)
     );
     let back = bolt_on_mod::attach::unpack_world_pos(matrix.position);
-    for axis in 0..3 {
-        assert!((back[axis] - pose.position[axis]).abs() < 1e-4);
+    for (axis, value) in back.iter().enumerate() {
+        assert!((*value - pose.position[axis]).abs() < 1e-4);
     }
     assert!(bolt_on_mod::attach::pose_is_sane(&pose));
 }

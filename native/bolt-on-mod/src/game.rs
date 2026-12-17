@@ -286,15 +286,13 @@ impl GameHost {
             };
             *old = value;
         }
-        let mut written = 0usize;
-        for (value, address) in floats.iter().zip(addresses) {
+        for (written, (value, address)) in floats.iter().zip(addresses).enumerate() {
             if !self.engine.write_f32(address, *value) {
                 for (old, old_address) in old_values[..written].iter().zip(addresses) {
                     let _ = self.engine.write_f32(old_address, *old);
                 }
                 return false;
             }
-            written += 1;
         }
         true
     }

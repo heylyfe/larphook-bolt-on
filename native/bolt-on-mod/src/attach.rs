@@ -212,8 +212,8 @@ mod tests {
         assert_eq!(matrix.up, [0.0, -1.0, 0.0, 0.0]);
         assert_eq!(matrix.position, pack_world_pos(pose.position));
         let back = unpack_world_pos(matrix.position);
-        for axis in 0..3 {
-            assert!((back[axis] - pose.position[axis]).abs() < 1e-4);
+        for (axis, value) in back.iter().enumerate() {
+            assert!((*value - pose.position[axis]).abs() < 1e-4);
         }
         assert!(pose_is_sane(&pose));
     }

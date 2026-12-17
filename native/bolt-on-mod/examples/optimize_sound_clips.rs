@@ -78,8 +78,10 @@ fn read_wav(path: &Path) -> Result<Wav, String> {
         return Err(format!("{}: odd data byte count", path.display()));
     }
     let samples = pcm
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair))
         .collect();
     Ok(Wav { rate, samples })
 }

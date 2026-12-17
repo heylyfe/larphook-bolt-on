@@ -255,6 +255,7 @@ fn with_state<T>(fallback: T, run: impl FnOnce(&mut SmokeState) -> Result<T, Str
 }
 
 /// Last smoke error message for the stub host's failure summary.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // C ABI export: caller provides a valid buffer; null is checked.
 #[unsafe(no_mangle)]
 pub extern "C" fn bolt_on_smoke_last_error(out: *mut u8, cap: usize) -> usize {
     let message = LAST_ERROR
@@ -276,6 +277,7 @@ pub extern "C" fn bolt_on_smoke_last_error(out: *mut u8, cap: usize) -> usize {
 }
 
 /// Start one smoke session with a fake engine table. Returns 0 on success.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // C ABI export: caller provides valid wide-string and table pointers; null is checked.
 #[unsafe(no_mangle)]
 pub extern "C" fn bolt_on_smoke_init(
     root: *const u16,

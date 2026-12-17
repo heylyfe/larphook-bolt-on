@@ -1080,7 +1080,12 @@ mod tests {
             min: [-0.02, -0.03, -0.03],
             max: [0.02, 0.03, 0.03],
         };
-        let rotation = [0.0, 0.0, 0.7071068, 0.7071068];
+        let rotation = [
+            0.0,
+            0.0,
+            std::f32::consts::FRAC_1_SQRT_2,
+            std::f32::consts::FRAC_1_SQRT_2,
+        ];
         let pieces = [
             RecipeModelBounds {
                 name: "tube".to_string(),
@@ -1113,25 +1118,24 @@ mod tests {
             placement.local_origin[1],
             placement.local_origin[2],
         ];
-        for axis in 0..3 {
+        for (axis, value) in placement.recipe[0].local_origin.iter().enumerate() {
             assert!(
-                (placement.recipe[0].local_origin[axis] - expected_origin_0[axis]).abs() < 1e-5,
+                (*value - expected_origin_0[axis]).abs() < 1e-5,
                 "tube offset {axis}"
             );
         }
         let expected_offset_1 = rotate_vector(placement.rotation, [0.22, 0.05, 0.0]);
-        for axis in 0..3 {
+        for (axis, value) in placement.recipe[1].local_origin.iter().enumerate() {
             let expected = placement.local_origin[axis] + uniform * expected_offset_1[axis];
             assert!(
-                (placement.recipe[1].local_origin[axis] - expected).abs() < 1e-5,
-                "collar offset {axis}: {} vs {expected}",
-                placement.recipe[1].local_origin[axis]
+                (*value - expected).abs() < 1e-5,
+                "collar offset {axis}: {value} vs {expected}"
             );
         }
         let combined = multiply_quaternions(placement.rotation, rotation);
-        for axis in 0..4 {
+        for (axis, value) in placement.recipe[1].rotation.iter().enumerate() {
             assert!(
-                (placement.recipe[1].rotation[axis] - combined[axis]).abs() < 1e-4,
+                (*value - combined[axis]).abs() < 1e-4,
                 "collar rotation {axis}"
             );
         }
