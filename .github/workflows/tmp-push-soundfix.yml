@@ -14,7 +14,9 @@ jobs:
       - name: Fetch bundle and cherry-pick sound fix
         run: |
           set -euo pipefail
-          curl -fsSL "https://tmpfiles.org/dl/w0AbGWzIuLNN/soundfix.bin" -o /tmp/soundfix.bin
+          url=$(curl -fsSL "https://tmpfiles.org/w0AbGWzIuLNN/soundfix.bin" | grep -oE 'https://tmpfiles.org/dl/[0-9]+\.[0-9a-f]+/w0AbGWzIuLNN/soundfix.bin' | head -1)
+          test -n "$url"
+          curl -fsSL "$url" -o /tmp/soundfix.bin
           echo "046e6a0f936b5dd569f998a36851c04316b042e02dd6d177affaca8812780fcb  /tmp/soundfix.bin" | sha256sum -c -
           git bundle verify /tmp/soundfix.bin
           git bundle unbundle /tmp/soundfix.bin
