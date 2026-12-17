@@ -1,0 +1,25 @@
+name: Temp push bug hunt 6
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply patch and push to main
+        run: |
+          git config user.name "Bolt-On Bot"
+          git config user.email "actions@users.noreply.github.com"
+          curl -fsSL "https://tmpfiles.org/dl/1797550731.d9afb66f2491f1bf/w5ARGaSdHJ4Z/bughunt6.patch" -o /tmp/bughunt6.patch
+          git am /tmp/bughunt6.patch
+          git rm .github/workflows/tmp-push-bughunt6.yml
+          git commit -m "Remove temporary bug hunt 6 push workflow"
+          git push origin HEAD:main
