@@ -1208,6 +1208,42 @@ fn keybind_defaults_and_parsing() {
     let shipped_keys = load_keybinds(Some(&repo_root().join("bolt-on-keys.ini")));
     assert_eq!(shipped_keys.keys[5], 0x78);
     assert_eq!(shipped_keys.keys[6], 0x79);
+    assert!(
+        shipped_keys.warnings.is_empty(),
+        "{:?}",
+        shipped_keys.warnings
+    );
+    assert_eq!(shipped_keys.editor, bolt_on_mod::config::EditorKeys::default());
+    assert_eq!(shipped_keys.editor.photo, b'P' as u32);
+    assert_eq!(shipped_keys.editor.reticle, b'R' as u32);
+    assert_eq!(shipped_keys.editor.card, b'L' as u32);
+    assert_eq!(shipped_keys.editor.background, b'B' as u32);
+    assert_eq!(shipped_keys.editor.stage, 0x0D);
+    assert_eq!(shipped_keys.editor.save, b'S' as u32);
+    assert_eq!(parse_vk("+"), Some(0xBB));
+    assert_eq!(parse_vk("-"), Some(0xBD));
+    let editor_custom = parse_keybinds(
+        "editor_up = Up\neditor_down = Down\neditor_left = Left\neditor_right = Right\n\
+         editor_stage = Enter\neditor_remove = Backspace\neditor_reticle = R\n\
+         editor_compare = C\neditor_photo = Q\neditor_card = L\neditor_background = B\n\
+         editor_save = S\neditor_escape = Esc\neditor_zoom_in = +\neditor_zoom_out = -\n",
+    );
+    assert!(
+        editor_custom.warnings.is_empty(),
+        "{:?}",
+        editor_custom.warnings
+    );
+    assert_eq!(editor_custom.editor.photo, b'Q' as u32);
+    assert_eq!(editor_custom.editor.card, b'L' as u32);
+    let editor_bad = parse_keybinds("editor_bad = F2\neditor_photo = NOPE\n");
+    assert!(editor_bad
+        .warnings
+        .iter()
+        .any(|w| w.contains("unknown action") && w.contains("editor_bad")));
+    assert!(editor_bad
+        .warnings
+        .iter()
+        .any(|w| w.contains("unknown key") && w.contains("editor_photo")));
     let quick_clash = parse_keybinds("quick_cycle = F1\n");
     assert!(quick_clash
         .warnings

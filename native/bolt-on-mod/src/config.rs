@@ -38,9 +38,53 @@ pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
 /// defaults do not clash with those.
 pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72, 0x74, 0x76, 0x78, 0x79];
 
+/// Keys used while the attachment editor window is open. These are listed in
+/// `bolt-on-keys.ini` with their defaults so every editor key is documented.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorKeys {
+    pub up: u32,
+    pub down: u32,
+    pub left: u32,
+    pub right: u32,
+    pub stage: u32,
+    pub remove: u32,
+    pub reticle: u32,
+    pub compare: u32,
+    pub photo: u32,
+    pub card: u32,
+    pub background: u32,
+    pub save: u32,
+    pub escape: u32,
+    pub zoom_in: u32,
+    pub zoom_out: u32,
+}
+
+impl Default for EditorKeys {
+    fn default() -> Self {
+        Self {
+            up: 0x26,
+            down: 0x28,
+            left: 0x25,
+            right: 0x27,
+            stage: 0x0D,
+            remove: 0x08,
+            reticle: 0x52,
+            compare: 0x43,
+            photo: 0x50,
+            card: 0x4C,
+            background: 0x42,
+            save: 0x53,
+            escape: 0x1B,
+            zoom_in: 0xBB,
+            zoom_out: 0xBD,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyBinds {
     pub keys: [u32; ACTION_COUNT],
+    pub editor: EditorKeys,
     /// Optional 64-bit model key for one stand-in attachment object. `None`
     /// uses the gun's own model key, so the pipeline can be seen first.
     pub stand_in_model: Option<u64>,
@@ -52,6 +96,7 @@ impl Default for KeyBinds {
     fn default() -> Self {
         Self {
             keys: DEFAULT_KEYS,
+            editor: EditorKeys::default(),
             stand_in_model: None,
             warnings: Vec::new(),
             from_file: false,
@@ -110,6 +155,8 @@ pub fn parse_vk(name: &str) -> Option<u32> {
         "END" => Some(0x23),
         "INSERT" => Some(0x2D),
         "DELETE" => Some(0x2E),
+        "+" | "PLUS" => Some(0xBB),
+        "-" | "MINUS" => Some(0xBD),
         _ => None,
     };
     if fixed.is_some() {
@@ -189,6 +236,26 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
             }
             continue;
         }
+        if action.starts_with("editor_") {
+            let key_name = right.trim();
+            let Some(vk) = parse_vk(key_name) else {
+                out.warnings.push(format!(
+                    "keybinds: unknown key `{key_name}` for `{action}`; keeping default"
+                ));
+                continue;
+            };
+            if vk == 0x77 {
+                out.warnings.push(format!(
+                    "keybinds: `{action}` cannot use F8 (0x77); keeping default"
+                ));
+                continue;
+            }
+            if !set_editor_key(&mut out.editor, &action, vk) {
+                out.warnings
+                    .push(format!("keybinds: unknown action `{}`", left.trim()));
+            }
+            continue;
+        }
         let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) else {
             out.warnings
                 .push(format!("keybinds: unknown action `{}`", left.trim()));
@@ -217,6 +284,28 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
         }
     }
     out
+}
+
+fn set_editor_key(keys: &mut EditorKeys, action: &str, vk: u32) -> bool {
+    match action {
+        "editor_up" => keys.up = vk,
+        "editor_down" => keys.down = vk,
+        "editor_left" => keys.left = vk,
+        "editor_right" => keys.right = vk,
+        "editor_stage" => keys.stage = vk,
+        "editor_remove" => keys.remove = vk,
+        "editor_reticle" => keys.reticle = vk,
+        "editor_compare" => keys.compare = vk,
+        "editor_photo" => keys.photo = vk,
+        "editor_card" => keys.card = vk,
+        "editor_background" => keys.background = vk,
+        "editor_save" => keys.save = vk,
+        "editor_escape" => keys.escape = vk,
+        "editor_zoom_in" => keys.zoom_in = vk,
+        "editor_zoom_out" => keys.zoom_out = vk,
+        _ => return false,
+    }
+    true
 }
 
 pub fn load_keybinds(path: Option<&Path>) -> KeyBinds {

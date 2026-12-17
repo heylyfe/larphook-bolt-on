@@ -39,8 +39,8 @@ mod windows_impl {
     use super::*;
     use crate::editor::{
         ActionOutcome, ComparePanelLayout, CompareSide, CompareSource, CompareStatRow, EditorAction,
-        EditorKey, EditorLayout, PreviewPart, PreviewProjection, Rect, ScreenRect, WindowRect,
-        COMPARE_KEY_HINTS, KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
+        EditorKey, EditorLayout, EditorSession, PreviewPart, PreviewProjection, Rect, ScreenRect,
+        WindowRect, COMPARE_KEY_HINTS, KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
         WINDOW_PREFERRED_WIDTH,
     };
     use crate::photo::PHOTO_ZOOM_STEP;
@@ -53,7 +53,7 @@ mod windows_impl {
 
     use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+        ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
     };
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
@@ -179,27 +179,6 @@ mod windows_impl {
         }
     }
 
-    fn key_for_vk(vk: u32) -> Option<EditorKey> {
-        match vk {
-            0x26 => Some(EditorKey::Up),
-            0x28 => Some(EditorKey::Down),
-            0x25 => Some(EditorKey::Left),
-            0x27 => Some(EditorKey::Right),
-            0x0D => Some(EditorKey::Enter),
-            0x08 => Some(EditorKey::Backspace),
-            0x43 => Some(EditorKey::Compare),
-            0x50 => Some(EditorKey::Photo),
-            0x52 => Some(EditorKey::Reticle),
-            0x4C => Some(EditorKey::Card),
-            0x53 => Some(EditorKey::Save),
-            0x42 => Some(EditorKey::Background),
-            0xBB | 0x6B => Some(EditorKey::ZoomIn),
-            0xBD | 0x6D => Some(EditorKey::ZoomOut),
-            0x1B => Some(EditorKey::Escape),
-            _ => None,
-        }
-    }
-
     unsafe fn dispatch_message(
         hwnd: HWND,
         msg: u32,
@@ -247,6 +226,9 @@ mod windows_impl {
             }
             WM_SETFOCUS | WM_KILLFOCUS => {
                 if msg == WM_KILLFOCUS {
+                    if editor.photo_dragging {
+                        unsafe { ReleaseCapture() };
+                    }
                     editor.photo_dragging = false;
                     editor.last_mouse = None;
                 }
@@ -265,6 +247,9 @@ mod windows_impl {
             }
             WM_MOUSELEAVE => {
                 editor.tracking_mouse = false;
+                if editor.photo_dragging {
+                    unsafe { ReleaseCapture() };
+                }
                 editor.photo_dragging = false;
                 editor.last_mouse = None;
                 if editor.hover.take().is_some() {
@@ -316,6 +301,7 @@ mod windows_impl {
                 if editor.session.photo.open {
                     editor.photo_dragging = true;
                     editor.last_mouse = Some((x, y));
+                    unsafe { SetCapture(hwnd) };
                     return 0;
                 }
                 let layout = EditorLayout::compute(
@@ -379,6 +365,9 @@ mod windows_impl {
                 0
             }
             WM_LBUTTONUP => {
+                if editor.photo_dragging {
+                    unsafe { ReleaseCapture() };
+                }
                 editor.photo_dragging = false;
                 editor.last_mouse = None;
                 0
@@ -397,7 +386,7 @@ mod windows_impl {
             }
             WM_KEYDOWN => {
                 let vk = wparam as u32;
-                if let Some(key) = key_for_vk(vk) {
+                if let Some(key) = EditorSession::editor_key_for_vk(vk, &editor.session.keys) {
                     let outcome = editor.session.handle_key(key);
                     if key == EditorKey::Card {
                         editor.message = editor.session.notice.clone();
@@ -417,18 +406,12 @@ mod windows_impl {
                     }
                     editor.hover = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
-                } else if !editor.session.compare_open
-                    && !editor.session.photo.open
-                    && vk == 0x30
-                {
-                    editor.session.select_slot(9);
-                } else if !editor.session.compare_open
-                    && !editor.session.photo.open
-                    && (0x31..=0x39).contains(&vk)
-                {
-                    editor.session.select_slot((vk - 0x31) as usize);
-                    editor.hover = None;
-                    unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                } else if !editor.session.compare_open && !editor.session.photo.open {
+                    if let Some(index) = EditorSession::slot_shortcut_for_vk(vk) {
+                        editor.session.select_slot(index);
+                        editor.hover = None;
+                        unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                    }
                 }
                 0
             }
@@ -439,6 +422,10 @@ mod windows_impl {
                 0
             }
             WM_DESTROY => {
+                if editor.photo_dragging {
+                    unsafe { ReleaseCapture() };
+                    editor.photo_dragging = false;
+                }
                 editor.closed = true;
                 editor.hwnd = ptr::null_mut();
                 0

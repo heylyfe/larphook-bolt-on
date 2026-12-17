@@ -247,6 +247,7 @@ pub enum ActionOutcome {
 
 #[derive(Clone, Debug)]
 pub struct EditorSession {
+    pub keys: config::EditorKeys,
     pub config_path: Option<PathBuf>,
     pub config: LoadoutConfig,
     pub part_effects: stats::PartEffects,
@@ -284,6 +285,7 @@ impl EditorSession {
             .items
             .retain(|_, id| !config::is_stock_item(id) && item_by_id(id).is_some());
         Self {
+            keys: config::EditorKeys::default(),
             config_path,
             config,
             part_effects: stats::PartEffects::default(),
@@ -424,6 +426,15 @@ impl EditorSession {
     }
 
     pub fn handle_key(&mut self, key: EditorKey) -> ActionOutcome {
+        if self.compare_open {
+            return match key {
+                EditorKey::Compare | EditorKey::Escape => {
+                    self.close_compare();
+                    ActionOutcome::NoChange
+                }
+                _ => ActionOutcome::NoChange,
+            };
+        }
         if self.photo.open {
             return match key {
                 EditorKey::Up => {
@@ -520,6 +531,55 @@ impl EditorSession {
                     ActionOutcome::Close
                 }
             }
+        }
+    }
+
+    /// Map a Win32 virtual-key code to an editor action using the configured
+    /// editor keys. Numpad plus/minus stay as zoom aliases for the default
+    /// `+`/`-` bindings.
+    pub fn editor_key_for_vk(vk: u32, keys: &config::EditorKeys) -> Option<EditorKey> {
+        if vk == keys.up {
+            Some(EditorKey::Up)
+        } else if vk == keys.down {
+            Some(EditorKey::Down)
+        } else if vk == keys.left {
+            Some(EditorKey::Left)
+        } else if vk == keys.right {
+            Some(EditorKey::Right)
+        } else if vk == keys.stage {
+            Some(EditorKey::Enter)
+        } else if vk == keys.remove {
+            Some(EditorKey::Backspace)
+        } else if vk == keys.reticle {
+            Some(EditorKey::Reticle)
+        } else if vk == keys.compare {
+            Some(EditorKey::Compare)
+        } else if vk == keys.photo {
+            Some(EditorKey::Photo)
+        } else if vk == keys.card {
+            Some(EditorKey::Card)
+        } else if vk == keys.background {
+            Some(EditorKey::Background)
+        } else if vk == keys.save {
+            Some(EditorKey::Save)
+        } else if vk == keys.escape {
+            Some(EditorKey::Escape)
+        } else if vk == keys.zoom_in || (vk == 0x6B && keys.zoom_in == 0xBB) {
+            Some(EditorKey::ZoomIn)
+        } else if vk == keys.zoom_out || (vk == 0x6D && keys.zoom_out == 0xBD) {
+            Some(EditorKey::ZoomOut)
+        } else {
+            None
+        }
+    }
+
+    /// Number/slot shortcuts: 1 to 9 select slots 0 to 8, and 0 selects slot
+    /// 9 (Paint).
+    pub fn slot_shortcut_for_vk(vk: u32) -> Option<usize> {
+        match vk {
+            0x30 => Some(9),
+            0x31..=0x39 => Some((vk - 0x31) as usize),
+            _ => None,
         }
     }
 

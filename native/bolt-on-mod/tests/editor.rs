@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bolt_on_mod::card;
-use bolt_on_mod::config::{parse_and_plan, parse_config, plan_for_items, render_config_items};
+use bolt_on_mod::config::{
+    parse_and_plan, parse_config, parse_keybinds, plan_for_items, render_config_items, EditorKeys,
+};
 use bolt_on_mod::editor::{
     reticle_placement_for_parts, slot_card_reticle_placement, ActionOutcome, CompareSide,
     CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout, EditorSession,
@@ -742,6 +744,102 @@ fn compare_stats_between_two_builds_and_last_compared_snapshot() {
     assert_eq!(session.last_compared.as_ref(), Some(&build_b));
     session.open_compare();
     assert_eq!(session.last_compared.as_ref(), Some(&build_b));
+}
+
+#[test]
+fn compare_keyboard_guard_blocks_edits_and_closes_with_c_or_esc() {
+    let temp = TempDir::new("compare-guard");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.reddot\"\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    let config_before = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    session.open_compare();
+    session.select_slot(0);
+    for key in [
+        EditorKey::Up,
+        EditorKey::Down,
+        EditorKey::Left,
+        EditorKey::Right,
+        EditorKey::Enter,
+        EditorKey::Backspace,
+        EditorKey::Photo,
+        EditorKey::Reticle,
+        EditorKey::Card,
+        EditorKey::Save,
+        EditorKey::Background,
+        EditorKey::ZoomIn,
+        EditorKey::ZoomOut,
+    ] {
+        assert_eq!(session.handle_key(key), ActionOutcome::NoChange);
+        assert!(session.compare_open, "{key:?} closed compare");
+        assert_eq!(session.selected_slot(), "muzzle", "{key:?} moved slot");
+        assert_eq!(
+            session.config.items.get("muzzle").map(String::as_str),
+            Some("muzzle.suppressor"),
+            "{key:?} changed items"
+        );
+        assert!(!session.photo.open, "{key:?} opened photo");
+    }
+    assert_eq!(
+        fs::read_to_string(temp.path().join("config.toml")).unwrap(),
+        config_before
+    );
+    assert_eq!(session.handle_key(EditorKey::Compare), ActionOutcome::NoChange);
+    assert!(!session.compare_open);
+    session.open_compare();
+    assert_eq!(session.handle_key(EditorKey::Escape), ActionOutcome::NoChange);
+    assert!(!session.compare_open);
+}
+
+#[test]
+fn editor_keys_map_defaults_and_custom_bindings() {
+    let defaults = EditorKeys::default();
+    assert_eq!(
+        EditorSession::editor_key_for_vk(b'P' as u32, &defaults),
+        Some(EditorKey::Photo)
+    );
+    assert_eq!(
+        EditorSession::editor_key_for_vk(b'R' as u32, &defaults),
+        Some(EditorKey::Reticle)
+    );
+    assert_eq!(
+        EditorSession::editor_key_for_vk(b'L' as u32, &defaults),
+        Some(EditorKey::Card)
+    );
+    assert_eq!(
+        EditorSession::editor_key_for_vk(b'B' as u32, &defaults),
+        Some(EditorKey::Background)
+    );
+    assert_eq!(
+        EditorSession::editor_key_for_vk(0x0D, &defaults),
+        Some(EditorKey::Enter)
+    );
+    assert_eq!(
+        EditorSession::editor_key_for_vk(b'S' as u32, &defaults),
+        Some(EditorKey::Save)
+    );
+    assert_eq!(
+        EditorSession::editor_key_for_vk(0x6B, &defaults),
+        Some(EditorKey::ZoomIn)
+    );
+    assert_eq!(
+        EditorSession::editor_key_for_vk(0x6D, &defaults),
+        Some(EditorKey::ZoomOut)
+    );
+    assert_eq!(EditorSession::editor_key_for_vk(0x70, &defaults), None);
+    let custom = parse_keybinds("editor_photo = Q\neditor_card = K\n").editor;
+    assert_eq!(
+        EditorSession::editor_key_for_vk(b'Q' as u32, &custom),
+        Some(EditorKey::Photo)
+    );
+    assert_eq!(EditorSession::editor_key_for_vk(b'P' as u32, &custom), None);
+    assert_eq!(
+        EditorSession::editor_key_for_vk(b'K' as u32, &custom),
+        Some(EditorKey::Card)
+    );
+    assert_eq!(EditorSession::slot_shortcut_for_vk(0x30), Some(9));
+    assert_eq!(EditorSession::slot_shortcut_for_vk(0x31), Some(0));
+    assert_eq!(EditorSession::slot_shortcut_for_vk(0x39), Some(8));
+    assert_eq!(EditorSession::slot_shortcut_for_vk(0x41), None);
 }
 
 #[test]

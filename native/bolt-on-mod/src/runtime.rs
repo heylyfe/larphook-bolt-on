@@ -1681,6 +1681,7 @@ impl Runtime {
             self.attachment_table.clone(),
             part_bounds,
         );
+        session.keys = self.keys.editor.clone();
         let list_allowed = if has_host_name {
             // The editor runs on the real held gun; keep the window status line
             // in sync without overwriting the runtime's resolved allow state.
