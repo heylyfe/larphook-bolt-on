@@ -1094,6 +1094,20 @@ fn fake_image_branch_and_incomplete_instruction_are_handled() {
 }
 
 #[test]
+fn config_strips_bom_and_rejects_non_finite_rounds() {
+    let bom = parse_config("\u{feff}family = \"rifle\"\nrounds = 30\n[items]\n").unwrap();
+    assert_eq!(bom.family, "rifle");
+    assert_eq!(bom.rounds, Some(30.0));
+    assert!(parse_config("\u{feff}[items]\n").is_err());
+    assert!(parse_config("family = \"rifle\"\nrounds = NaN\n[items]\n").is_err());
+    assert!(parse_config("family = \"rifle\"\nrounds = inf\n[items]\n").is_err());
+    assert!(parse_config("family = \"rifle\"\nrounds = -inf\n[items]\n").is_err());
+    assert!(parse_config("\u{feff}[items]\n").is_err());
+    let plan = plan_for_items(&BTreeMap::new(), Some(1e300)).unwrap();
+    assert_eq!(plan.rounds, Some(u32::MAX));
+}
+
+#[test]
 fn keybind_defaults_and_parsing() {
     assert_eq!(
         DEFAULT_KEYS,

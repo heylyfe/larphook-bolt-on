@@ -155,6 +155,11 @@ fn strip_comment(line: &str) -> &str {
 pub fn parse_keybinds(text: &str) -> KeyBinds {
     let mut out = KeyBinds::default();
     for (line_no, raw) in text.lines().enumerate() {
+        let raw = if line_no == 0 {
+            raw.strip_prefix('\u{feff}').unwrap_or(raw)
+        } else {
+            raw
+        };
         let line = strip_comment(raw).trim();
         if line.is_empty() {
             continue;
@@ -392,6 +397,11 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     let mut optic_zoom: BTreeMap<String, f32> = BTreeMap::new();
 
     for (line_no, raw) in text.lines().enumerate() {
+        let raw = if line_no == 0 {
+            raw.strip_prefix('\u{feff}').unwrap_or(raw)
+        } else {
+            raw
+        };
         let line = strip_comment(raw).trim();
         if line.is_empty() {
             continue;
@@ -434,8 +444,8 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                     let parsed = value.parse::<f64>().map_err(|_| {
                         format!("config line {}: rounds is not a number", line_no + 1)
                     })?;
-                    if parsed < 1.0 {
-                        return Err("config: rounds must be positive".to_string());
+                    if !parsed.is_finite() || parsed < 1.0 {
+                        return Err("config: rounds must be a positive finite number".to_string());
                     }
                     rounds = Some(parsed);
                 }
@@ -774,8 +784,14 @@ pub fn plan_for_items_with_effects(
         }
     }
     let rounds = rounds_base.map(|base| {
-        let count = (base * stats[8] as f64 / 100.0).floor() as i64;
-        count.max(1) as u32
+        let scaled = base * stats[8] as f64 / 100.0;
+        if scaled.is_nan() {
+            1
+        } else if scaled >= u32::MAX as f64 {
+            u32::MAX
+        } else {
+            scaled.floor().max(1.0) as u32
+        }
     });
     Ok(Plan {
         stats,
