@@ -15,7 +15,7 @@ permissions:
 jobs:
   pack:
     name: Build the package and attach it
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     steps:
       - name: Check out the release sources
         uses: actions/checkout@v5
@@ -27,18 +27,33 @@ jobs:
         with:
           ref: main
           path: builder
+      - uses: dtolnay/rust-toolchain@1.98.1
       - uses: actions/setup-node@v5
         with:
           node-version: 20
-      - name: Build the package
-        run: node builder/tools/pack.js --root source dist
+      - name: Build the plugin DLL
+        run: cargo build --manifest-path source/native/bolt-on-mod/Cargo.toml --release
+      - name: Build the release package
+        run: node builder/tools/pack.js --root source --dll source/native/bolt-on-mod/target/release/bolt_on_mod.dll dist
+      - name: Check the release package
+        run: node builder/tools/verify-pack.js --root source --dll source/native/bolt-on-mod/target/release/bolt_on_mod.dll dist
+      - name: Write checksums
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -LiteralPath dist -Filter "Bolt-On-v*-windows.zip" | Select-Object -First 1
+          if (-not $zip) { throw "no release zip in dist" }
+          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($zip.Name)" | Set-Content -LiteralPath (Join-Path dist "SHA256SUMS.txt") -Encoding ascii
       - name: Keep the package with the run
         uses: actions/upload-artifact@v4
         with:
-          name: larpmod
-          path: dist/*.larpmod
+          name: bolt-on-release
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
       - name: Attach the package to the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: gh release upload "$TAG" dist/*.larpmod --clobber
+        run: gh release upload "$TAG" dist/*.zip dist/SHA256SUMS.txt --clobber
