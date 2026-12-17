@@ -196,31 +196,88 @@ pub fn stock_for_hash(hash: u32) -> Option<GameStats> {
     }
 }
 
+/// Known stock values by weapon name. Returns `None` for guns that are not
+/// in the weapon database; callers that must not guess use this lookup.
+pub fn known_stock_for_name(name: &str) -> Option<GameStats> {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("heathen") {
+        Some(GameStats::new(5.0, 6.2, 5.8, 6.2, 30.0))
+    } else if lower.contains("kz-59") || lower.contains("kz 59") {
+        Some(GameStats::new(5.4, 5.2, 5.2, 6.5, 20.0))
+    } else if lower.contains("duke 556") || lower.contains("duke-556") {
+        Some(GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0))
+    } else {
+        None
+    }
+}
+
 /// Stock stats by weapon name for the editor. Unknown guns use a neutral
 /// placeholder (5/5/5/5, raw 25) and are noted as such in `docs/STATS.md`.
 pub fn stock_for_name(name: &str, family: &str) -> GameStats {
-    let lower = name.to_ascii_lowercase();
-    if lower.contains("heathen") {
-        GameStats::new(5.0, 6.2, 5.8, 6.2, 30.0)
-    } else if lower.contains("kz-59") || lower.contains("kz 59") {
-        GameStats::new(5.4, 5.2, 5.2, 6.5, 20.0)
-    } else if lower.contains("duke 556") || lower.contains("duke-556") {
-        GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0)
-    } else {
-        match family {
-            "pistol" => GameStats::new(4.8, 5.0, 6.5, 4.8, 22.0),
-            "smg" => GameStats::new(4.4, 4.8, 6.2, 4.4, 18.0),
-            "sniper" => GameStats::new(7.0, 7.2, 3.8, 7.5, 70.0),
-            "lmg" => GameStats::new(5.5, 4.2, 4.0, 5.8, 40.0),
-            "shotgun" => GameStats::new(6.8, 4.0, 5.0, 3.2, 20.0),
-            _ => GameStats::new(5.0, 5.0, 5.2, 6.0, 25.0),
-        }
-    }
+    known_stock_for_name(name).unwrap_or_else(|| match family {
+        "pistol" => GameStats::new(4.8, 5.0, 6.5, 4.8, 22.0),
+        "smg" => GameStats::new(4.4, 4.8, 6.2, 4.4, 18.0),
+        "sniper" => GameStats::new(7.0, 7.2, 3.8, 7.5, 70.0),
+        "lmg" => GameStats::new(5.5, 4.2, 4.0, 5.8, 40.0),
+        "shotgun" => GameStats::new(6.8, 4.0, 5.0, 3.2, 20.0),
+        _ => GameStats::new(5.0, 5.0, 5.2, 6.0, 25.0),
+    })
 }
 
 /// Primary stock lookup for runtime: exact hash first, then the gun name.
 pub fn stock_for_game(hash: u32, name: &str) -> GameStats {
     stock_for_hash(hash).unwrap_or_else(|| stock_for_name(name, "rifle"))
+}
+
+/// Exact stock lookup for the F10 readout. Returns `None` when the gun is not
+/// in the weapon database, so the readout can log that plainly.
+pub fn stock_for_known_game(hash: u32, name: &str) -> Option<GameStats> {
+    stock_for_hash(hash).or_else(|| known_stock_for_name(name))
+}
+
+fn readout_line(label: &str, stock: f32, fitted: f32) -> String {
+    let clean = |value: f32| if value.is_finite() { value } else { 0.0 };
+    let stock = clean(stock);
+    let fitted = clean(fitted);
+    let mut diff = fitted - stock;
+    if diff == 0.0 {
+        diff = 0.0;
+    }
+    let sign = if diff >= 0.0 { "+" } else { "" };
+    format!("{label}: stock {stock:.2}, fitted {fitted:.2}, diff {sign}{diff:.2}")
+}
+
+/// One compact F10 log block: gun name, per-slot build, the four menu stats,
+/// hidden raw and minimum raw damage, and the fitted optic zoom. Stock and
+/// fitted menu values come from the same `apply_effect` calculation as the
+/// editor stats panel; the caller supplies only the log text.
+pub fn readout_block(
+    gun_name: &str,
+    build: &str,
+    stock: GameStats,
+    fitted: GameStats,
+    min_raw_stock: f32,
+    min_raw_fitted: f32,
+    optic_zoom: Option<f32>,
+) -> String {
+    let zoom = match optic_zoom {
+        Some(value) if value.is_finite() => format!("{value:.2}"),
+        _ => "none".to_string(),
+    };
+    [
+        format!("stats readout: {gun_name}"),
+        format!("build: {build}"),
+        "menu stats (0-10):".to_string(),
+        format!("  {}", readout_line("Damage", stock.damage, fitted.damage)),
+        format!("  {}", readout_line("Accuracy", stock.accuracy, fitted.accuracy)),
+        format!("  {}", readout_line("Handling", stock.handling, fitted.handling)),
+        format!("  {}", readout_line("Range", stock.range, fitted.range)),
+        "raw damage per shot:".to_string(),
+        format!("  {}", readout_line("Raw damage", stock.raw_damage, fitted.raw_damage)),
+        format!("  {}", readout_line("Min raw damage", min_raw_stock, min_raw_fitted)),
+        format!("optic zoom: {zoom}"),
+    ]
+    .join("\n")
 }
 
 #[cfg(test)]

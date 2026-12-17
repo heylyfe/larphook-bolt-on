@@ -18,7 +18,8 @@ pub const ACTION_RELOAD: usize = 2;
 pub const ACTION_SELFCHECK: usize = 3;
 pub const ACTION_DUMP_BOXES: usize = 4;
 pub const ACTION_QUICK_CYCLE: usize = 5;
-pub const ACTION_COUNT: usize = 6;
+pub const ACTION_STATS_READOUT: usize = 6;
+pub const ACTION_COUNT: usize = 7;
 pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
     "open_editor",
     "toggle",
@@ -26,14 +27,16 @@ pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
     "selfcheck",
     "dump_boxes",
     "quick_cycle",
+    "stats_readout",
 ];
 
-/// F1, F2, F3, F5, F7 and F9. F8 is fixed for mod on/off. BBC-mods mods use
-/// F4 (First Person) and F6 (Custom Radio play/pause). F9 is the quick-test
-/// part cycle; if the game overlay uses F9, rebind `quick_cycle` in
+/// F1, F2, F3, F5, F7, F9 and F10. F8 is fixed for mod on/off. BBC-mods mods
+/// use F4 (First Person) and F6 (Custom Radio play/pause). F9 is the quick-test
+/// part cycle and F10 writes the stats readout to the log; if the game overlay
+/// uses either key, rebind `quick_cycle` or `stats_readout` in
 /// `bolt-on-keys.ini`. Letters, digits, arrows and F are game controls. These
 /// defaults do not clash with those.
-pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72, 0x74, 0x76, 0x78];
+pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72, 0x74, 0x76, 0x78, 0x79];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyBinds {

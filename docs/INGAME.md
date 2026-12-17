@@ -73,19 +73,29 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   normal family and conflict rules and never changes optic zoom by itself. If
   the mod is off, no gun is held, or the gun is not allowed, F9 does nothing.
   F3 reload picks up the saved choice and F8 off still restores stock.
+- **Stats readout to the log.** With the mod on and an allowed gun held,
+  **F10** writes one compact block for that gun's current build to
+  `logs\bolt-on.log`: gun name, each slot and fitted part, Damage, Accuracy,
+  Handling and Range out of 10 with stock, fitted and difference, raw and
+  minimum raw damage per shot with stock, fitted and difference, and fitted
+  optic zoom. A short line `Stats: <gun name> -> log` appears on screen. If the
+  gun is not in the weapon database, it logs that plainly instead of guessing.
+  F10 does nothing when the mod is off, no gun is held, or the gun is not
+  allowed. See `docs/STATS.md` for an example block.
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
   F1 (open the attachment editor and log the current plan and keys), F2
   (toggle attachments on/off), F3 (reread the config, keybind file,
   attachment model table and sounds), F5 (start or stop the self-check), F7
-  (start or stop the model box dump) and F9 (quick-test part cycle on the held
-  gun, named `quick_cycle`).
+  (start or stop the model box dump), F9 (quick-test part cycle on the held
+  gun, named `quick_cycle`) and F10 (write the held gun's stats block to the
+  log, named `stats_readout`).
   `stand_in_model` is one optional 64-bit fallback model key for parts with no
   game model; leave it empty to use the gun's own model key. The part-to-game
   model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
   press F3, no rebuild. `docs/ATTACHMENTS.md` has the full table. The defaults
-  do not clash with F1 to F8 or BBC-mods First Person (F4) and Custom Radio
-  (F6). If the game overlay uses F9, rebind `quick_cycle` in
-  `bolt-on-keys.ini`.
+  do not clash with F1 to F9 or BBC-mods First Person (F4) and Custom Radio
+  (F6). If the game overlay uses F9 or F10, rebind `quick_cycle` or
+  `stats_readout` in `bolt-on-keys.ini`.
 - **Checked hooks, in order.** At startup the plugin checks the bytes for the
   weapon-stat writer, weapon spec lookup, shot event and model lookup hooks.
   It decodes complete instructions from each call site, relocates short and

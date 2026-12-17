@@ -11,11 +11,12 @@ use std::time::Instant;
 
 use crate::attach;
 use crate::boxdump;
+use crate::catalogue::SLOTS;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
     plan_for_items_with_zoom, quick_cycle_step, save_items_to_config, KeyBinds, LoadedLoadout,
     ACTION_COUNT, ACTION_DUMP_BOXES, ACTION_OPEN_EDITOR, ACTION_QUICK_CYCLE, ACTION_RELOAD,
-    ACTION_SELFCHECK, ACTION_TOGGLE,
+    ACTION_SELFCHECK, ACTION_STATS_READOUT, ACTION_TOGGLE,
 };
 use crate::editor::{pretty_item_name, pretty_slot, EditorGun, EditorSession, PreviewSource};
 use crate::editor_win;
@@ -31,16 +32,17 @@ use crate::sets;
 use crate::settings;
 use crate::shape;
 use crate::sound::{
-    gun_name_for_id, match_gun_identity, reload_spec_for_items, shot_spec_for_items, SoundBank,
-    GUN_CLIP_NAMES,
+    gun_id_for_weapon_hash, gun_name_for_id, match_gun_identity, reload_spec_for_items,
+    shot_spec_for_items, SoundBank, GUN_CLIP_NAMES,
 };
+use crate::stats;
 use crate::toast_win;
 use crate::user_settings::{self, IniSettings};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_STATS_VALID,
 };
 
-/// Fixed key for the master switch: F8. F1/F2/F3/F5/F7/F9 are the keybind actions.
+/// Fixed key for the master switch: F8. F1/F2/F3/F5/F7/F9/F10 are the keybind actions.
 const KEY_MOD_TOGGLE: u32 = 0x77;
 
 /// Visible laser beam and dot. The beam is a scaled, thin game-model entity
@@ -618,7 +620,7 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, selfcheck 0x{:02X}, dump_boxes 0x{:02X}, quick_cycle 0x{:02X}, stand_in_model {})",
+                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, selfcheck 0x{:02X}, dump_boxes 0x{:02X}, quick_cycle 0x{:02X}, stats_readout 0x{:02X}, stand_in_model {})",
                 if keys.from_file {
                     "keybind file"
                 } else {
@@ -630,6 +632,7 @@ impl Runtime {
                 keys.keys[ACTION_SELFCHECK],
                 keys.keys[ACTION_DUMP_BOXES],
                 keys.keys[ACTION_QUICK_CYCLE],
+                keys.keys[ACTION_STATS_READOUT],
                 keys.stand_in_model
                     .map(|key| format!("0x{key:016X}"))
                     .unwrap_or_else(|| "gun".to_string())
@@ -1235,6 +1238,9 @@ impl Runtime {
         if pressed[ACTION_QUICK_CYCLE] {
             self.quick_cycle(host);
         }
+        if pressed[ACTION_STATS_READOUT] {
+            self.stats_readout(host);
+        }
     }
 
     fn stop_selfcheck(&mut self, host: &mut dyn Host, why: &str) {
@@ -1787,6 +1793,93 @@ impl Runtime {
         self.reload_loadout(host, false);
     }
 
+    /// F10 stats readout: write one compact block for the held gun's current
+    /// build to the log and show a short on-screen confirmation. It does
+    /// nothing when the mod is off, no gun is held, or the gun is not allowed.
+    /// A held gun that is not in the weapon database logs that plainly.
+    fn stats_readout(&mut self, host: &mut dyn Host) {
+        if !self.mod_enabled {
+            return;
+        }
+        self.resolve_gun(host);
+        if !self.effects_active() {
+            return;
+        }
+        let state = match host.weapon_read() {
+            Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
+            _ => return,
+        };
+        let weapon_id = state.weapon_id;
+        let mut gun_name = host
+            .gun_name(weapon_id)
+            .filter(|name| !name.trim().is_empty());
+        if gun_name.is_none() {
+            let id = self
+                .resolved_gun_id
+                .as_deref()
+                .or_else(|| gun_id_for_weapon_hash(weapon_id));
+            gun_name = id.and_then(gun_name_for_id).map(str::to_string);
+        }
+        let gun_name = gun_name.unwrap_or_else(|| format!("weapon {weapon_id}"));
+        let Some(loaded) = self.loadout.as_ref() else {
+            return;
+        };
+        let family = host
+            .weapon_family()
+            .unwrap_or_else(|| loaded.config.family.clone());
+        let (items, _) = filter_for_family(&loaded.config.items, &family);
+        let Some(stock) = stats::stock_for_known_game(weapon_id, &gun_name) else {
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "stats readout: \"{gun_name}\" is not in the weapon database; no stats logged"
+                ),
+            );
+            host.show_toast(&format!("Stats: {gun_name} not in database"));
+            return;
+        };
+        let fitted = stats::apply_effect(stock, stats::effects_for_items(&items));
+        let base = self.baselines.get(&weapon_id).copied().unwrap_or(state);
+        let min_stock = if base.raw_damage_min.is_finite() && base.raw_damage_min > 0.0 {
+            base.raw_damage_min
+        } else {
+            0.0
+        };
+        let min_fitted =
+            stats::scale_raw_damage_min(min_stock, stock.raw_damage, fitted.raw_damage);
+        let optic_fitted = items.get("optic").is_some_and(|id| !is_stock_item(id));
+        let optic_zoom = if optic_fitted {
+            plan_for_items_with_zoom(&items, loaded.config.rounds, &loaded.config.optic_zoom)
+                .ok()
+                .map(|plan| crate::optics::clamp_zoom(plan.stats[10]))
+                .or(Some(1.0))
+        } else {
+            None
+        };
+        let build = SLOTS
+            .iter()
+            .map(|slot| {
+                let part = match items.get(*slot) {
+                    Some(id) if !is_stock_item(id) => pretty_item_name(id),
+                    _ => "empty",
+                };
+                format!("{}={}", pretty_slot(slot), part)
+            })
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let block = stats::readout_block(
+            &gun_name,
+            &build,
+            stock,
+            fitted,
+            min_stock,
+            min_fitted,
+            optic_zoom,
+        );
+        host.log(LogLevel::Info, &block);
+        host.show_toast(&format!("Stats: {gun_name} -> log"));
+    }
+
     fn toggle_mod_enabled(&mut self, host: &mut dyn Host) {
         let enabled = !self.mod_enabled;
         self.mod_enabled = enabled;
@@ -1907,13 +2000,14 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "reload: keys open_editor=0x{:02X} toggle=0x{:02X} reload=0x{:02X} selfcheck=0x{:02X} dump_boxes=0x{:02X} quick_cycle=0x{:02X}",
+                "reload: keys open_editor=0x{:02X} toggle=0x{:02X} reload=0x{:02X} selfcheck=0x{:02X} dump_boxes=0x{:02X} quick_cycle=0x{:02X} stats_readout=0x{:02X}",
                 self.keys.keys[0],
                 self.keys.keys[1],
                 self.keys.keys[2],
                 self.keys.keys[ACTION_SELFCHECK],
                 self.keys.keys[ACTION_DUMP_BOXES],
-                self.keys.keys[ACTION_QUICK_CYCLE]
+                self.keys.keys[ACTION_QUICK_CYCLE],
+                self.keys.keys[ACTION_STATS_READOUT]
             ),
         );
         self.quick_cycle_slot = 0;

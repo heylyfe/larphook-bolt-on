@@ -1095,7 +1095,10 @@ fn fake_image_branch_and_incomplete_instruction_are_handled() {
 
 #[test]
 fn keybind_defaults_and_parsing() {
-    assert_eq!(DEFAULT_KEYS, [0x70, 0x71, 0x72, 0x74, 0x76, 0x78]); // F1, F2, F3, F5, F7, F9
+    assert_eq!(
+        DEFAULT_KEYS,
+        [0x70, 0x71, 0x72, 0x74, 0x76, 0x78, 0x79]
+    ); // F1, F2, F3, F5, F7, F9, F10
     let defaults = parse_keybinds("");
     assert_eq!(defaults.keys, DEFAULT_KEYS);
     assert!(defaults.warnings.is_empty());
@@ -1133,7 +1136,6 @@ fn keybind_defaults_and_parsing() {
         "4",
         "F4",
         "F6",
-        "F10",
         "HOME",
         "END",
         "PAGEUP",
@@ -1175,20 +1177,30 @@ fn keybind_defaults_and_parsing() {
     assert_eq!(f8.keys[1], DEFAULT_KEYS[1]);
     assert!(f8.warnings.iter().any(|w| w.contains("F8")));
 
-    // F9 is the quick-test cycle and does not clash with F1 to F8.
+    // F9 is the quick-test cycle and F10 the stats readout; neither clashes
+    // with F1 to F8.
     assert_eq!(parse_vk("F9"), Some(0x78));
+    assert_eq!(parse_vk("F10"), Some(0x79));
     assert!(DEFAULT_KEYS.iter().all(|vk| *vk != 0x77));
     for i in 0..DEFAULT_KEYS.len() {
         for j in (i + 1)..DEFAULT_KEYS.len() {
             assert_ne!(DEFAULT_KEYS[i], DEFAULT_KEYS[j], "default keys must not clash");
         }
     }
-    let quick = parse_keybinds("quick_cycle = F10\n");
-    assert_eq!(quick.keys[5], 0x79);
+    let quick = parse_keybinds("quick_cycle = F11\n");
+    assert_eq!(quick.keys[5], 0x7A);
+    let stats = parse_keybinds("stats_readout = F11\n");
+    assert_eq!(stats.keys[6], 0x7A);
     let shipped_keys = load_keybinds(Some(&repo_root().join("bolt-on-keys.ini")));
     assert_eq!(shipped_keys.keys[5], 0x78);
+    assert_eq!(shipped_keys.keys[6], 0x79);
     let quick_clash = parse_keybinds("quick_cycle = F1\n");
     assert!(quick_clash
+        .warnings
+        .iter()
+        .any(|w| w.contains("both use key")));
+    let stats_clash = parse_keybinds("stats_readout = F9\n");
+    assert!(stats_clash
         .warnings
         .iter()
         .any(|w| w.contains("both use key")));
@@ -1419,6 +1431,158 @@ fn quick_cycle_skips_family_misses_and_blocked_conflicts() {
     rifle.insert("underbarrel".to_string(), "underbarrel.angled".to_string());
     let step = quick_cycle_step("rifle", &rifle, 3).unwrap();
     assert_eq!(step.item, "underbarrel.vertical");
+}
+
+#[test]
+fn stats_readout_logs_full_block_with_stock_fitted_and_diff() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("stats-readout-block");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\noptic = \"optic.scope4x\"\nammo = \"ammo.hollow\"\n",
+    )
+    .unwrap();
+    let weapon = WeaponState {
+        raw_damage_min: 15.0,
+        ..WeaponState::stock(0x1CDD_313E, 30)
+    };
+    let mut host = FakeHost::normal(weapon);
+    host.gun_name = Some("Hillinger Heathen".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let toasts_before = host.toasts.len();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    assert_eq!(host.toasts.len(), toasts_before + 1);
+    assert_eq!(
+        host.toasts.last().map(String::as_str),
+        Some("Stats: Hillinger Heathen -> log")
+    );
+    let expected = [
+        "stats readout: Hillinger Heathen",
+        "build: Muzzle=Suppressor | Barrel=Long barrel | Optic=Scope 4x | Underbarrel=empty | Laser=empty | Magazine=empty | Stock=empty | Ammo=Hollow point | Charm=empty | Paint=empty",
+        "menu stats (0-10):",
+        "  Damage: stock 5.00, fitted 5.70, diff +0.70",
+        "  Accuracy: stock 6.20, fitted 7.00, diff +0.80",
+        "  Handling: stock 5.80, fitted 4.30, diff -1.50",
+        "  Range: stock 6.20, fitted 6.40, diff +0.20",
+        "raw damage per shot:",
+        "  Raw damage: stock 30.00, fitted 30.84, diff +0.84",
+        "  Min raw damage: stock 15.00, fitted 15.42, diff +0.42",
+        "optic zoom: 4.00",
+    ]
+    .join("\n");
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 did not write a stats block");
+    assert_eq!(block, expected);
+}
+
+#[test]
+fn stats_readout_missing_gun_and_quiet_noop_cases() {
+    let _guard = lock_settings();
+    let stock = "family = \"rifle\"\nrounds = 30\n[items]\n";
+
+    let temp = TempRoot::new("stats-readout-missing");
+    make_package(temp.path());
+    fs::write(temp.path().join("config.toml"), stock).unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(0xDEAD_BEEF, 30));
+    host.gun_name = Some("Unknown Test Gun".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    assert!(host
+        .logs
+        .iter()
+        .any(|(_, message)| message
+            == "stats readout: \"Unknown Test Gun\" is not in the weapon database; no stats logged"));
+    assert!(!host.log_text().contains("Damage: stock"));
+    assert_eq!(
+        host.toasts.last().map(String::as_str),
+        Some("Stats: Unknown Test Gun not in database")
+    );
+
+    let temp = TempRoot::new("stats-readout-off");
+    make_package(temp.path());
+    fs::write(temp.path().join("config.toml"), stock).unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 0\nonly_listed = 0\n\n[guns]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
+    host.gun_name = Some("Hillinger Heathen".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let logs_before = host.logs.len();
+    let toasts_before = host.toasts.len();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    assert_eq!(host.logs.len(), logs_before);
+    assert_eq!(host.toasts.len(), toasts_before);
+
+    let temp = TempRoot::new("stats-readout-no-gun");
+    make_package(temp.path());
+    fs::write(temp.path().join("config.toml"), stock).unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
+    host.equipped = None;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let logs_before = host.logs.len();
+    let toasts_before = host.toasts.len();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    assert_eq!(host.logs.len(), logs_before);
+    assert_eq!(host.toasts.len(), toasts_before);
+
+    let temp = TempRoot::new("stats-readout-not-allowed");
+    make_package(temp.path());
+    fs::write(temp.path().join("config.toml"), stock).unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 1\n\n[guns]\nSome Other Gun = 1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!runtime.gun_allowed);
+    let logs_before = host.logs.len();
+    let toasts_before = host.toasts.len();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    assert_eq!(host.logs.len(), logs_before);
+    assert_eq!(host.toasts.len(), toasts_before);
+}
+
+#[test]
+fn stats_readout_omits_zoom_without_optic() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("stats-readout-no-optic");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
+    host.gun_name = Some("Hillinger Heathen".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 did not write a stats block");
+    assert!(block.contains("Optic=empty"), "{block}");
+    assert!(block.ends_with("optic zoom: none"), "{block}");
+    assert!(block.contains("  Damage: stock 5.00, fitted 4.70, diff -0.30"), "{block}");
+    assert!(block.contains("  Raw damage: stock 30.00, fitted 29.64, diff -0.36"), "{block}");
 }
 
 #[test]
@@ -3279,7 +3443,10 @@ fn keybind_file_is_read_from_plain_text() {
     .unwrap();
     let keys = load_keybinds(Some(&path));
     assert!(keys.from_file);
-    assert_eq!(keys.keys, [0x70, b'G' as u32, 0x72, 0x74, 0x76, 0x78]);
+    assert_eq!(
+        keys.keys,
+        [0x70, b'G' as u32, 0x72, 0x74, 0x76, 0x78, 0x79]
+    );
     let missing = load_keybinds(Some(&temp.path().join("none.ini")));
     assert_eq!(missing.keys, DEFAULT_KEYS);
     assert!(!missing.from_file);

@@ -47,13 +47,21 @@ gun.
    `Muzzle: Suppressor`. After the last slot it should wrap to the first. Press
    **F3** to confirm the saved choice reloads, and **F8** twice to confirm off
    restores stock and on applies the saved part again.
-7. **Run the self-check.** Hold the gun and press **F5** once. Wait for the
+7. **Check the stats readout.** Hold an allowed gun and press **F10** once. A
+   short line `Stats: <gun name> -> log` should appear on screen. Open
+   `logs\bolt-on.log` and check for one `stats readout:` block with the gun
+   name, each slot and fitted part, the four menu stats with stock, fitted and
+   difference, raw and minimum raw damage with stock, fitted and difference,
+   and the fitted optic zoom. A gun that is not in the weapon database should
+   log one plain "not in the weapon database" line instead. Press F10 with the
+   mod off or a gun not allowed and check that nothing is logged.
+8. **Run the self-check.** Hold the gun and press **F5** once. Wait for the
    self-check to finish; it walks all 54 parts and can take up to two minutes.
    Do not press F5 again or close the game while it runs. It safely restores
    your loadout at the end.
-8. **Run the model box dump.** Press **F7** once. Wait for the dump to finish.
+9. **Run the model box dump.** Press **F7** once. Wait for the dump to finish.
    Do not press F7 a second time; that stops it early.
-9. **Close LarpCity normally** so the log files are complete.
+10. **Close LarpCity normally** so the log files are complete.
 
 ## Keys at a glance
 
@@ -72,6 +80,7 @@ gun.
 | `F5` | Run the 54-part self-check (wait for it to finish) |
 | `F7` | Run the model box dump once (wait for it to finish) |
 | `F9` | Quick-test parts on the held gun without the editor; each press fits the next valid part and shows a short on-screen line |
+| `F10` | Write one stats block for the held gun to `logs\bolt-on.log` and show a short on-screen line |
 | `F3` | Reload `config.toml` and keybinds after a hand edit |
 
 ## Run the report

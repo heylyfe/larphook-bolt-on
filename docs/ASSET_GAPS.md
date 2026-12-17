@@ -67,8 +67,8 @@ works on its own without the game.
   per slot in the tests.
 - **Keybinds.** `mods\BoltOn\bolt-on-keys.ini` defaults to F1 (open editor
   and log plan), F2 (toggle), F3 (reread), F5 (self-check start/stop), F7
-  (model box dump) and F9 (quick-test part cycle without the editor), and has
-  optional `stand_in_model`.
+  (model box dump), F9 (quick-test part cycle without the editor) and F10
+  (stats readout to the log), and has optional `stand_in_model`.
   Win32 `GetAsyncKeyState` reads the keys.
 - **Checked detours, in order.** `WeaponStatWriter` on `SetCurrentPedWeapon`,
   `WeaponSpecLookup` on `FindWeaponSpec`, `ShotEvent` on `InitWpnRef` and

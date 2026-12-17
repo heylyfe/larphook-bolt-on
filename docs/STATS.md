@@ -167,6 +167,47 @@ from already modified memory. Stock values are restored exactly when:
 - the held gun changes,
 - F3 reloads keys/settings/config.
 
+## F10 stats readout to the log
+
+With the mod on and an allowed gun held, press **F10** (`stats_readout = F10`
+in `bolt-on-keys.ini`). One press writes one block to `logs\bolt-on.log` and
+shows `Stats: <gun name> -> log` on screen. The four menu stats use the same
+`apply_effect` calculation as the editor stats panel. Stock values come from
+the weapon database (Hillinger Heathen, Kozlov KZ-59 and Duke 556). The build
+line lists every slot in editor order with its fitted part name, or `empty`
+when no part is fitted; parts that do not fit the held gun's family are left
+out. `Min raw damage` uses the weapon's game baseline and the same raw-damage
+scaling as the stat write; `0.00` means the game exposes no separate minimum
+value. `optic zoom` shows the fitted optic's zoom value, or `none`.
+
+Example block for Hillinger Heathen with suppressor, long barrel, scope 4x and
+hollow point ammo:
+
+```text
+stats readout: Hillinger Heathen
+build: Muzzle=Suppressor | Barrel=Long barrel | Optic=Scope 4x | Underbarrel=empty | Laser=empty | Magazine=empty | Stock=empty | Ammo=Hollow point | Charm=empty | Paint=empty
+menu stats (0-10):
+  Damage: stock 5.00, fitted 5.70, diff +0.70
+  Accuracy: stock 6.20, fitted 7.00, diff +0.80
+  Handling: stock 5.80, fitted 4.30, diff -1.50
+  Range: stock 6.20, fitted 6.40, diff +0.20
+raw damage per shot:
+  Raw damage: stock 30.00, fitted 30.84, diff +0.84
+  Min raw damage: stock 15.00, fitted 15.42, diff +0.42
+optic zoom: 4.00
+```
+
+If the held gun is not in the weapon database, F10 logs one plain line instead
+of guessed numbers:
+
+```text
+stats readout: "Unknown Test Gun" is not in the weapon database; no stats logged
+```
+
+When the mod is off, no gun is held, or the held gun is not allowed, F10 is a
+quiet no-op: no log line and no on-screen line. The readout does no work unless
+F10 is pressed, and log rotation is unchanged.
+
 ## Editor panel
 
 The in-mod editor shows Damage, Accuracy, Handling and Range as bars out of 10

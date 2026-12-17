@@ -203,12 +203,13 @@ function Read-KeyBinds([string]$Path) {
         selfcheck = "F5"
         dump_boxes = "F7"
         quick_cycle = "F9"
+        stats_readout = "F10"
     }
     $warnings = @()
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         return [pscustomobject]@{
             Valid = $false
-            Summary = "bolt-on-keys.ini not found; mod uses defaults (open_editor=F1, toggle=F2, reload=F3, selfcheck=F5, dump_boxes=F7, quick_cycle=F9)"
+            Summary = "bolt-on-keys.ini not found; mod uses defaults (open_editor=F1, toggle=F2, reload=F3, selfcheck=F5, dump_boxes=F7, quick_cycle=F9, stats_readout=F10)"
         }
     }
     try {
@@ -257,7 +258,7 @@ function Read-KeyBinds([string]$Path) {
             }
         }
     }
-    $summary = "open_editor=$($keys["open_editor"]), toggle=$($keys["toggle"]), reload=$($keys["reload"]), selfcheck=$($keys["selfcheck"]), dump_boxes=$($keys["dump_boxes"]), quick_cycle=$($keys["quick_cycle"])"
+    $summary = "open_editor=$($keys["open_editor"]), toggle=$($keys["toggle"]), reload=$($keys["reload"]), selfcheck=$($keys["selfcheck"]), dump_boxes=$($keys["dump_boxes"]), quick_cycle=$($keys["quick_cycle"]), stats_readout=$($keys["stats_readout"])"
     if ($warnings.Count -gt 0) {
         return [pscustomobject]@{
             Valid = $false
@@ -371,7 +372,7 @@ try {
     if ($keysOk) {
         Add-Status "OK" "keys: $($keyResult.Summary)" ""
     } else {
-        Add-Status "WARN" "keys: $($keyResult.Summary)" "Fix or restore $keysPath with tools\install-mod.ps1 -Root `"$Root`" -Force; the mod keeps the default keys F1/F2/F3/F5/F7/F9."
+        Add-Status "WARN" "keys: $($keyResult.Summary)" "Fix or restore $keysPath with tools\install-mod.ps1 -Root `"$Root`" -Force; the mod keeps the default keys F1/F2/F3/F5/F7/F9/F10."
     }
 
     $modelsDir = Join-Path $data "assets\models"

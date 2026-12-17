@@ -45,6 +45,7 @@ Settings live in `<Larp>\mods\BoltOn\settings.ini`.
 - `[guns]`: all 59 gun names. `1` allows attachments, `0` keeps that gun stock.
 - **F8** flips `mod_enabled` and writes the new value back to `settings.ini`.
 - **F9** quick-tests parts on the held gun without opening the editor. Each press fits the next part in the next slot for that gun, saves it to `config.toml` the same way the editor does, applies stats, model and sound at once, and shows a short on-screen line such as `Muzzle: Suppressor`. It does nothing when the mod is off, no gun is held, or the gun is not allowed.
+- **F10** writes one stats block for the held gun to `logs\bolt-on.log` (gun name, each slot and fitted part, Damage/Accuracy/Handling/Range stock/fitted/diff, raw and minimum raw damage stock/fitted/diff, and fitted optic zoom) and shows `Stats: <gun> -> log`. It uses the same stat calculation as the editor stats panel. If the gun is not in the weapon database it logs that plainly. It does nothing when the mod is off, no gun is held, or the gun is not allowed.
 - **F3** reloads `settings.ini`, `config.toml`, keys, models and sounds.
 
 See [docs/SETTINGS.md](docs/SETTINGS.md).
@@ -60,8 +61,9 @@ See [docs/SETTINGS.md](docs/SETTINGS.md).
 | F7 | Start or stop the model box dump |
 | F8 | Flip `mod_enabled` in `settings.ini` |
 | F9 | Quick-test parts on the held gun (no editor) |
+| F10 | Write the held gun's stats block to `logs\bolt-on.log` |
 
-Change F1, F2, F3, F5, F7 and F9 in `<Larp>\mods\BoltOn\bolt-on-keys.ini`, then press F3 or restart. F8 is fixed. F9 is `quick_cycle`; if the game overlay uses F9, rebind it in the keybind file. The repo copy is [bolt-on-keys.ini](bolt-on-keys.ini).
+Change F1, F2, F3, F5, F7, F9 and F10 in `<Larp>\mods\BoltOn\bolt-on-keys.ini`, then press F3 or restart. F8 is fixed. F9 is `quick_cycle` and F10 is `stats_readout`; if the game overlay uses either key, rebind it in the keybind file. The repo copy is [bolt-on-keys.ini](bolt-on-keys.ini).
 
 ## Troubleshooting
 
@@ -91,6 +93,7 @@ Common fixes:
 - All part fits are guesses until you run the **F7** box dump and import the real boxes. See [docs/TEST-PLAN.md](docs/TEST-PLAN.md).
 - **F8**, **F3** reload and stock restore are tested with a fake host only. They are untested in the live game.
 - **F9** quick-test cycle is tested with a fake host only (cycle order, wrap, saved `config.toml`, F3 reload, F8 stock restore, no-op when off or not allowed). The live game still needs a check that the transient on-screen line is visible and readable over the game, that stats/model/sound change on the first press, and that the game overlay does not consume F9.
+- **F10** stats readout is tested with a fake host only (log block contents, stock vs fitted maths, missing gun, quiet no-op when off, no gun or not allowed). The live game still needs a check that the block lands in `logs\bolt-on.log`, that `Stats: <gun> -> log` is visible, that real database guns and minimum raw damage match the game, and that the game overlay does not consume F10.
 - The laser beam, dot and `WorldProbe` raycast are tested with a fake host only. A real game session must confirm the beam is visible, the dot lands where it should, and cleanup works on gun change and F8 off; see [docs/LASER.md](docs/LASER.md).
 - No live LarpCity session was run in this repo. The in-game editor window and live hooks also need a real PC test. The side-by-side compare view is covered by editor state tests and an offscreen screenshot; a real PC should confirm the two-gun layout, source buttons and C/Esc keys in the live window.
 

@@ -50,9 +50,20 @@ Kozlov KZ-59 = 1
 - **F3** reloads `settings.ini` (plus keys, models, sounds and `config.toml`)
   so edits apply without a restart. It restores every applied gun to stock
   before applying the reloaded loadout, so stat changes never stack.
-- **F9** default is `quick_cycle = F9` in `bolt-on-keys.ini`. Rebind it if
-  the game overlay uses F9; it is separate from F1 to F8 and the BBC-mods
-  defaults (F4, F6).
+- **F10** writes one compact stats block for the held gun to
+  `logs\bolt-on.log` and shows `Stats: <gun> -> log` on screen. The block has
+  the gun name, the build (each slot with its fitted part name or `empty`),
+  Damage, Accuracy, Handling and Range out of 10 with stock, fitted and
+  difference, hidden raw damage and minimum raw damage per shot with stock,
+  fitted and difference, and the fitted optic zoom. It uses the same
+  calculation as the stats panel. If the gun is not in the weapon database,
+  it logs a plain "not in the weapon database" line instead of guessing. It
+  does nothing when the mod is off, no gun is held, or the gun is not
+  allowed. See [STATS.md](STATS.md).
+- **F9** default is `quick_cycle = F9` and **F10** default is
+  `stats_readout = F10` in `bolt-on-keys.ini`. Rebind either if the game
+  overlay uses it; they are separate from F1 to F8 and the BBC-mods defaults
+  (F4, F6).
 
 Gun stat fields, part effects and the verified memory path are documented in
 [STATS.md](STATS.md).
