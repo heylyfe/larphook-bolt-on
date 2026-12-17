@@ -415,10 +415,10 @@ try {
     Set-Content -LiteralPath (Join-Path $fake2 "mods.ini") -Value @("bolt_on.sounds=1", "keep.me=yes") -Encoding ASCII
     $oldDll = Join-Path $fake2BinMods "BoltOn.dll"
     Set-Content -LiteralPath $oldDll -Value "old-dll" -NoNewline -Encoding ASCII
-    $legacyDll = Join-Path $fake2 "mods\BoltOn.dll"
-    Set-Content -LiteralPath $legacyDll -Value "old-legacy-dll" -NoNewline -Encoding ASCII
     $fake2Data = Join-Path $fake2 "mods\BoltOn"
     New-Item -ItemType Directory -Path (Join-Path $fake2Data "docs") -Force | Out-Null
+    $legacyDll = Join-Path $fake2 "mods\BoltOn.dll"
+    Set-Content -LiteralPath $legacyDll -Value "old-legacy-dll" -NoNewline -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $fake2Data "main.lua") -Value "old lua" -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $fake2Data "docs\OLD.md") -Value "old docs" -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $fake2Data "config.toml") -Value "old config" -Encoding ASCII
