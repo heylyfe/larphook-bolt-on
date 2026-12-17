@@ -246,7 +246,6 @@ mod windows_impl {
             let title = wide("Bolt-On ON");
             let instance = unsafe { GetModuleHandleW(ptr::null()) };
             let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-            let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
             let x = screen_w.saturating_sub(BADGE_WIDTH + BADGE_MARGIN).max(0);
             let y = BADGE_MARGIN.max(0);
             let hwnd = unsafe {
@@ -292,7 +291,6 @@ mod windows_impl {
             return;
         }
         let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
         let x = screen_w.saturating_sub(BADGE_WIDTH + BADGE_MARGIN).max(0);
         let y = BADGE_MARGIN.max(0);
         unsafe {
