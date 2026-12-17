@@ -213,6 +213,74 @@ step("a code pasted with line breaks still reads", () => {
   sameBuild(full, back.build);
 });
 
+// A valid checksum must not make malformed or missing numbers acceptable.
+function checksum(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i) & 0xff;
+    hash = (hash + ((hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24))) >>> 0;
+  }
+  let value = (hash % 60466176).toString(36);
+  while (value.length < 5) value = "0" + value;
+  return value;
+}
+function resign(code, body) {
+  const bar = code.indexOf("|");
+  const tail = bar === -1 ? "" : code.slice(bar);
+  return "B2." + checksum(body + tail) + "." + body + tail;
+}
+function resignBody(change) {
+  const bar = fullCode.indexOf("|");
+  const body = fullCode.slice(fullCode.indexOf(".", 3) + 1, bar === -1 ? fullCode.length : bar);
+  return resign(fullCode, change(body));
+}
+step("a part entry with no finish number is refused", () => {
+  const changed = resignBody((body) => {
+    const parts = body.split("-");
+    const tokens = parts[1].split(",");
+    tokens[0] = tokens[0].slice(0, tokens[0].indexOf(":") + 1);
+    parts[1] = tokens.join(",");
+    return parts.join("-");
+  });
+  const out = share.decode(changed, ctx);
+  assert.strictEqual(out.ok, false, "the missing finish was accepted");
+  assert.strictEqual(out.reason, "damaged", out.reason);
+});
+step("a part number with trailing junk is refused", () => {
+  const changed = resignBody((body) => {
+    const parts = body.split("-");
+    const tokens = parts[1].split(",");
+    tokens[0] = tokens[0].replace(/^([0-9a-z]+)/i, "$1!");
+    parts[1] = tokens.join(",");
+    return parts.join("-");
+  });
+  const out = share.decode(changed, ctx);
+  assert.strictEqual(out.ok, false, "trailing junk was accepted");
+  assert.strictEqual(out.reason, "damaged", out.reason);
+});
+step("a sound field with no number is refused", () => {
+  const changed = resignBody((body) => {
+    const parts = body.split("-");
+    parts[2] = "";
+    return parts.join("-");
+  });
+  const out = share.decode(changed, ctx);
+  assert.strictEqual(out.ok, false, "the empty sound field was accepted");
+  assert.strictEqual(out.reason, "damaged", out.reason);
+});
+step("a rounds field with trailing junk is refused", () => {
+  const changed = resignBody((body) => {
+    const parts = body.split("-");
+    const fields = parts[0].split("_");
+    fields[3] = fields[3] + "!";
+    parts[0] = fields.join("_");
+    return parts.join("-");
+  });
+  const out = share.decode(changed, ctx);
+  assert.strictEqual(out.ok, false, "trailing junk in rounds was accepted");
+  assert.strictEqual(out.reason, "damaged", out.reason);
+});
+
 nodeChecks = results.length;
 for (const result of results) {
   console.log("share: " + (result.ok ? "ok   " : "FAIL ") + result.name + (result.detail ? " (" + result.detail + ")" : ""));

@@ -2065,11 +2065,12 @@ mod windows_impl {
             } else if let Some(id) = session.selected_item_id(slot) {
                 if let Some(item) = crate::config::item_by_id(id) {
                     if item.price > 0 {
+                        let price_w = (rect.w - 20.0).clamp(16.0, 56.0);
                         let price_right = rect.right() - 10.0;
                         draw_text(
                             hdc,
                             &format!("{}", item.price),
-                            Rect::new(price_right - 56.0, rect.y + 5.0, 56.0, 14.0),
+                            Rect::new(price_right - price_w, rect.y + 5.0, price_w, 14.0),
                             fonts.small,
                             COLOR_ACCENT,
                             DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
@@ -2305,13 +2306,22 @@ mod windows_impl {
             } else {
                 COLOR_MUTED
             };
-            let name_h = (rect.h * 0.42).clamp(11.0, 16.0);
-            let sub_y = rect.y + 4.0 + name_h;
-            let sub_h = (rect.h - name_h - 7.0).max(10.0);
+            let compact = rect.h < 26.0;
+            let name_h = if compact {
+                (rect.h - 4.0).clamp(8.0, 14.0)
+            } else {
+                (rect.h * 0.42).clamp(11.0, 16.0)
+            };
+            let price_w = (rect.w * 0.34).clamp(18.0, 54.0);
             draw_text(
                 hdc,
                 crate::editor::pretty_item_name(item.id),
-                Rect::new(rect.x + 8.0, rect.y + 4.0, rect.w - 66.0, name_h),
+                Rect::new(
+                    rect.x + 8.0,
+                    rect.y + 4.0,
+                    (rect.w - price_w - 14.0).max(8.0),
+                    name_h,
+                ),
                 fonts.body,
                 text_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -2323,7 +2333,7 @@ mod windows_impl {
                 } else {
                     "Stock".to_string()
                 },
-                Rect::new(rect.right() - 62.0, rect.y + 4.0, 54.0, name_h),
+                Rect::new(rect.right() - price_w - 8.0, rect.y + 4.0, price_w, name_h),
                 fonts.small,
                 if !usable {
                     COLOR_FAINT
@@ -2332,6 +2342,11 @@ mod windows_impl {
                 },
                 DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
             );
+            if compact {
+                continue;
+            }
+            let sub_y = rect.y + 4.0 + name_h;
+            let sub_h = (rect.h - name_h - 7.0).max(10.0);
             let sub = match &blocked {
                 Some(why) => why.clone(),
                 None => session.item_effect_summary(item),

@@ -733,7 +733,7 @@ fn editor_window_failure_keeps_mod_settings_and_fallback_choices_working() {
         runtime.editor_fallback.as_ref().unwrap().selected_slot(),
         "barrel"
     );
-    assert!(host.log_text().contains("editor fallback: slot 2/9 Barrel"));
+    assert!(host.log_text().contains("editor fallback: slot 2/14 Barrel"));
     (next_part.set)(true);
     runtime.tick(&mut host);
     assert_eq!(
@@ -6238,6 +6238,7 @@ fn editor_remove_optic_and_laser_resets_zoom_and_frees_beam() {
     )
     .unwrap();
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("rifle".to_string());
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
     assert_eq!(host.optic_zooms.last().copied(), Some(4.0));

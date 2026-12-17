@@ -547,6 +547,10 @@ impl EditorSession {
                 }
             }
         }
+        if let Some(why) = self.slot_blocked_reason(&slot) {
+            self.notice = Some(why.clone());
+            return Err(why);
+        }
         let mut candidate = self.config.items.clone();
         let removed = candidate.remove(&slot);
         if removed.is_none() {
@@ -905,23 +909,39 @@ impl EditorSession {
         self.selected_item_id(item.slot) == Some(id)
     }
 
-    /// Why a part cannot be picked for the held gun and loadout, if it cannot.
-    /// Stock parts and valid parts return `None`.
-    pub fn item_blocked(&self, id: &str) -> Option<String> {
-        let item = item_by_id(id)?;
+    /// Why a slot cannot be changed for the held gun and config.toml, if it
+    /// cannot. The same rule drives part grey-out, stage and remove.
+    pub fn slot_blocked_reason(&self, slot: &str) -> Option<String> {
         if !self.gun.detected {
             return Some("No gun detected".to_string());
         }
         if !self.gun_allowed {
             return Some("Gun turned off in settings.ini".to_string());
         }
-        if !self.gun_supports_slot(item.slot) {
+        if !self.gun_supports_slot(slot) {
             let label = self.gun_fit_label();
             return Some(if self.gun.class.is_some() {
                 format!("Does not fit this gun ({label})")
             } else {
                 format!("Does not fit {label}")
             });
+        }
+        if !config::family_allows(slot, &self.config.family) {
+            return Some(format!(
+                "Does not fit config family ({})",
+                self.config.family
+            ));
+        }
+        None
+    }
+
+    /// Why a part cannot be picked for the held gun and loadout, if it cannot.
+    /// Stock parts and valid parts return `None` when the slot fits both the
+    /// held gun and the config.toml family.
+    pub fn item_blocked(&self, id: &str) -> Option<String> {
+        let item = item_by_id(id)?;
+        if let Some(why) = self.slot_blocked_reason(item.slot) {
+            return Some(why);
         }
         for (a, b) in CONFLICTS {
             let other = if id == *a {
@@ -2028,30 +2048,28 @@ impl EditorLayout {
         };
         let header = Rect::new(margin, margin, width - margin * 2.0, 38.0);
         let close = Rect::new(header.right() - 72.0, header.y + 5.0, 66.0, header.h - 10.0);
-        let compare_toggle = Rect::new(
-            close.x - 104.0,
-            header.y + 5.0,
-            98.0,
-            header.h - 10.0,
-        );
         let empty_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let button_h = header.h - 10.0;
+        let mut controls_right = close.x - 6.0;
+        let compare_w = 98.0_f32.min((controls_right - header.x).max(0.0));
+        let compare_toggle = Rect::new(
+            controls_right - compare_w,
+            header.y + 5.0,
+            compare_w,
+            button_h,
+        );
+        controls_right = (compare_toggle.x - 6.0).max(header.x);
         let photo_toggle = if session.extras.photo_mode {
-            Rect::new(
-                compare_toggle.x - 88.0,
-                header.y + 5.0,
-                82.0,
-                header.h - 10.0,
-            )
+            let w = 82.0_f32.min((controls_right - header.x).max(0.0));
+            let rect = Rect::new(controls_right - w, header.y + 5.0, w, button_h);
+            controls_right = (rect.x - 6.0).max(header.x);
+            rect
         } else {
             empty_rect
         };
         let card_button = if session.extras.loadout_card {
-            Rect::new(
-                compare_toggle.x - 88.0 - 120.0,
-                header.y + 5.0,
-                114.0,
-                header.h - 10.0,
-            )
+            let w = 114.0_f32.min((controls_right - header.x).max(0.0));
+            Rect::new(controls_right - w, header.y + 5.0, w, button_h)
         } else {
             empty_rect
         };
@@ -2087,14 +2105,19 @@ impl EditorLayout {
         let slot_columns = 2usize;
         let slot_count = SLOTS.len();
         let slot_rows = slot_count.div_ceil(slot_columns);
-        let slot_w = ((width * 0.11).clamp(112.0, 140.0)).min((width * 0.28).max(80.0));
-        let items_w = ((width * 0.20).clamp(176.0, 244.0)).min((width * 0.32).max(100.0));
+        let (slot_min, items_min) = if width >= 900.0 {
+            (112.0, 176.0)
+        } else {
+            (56.0, 72.0)
+        };
+        let slot_w = ((width * 0.11).clamp(slot_min, 140.0)).min((width * 0.28).max(48.0));
+        let items_w = ((width * 0.20).clamp(items_min, 244.0)).min((width * 0.32).max(56.0));
         let slot_x = margin;
         let slot_column_gap = 4.0f32;
         let slot_area_w = slot_w * slot_columns as f32 + slot_column_gap * (slot_columns as f32 - 1.0);
         let items_x = slot_x + slot_area_w + gap;
         let preview_x = items_x + items_w + gap + 2.0;
-        let preview_w = (width - margin - preview_x).max(120.0);
+        let preview_w = (width - margin - preview_x).max(60.0);
         let main_y = header.bottom() + gap;
         let main_h = (content_bottom - main_y).max(160.0);
 
@@ -2125,7 +2148,7 @@ impl EditorLayout {
         let slot = session.selected_slot();
         let items = session.slot_items(slot);
         let count = items.len().max(1) as f32;
-        let card_h = ((grid_h - item_gap * (count - 1.0)) / count).clamp(18.0, 58.0);
+        let card_h = ((grid_h - item_gap * (count - 1.0)) / count).clamp(8.0, 58.0);
         let total_h = card_h * count + item_gap * (count - 1.0);
         let start_y = grid_top + (grid_h - total_h).max(0.0) / 2.0;
         let mut item_cards = Vec::new();
@@ -2141,7 +2164,13 @@ impl EditorLayout {
 
         let stats_h = if height < 560.0 { 86.0 } else { 98.0 };
         let stats = Rect::new(preview_x, content_bottom - stats_h, preview_w, stats_h);
-        let price = Rect::new(stats.right() - 132.0, stats.y + 6.0, 124.0, stats.h - 12.0);
+        let price_w = (preview_w - 12.0).clamp(48.0, 124.0);
+        let price = Rect::new(
+            stats.right() - price_w - 8.0,
+            stats.y + 6.0,
+            price_w,
+            stats.h - 12.0,
+        );
         let preview = Rect::new(
             preview_x,
             main_y,

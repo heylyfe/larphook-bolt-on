@@ -61,7 +61,14 @@
     return Number(value).toString(36);
   }
 
+  function isNumberToken(token) {
+    return /^[0-9a-z]+$/i.test(token);
+  }
+
   function number(token) {
+    if (!isNumberToken(token)) {
+      return NaN;
+    }
     var value = parseInt(token, 36);
     return Number.isFinite(value) ? value : NaN;
   }
@@ -129,11 +136,20 @@
     if (headFields.length !== 4) {
       return fail("damaged");
     }
+    if (
+      !isNumberToken(headFields[0]) ||
+      !isNumberToken(headFields[1]) ||
+      !isNumberToken(headFields[2]) ||
+      (headFields[3] !== "n" && !isNumberToken(headFields[3]))
+    ) {
+      return fail("damaged");
+    }
     var familyAt = number(headFields[0]);
     var rifleAt = number(headFields[1]);
     var stanceAt = number(headFields[2]);
     if (
       !(familyAt >= 1 && familyAt <= ctx.families.length) ||
+      !(rifleAt >= 0 && rifleAt <= ctx.rifles.length) ||
       !(stanceAt >= 1 && stanceAt <= ctx.stances.length)
     ) {
       return fail("damaged");
@@ -164,6 +180,9 @@
       }
       var partAt = number(pair[0]);
       var finishAt = number(pair[1]);
+      if (!isNumberToken(pair[0]) || !isNumberToken(pair[1])) {
+        return fail("damaged");
+      }
       if (!(partAt >= 1 && partAt <= ctx.itemIds.length)) {
         return fail("part");
       }
@@ -173,15 +192,18 @@
         return fail("mount");
       }
       items[slot] = id;
+      if (!(finishAt >= 0 && finishAt <= ctx.finishIds.length)) {
+        return fail("damaged");
+      }
       if (finishAt > 0) {
-        if (!(finishAt <= ctx.finishIds.length)) {
-          return fail("damaged");
-        }
         finishes[slot] = ctx.finishIds[finishAt - 1];
       }
     }
 
     var sound = null;
+    if (!isNumberToken(parts[2])) {
+      return fail("damaged");
+    }
     var soundAt = number(parts[2]);
     if (soundAt > 0) {
       if (!(soundAt <= ctx.soundIds.length)) {
@@ -190,7 +212,7 @@
       sound = ctx.soundIds[soundAt - 1];
     }
 
-    var rifle = rifleAt >= 1 && rifleAt <= ctx.rifles.length ? ctx.rifles[rifleAt - 1] : null;
+    var rifle = rifleAt >= 1 ? ctx.rifles[rifleAt - 1] : null;
     var name = "Shared build";
     if (tail) {
       try {

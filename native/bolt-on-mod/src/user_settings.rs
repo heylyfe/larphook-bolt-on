@@ -475,6 +475,7 @@ fn replace_mod_enabled(text: &str, value: &str) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     out.push_str(bom);
     let mut section = String::new();
+    let mut section_valid = true;
     let mut replaced = false;
     for raw in text.split_inclusive('\n') {
         let (line, ending) = match raw.strip_suffix('\n') {
@@ -486,10 +487,15 @@ fn replace_mod_enabled(text: &str, value: &str) -> String {
         };
         let without_comment = strip_comment(line);
         let clean = without_comment.trim();
-        if clean.starts_with('[') && clean.ends_with(']') && clean.len() >= 2 {
-            section = clean[1..clean.len() - 1].trim().to_ascii_lowercase();
+        if clean.starts_with('[') {
+            if clean.ends_with(']') && clean.len() >= 2 {
+                section = clean[1..clean.len() - 1].trim().to_ascii_lowercase();
+                section_valid = true;
+            } else {
+                section_valid = false;
+            }
         }
-        if section.is_empty() {
+        if section_valid && section.is_empty() {
             if let Some((key, _)) = clean.split_once('=') {
                 if key.trim().eq_ignore_ascii_case("mod_enabled") {
                     let comment = &line[without_comment.trim_end().len()..];
@@ -1088,6 +1094,22 @@ ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 n
         assert_eq!(
             parsed.part_effects.menu_effect("muzzle.suppressor").accuracy,
             0.5
+        );
+    }
+
+    #[test]
+    fn mod_enabled_save_ignores_lines_inside_a_bad_section() {
+        let text = "; keep header\nonly_listed = 1\n[bad\nmod_enabled = 1\n[extras]\nbadge = 0\n";
+        let updated = replace_mod_enabled(text, "0");
+        let parsed = parse_settings(&updated);
+        assert!(!parsed.mod_enabled, "{updated}");
+        assert!(parsed.only_listed, "{updated}");
+        assert!(!parsed.extras.badge, "{updated}");
+        assert!(updated.contains("; keep header"), "{updated}");
+        assert!(updated.contains("[extras]\nbadge = 0"), "{updated}");
+        assert!(
+            updated.starts_with("mod_enabled = 0\n; keep header\nonly_listed = 1\n"),
+            "{updated}"
         );
     }
 }

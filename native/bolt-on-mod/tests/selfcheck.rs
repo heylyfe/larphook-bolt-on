@@ -828,3 +828,55 @@ fn selfcheck_blocked_log_path_warns_and_keeps_running() {
     runtime.tick(&mut host);
     runtime.shutdown(&mut host);
 }
+
+#[test]
+fn selfcheck_skips_non_fitting_parts_and_handles_unsupported_family() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("fit-pistol");
+    make_package(temp.path(), STOCK_CONFIG);
+    let mut host = FakeHost::normal(temp.path());
+    host.family = Some("pistol".to_string());
+    host.gun_name = Some("Test pistol".to_string());
+    let mut runtime = make_runtime(Some(temp.path().to_path_buf()), None, &mut host);
+    runtime.tick(&mut host);
+    start_and_finish(&mut runtime, &mut host, temp.path());
+    let log = read_log(temp.path());
+    assert!(
+        log.contains("summary: 38 of 38 parts spawned, 0 of 0 recipe models spawned") || log.contains("38 of 38 parts"),
+        "{log}"
+    );
+    let lines = part_result_lines(&log);
+    assert_eq!(lines.len(), 38, "{log}");
+    for part in lines {
+        assert!(
+            !part.contains(" barrel ") && !part.contains(" stock ") && !part.contains(" bipod "),
+            "non-fitting part walked: {part}"
+        );
+        assert!(
+            !part.contains(" bayonet ") && !part.contains(" laser "),
+            "non-fitting part walked: {part}"
+        );
+        assert!(
+            !part.contains(" underbarrel ") && !part.contains(" grenade_launcher "),
+            "non-fitting part walked: {part}"
+        );
+    }
+    assert!(log.contains("test objects left: 0; loadout restored: yes"), "{log}");
+    runtime.shutdown(&mut host);
+
+    // An unknown or unsupported family has no fitting parts; the run ends
+    // cleanly with zero parts and does not panic.
+    let temp2 = TempRoot::new("fit-unsupported");
+    make_package(temp2.path(), STOCK_CONFIG);
+    let mut host2 = FakeHost::normal(temp2.path());
+    host2.family = Some("unknown-family".to_string());
+    host2.gun_name = Some("Test odd gun".to_string());
+    let mut runtime2 = make_runtime(Some(temp2.path().to_path_buf()), None, &mut host2);
+    runtime2.tick(&mut host2);
+    start_and_finish(&mut runtime2, &mut host2, temp2.path());
+    let log2 = read_log(temp2.path());
+    assert!(log2.contains("0 of 0 parts"), "{log2}");
+    assert_eq!(part_result_lines(&log2).len(), 0, "{log2}");
+    assert!(!log2.contains("result: FAIL"), "{log2}");
+    runtime2.shutdown(&mut host2);
+}

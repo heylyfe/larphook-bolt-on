@@ -2400,3 +2400,142 @@ fn gun_fit_rules_grey_reject_and_ignore_non_fitting_parts_per_family() {
     assert!(unknown.fitted_items().is_empty());
     assert!(unknown.plan().price == 0);
 }
+
+#[test]
+fn editor_blocks_items_that_do_not_fit_the_config_family() {
+    let temp = TempDir::new("config-family-fit");
+    let text = "family = \"pistol\"\nrounds = 15\n[items]\n";
+    let path = temp.path().join("config.toml");
+    let mut session = gun_fit_session(&temp, text, "rifle", None, None, true, false);
+    assert!(session
+        .item_blocked("muzzle.suppressor")
+        .is_none());
+    let reason = session.item_blocked("barrel.long").unwrap();
+    assert!(
+        reason.contains("Does not fit config family (pistol)"),
+        "{reason}"
+    );
+    assert!(session
+        .item_blocked("barrel.none")
+        .unwrap()
+        .contains("Does not fit config family (pistol)"));
+    let before = fs::read_to_string(&path).unwrap();
+    let err = session.pick_item("barrel.long").unwrap_err();
+    assert!(err.contains("Does not fit config family (pistol)"), "{err}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert!(!session.config.items.contains_key("barrel"));
+}
+
+#[test]
+fn editor_refuses_to_remove_or_stage_a_greyed_slot_or_item() {
+    let temp = TempDir::new("greyed-remove");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nbarrel = \"barrel.long\"\nmuzzle = \"muzzle.suppressor\"\n";
+    let path = temp.path().join("config.toml");
+    let mut pistol = gun_fit_session(&temp, text, "pistol", None, None, true, false);
+    assert!(pistol.select_slot_name("barrel"));
+    let before = fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        pistol.handle_key(EditorKey::Backspace),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert!(pistol.notice.as_deref().unwrap_or("").contains("Does not fit"));
+    assert_eq!(
+        pistol.handle_key(EditorKey::Enter),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+    // A gun turned off in settings.ini is greyed too: no remove, no stage.
+    let last = EditorGun::new(
+        "pistol",
+        "Blocked pistol",
+        None,
+        Some(test_gun_model()),
+        PreviewSource::GameBounds,
+        None,
+    );
+    pistol.apply_gun(last.clone(), false);
+    assert!(pistol.select_slot_name("muzzle"));
+    let before_blocked = fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        pistol.handle_key(EditorKey::Backspace),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(
+        pistol.handle_key(EditorKey::Enter),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), before_blocked);
+    assert!(pistol.config.items.contains_key("muzzle"));
+    assert!(pistol
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("Gun turned off"));
+
+    // No gun detected: every slot is greyed, so remove and stage are refused.
+    let temp2 = TempDir::new("greyed-no-gun");
+    let mut unknown = gun_fit_session(&temp2, text, "rifle", None, None, false, false);
+    assert!(unknown.select_slot_name("muzzle"));
+    assert_eq!(
+        unknown.handle_key(EditorKey::Backspace),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(
+        unknown.handle_key(EditorKey::Enter),
+        ActionOutcome::NoChange
+    );
+    assert!(unknown.config.items.contains_key("muzzle"));
+    assert!(unknown
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("No gun detected"));
+}
+
+#[test]
+fn editor_layout_clamps_long_item_lists_and_small_windows() {
+    let temp = TempDir::new("small-layout-clamp");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    assert!(session.select_slot_name("optic"));
+    for (width, height) in [(320.0_f32, 320.0_f32), (640.0, 320.0)] {
+        let layout = EditorLayout::compute(width, height, &session);
+        assert!(
+            layout.preview.right() <= width + 0.01,
+            "{width}x{height}: preview right {}",
+            layout.preview.right()
+        );
+        for (_, rect) in &layout.slot_cards {
+            assert!(
+                rect.x >= 0.0 && rect.right() <= width + 0.01 && rect.bottom() <= height + 0.01,
+                "{width}x{height}: slot card outside window {rect:?}"
+            );
+        }
+        assert_eq!(
+            layout.item_cards.len(),
+            session.slot_items("optic").len(),
+            "{width}x{height}: every part needs a card"
+        );
+        for (id, rect) in &layout.item_cards {
+            assert!(
+                rect.x >= layout.items_panel.x - 0.01
+                    && rect.right() <= layout.items_panel.right() + 0.01
+                    && rect.y >= layout.items_panel.y - 0.01
+                    && rect.bottom() <= layout.items_panel.bottom() + 0.01,
+                "{width}x{height}: card {id} outside item panel {rect:?} in {:?}",
+                layout.items_panel
+            );
+            assert!(
+                rect.bottom() <= height + 0.01,
+                "{width}x{height}: card {id} below window"
+            );
+            let hit = layout.hit_test(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            assert_eq!(hit, Some(EditorAction::PickItem(id.clone())));
+        }
+        assert!(
+            layout.hints.bottom() <= height + 0.01,
+            "{width}x{height}: hints below window"
+        );
+    }
+}

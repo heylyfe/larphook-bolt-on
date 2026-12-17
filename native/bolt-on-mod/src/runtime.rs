@@ -1745,8 +1745,9 @@ impl Runtime {
             host.log(
                 LogLevel::Info,
                 &format!(
-                    "editor fallback: slot {}/9 {} · part {focused}",
+                    "editor fallback: slot {}/{} {} · part {focused}",
                     session.selected_slot + 1,
+                    SLOTS.len(),
                     crate::editor::pretty_slot(slot)
                 ),
             );
@@ -4479,7 +4480,27 @@ impl Runtime {
         let now = host.now_ms();
         let game_build = host.game_build();
         let mod_version = env!("CARGO_PKG_VERSION").to_string();
-        let all_parts = selfcheck::parts();
+        self.resolve_gun(host);
+        let held_info = self.current_or_last_gun().map(|(info, _)| info.clone());
+        let family = held_info
+            .as_ref()
+            .map(|info| info.family.clone())
+            .or_else(|| host.weapon_family())
+            .unwrap_or_else(|| {
+                self.loadout
+                    .as_ref()
+                    .map(|loaded| loaded.config.family.clone())
+                    .unwrap_or_else(|| "rifle".to_string())
+            });
+        let supported_slots = held_info
+            .as_ref()
+            .and_then(|info| info.supported_slots.clone());
+        let all_parts: Vec<PartSpec> = selfcheck::parts()
+            .into_iter()
+            .filter(|part| {
+                crate::config::slot_fits_gun(part.slot, &family, supported_slots.as_deref())
+            })
+            .collect();
         let planned_total = all_parts.len().min(selfcheck::MAX_PARTS);
         let planned_models: usize = all_parts
             .iter()
@@ -4493,7 +4514,6 @@ impl Runtime {
             })
             .sum();
 
-        self.resolve_gun(host);
         let state = match host.weapon_read() {
             Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
             _ => {
@@ -4549,16 +4569,6 @@ impl Runtime {
             );
             return;
         };
-        let family = self
-            .current_or_last_gun()
-            .map(|(info, _)| info.family.clone())
-            .or_else(|| host.weapon_family())
-            .unwrap_or_else(|| {
-                self.loadout
-                    .as_ref()
-                    .map(|loaded| loaded.config.family.clone())
-                    .unwrap_or_else(|| "rifle".to_string())
-            });
         let held = SelfCheckHeld {
             weapon_id,
             name: gun_name.clone(),

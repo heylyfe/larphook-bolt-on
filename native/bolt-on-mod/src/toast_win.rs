@@ -7,6 +7,19 @@
 //! focus, takes no input and does not flicker. Other platforms keep no-op
 //! stubs so the runtime and tests still build.
 
+/// Top-left corner of the persistent badge for a screen width, kept inside
+/// the screen on very narrow displays.
+pub fn badge_origin(screen_width: i32, width: i32, margin: i32) -> (i32, i32) {
+    let screen_width = screen_width.max(1);
+    let margin = margin.max(0);
+    (
+        screen_width
+            .saturating_sub(width.max(1) + margin)
+            .max(0),
+        margin,
+    )
+}
+
 #[cfg(not(windows))]
 pub fn show(_text: &str) {}
 
@@ -43,8 +56,9 @@ mod windows_impl {
         GetSystemMetrics, KillTimer, LoadCursorW, PeekMessageW, RegisterClassExW,
         SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TranslateMessage,
         HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN,
-        SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WM_TIMER,
-        WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_DESTROY, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_PAINT,
+        WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const TOAST_WIDTH: i32 = 480;
@@ -79,6 +93,7 @@ mod windows_impl {
     struct WinToast {
         hwnd: HWND,
         text: String,
+        visible: bool,
         closed: bool,
         brush: *mut std::ffi::c_void,
         font: *mut std::ffi::c_void,
@@ -188,6 +203,7 @@ mod windows_impl {
             let toast = Box::new(WinToast {
                 hwnd,
                 text: text.to_string(),
+                visible: false,
                 closed: false,
                 brush: ptr::null_mut(),
                 font: ptr::null_mut(),
@@ -207,6 +223,21 @@ mod windows_impl {
             return;
         }
         let toast = unsafe { &mut *raw };
+        toast.visible = true;
+        unsafe { reposition_toast(toast) };
+        unsafe {
+            // 4 = SW_SHOWNOACTIVATE. The toast never takes focus from the game.
+            ShowWindow(toast.hwnd, 4);
+            let _ = SetTimer(toast.hwnd, TIMER_ID, TOAST_MS, None);
+            let _ = InvalidateRect(toast.hwnd, ptr::null(), 0);
+            let _ = UpdateWindow(toast.hwnd);
+        }
+    }
+
+    unsafe fn reposition_toast(toast: &WinToast) {
+        if toast.hwnd.is_null() || !toast.visible {
+            return;
+        }
         let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
         let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
         let x = ((screen_w - TOAST_WIDTH) / 2).max(0);
@@ -221,11 +252,25 @@ mod windows_impl {
                 TOAST_HEIGHT,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
-            // 4 = SW_SHOWNOACTIVATE. The toast never takes focus from the game.
-            ShowWindow(toast.hwnd, 4);
-            let _ = SetTimer(toast.hwnd, TIMER_ID, TOAST_MS, None);
-            let _ = InvalidateRect(toast.hwnd, ptr::null(), 0);
-            let _ = UpdateWindow(toast.hwnd);
+        }
+    }
+
+    unsafe fn reposition_badge(badge: &WinBadge) {
+        if badge.hwnd.is_null() || !badge.visible {
+            return;
+        }
+        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
+        let (x, y) = crate::toast_win::badge_origin(screen_w, BADGE_WIDTH, BADGE_MARGIN);
+        unsafe {
+            SetWindowPos(
+                badge.hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                BADGE_WIDTH,
+                BADGE_HEIGHT,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
         }
     }
 
@@ -246,8 +291,7 @@ mod windows_impl {
             let title = wide("Bolt-On ON");
             let instance = unsafe { GetModuleHandleW(ptr::null()) };
             let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-            let x = screen_w.saturating_sub(BADGE_WIDTH + BADGE_MARGIN).max(0);
-            let y = BADGE_MARGIN.max(0);
+            let (x, y) = crate::toast_win::badge_origin(screen_w, BADGE_WIDTH, BADGE_MARGIN);
             let hwnd = unsafe {
                 CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
@@ -291,8 +335,8 @@ mod windows_impl {
             return;
         }
         let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-        let x = screen_w.saturating_sub(BADGE_WIDTH + BADGE_MARGIN).max(0);
-        let y = BADGE_MARGIN.max(0);
+        let (x, y) = crate::toast_win::badge_origin(screen_w, BADGE_WIDTH, BADGE_MARGIN);
+        badge.visible = visible;
         unsafe {
             if visible {
                 SetWindowPos(
@@ -313,7 +357,6 @@ mod windows_impl {
                 ShowWindow(badge.hwnd, 0);
             }
         }
-        badge.visible = visible;
     }
 
     pub fn pump() {
@@ -386,6 +429,10 @@ mod windows_impl {
         if hdc.is_null() {
             return;
         }
+        if !toast.visible {
+            unsafe { EndPaint(toast.hwnd, &ps) };
+            return;
+        }
         let mut rc = RECT::default();
         if unsafe { GetClientRect(toast.hwnd, &mut rc) } == 0 {
             unsafe { EndPaint(toast.hwnd, &ps) };
@@ -436,6 +483,10 @@ mod windows_impl {
         let mut ps = PAINTSTRUCT::default();
         let hdc = unsafe { BeginPaint(badge.hwnd, &mut ps) };
         if hdc.is_null() {
+            return;
+        }
+        if !badge.visible {
+            unsafe { EndPaint(badge.hwnd, &ps) };
             return;
         }
         let mut rc = RECT::default();
@@ -505,11 +556,29 @@ mod windows_impl {
                 0
             }
             WM_ERASEBKGND => 1,
+            WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+                let raw = ACTIVE.with(|cell| cell.get());
+                if !raw.is_null() {
+                    let toast = unsafe { &mut *raw };
+                    if toast.hwnd == hwnd {
+                        unsafe { reposition_toast(toast) };
+                    }
+                }
+                let badge_raw = BADGE.with(|cell| cell.get());
+                if !badge_raw.is_null() {
+                    let badge = unsafe { &mut *badge_raw };
+                    if badge.hwnd == hwnd {
+                        unsafe { reposition_badge(badge) };
+                    }
+                }
+                0
+            }
             WM_TIMER => {
                 let raw = ACTIVE.with(|cell| cell.get());
                 if !raw.is_null() && unsafe { (*raw).hwnd } == hwnd {
                     unsafe {
                         let _ = KillTimer(hwnd, TIMER_ID);
+                        (*raw).visible = false;
                         // 0 = SW_HIDE. The window stays alive for the next F9 press.
                         ShowWindow(hwnd, 0);
                     }
@@ -553,5 +622,19 @@ mod windows_impl {
             Ok(value) => value,
             Err(_) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::badge_origin;
+
+    #[test]
+    fn badge_origin_stays_inside_narrow_screens() {
+        assert_eq!(badge_origin(1920, 114, 14), (1792, 14));
+        assert_eq!(badge_origin(800, 114, 14), (672, 14));
+        assert_eq!(badge_origin(100, 114, 14), (0, 14));
+        assert_eq!(badge_origin(0, 114, 14), (0, 14));
+        assert_eq!(badge_origin(1920, 0, -4), (1919, 0));
     }
 }
