@@ -1,0 +1,42 @@
+name: Temporary workflow to fix install test counts
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Update install test counts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "Lyfe"
+          git config user.email "355038656+heylyfe@users.noreply.github.com"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('tools/test-install.ps1')
+          t = p.read_text(encoding='utf-8')
+          old = '''    Check "mods\\Bolt-On\\assets\\models\\ has 60 GLB files" (
+        $installedModels -eq 60 -and $sourceModels -eq 60
+    ) ("installed " + $installedModels + ", source " + $sourceModels)'''
+          new = '''    Check "mods\\Bolt-On\\assets\\models\\ has 62 GLB files" (
+        $installedModels -eq 62 -and $sourceModels -eq 62
+    ) ("installed " + $installedModels + ", source " + $sourceModels)'''
+          assert old in t, 'install count block not found'
+          t = t.replace(old, new)
+          t = t.replace('OK models: 60 model files', 'OK models: 62 model files')
+          t = t.replace('OK parts: 60 catalogue items', 'OK parts: 62 catalogue items')
+          p.write_text(t, encoding='utf-8')
+          PY
+          git add tools/test-install.ps1
+          git rm .github/workflows/tmp-fix.yml
+          git commit -m "Update install test counts for 62 model files"
+          git push origin HEAD:main
