@@ -106,6 +106,12 @@ pub trait Host {
     fn ensure_hooks(&mut self, _features: u32) {}
     /// `Ok(None)` means no weapon is equipped yet.
     fn weapon_read(&mut self) -> Result<Option<WeaponState>, i32>;
+    /// Whether a gun is currently held, for gating sound shots and reloads.
+    /// Kept cheap: called only on shot/reload events, not every frame. A host
+    /// that cannot tell (no weapon hook) keeps the default `true`.
+    fn weapon_present(&mut self) -> bool {
+        true
+    }
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32>;
     fn weapon_restore(&mut self, weapon_id: u32) -> Result<(), i32>;
     fn sound_play(&mut self, path: &Path, channel: SoundChannel, volume: f32) -> Result<(), i32>;

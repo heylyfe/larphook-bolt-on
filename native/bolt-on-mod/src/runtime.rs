@@ -416,6 +416,15 @@ pub struct Runtime {
     reload_event_active: bool,
     prepared_sounds: Option<PreparedSounds>,
     sound_dirty: bool,
+    /// True after a successful mod sound_play until the next stop. Stop paths
+    /// use this so a transition before any mod clip never calls sound_stop.
+    sound_playing: bool,
+    /// True while the held weapon is missing or unreadable; prevents stale
+    /// prepared clips from playing until the gun returns.
+    gun_lost: bool,
+    /// Last real weapon id resolved while held, used to notice gun switches
+    /// without treating a duplicate weapon-changed event as a switch.
+    sound_weapon_id: Option<u32>,
     sounds_on: bool,
     sounds_loaded: bool,
     sound_unmatched: usize,
@@ -964,6 +973,9 @@ impl Runtime {
             reload_event_active: false,
             prepared_sounds: None,
             sound_dirty: true,
+            sound_playing: false,
+            gun_lost: false,
+            sound_weapon_id: None,
             sounds_on: settings::sounds(),
             sounds_loaded: false,
             sound_unmatched,
@@ -1115,7 +1127,7 @@ impl Runtime {
                 self.prepared_sounds = None;
                 self.shot_event_active = false;
                 self.reload_event_active = false;
-                host.sound_stop();
+                self.stop_mod_sound(host);
                 host.log(
                     LogLevel::Info,
                     &format!("attachments: off; restored {restored} weapon(s)"),
@@ -1150,7 +1162,7 @@ impl Runtime {
                 self.prepared_sounds = None;
                 self.shot_event_active = false;
                 self.reload_event_active = false;
-                host.sound_stop();
+                self.stop_mod_sound(host);
             }
         }
 
@@ -1197,8 +1209,6 @@ impl Runtime {
                 self.swapped = None;
                 self.parts_dirty = true;
                 self.gun_identity_seen = None;
-                self.sound_dirty = true;
-                host.sound_stop();
                 self.free_all_parts(host);
             }
             if self.needs_apply || self.gun_identity_seen.is_none() {
@@ -1212,7 +1222,10 @@ impl Runtime {
                 // whose hook stays set across several ticks, or fires several
                 // times in the same shot, must play one sound, not a burst.
                 if events & EVENT_SHOT != 0 {
-                    if !self.shot_event_active {
+                    if !self.shot_event_active
+                        && events & EVENT_RELOAD == 0
+                        && !self.gun_lost
+                    {
                         self.play_shot(host);
                     }
                     self.shot_event_active = true;
@@ -1220,7 +1233,7 @@ impl Runtime {
                     self.shot_event_active = false;
                 }
                 if events & EVENT_RELOAD != 0 {
-                    if !self.reload_event_active {
+                    if !self.reload_event_active && !self.gun_lost {
                         self.play_reload(host);
                     }
                     self.reload_event_active = true;
@@ -1380,7 +1393,7 @@ impl Runtime {
         self.prepared_sounds = None;
         self.shot_event_active = false;
         self.reload_event_active = false;
-        host.sound_stop();
+        self.stop_mod_sound(host);
         if !self.applied.is_empty() {
             host.log(
                 LogLevel::Warn,
@@ -2159,6 +2172,38 @@ impl Runtime {
         self.editor_gun_synced = Some(self.editor_gun_key());
     }
 
+    /// Call host.sound_stop only when a mod clip was actually started and not
+    /// stopped yet. Silent transitions never touch the host audio channel.
+    fn stop_mod_sound(&mut self, host: &mut dyn Host) {
+        if self.sound_playing {
+            host.sound_stop();
+            self.sound_playing = false;
+        }
+    }
+
+    /// Clear prepared clips and event latches when the gun goes away so no
+    /// stale shot or reload can play while unarmed.
+    fn mark_gun_missing(&mut self, host: &mut dyn Host) {
+        let was_lost = self.gun_lost && self.held_gun.is_none() && self.sound_weapon_id.is_none();
+        if !was_lost {
+            let had_gun = self.held_gun.is_some() || self.sound_weapon_id.is_some();
+            let had_queue = self.prepared_sounds.is_some()
+                || self.shot_event_active
+                || self.reload_event_active;
+            if had_gun || had_queue {
+                self.stop_mod_sound(host);
+                self.prepared_sounds = None;
+                self.sound_dirty = true;
+            }
+            self.shot_event_active = false;
+            self.reload_event_active = false;
+        }
+        self.held_gun = None;
+        self.sound_weapon_id = None;
+        self.gun_lost = true;
+        self.gun_identity_seen = None;
+    }
+
     /// Free parts and restore every changed weapon, model and sound state.
     fn restore_stock(&mut self, host: &mut dyn Host, _reason: &str) -> usize {
         host.optic_zoom(1.0);
@@ -2176,7 +2221,7 @@ impl Runtime {
         self.prepared_sounds = None;
         self.shot_event_active = false;
         self.reload_event_active = false;
-        host.sound_stop();
+        self.stop_mod_sound(host);
         self.sound_dirty = true;
         self.needs_apply = false;
         restored
@@ -2544,7 +2589,7 @@ impl Runtime {
             self.prepared_sounds = None;
             self.shot_event_active = false;
             self.reload_event_active = false;
-            host.sound_stop();
+            self.stop_mod_sound(host);
             host.log(
                 LogLevel::Info,
                 &format!("toggle: off; restored {restored} weapon(s)"),
@@ -2687,7 +2732,7 @@ impl Runtime {
                 self.prepared_sounds = None;
                 self.shot_event_active = false;
                 self.reload_event_active = false;
-                host.sound_stop();
+                self.stop_mod_sound(host);
             }
         }
         self.reload_loadout(host, false);
@@ -2763,7 +2808,7 @@ impl Runtime {
             self.prepared_sounds = None;
             self.shot_event_active = false;
             self.reload_event_active = false;
-            host.sound_stop();
+            self.stop_mod_sound(host);
         }
     }
 
@@ -3994,12 +4039,19 @@ impl Runtime {
                 Some(override_id.as_str()),
                 host_family,
             );
+            let previous = self.held_gun.clone();
+            let changed = previous.as_ref() != Some(&info);
+            if changed && previous.is_some() {
+                self.stop_mod_sound(host);
+            }
             self.last_known_gun = Some(info.clone());
             self.held_gun = Some(info);
-            if self.resolved_gun_id.as_deref() != Some(override_id.as_str()) {
-                self.resolved_gun_id = Some(override_id);
+            self.sound_weapon_id = None;
+            self.gun_lost = false;
+            if changed || self.resolved_gun_id.as_deref() != Some(override_id.as_str()) {
                 self.sound_dirty = true;
             }
+            self.resolved_gun_id = Some(override_id);
             self.gun_identity_seen = Some((0, None, None));
             self.update_gun_allowed(host, &display);
             return;
@@ -4010,12 +4062,16 @@ impl Runtime {
         let state = match host.weapon_read() {
             Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
             _ => {
+                self.mark_gun_missing(host);
                 self.resolved_gun_id = loaded.config.gun.clone();
-                self.held_gun = None;
                 return;
             }
         };
         let weapon_id = state.weapon_id;
+        let previous_info = self.held_gun.clone();
+        let previous_weapon = self.sound_weapon_id;
+        let was_lost = self.gun_lost;
+        let had_previous = previous_info.is_some() || previous_weapon.is_some();
         if let Some(override_id) = loaded.config.gun.clone() {
             let display = gun_name_for_id(&override_id)
                 .map(str::to_string)
@@ -4027,12 +4083,20 @@ impl Runtime {
                 Some(override_id.as_str()),
                 host_family,
             );
+            let changed = previous_info.as_ref() != Some(&info)
+                || previous_weapon.is_some_and(|id| id != weapon_id);
+            if changed && had_previous {
+                self.stop_mod_sound(host);
+            }
             self.last_known_gun = Some(info.clone());
             self.held_gun = Some(info);
-            if self.resolved_gun_id.as_deref() != Some(override_id.as_str()) {
-                self.resolved_gun_id = Some(override_id);
+            self.sound_weapon_id = Some(weapon_id);
+            self.gun_lost = false;
+            if changed || was_lost || self.resolved_gun_id.as_deref() != Some(override_id.as_str())
+            {
                 self.sound_dirty = true;
             }
+            self.resolved_gun_id = Some(override_id);
             self.gun_identity_seen = Some((weapon_id, None, None));
             self.update_gun_allowed(host, &display);
             return;
@@ -4076,8 +4140,18 @@ impl Runtime {
                     Some(gun_id.as_str()),
                     host_family,
                 );
+                let changed = previous_info.as_ref() != Some(&info)
+                    || previous_weapon.is_some_and(|id| id != weapon_id);
+                if changed && had_previous {
+                    self.stop_mod_sound(host);
+                }
                 self.last_known_gun = Some(info.clone());
                 self.held_gun = Some(info);
+                self.sound_weapon_id = Some(weapon_id);
+                self.gun_lost = false;
+                if changed || was_lost {
+                    self.sound_dirty = true;
+                }
                 host.log(
                     LogLevel::Info,
                     &format!("sound clip: matched {display} -> {gun_id}"),
@@ -4098,12 +4172,23 @@ impl Runtime {
                     &format!("sound clip: no gun match for \"{display}\", using recipes"),
                 );
                 let host_family = host.weapon_family();
-                if let Some(family) = host_family.filter(|family| !family.trim().is_empty()) {
-                    let info = self.held_gun_info_for(&loaded, &display, None, Some(family));
-                    self.last_known_gun = Some(info.clone());
-                    self.held_gun = Some(info);
-                } else {
-                    self.held_gun = None;
+                let new_held = host_family
+                    .filter(|family| !family.trim().is_empty())
+                    .map(|family| {
+                        let info = self.held_gun_info_for(&loaded, &display, None, Some(family));
+                        self.last_known_gun = Some(info.clone());
+                        info
+                    });
+                let changed = previous_info.as_ref() != new_held.as_ref()
+                    || previous_weapon.is_some_and(|id| id != weapon_id);
+                if changed && had_previous {
+                    self.stop_mod_sound(host);
+                }
+                self.held_gun = new_held;
+                self.sound_weapon_id = Some(weapon_id);
+                self.gun_lost = false;
+                if changed || was_lost {
+                    self.sound_dirty = true;
                 }
                 self.update_gun_allowed(host, &display);
                 if self.resolved_gun_id.is_some() {
@@ -4123,6 +4208,7 @@ impl Runtime {
         self.sound_dirty = false;
         if !self.effects_active()
             || self.sound_unsupported
+            || self.gun_lost
             || !settings::sounds()
             || !host.has_sound_hook()
         {
@@ -4133,7 +4219,13 @@ impl Runtime {
             self.prepared_sounds = None;
             return;
         };
-        let items = self.held_fit_items(&loaded, &loaded.config.items);
+        let items = if self.held_gun.is_none() && self.sound_weapon_id.is_some() {
+            // A held gun with no match or family uses the config-family
+            // fallback, never the previous gun's last-known fit.
+            filter_for_family(&loaded.config.items, &loaded.config.family).0
+        } else {
+            self.held_fit_items(&loaded, &loaded.config.items)
+        };
         if items.is_empty() {
             self.prepared_sounds = None;
             return;
@@ -4256,9 +4348,14 @@ impl Runtime {
     fn play_shot(&mut self, host: &mut dyn Host) {
         if !host.has_sound_hook()
             || self.sound_unsupported
+            || self.gun_lost
             || !settings::sounds()
             || !self.effects_active()
         {
+            return;
+        }
+        if !host.weapon_present() {
+            self.mark_gun_missing(host);
             return;
         }
         let Some(clip) = self.prepared_sounds.as_ref().and_then(|p| p.shot.as_ref()) else {
@@ -4266,7 +4363,9 @@ impl Runtime {
         };
         let result = host.sound_play(&clip.path, SoundChannel::Shot, 1.0);
         match result {
-            Ok(()) => {}
+            Ok(()) => {
+                self.sound_playing = true;
+            }
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;
                 host.log(
@@ -4294,14 +4393,19 @@ impl Runtime {
     fn play_reload(&mut self, host: &mut dyn Host) {
         if !host.has_sound_hook()
             || self.sound_unsupported
+            || self.gun_lost
             || !settings::sounds()
             || !self.effects_active()
         {
             return;
         }
+        if !host.weapon_present() {
+            self.mark_gun_missing(host);
+            return;
+        }
         // A reload replaces any mod shot sound still playing, and with no mod
         // reload clip it must still stop the shot so the stock reload is clear.
-        host.sound_stop();
+        self.stop_mod_sound(host);
         let Some(clip) = self
             .prepared_sounds
             .as_ref()
@@ -4311,7 +4415,9 @@ impl Runtime {
         };
         let result = host.sound_play(&clip.path, SoundChannel::Reload, 1.0);
         match result {
-            Ok(()) => {}
+            Ok(()) => {
+                self.sound_playing = true;
+            }
             Err(UNSUPPORTED) => {
                 self.sound_unsupported = true;
                 host.log(
@@ -4913,10 +5019,13 @@ impl Runtime {
                                     host.sound_play(&absolute, SoundChannel::Shot, 1.0)
                                 }));
                                 match call {
-                                    Ok(Ok(())) => lines.push(format!(
-                                        "sound: attached-gun shot call made case={case_id} source={source} file={}; stock sound path unchanged (separate PlaySoundW, InitWpnRef original untouched)",
-                                        absolute.display()
-                                    )),
+                                    Ok(Ok(())) => {
+                                        self.sound_playing = true;
+                                        lines.push(format!(
+                                            "sound: attached-gun shot call made case={case_id} source={source} file={}; stock sound path unchanged (separate PlaySoundW, InitWpnRef original untouched)",
+                                            absolute.display()
+                                        ));
+                                    }
                                     Ok(Err(code)) => {
                                         let reason = format!("sound call failed (code {code})");
                                         lines.push(format!("sound: {reason}"));

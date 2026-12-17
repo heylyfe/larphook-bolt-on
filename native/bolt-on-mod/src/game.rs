@@ -297,6 +297,13 @@ impl GameHost {
         true
     }
 
+    /// Current held weapon hash from live memory, with the hook fallback only
+    /// when memory cannot be read. A readable zero means no weapon is held.
+    fn selected_weapon_hash(&self) -> Option<u32> {
+        let (ped, hooked_hash) = hooks::selected_weapon();
+        reconcile_weapon_hash(ped, hooked_hash, equipped_hash_from_memory(self.base))
+    }
+
     fn local_player_ped(&self) -> Option<usize> {
         let (ped, _) = hooks::selected_weapon();
         if ped >= 0x1_0000 {
@@ -459,27 +466,47 @@ fn detect_game_build() -> String {
     "not readable on this OS (hooks verified for 1.0.2.1)".to_string()
 }
 
+/// Live memory says whether a weapon is held, including a readable zero for a
+/// stowed/unarmed player. Only fall back to the last hook value when memory is
+/// unreadable (chain not ready), where a hook zero still means unarmed.
+fn reconcile_weapon_hash(
+    ped: usize,
+    hooked_hash: u32,
+    memory: Result<Option<u32>, ()>,
+) -> Option<u32> {
+    match memory {
+        Ok(hash) => hash,
+        Err(()) => (ped != 0 && hooked_hash != 0).then_some(hooked_hash),
+    }
+}
+
 #[cfg(windows)]
-fn equipped_hash_from_memory(base: usize) -> Option<u32> {
+fn equipped_hash_from_memory(base: usize) -> Result<Option<u32>, ()> {
     if base == 0 {
-        return None;
+        return Err(());
     }
     let engine = Engine::new(base);
-    let ped = engine.read_usize(base.checked_add(RVA_PLAYER_PED)?)?;
+    let ped = engine
+        .read_usize(base.checked_add(RVA_PLAYER_PED).ok_or(())?)
+        .ok_or(())?;
     if ped < 0x1_0000 {
-        return None;
+        return Err(());
     }
-    let manager = engine.read_usize(ped.checked_add(PED_WEAPON_MGR_OFF)?)?;
+    let manager = engine
+        .read_usize(ped.checked_add(PED_WEAPON_MGR_OFF).ok_or(())?)
+        .ok_or(())?;
     if manager < 0x1_0000 {
-        return None;
+        return Err(());
     }
-    let hash = engine.read_u32(manager.checked_add(WEAPON_MGR_SELECTED_HASH_OFF)?)?;
-    (hash != 0).then_some(hash)
+    let hash = engine
+        .read_u32(manager.checked_add(WEAPON_MGR_SELECTED_HASH_OFF).ok_or(())?)
+        .ok_or(())?;
+    Ok((hash != 0).then_some(hash))
 }
 
 #[cfg(not(windows))]
-fn equipped_hash_from_memory(_base: usize) -> Option<u32> {
-    None
+fn equipped_hash_from_memory(_base: usize) -> Result<Option<u32>, ()> {
+    Err(())
 }
 
 impl Host for GameHost {
@@ -598,15 +625,9 @@ impl Host for GameHost {
         if !self.weapon_functions_verified {
             return Err(UNSUPPORTED);
         }
-        let (ped, hooked_hash) = hooks::selected_weapon();
-        let hash = if ped != 0 && hooked_hash != 0 {
-            hooked_hash
-        } else {
-            equipped_hash_from_memory(self.base).unwrap_or(0)
-        };
-        if hash == 0 {
+        let Some(hash) = self.selected_weapon_hash() else {
             return Ok(None);
-        }
+        };
         let name = self.gun_name(hash).unwrap_or_default();
         let mut game = crate::stats::stock_for_game(hash, &name);
         // Verified runtime fields: the accuracy block and the raw damage
@@ -632,6 +653,13 @@ impl Host for GameHost {
             raw_damage_min,
             ..WeaponState::default()
         }))
+    }
+
+    fn weapon_present(&mut self) -> bool {
+        if !self.weapon_functions_verified {
+            return true;
+        }
+        self.selected_weapon_hash().is_some()
     }
 
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32> {
@@ -818,14 +846,14 @@ impl Host for GameHost {
         // fallback.
         if !self.sound_events_verified && cfg!(windows) {
             let lmb = platform_key_down(0x01);
-            if lmb && !self.last_lmb {
+            if lmb && !self.last_lmb && self.weapon_present() {
                 events |= EVENT_SHOT;
             }
             self.last_lmb = lmb;
         }
         if cfg!(windows) {
             let reload = platform_key_down(0x52);
-            if reload && !self.last_reload_key {
+            if reload && !self.last_reload_key && self.weapon_present() {
                 self.note_missing_native("MAKE_PED_RELOAD");
                 events |= EVENT_RELOAD;
             }
@@ -972,5 +1000,25 @@ impl Host for GameHost {
 
     fn attach_free(&mut self, object: usize) -> Result<(), AttachError> {
         self.engine.free_object(object)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reconcile_weapon_hash;
+
+    #[test]
+    fn weapon_hash_prefers_live_memory_and_honors_stow_zero() {
+        // Live memory wins over a stale hook value after a script change.
+        assert_eq!(reconcile_weapon_hash(0x1000, 7, Ok(Some(9))), Some(9));
+        // Readable memory zero means unarmed even when the hook still has 7.
+        assert_eq!(reconcile_weapon_hash(0x1000, 7, Ok(None)), None);
+        // A hook zero is a real stow, not an uninitialized fallback.
+        assert_eq!(reconcile_weapon_hash(0x1000, 0, Ok(None)), None);
+        // Unreadable memory falls back to a nonzero hook value.
+        assert_eq!(reconcile_weapon_hash(0x1000, 7, Err(())), Some(7));
+        assert_eq!(reconcile_weapon_hash(0x1000, 0, Err(())), None);
+        assert_eq!(reconcile_weapon_hash(0, 7, Err(())), None);
+        assert_eq!(reconcile_weapon_hash(0, 0, Ok(None)), None);
     }
 }

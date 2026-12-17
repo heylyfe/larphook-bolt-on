@@ -382,6 +382,18 @@ impl Host for FakeHost {
         Ok(self.equipped)
     }
 
+    fn weapon_present(&mut self) -> bool {
+        if !self.has_weapon {
+            return true;
+        }
+        if self.read_error.is_some() {
+            return false;
+        }
+        self.equipped.as_ref().is_some_and(|state| {
+            state.flags & bolt_on_mod::weapon::WEAPON_EQUIPPED != 0 && state.weapon_id != 0
+        })
+    }
+
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32> {
         if let Some(code) = self.write_error {
             return Err(code);
@@ -7432,5 +7444,535 @@ fn clipped_wav_data_with_partial_frame_is_rejected() {
         bank.shot_file_count() == 0 && !bank.warnings.is_empty(),
         "a partial-frame base WAV built recipes: {:?}",
         bank.warnings
+    );
+}
+
+#[test]
+fn stowed_weapon_clears_prepared_sound_and_sound_returns_with_the_gun() {
+    let _guard = lock_settings();
+    for (index, gun_line) in ["", "gun = \"duke-556\"\n"].iter().enumerate() {
+        let temp = TempRoot::new(&format!("stow-sound-{index}"));
+        make_package(temp.path());
+        let clips = temp.path().join("assets/attachment_sounds");
+        write_valid_wav(&clips.join("Duke 556_suppressor.wav"));
+        write_valid_wav(&clips.join("Duke 556_extended-mag.wav"));
+        fs::write(
+            temp.path().join("config.toml"),
+            format!(
+                "family = \"rifle\"\n{gun_line}rounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n"
+            ),
+        )
+        .unwrap();
+        let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+        host.gun_name = Some("Duke 556".to_string());
+        host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+        let mut runtime = runtime_for(temp.path(), &mut host);
+        runtime.tick(&mut host);
+        host.events.push_back(EVENT_SHOT);
+        runtime.tick(&mut host);
+        assert_eq!(host.sounds.len(), 1, "sounds: {:?}", host.sounds);
+        assert!(host.sounds[0].0.ends_with("Duke 556_suppressor.wav"));
+        host.events.push_back(0);
+        runtime.tick(&mut host);
+
+        let stops_before = host.sound_stops;
+        host.equipped = None;
+        host.events.push_back(EVENT_WEAPON_CHANGED);
+        runtime.tick(&mut host);
+        assert!(
+            host.sound_stops > stops_before,
+            "stowing left the old gun clip playing"
+        );
+        let stops_after_stow = host.sound_stops;
+        let sounds_after_stow = host.sounds.len();
+        for event in [EVENT_SHOT, EVENT_RELOAD] {
+            host.events.push_back(event);
+            runtime.tick(&mut host);
+            assert_eq!(
+                host.sounds.len(),
+                sounds_after_stow,
+                "stowed weapon played a stale clip on event {event}: {:?}",
+                host.sounds
+            );
+        }
+        for _ in 0..3 {
+            host.events.push_back(0);
+            runtime.tick(&mut host);
+        }
+        assert_eq!(
+            host.sound_stops, stops_after_stow,
+            "stowed weapon kept stopping audio every tick"
+        );
+
+        // The gun returns without a new weapon-changed event; the old clip
+        // must work again even when the config has a fixed gun override.
+        host.equipped = Some(WeaponState::stock(7, 30));
+        host.events.push_back(0);
+        runtime.tick(&mut host);
+        host.events.push_back(EVENT_SHOT);
+        runtime.tick(&mut host);
+        assert_eq!(
+            host.sounds.len(),
+            sounds_after_stow + 1,
+            "returning gun did not play again: {:?}",
+            host.sounds
+        );
+        assert!(
+            host.sounds
+                .last()
+                .unwrap()
+                .0
+                .ends_with("Duke 556_suppressor.wav"),
+            "{}",
+            host.sounds.last().unwrap().0.display()
+        );
+    }
+}
+
+#[test]
+fn weapon_lost_without_a_weapon_event_blocks_sound_and_recovers() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("lost-no-event-sound");
+    make_package(temp.path());
+    write_valid_wav(
+        &temp
+            .path()
+            .join("assets/attachment_sounds/Duke 556_suppressor.wav"),
+    );
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1, "sounds: {:?}", host.sounds);
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+
+    let stops_before = host.sound_stops;
+    host.equipped = None;
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.sounds.len(),
+        1,
+        "lost gun played a stale shot clip: {:?}",
+        host.sounds
+    );
+    assert!(
+        host.sound_stops > stops_before,
+        "lost gun did not stop the still-playing shot"
+    );
+
+    host.equipped = Some(WeaponState::stock(7, 30));
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.sounds.len(),
+        2,
+        "gun return did not restore sound: {:?}",
+        host.sounds
+    );
+}
+
+#[test]
+fn same_gun_weapon_event_does_not_stop_a_fresh_shot() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("same-gun-sound");
+    make_package(temp.path());
+    write_valid_wav(
+        &temp
+            .path()
+            .join("assets/attachment_sounds/Duke 556_suppressor.wav"),
+    );
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1, "sounds: {:?}", host.sounds);
+    assert_eq!(host.sound_stops, 0);
+
+    // A duplicate weapon-changed event arrives one frame after the shot.
+    host.events.clear();
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.sound_stops, 0,
+        "same-gun weapon event cut the current shot clip"
+    );
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 2, "sounds: {:?}", host.sounds);
+    assert_eq!(host.sounds[1].0, host.sounds[0].0);
+}
+
+#[test]
+fn shot_and_reload_in_one_tick_play_only_the_reload() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("shot-reload-same-tick");
+    make_package(temp.path());
+    let clips = temp.path().join("assets/attachment_sounds");
+    write_valid_wav(&clips.join("Duke 556_suppressor.wav"));
+    write_valid_wav(&clips.join("Duke 556_extended-mag.wav"));
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT | EVENT_RELOAD);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.sounds.len(),
+        1,
+        "same-tick shot and reload played {:?}",
+        host.sounds
+    );
+    assert_eq!(host.sounds[0].1, SoundChannel::Reload);
+    assert!(host.sounds[0].0.ends_with("Duke 556_extended-mag.wav"));
+    assert_eq!(
+        host.sound_stops, 0,
+        "same-tick reload stopped a clip Bolt-On never started"
+    );
+}
+
+#[test]
+fn transition_stops_only_call_the_host_when_a_mod_clip_is_active() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("stop-only-active");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.sound_stops, 0);
+
+    settings::set_sounds(false);
+    runtime.tick(&mut host);
+    settings::set_sounds(true);
+    runtime.tick(&mut host);
+    settings::set_attachments(false);
+    runtime.tick(&mut host);
+    settings::set_attachments(true);
+    runtime.tick(&mut host);
+    press_key(&mut host, &mut runtime, 0x77); // F8 off
+    press_key(&mut host, &mut runtime, 0x77); // F8 on
+    let stops_before_shutdown = host.sound_stops;
+    runtime.shutdown(&mut host);
+    assert_eq!(
+        host.sound_stops, stops_before_shutdown,
+        "shutdown stopped audio with no Bolt-On clip active"
+    );
+    assert_eq!(
+        host.sound_stops, 0,
+        "turning features off before any shot called sound_stop"
+    );
+}
+
+#[test]
+fn f8_rapid_toggle_and_f3_reload_keep_sound_state() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f8-f3-sound");
+    make_package(temp.path());
+    let clips = temp.path().join("assets/attachment_sounds");
+    write_valid_wav(&clips.join("Duke 556_suppressor.wav"));
+    write_valid_wav(&clips.join("Duke 556_extended-mag.wav"));
+    write_valid_wav(&clips.join("Kozlov KZ-59_suppressor.wav"));
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1, "sounds: {:?}", host.sounds);
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+
+    press_key(&mut host, &mut runtime, 0x77); // off: stop active clip
+    press_key(&mut host, &mut runtime, 0x77); // on: do not replay
+    assert_eq!(
+        host.sounds.len(),
+        1,
+        "F8 on replayed old clip: {:?}",
+        host.sounds
+    );
+    let stops_after_first_off = host.sound_stops;
+    press_key(&mut host, &mut runtime, 0x77); // off again with nothing playing
+    assert_eq!(
+        host.sound_stops, stops_after_first_off,
+        "second F8 off called sound_stop with no active clip"
+    );
+    press_key(&mut host, &mut runtime, 0x77); // on again
+    host.events.clear();
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.sounds.len(),
+        2,
+        "F8 on did not play again: {:?}",
+        host.sounds
+    );
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+
+    // F3 reload with unchanged config while the shot clip is still playing:
+    // the clip is not cut and no second clip starts.
+    let stops_before_f3 = host.sound_stops;
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert_eq!(host.sounds.len(), 2, "F3 replayed sound: {:?}", host.sounds);
+    assert_eq!(
+        host.sound_stops, stops_before_f3,
+        "F3 reload cut the same-loadout shot clip"
+    );
+
+    // F3 reload that changes the loadout gun stops the old gun's clip and
+    // the next shot uses the new gun clip.
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"kozlov-kz-59\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let stops_before_change = host.sound_stops;
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(
+        host.sound_stops > stops_before_change,
+        "F3 loadout gun change left the old gun clip playing"
+    );
+    assert_eq!(host.sounds.len(), 2, "F3 replayed sound: {:?}", host.sounds);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 3, "sounds: {:?}", host.sounds);
+    assert!(
+        host.sounds[2].0.ends_with("Kozlov KZ-59_suppressor.wav"),
+        "{}",
+        host.sounds[2].0.display()
+    );
+}
+
+#[test]
+fn pause_map_cutscene_gaps_do_not_loop_or_drop_sound() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("pause-sound");
+    make_package(temp.path());
+    let clips = temp.path().join("assets/attachment_sounds");
+    write_valid_wav(&clips.join("Duke 556_suppressor.wav"));
+    write_valid_wav(&clips.join("Duke 556_extended-mag.wav"));
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1, "sounds: {:?}", host.sounds);
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+
+    // No game events while paused, on the map or in a cutscene: no repeated
+    // playback, no stuck loop and no stop calls.
+    for _ in 0..120 {
+        runtime.tick(&mut host);
+    }
+    assert_eq!(
+        host.sounds.len(),
+        1,
+        "pause gap replayed sound: {:?}",
+        host.sounds
+    );
+    assert_eq!(host.sound_play_count, 1);
+    assert_eq!(host.sound_stops, 0, "pause gap stopped audio");
+
+    // A held event across the pause plays once, not once per tick.
+    for _ in 0..6 {
+        host.events.push_back(EVENT_RELOAD);
+        runtime.tick(&mut host);
+    }
+    let reload_count = host
+        .sounds
+        .iter()
+        .filter(|(_, channel, _)| *channel == SoundChannel::Reload)
+        .count();
+    assert_eq!(
+        reload_count, 1,
+        "held event across pause looped: {:?}",
+        host.sounds
+    );
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.sounds.len(),
+        3,
+        "shot after pause did not play: {:?}",
+        host.sounds
+    );
+}
+
+#[test]
+fn very_short_and_empty_clips_stay_audible_or_fall_back_once() {
+    let _guard = lock_settings();
+    // A single-sample-frame WAV is valid and must be used, not rejected.
+    let short = TempRoot::new("one-frame-clip");
+    make_package(short.path());
+    let clips = short.path().join("assets/attachment_sounds");
+    fs::create_dir_all(&clips).unwrap();
+    let mut data = Vec::new();
+    data.extend_from_slice(b"RIFF");
+    data.extend_from_slice(&(36u32 + 2).to_le_bytes());
+    data.extend_from_slice(b"WAVEfmt ");
+    data.extend_from_slice(&16u32.to_le_bytes());
+    data.extend_from_slice(&1u16.to_le_bytes());
+    data.extend_from_slice(&1u16.to_le_bytes());
+    data.extend_from_slice(&44100u32.to_le_bytes());
+    data.extend_from_slice(&88200u32.to_le_bytes());
+    data.extend_from_slice(&2u16.to_le_bytes());
+    data.extend_from_slice(&16u16.to_le_bytes());
+    data.extend_from_slice(b"data");
+    data.extend_from_slice(&2u32.to_le_bytes());
+    data.extend_from_slice(&1000i16.to_le_bytes());
+    fs::write(clips.join("Duke 556_suppressor.wav"), data).unwrap();
+    fs::write(
+        short.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut short_host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut short_runtime = runtime_for(short.path(), &mut short_host);
+    short_runtime.tick(&mut short_host);
+    short_host.events.push_back(EVENT_SHOT);
+    short_runtime.tick(&mut short_host);
+    assert_eq!(
+        short_host.sounds.len(),
+        1,
+        "sounds: {:?}",
+        short_host.sounds
+    );
+    assert_eq!(short_host.sound_play_count, 1);
+    assert!(
+        short_host.sounds[0].0.ends_with("Duke 556_suppressor.wav"),
+        "{}",
+        short_host.sounds[0].0.display()
+    );
+    assert!(
+        !short_host.log_text().contains("sound clip invalid"),
+        "{}",
+        short_host.log_text()
+    );
+
+    // An empty clip file is invalid and falls back to the recipe once.
+    let empty = TempRoot::new("empty-clip-fallback");
+    make_package(empty.path());
+    let empty_clips = empty.path().join("assets/attachment_sounds");
+    fs::create_dir_all(&empty_clips).unwrap();
+    fs::write(empty_clips.join("Duke 556_suppressor.wav"), b"").unwrap();
+    fs::write(
+        empty.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut empty_host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut empty_runtime = runtime_for(empty.path(), &mut empty_host);
+    empty_runtime.tick(&mut empty_host);
+    empty_host.events.push_back(EVENT_SHOT);
+    empty_runtime.tick(&mut empty_host);
+    assert_eq!(
+        empty_host.sounds.len(),
+        1,
+        "sounds: {:?}",
+        empty_host.sounds
+    );
+    assert_eq!(empty_host.sound_play_count, 1);
+    assert!(
+        empty_host.sounds[0]
+            .0
+            .ends_with("assets/sounds/generated/suppressed.wav"),
+        "{}",
+        empty_host.sounds[0].0.display()
+    );
+    assert!(
+        empty_host.log_text().contains("sound clip invalid"),
+        "{}",
+        empty_host.log_text()
+    );
+}
+
+#[test]
+fn steady_ticks_do_not_call_audio_stop_or_reread_the_weapon() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("steady-sound-loop");
+    make_package(temp.path());
+    write_valid_wav(
+        &temp
+            .path()
+            .join("assets/attachment_sounds/Duke 556_suppressor.wav"),
+    );
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    host.silent_sounds = true;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sound_play_count, 1);
+    host.silent_sounds = false;
+    host.events.clear();
+    let stops = host.sound_stops;
+    let reads = host.weapon_reads;
+    let plays = host.sound_play_count;
+    let polls = host.poll_events_calls;
+    for _ in 0..50 {
+        runtime.tick(&mut host);
+    }
+    assert_eq!(host.sound_stops, stops, "steady ticks called sound_stop");
+    assert_eq!(host.sound_play_count, plays, "steady ticks replayed sound");
+    assert_eq!(host.weapon_reads, reads, "steady ticks reread the weapon");
+    assert_eq!(host.poll_events_calls, polls + 50);
+    runtime.shutdown(&mut host);
+    assert_eq!(
+        host.sound_stops,
+        stops + 1,
+        "shutdown did not stop the one active clip"
     );
 }

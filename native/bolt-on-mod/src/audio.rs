@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// Fixed upper bound for WAV bytes held in the process cache: 8 MiB.
 pub const WAV_CACHE_BUDGET_BYTES: usize = 8 * 1024 * 1024;
@@ -185,7 +186,17 @@ impl WavCache {
 }
 
 static WAV_CACHE: OnceLock<Mutex<WavCache>> = OnceLock::new();
-static PLAYING_WAV: OnceLock<Mutex<Option<Arc<Vec<u8>>>>> = OnceLock::new();
+
+struct PlayingWav {
+    /// Keeps the validated WAV buffer alive until the sound is stopped or
+    /// naturally ended, even if the bounded cache evicts its entry.
+    _bytes: Arc<Vec<u8>>,
+    /// Nominal end of this clip. A stop after this instant must not touch the
+    /// WinMM channel because the mod clip has already finished.
+    ends_at: Instant,
+}
+
+static PLAYING_WAV: OnceLock<Mutex<Option<PlayingWav>>> = OnceLock::new();
 
 fn cached_wav(path: &Path) -> Result<Arc<Vec<u8>>, i32> {
     let cache = WAV_CACHE.get_or_init(|| Mutex::new(WavCache::default()));
@@ -201,13 +212,19 @@ fn drop_cached_wav(path: &Path) {
     cache.remove(path);
 }
 
-fn checked_cached_wav(path: &Path) -> Result<Arc<Vec<u8>>, i32> {
+fn checked_cached_wav(path: &Path) -> Result<(Arc<Vec<u8>>, Duration), i32> {
     let bytes = cached_wav(path)?;
-    if crate::sound::validate_wav_bytes(&bytes).is_err() {
-        drop_cached_wav(path);
-        return Err(-4);
-    }
-    Ok(bytes)
+    let info = match crate::sound::validate_wav_bytes(&bytes) {
+        Ok(info) => info,
+        Err(_) => {
+            drop_cached_wav(path);
+            return Err(-4);
+        }
+    };
+    let bytes_per_second = info.sample_rate as u64 * info.channels as u64 * 2;
+    let nanos = (info.data_bytes as u64).saturating_mul(1_000_000_000)
+        / bytes_per_second.max(1);
+    Ok((bytes, Duration::from_nanos(nanos)))
 }
 
 #[cfg(any(windows, test))]
@@ -275,16 +292,31 @@ pub fn preload_wav(path: &Path) -> Result<(), i32> {
 /// calls play the cached bytes. The previous playing buffer stays pinned until
 /// the next call succeeds, so async playback never reads a freed allocation.
 pub fn play_wav(path: &Path) -> Result<(), i32> {
-    let bytes = checked_cached_wav(path)?;
+    let (bytes, duration) = checked_cached_wav(path)?;
     let playing = PLAYING_WAV.get_or_init(|| Mutex::new(None));
     let mut playing = playing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let previous = playing.take();
     let result = play_bytes(&bytes);
     match result {
-        Ok(()) => *playing = Some(bytes),
+        Ok(()) => {
+            *playing = Some(PlayingWav {
+                _bytes: bytes,
+                ends_at: Instant::now() + duration,
+            });
+        }
         Err(_) => *playing = previous,
     }
     result
+}
+
+/// Stop only a still-active mod clip. An already-finished clip is released
+/// without a WinMM stop call, so the game's own audio is never touched.
+fn stop_active_playback(playing: &mut Option<PlayingWav>, now: Instant, stop: impl FnOnce()) {
+    if let Some(active) = playing.take() {
+        if now < active.ends_at {
+            stop();
+        }
+    }
 }
 
 /// Stop the mod's currently playing WAV and release its pinned buffer. Safe to
@@ -292,10 +324,7 @@ pub fn play_wav(path: &Path) -> Result<(), i32> {
 pub fn stop_wav() {
     let playing = PLAYING_WAV.get_or_init(|| Mutex::new(None));
     let mut playing = playing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if playing.is_some() {
-        stop_bytes();
-        *playing = None;
-    }
+    stop_active_playback(&mut playing, Instant::now(), stop_bytes);
 }
 
 /// Drain cache eviction log lines from the process-wide cache.
@@ -311,8 +340,15 @@ pub fn take_cache_log() -> Vec<String> {
 mod tests {
     use super::*;
 
+    static AUDIO_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn audio_test_lock() -> std::sync::MutexGuard<'static, ()> {
+        AUDIO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn playback_flags_allow_rapid_overlapping_sounds() {
+        let _guard = audio_test_lock();
         let flags = playback_flags();
         assert_eq!(flags & 0x0010, 0, "SND_NOSTOP drops rapid shots");
         assert_eq!(flags & SND_MEMORY, SND_MEMORY);
@@ -349,6 +385,7 @@ mod tests {
 
     #[test]
     fn corrupt_or_empty_wav_is_rejected_and_not_left_in_cache() {
+        let _guard = audio_test_lock();
         for (tag, bytes) in [
             ("corrupt", b"not a wav".to_vec()),
             ("empty", Vec::new()),
@@ -363,5 +400,60 @@ mod tests {
             assert_eq!(play_wav(&path), Err(2));
             let _ = std::fs::remove_file(&path);
         }
+    }
+
+    #[test]
+    fn stop_skips_expired_clip_and_stops_only_an_active_one() {
+        let _guard = audio_test_lock();
+        let now = Instant::now();
+        let mut active = Some(PlayingWav {
+            _bytes: Arc::new(valid_wav_bytes()),
+            ends_at: now + Duration::from_secs(1),
+        });
+        let mut stops = 0;
+        stop_active_playback(&mut active, now, || stops += 1);
+        assert_eq!(stops, 1, "active clip was not stopped");
+        assert!(active.is_none());
+        stop_active_playback(&mut active, now, || stops += 1);
+        assert_eq!(stops, 1, "second stop called WinMM again");
+
+        let mut expired = Some(PlayingWav {
+            _bytes: Arc::new(valid_wav_bytes()),
+            ends_at: now,
+        });
+        stop_active_playback(&mut expired, now + Duration::from_millis(1), || stops += 1);
+        assert_eq!(stops, 1, "expired clip called WinMM stop");
+        assert!(expired.is_none());
+
+        let mut none = None;
+        stop_active_playback(&mut none, now, || stops += 1);
+        assert_eq!(stops, 1);
+    }
+
+    #[test]
+    fn lazy_first_play_caches_valid_bytes_without_preload() {
+        let _guard = audio_test_lock();
+        let path = test_wav_path("lazy");
+        std::fs::write(&path, valid_wav_bytes()).unwrap();
+        let first = play_wav(&path);
+        #[cfg(not(windows))]
+        assert_eq!(first, Err(2));
+        #[cfg(windows)]
+        assert_eq!(first, Ok(()));
+        // Overwrite the file with corrupt bytes. Preload must still succeed
+        // because the first lazy play cached the valid bytes in memory.
+        std::fs::write(&path, b"not a wav").unwrap();
+        assert_eq!(
+            preload_wav(&path),
+            Ok(()),
+            "first play did not cache the clip lazily"
+        );
+        stop_wav();
+        let playing = PLAYING_WAV
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        assert!(playing.is_none(), "stop_wav left the lazy clip pinned");
+        let _ = std::fs::remove_file(&path);
     }
 }
