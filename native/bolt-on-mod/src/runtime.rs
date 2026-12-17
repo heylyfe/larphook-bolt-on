@@ -402,10 +402,10 @@ fn laser_direction(gun: &GunPose) -> [f32; 3] {
     }
 }
 
-fn laser_start(gun: &GunPose, placement: &shape::PartPlacement) -> [f32; 3] {
+fn laser_start(gun: &GunPose, anchor: [f32; 3]) -> [f32; 3] {
     let anchor = attach::place_local_on_bone(
         gun,
-        placement.anchor,
+        anchor,
         [0.0, 0.0, 0.0, 1.0],
         [1.0, 1.0, 1.0],
     );
@@ -920,12 +920,18 @@ impl Runtime {
             session.mod_enabled = self.mod_enabled;
             session.gun_allowed = self.gun_allowed;
             session.only_listed = self.mod_settings.only_listed;
-            session.part_effects = self.mod_settings.part_effects.clone();
-            session.reticles = self.mod_settings.reticles.clone();
-            session.settings_path = self
-                .root
-                .as_ref()
-                .map(|root| root.join(user_settings::SETTINGS_FILE));
+            if session.part_effects != self.mod_settings.part_effects {
+                session.part_effects = self.mod_settings.part_effects.clone();
+            }
+            if session.reticles != self.mod_settings.reticles {
+                session.reticles = self.mod_settings.reticles.clone();
+            }
+            if session.settings_path.is_none() {
+                session.settings_path = self
+                    .root
+                    .as_ref()
+                    .map(|root| root.join(user_settings::SETTINGS_FILE));
+            }
         }
         self.handle_editor_fallback(host);
         let attachments_on = settings::attachments();
@@ -3102,16 +3108,12 @@ impl Runtime {
             self.free_laser(host);
             return;
         }
-        let placement = self
-            .swapped
-            .as_ref()
-            .and_then(|(_, plan)| {
-                plan.placements
-                    .iter()
-                    .find(|part| part.slot == "laser" && !is_stock_item(&part.item))
-            })
-            .cloned();
-        let Some(placement) = placement else {
+        let fitted = self.swapped.as_ref().and_then(|(_, plan)| {
+            plan.placements
+                .iter()
+                .find(|part| part.slot == "laser" && !is_stock_item(&part.item))
+        });
+        let Some(placement) = fitted else {
             if self.laser.is_some() {
                 self.free_laser(host);
                 host.log(LogLevel::Info, "laser: off (no laser part fitted)");
@@ -3124,6 +3126,8 @@ impl Runtime {
         if host.now_ms() < self.next_laser_ms {
             return;
         }
+        let anchor = placement.anchor;
+        let item = placement.item.clone();
         let gun = match host.gun_aim_pose() {
             Ok(pose) if attach::pose_is_sane(&pose) => pose,
             Ok(_) => return,
@@ -3138,7 +3142,7 @@ impl Runtime {
         let (beam_dims, beam_center) =
             laser_model_extents(host, beam_key, LASER_BEAM_FALLBACK_DIMS);
         let (dot_dims, dot_center) = laser_model_extents(host, dot_key, LASER_DOT_FALLBACK_DIMS);
-        let start = laser_start(&gun, &placement);
+        let start = laser_start(&gun, anchor);
         let dir = laser_direction(&gun);
         let beam_scale = laser_fit_scale(
             beam_dims,
@@ -3225,8 +3229,8 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "laser: beam 0x{beam_key:016X} and dot 0x{dot_key:016X} spawned for {} (fixed {:.0} m until ray hits)",
-                placement.item, LASER_FIXED_RANGE
+                "laser: beam 0x{beam_key:016X} and dot 0x{dot_key:016X} spawned for {item} (fixed {:.0} m until ray hits)",
+                LASER_FIXED_RANGE
             ),
         );
     }
@@ -3238,16 +3242,13 @@ impl Runtime {
         let Some(mut laser) = self.laser.take() else {
             return;
         };
-        let placement = self
-            .swapped
-            .as_ref()
-            .and_then(|(_, plan)| {
-                plan.placements
-                    .iter()
-                    .find(|part| part.slot == "laser" && !is_stock_item(&part.item))
-            })
-            .cloned();
-        let Some(placement) = placement else {
+        let anchor = self.swapped.as_ref().and_then(|(_, plan)| {
+            plan.placements
+                .iter()
+                .find(|part| part.slot == "laser" && !is_stock_item(&part.item))
+                .map(|part| part.anchor)
+        });
+        let Some(anchor) = anchor else {
             self.laser = Some(laser);
             return;
         };
@@ -3263,7 +3264,7 @@ impl Runtime {
                 return;
             }
         };
-        let start = laser_start(&gun, &placement);
+        let start = laser_start(&gun, anchor);
         let dir = laser_direction(&gun);
         let now = host.now_ms();
         let moved = laser.last_ray_ms.is_none()

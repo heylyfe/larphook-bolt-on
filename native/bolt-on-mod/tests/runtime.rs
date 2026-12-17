@@ -4453,6 +4453,56 @@ fn steady_state_attach_tick_allocates_nothing() {
 }
 
 #[test]
+fn steady_laser_tick_allocates_nothing() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("laser-no-alloc");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    let (beam, dot) = laser_object_ids(&host);
+    assert!(beam != 0 && dot != 0);
+
+    start_alloc_count();
+    runtime.tick(&mut host);
+    let allocations = stop_alloc_count();
+    assert_eq!(allocations, 0, "steady laser tick allocated {allocations} time(s)");
+}
+
+#[test]
+fn steady_editor_fallback_tick_allocates_nothing() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("fallback-no-alloc");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_model = Some(test_gun_model());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    runtime.editor_fallback = Some(session);
+    runtime.tick(&mut host);
+
+    start_alloc_count();
+    runtime.tick(&mut host);
+    let allocations = stop_alloc_count();
+    assert_eq!(
+        allocations, 0,
+        "steady editor fallback tick allocated {allocations} time(s)"
+    );
+}
+
+#[test]
 fn runtime_partial_recipe_spawn_failure_frees_earlier_models() {
     let _guard = lock_settings();
     let temp = TempRoot::new("recipe-partial");

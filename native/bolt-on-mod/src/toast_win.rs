@@ -62,6 +62,22 @@ mod windows_impl {
         hwnd: HWND,
         text: String,
         closed: bool,
+        brush: *mut std::ffi::c_void,
+        font: *mut std::ffi::c_void,
+        wide: Vec<u16>,
+    }
+
+    impl Drop for WinToast {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.brush.is_null() {
+                    DeleteObject(self.brush);
+                }
+                if !self.font.is_null() {
+                    DeleteObject(self.font);
+                }
+            }
+        }
     }
 
     fn wide(text: &str) -> Vec<u16> {
@@ -123,6 +139,9 @@ mod windows_impl {
                 hwnd,
                 text: text.to_string(),
                 closed: false,
+                brush: ptr::null_mut(),
+                font: ptr::null_mut(),
+                wide: Vec::new(),
             });
             let raw = Box::into_raw(toast);
             ACTIVE.with(|cell| cell.set(raw));
@@ -161,6 +180,10 @@ mod windows_impl {
     }
 
     pub fn pump() {
+        let raw = ACTIVE.with(|cell| cell.get());
+        if raw.is_null() {
+            return;
+        }
         let mut msg = MSG::default();
         loop {
             let has = unsafe { PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE) };
@@ -200,7 +223,7 @@ mod windows_impl {
         pump();
     }
 
-    unsafe fn paint(toast: &WinToast) {
+    unsafe fn paint(toast: &mut WinToast) {
         let mut ps = PAINTSTRUCT::default();
         let hdc = unsafe { BeginPaint(toast.hwnd, &mut ps) };
         if hdc.is_null() {
@@ -211,29 +234,35 @@ mod windows_impl {
             unsafe { EndPaint(toast.hwnd, &ps) };
             return;
         }
-        let brush = unsafe { CreateSolidBrush(COLOR_BG) };
-        if !brush.is_null() {
+        if toast.brush.is_null() {
+            toast.brush = unsafe { CreateSolidBrush(COLOR_BG) };
+        }
+        if !toast.brush.is_null() {
             unsafe {
-                FillRect(hdc, &rc, brush);
-                DeleteObject(brush);
+                FillRect(hdc, &rc, toast.brush);
             }
         }
-        let face = wide("Segoe UI");
-        let font = unsafe { CreateFontW(-18, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()) };
-        let old_font = if font.is_null() {
+        const FACE: [u16; 9] = [83, 101, 103, 111, 101, 32, 85, 73, 0];
+        if toast.font.is_null() {
+            toast.font = unsafe {
+                CreateFontW(-18, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, FACE.as_ptr())
+            };
+        }
+        let old_font = if toast.font.is_null() {
             ptr::null_mut()
         } else {
-            unsafe { SelectObject(hdc, font) }
+            unsafe { SelectObject(hdc, toast.font) }
         };
-        let data: Vec<u16> = toast.text.encode_utf16().collect();
+        toast.wide.clear();
+        toast.wide.extend(toast.text.encode_utf16());
         let mut text_rc = rc;
         unsafe {
             SetBkMode(hdc, TRANSPARENT as i32);
             SetTextColor(hdc, COLOR_TEXT);
             DrawTextW(
                 hdc,
-                data.as_ptr(),
-                data.len() as i32,
+                toast.wide.as_ptr(),
+                toast.wide.len() as i32,
                 &mut text_rc,
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
             );
@@ -241,11 +270,6 @@ mod windows_impl {
         if !old_font.is_null() {
             unsafe {
                 SelectObject(hdc, old_font);
-            }
-        }
-        if !font.is_null() {
-            unsafe {
-                DeleteObject(font);
             }
         }
         unsafe { EndPaint(toast.hwnd, &ps) };
@@ -256,7 +280,7 @@ mod windows_impl {
             WM_PAINT => {
                 let raw = ACTIVE.with(|cell| cell.get());
                 if !raw.is_null() {
-                    let toast = unsafe { &*raw };
+                    let toast = unsafe { &mut *raw };
                     unsafe { paint(toast) };
                 }
                 0

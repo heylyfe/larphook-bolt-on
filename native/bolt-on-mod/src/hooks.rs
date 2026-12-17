@@ -245,17 +245,18 @@ extern "system" fn hook_camera_fov(cam_frame: usize, cam_mgr: usize, viewport: u
     if original == 0 {
         return;
     }
-    if crate::user_settings::mod_enabled() && crate::user_settings::gun_allowed() {
-        let zoom = crate::optics::zoom();
-        if zoom > 1.0 {
-            if let Some(at) = cam_frame.checked_add(0x50) {
-                let mut bytes = [0u8; 4];
-                if crate::engine::read_game_bytes(at, &mut bytes) {
-                    let fov = f32::from_le_bytes(bytes);
-                    let made = crate::optics::zoomed_fov(fov, zoom);
-                    if made < fov {
-                        let _ = crate::engine::write_game_bytes(at, &made.to_le_bytes());
-                    }
+    let zoom = crate::optics::zoom();
+    if zoom > 1.0
+        && crate::user_settings::mod_enabled()
+        && crate::user_settings::gun_allowed()
+    {
+        if let Some(at) = cam_frame.checked_add(0x50) {
+            let mut bytes = [0u8; 4];
+            if crate::engine::read_game_bytes(at, &mut bytes) {
+                let fov = f32::from_le_bytes(bytes);
+                let made = crate::optics::zoomed_fov(fov, zoom);
+                if made < fov {
+                    let _ = crate::engine::write_game_bytes(at, &made.to_le_bytes());
                 }
             }
         }
