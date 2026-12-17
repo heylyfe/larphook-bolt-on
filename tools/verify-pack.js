@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-/* Check a .larpmod package against the sources in the repository.
+/* Check a Bolt-On release package against the sources in the repository.
  *
- *   node tools/verify-pack.js [path/to/file.larpmod]
+ *   node tools/verify-pack.js [--root <dir>] [--dll <path>] [path/to/file.zip]
  *
- * With no path it reads dist/larp.bolt-on-<version>.larpmod. It checks the
- * zip structure, the root layout, safe Windows file names, fixed timestamps,
- * and that every entry has exactly the bytes of the matching source file.
+ * With no path it reads dist/Bolt-On-v<version>-windows.zip. It checks the
+ * zip structure, the release layout, safe Windows file names, fixed
+ * timestamps, the stream folder entry, the Windows DLL, the absence of legacy
+ * files, and that every entry has exactly the bytes of the matching source.
  */
 
 "use strict";
@@ -14,29 +15,48 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
-const { collectFiles, sourcePath, readVersion, crc32, MAX_PACKAGE_BYTES } = require("./pack.js");
-
-const ROOT = path.resolve(__dirname, "..");
-
-const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
-const DOS_TIME = 0;
+const {
+  ROOT,
+  FIXED_TIME,
+  FIXED_DATE,
+  MAX_PACKAGE_BYTES,
+  FILE_EXTERNAL_ATTR,
+  DIR_EXTERNAL_ATTR,
+  packageName,
+  readVersion,
+  findDll,
+  collectEntries,
+  parseArgs,
+  crc32
+} = require("./pack.js");
 
 function fail(message) {
   throw new Error(message);
 }
 
-function safeName(name) {
-  if (!name || name.endsWith("/")) {
-    return name.endsWith("/") ? "unexpected folder entry: " + name : "empty entry name";
+function safeName(name, isDirectory) {
+  if (!name) {
+    return "empty entry name";
   }
-  if (name.includes("\\")) {
+  let check = name;
+  if (isDirectory) {
+    if (!name.endsWith("/")) {
+      return "folder entry has no trailing slash: " + name;
+    }
+    check = name.slice(0, -1);
+    if (!check || check.endsWith("/")) {
+      return "unsafe folder entry name: " + name;
+    }
+  } else if (name.endsWith("/")) {
+    return "file entry ends with a slash: " + name;
+  }
+  if (check.includes("\\")) {
     return "backslash in entry name: " + name;
   }
-  if (name.startsWith("/") || /^[a-zA-Z]:/.test(name)) {
+  if (check.startsWith("/") || /^[a-zA-Z]:/.test(check)) {
     return "absolute entry name: " + name;
   }
-  const segments = name.split("/");
-  for (const segment of segments) {
+  for (const segment of check.split("/")) {
     if (!segment || segment === "." || segment === "..") {
       return "unsafe path segment in " + name;
     }
@@ -103,6 +123,7 @@ function parseZip(archive) {
     const localOffset = archive.readUInt32LE(at + 42);
     const nameBytes = archive.subarray(at + 46, at + 46 + nameLength);
     const name = nameBytes.toString("utf8");
+    const isDirectory = name.endsWith("/");
     const entryEnd = at + 46 + nameLength + extraLength + commentLength;
     if (entryEnd > archive.length) {
       fail("central directory entry runs past the file: " + name);
@@ -116,10 +137,11 @@ function parseZip(archive) {
     if (method !== 8) {
       fail("entry is not deflated: " + name);
     }
-    if (time !== DOS_TIME || date !== DOS_DATE) {
+    if (time !== FIXED_TIME || date !== FIXED_DATE) {
       fail("entry timestamp is not 2026-01-01 00:00:00: " + name);
     }
-    if (madeBy !== ((3 << 8) | 20) || external !== 0x01a40000) {
+    const expectedExternal = isDirectory ? DIR_EXTERNAL_ATTR : FILE_EXTERNAL_ATTR;
+    if (madeBy !== ((3 << 8) | 20) || external !== expectedExternal) {
       fail("unexpected archive attributes on " + name);
     }
     if (localOffset + 30 > archive.length || archive.readUInt32LE(localOffset) !== 0x04034b50) {
@@ -151,7 +173,7 @@ function parseZip(archive) {
     if (crc32(data) !== checksum) {
       fail("CRC differs for " + name);
     }
-    entries.push({ name, data, compressedSize });
+    entries.push({ name, data, compressedSize, isDirectory });
     at = entryEnd;
   }
   if (at !== end) {
@@ -160,22 +182,30 @@ function parseZip(archive) {
   return entries;
 }
 
-function verify(file, root) {
+function verify(file, root, explicitDll) {
   root = path.resolve(root || ROOT);
+  const version = readVersion(root);
   const archive = fs.readFileSync(file);
   const entries = parseZip(archive);
   const errors = [];
   if (archive.length > MAX_PACKAGE_BYTES) {
     errors.push(
-      "package is over the " + MAX_PACKAGE_BYTES + " byte (79 MB) limit: " + archive.length + " bytes"
+      "package is over the " +
+        MAX_PACKAGE_BYTES +
+        " byte (" +
+        MAX_PACKAGE_BYTES / 1000000 +
+        " MB) limit: " +
+        archive.length +
+        " bytes"
     );
   }
 
-  const expectedFiles = collectFiles(root);
+  const dllPath = findDll(root, explicitDll);
+  const expectedEntries = collectEntries(root, dllPath);
   const expected = new Map(
-    expectedFiles.map((relative) => [
-      relative,
-      fs.readFileSync(sourcePath(root, relative))
+    expectedEntries.map((entry) => [
+      entry.name,
+      entry.source === null ? null : fs.readFileSync(entry.source)
     ])
   );
 
@@ -191,7 +221,7 @@ function verify(file, root) {
     if (entry.data.length > 64 * 1024 * 1024) {
       errors.push("entry is over 64 MiB: " + entry.name);
     }
-    const unsafe = safeName(entry.name);
+    const unsafe = safeName(entry.name, entry.isDirectory);
     if (unsafe) {
       errors.push(unsafe);
     }
@@ -200,94 +230,151 @@ function verify(file, root) {
       errors.push("duplicate name (Windows is case-insensitive): " + entry.name);
     }
     seen.set(lower, entry.name);
-    if (entry.name.startsWith("assets/models/guns/")) {
-      errors.push("gun-model bank must not be shipped: " + entry.name);
-    }
-    if (entry.name.startsWith("assets/sounds/generated/")) {
-      errors.push("generated WAVs must not be shipped: " + entry.name);
+
+    if (entry.isDirectory) {
+      if (entry.name !== "mods/BoltOn/stream/") {
+        errors.push("unexpected folder entry: " + entry.name);
+      }
+      if (entry.data.length !== 0) {
+        errors.push("folder entry holds data: " + entry.name);
+      }
     }
     if (!expected.has(entry.name)) {
       errors.push("unexpected entry: " + entry.name);
       continue;
     }
-    if (!entry.data.equals(expected.get(entry.name))) {
+    const source = expected.get(entry.name);
+    if (source === null) {
+      if (!entry.isDirectory) {
+        errors.push("source folder is not stored as a folder entry: " + entry.name);
+      }
+    } else if (!entry.data.equals(source)) {
       errors.push("contents differ from the source: " + entry.name);
     }
   }
   if (total > 256 * 1024 * 1024) {
     errors.push("package is over 256 MiB: " + total + " bytes");
   }
-  for (const relative of expectedFiles) {
-    if (!seen.has(relative.toLowerCase())) {
-      errors.push("missing entry: " + relative);
+  for (const expectedEntry of expectedEntries) {
+    if (!seen.has(expectedEntry.name.toLowerCase())) {
+      errors.push("missing entry: " + expectedEntry.name);
     }
   }
-  if (names.join("\n") !== [...names].sort().join("\n")) {
+  const sorted = names.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (names.join("\n") !== sorted.join("\n")) {
     errors.push("entries are not in sorted order");
   }
-  for (const required of ["main.lua", "mod.toml", "config.toml", "settings.ini"]) {
-    if (!seen.has(required)) {
-      errors.push("missing root file: " + required);
+
+  for (const required of [
+    "bin/mods/BoltOn.dll",
+    "mods/BoltOn/config.toml",
+    "mods/BoltOn/config-attachment-models.toml",
+    "mods/BoltOn/bolt-on-keys.ini",
+    "mods/BoltOn/settings.ini",
+    "mods/BoltOn/stream/",
+    "mods/BoltOn/assets/models/index.json",
+    "mods/BoltOn/assets/sounds/base/shot.wav",
+    "mods/BoltOn/assets/sounds/base/reload.wav",
+    "mods/BoltOn/assets/Duke 556.wav",
+    "tools/START-HERE.ps1",
+    "tools/install-mod.ps1",
+    "docs/GUIDE.md",
+    "README.md",
+    "sound-clips/SOUND-AUDIT.md",
+    "CREDITS.md"
+  ]) {
+    if (!seen.has(required.toLowerCase())) {
+      errors.push("missing required entry: " + required);
     }
   }
-  if (!entries.some((entry) => entry.name.startsWith("assets/models/"))) {
+  if (!entries.some((entry) => entry.name.startsWith("mods/BoltOn/assets/models/"))) {
     errors.push("no model files in the package");
   }
-  if (!entries.some((entry) => entry.name.startsWith("assets/sounds/"))) {
-    errors.push("no sound files in the package");
+  if (!entries.some((entry) => entry.name.startsWith("mods/BoltOn/assets/sounds/base/"))) {
+    errors.push("no base sound files in the package");
   }
-  if (!entries.some((entry) => /^assets\/[^/]+\.wav$/i.test(entry.name))) {
+  if (!entries.some((entry) => /^mods\/BoltOn\/assets\/[^/]+\.wav$/i.test(entry.name))) {
     errors.push("no recorded shot clips in the package");
   }
-  if (!entries.some((entry) => entry.name.startsWith("assets/reloads/"))) {
+  if (!entries.some((entry) => entry.name.startsWith("mods/BoltOn/assets/reloads/"))) {
     errors.push("no recorded reload clips in the package");
   }
-  if (!entries.some((entry) => entry.name.startsWith("assets/attachment_sounds/"))) {
+  if (!entries.some((entry) => entry.name.startsWith("mods/BoltOn/assets/attachment_sounds/"))) {
     errors.push("no recorded attachment variants in the package");
   }
-  if (entries.some((entry) => entry.name.endsWith(".larpmod"))) {
-    errors.push("package contains another .larpmod file");
-  }
-  const manifestEntry = entries.find((entry) => entry.name === "mod.toml");
-  if (manifestEntry) {
-    const manifest = manifestEntry.data.toString("utf8");
-    const id = manifest.match(/^id\s*=\s*"([^"]+)"/m);
-    const version = manifest.match(/^version\s*=\s*"([^"]+)"/m);
-    if (!id || id[1] !== "larp.bolt-on") {
-      errors.push("mod.toml has the wrong id");
+  const dll = entries.find((entry) => entry.name === "bin/mods/BoltOn.dll");
+  if (dll) {
+    if (dll.data.length === 0 || dll.data[0] !== 0x4d || dll.data[1] !== 0x5a) {
+      errors.push("bin/mods/BoltOn.dll is not a Windows PE file");
     }
-    if (!version || version[1] !== readVersion(root)) {
-      errors.push("mod.toml version does not match the source mod.toml");
+    if (!dll.data.includes(Buffer.from("bbc_mod_init"))) {
+      errors.push("bin/mods/BoltOn.dll has no bbc_mod_init export name");
+    }
+    if (dll.data.includes(Buffer.from("larphook_mod_entry"))) {
+      errors.push("bin/mods/BoltOn.dll still contains the legacy larphook_mod_entry name");
+    }
+  }
+
+  const legacy = [
+    (name) => name === "main.lua" || name.endsWith("/main.lua"),
+    (name) => name === "mod.toml" || name.endsWith("/mod.toml"),
+    (name) => name.toLowerCase().endsWith(".larpmod"),
+    (name) =>
+      [
+        "tools/install.ps1",
+        "tools/pack.ps1",
+        "tools/pack.sh",
+        "tools/make_sounds.py"
+      ].includes(name),
+    (name) => name.startsWith("mods/BoltOn/assets/models/guns/"),
+    (name) => name.startsWith("mods/BoltOn/assets/sounds/generated/"),
+    (name) => /^mods\/BoltOn\/assets\/sounds\/shot\.[^/]+\.wav$/i.test(name),
+    (name) => name === "mods/BoltOn/assets/sounds/index.json"
+  ];
+  for (const entry of entries) {
+    if (legacy.some((check) => check(entry.name))) {
+      errors.push("legacy or optional file must not be shipped: " + entry.name);
     }
   }
   if (errors.length) {
     fail(errors.join("\n"));
   }
   return {
-    files: entries.length,
+    files: entries.filter((entry) => !entry.isDirectory).length,
+    entries: entries.length,
+    folders: entries.filter((entry) => entry.isDirectory).length,
     bytes: archive.length,
     unpacked: total,
     sha256: crypto.createHash("sha256").update(archive).digest("hex"),
-    version: readVersion(root)
+    version
   };
 }
 
 if (require.main === module) {
   try {
-    const root = ROOT;
-    const version = readVersion(root);
-    let target = process.argv[2]
-      ? path.resolve(process.argv[2])
-      : path.join(root, "dist", "larp.bolt-on-" + version + ".larpmod");
-    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
-      target = path.join(target, "larp.bolt-on-" + version + ".larpmod");
+    const args = parseArgs(process.argv.slice(2));
+    if (args.positional[0] === "--help" || args.positional[0] === "-h") {
+      console.log(
+        "usage: node tools/verify-pack.js [--root <dir>] [--dll <path>] [path/to/file.zip]"
+      );
+      process.exit(0);
     }
-    const file = target;
-    const result = verify(file, root);
+    const version = readVersion(args.root);
+    let target = args.positional[0]
+      ? path.resolve(args.positional[0])
+      : path.join(args.root, "dist", packageName(version));
+    if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+      target = path.join(target, packageName(version));
+    }
+    const result = verify(target, args.root, args.dll);
     console.log(
       "package ok: " +
         result.files +
-        " files, " +
+        " files (+ " +
+        result.folders +
+        " folder entry), " +
+        result.entries +
+        " entries, " +
         result.bytes +
         " bytes, sha256 " +
         result.sha256

@@ -1,17 +1,31 @@
 #!/usr/bin/env node
-/* Build the Bolt-On package and print its size and sha256.
+/* Build the Bolt-On release package and print its size and sha256.
  *
- *   node tools/pack.js                  writes dist/larp.bolt-on-<version>.larpmod
- *   node tools/pack.js <folder>         writes <folder>/larp.bolt-on-<version>.larpmod
- *   node tools/pack.js --root <dir> [folder]  packs the sources in <dir>
+ *   node tools/pack.js [folder]
+ *   node tools/pack.js --dll <path> [folder]
+ *   node tools/pack.js --root <dir> [--dll <path>] [folder]
  *
- * The version comes from mod.toml. The zip holds main.lua, mod.toml,
- * config.toml, assets/models/, assets/sounds/ and the recorded sound clips
- * under assets/ at its root, which is the layout the loader installs. The
- * clips come from sound-clips/ and keep the same layout inside assets/:
- * root shot WAVs, reloads/*.wav and attachment_sounds/*.wav. The zip is
- * written with fixed timestamps and a sorted file list, so the same sources
- * give the same bytes on every machine.
+ * The version comes from native/bolt-on-mod/Cargo.toml. The package is
+ * dist/Bolt-On-v<version>-windows.zip with the plugin DLL, the mod data,
+ * tools, docs and root docs:
+ *
+ *   bin/mods/BoltOn.dll
+ *   mods/BoltOn/{config.toml,config-attachment-models.toml,bolt-on-keys.ini,settings.ini}
+ *   mods/BoltOn/assets/models/          (top-level GLBs and index.json)
+ *   mods/BoltOn/assets/sounds/base/     (shot.wav, reload.wav)
+ *   mods/BoltOn/assets/*.wav            (54 recorded shot clips)
+ *   mods/BoltOn/assets/reloads/*.wav
+ *   mods/BoltOn/assets/attachment_sounds/*.wav
+ *   mods/BoltOn/stream/
+ *   tools/...
+ *   docs/...
+ *   README.md, LICENSE, CHANGELOG.md, CREDITS.md, sound-clips/SOUND-AUDIT.md
+ *
+ * The DLL is looked for in dist/BoltOn.dll, dist-mod/BoltOn.dll,
+ * native/bolt-on-mod/target/release/bolt_on_mod.dll and the GNU/MSVC target
+ * release folders unless --dll says where it is. The zip is written with fixed
+ * timestamps and a sorted entry list, so the same sources give the same bytes
+ * on every machine.
  */
 
 "use strict";
@@ -24,7 +38,10 @@ const zlib = require("zlib");
 const ROOT = path.resolve(__dirname, "..");
 const FIXED_TIME = 0;
 const FIXED_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
-const MAX_PACKAGE_BYTES = 79 * 1000 * 1000;
+const MAX_PACKAGE_BYTES = 128 * 1000 * 1000;
+const FILE_EXTERNAL_ATTR = (0o100644 << 16) >>> 0;
+const DIR_EXTERNAL_ATTR = ((0o40755 << 16) | 0x10) >>> 0;
+const SKIP_NAMES = new Set(["__pycache__", ".DS_Store"]);
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -46,100 +63,231 @@ function crc32(buffer) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function walk(directory, prefix, files) {
-  const entries = fs.readdirSync(directory, { withFileTypes: true });
-  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (const entry of entries) {
-    const relative = prefix + "/" + entry.name;
+function sortedEntries(directory) {
+  return fs
+    .readdirSync(directory, { withFileTypes: true })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+function readVersion(root) {
+  const manifestPath = path.join(root, "native", "bolt-on-mod", "Cargo.toml");
+  const lines = fs.readFileSync(manifestPath, "utf8").replace(/\r\n/g, "\n").split("\n");
+  let inPackage = false;
+  for (const line of lines) {
+    if (/^\[/.test(line)) {
+      inPackage = line.trim() === "[package]";
+      continue;
+    }
+    if (!inPackage) {
+      continue;
+    }
+    const match = line.match(/^version\s*=\s*"([^"]+)"/);
+    if (match) {
+      return match[1];
+    }
+  }
+  throw new Error("no [package] version in native/bolt-on-mod/Cargo.toml");
+}
+
+function packageName(version) {
+  return "Bolt-On-v" + version + "-windows.zip";
+}
+
+function isPeFile(file) {
+  const header = fs.readFileSync(file).subarray(0, 2);
+  return header.length === 2 && header[0] === 0x4d && header[1] === 0x5a;
+}
+
+function findDll(root, explicit) {
+  const candidates = [];
+  if (explicit) {
+    let candidate = path.resolve(explicit);
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+      candidate = path.join(candidate, "BoltOn.dll");
+    }
+    candidates.push(candidate);
+  } else {
+    candidates.push(
+      path.join(root, "dist", "BoltOn.dll"),
+      path.join(root, "dist-mod", "BoltOn.dll"),
+      path.join(root, "native", "bolt-on-mod", "target", "release", "bolt_on_mod.dll"),
+      path.join(root, "native", "bolt-on-mod", "target", "release", "BoltOn.dll"),
+      path.join(
+        root,
+        "native",
+        "bolt-on-mod",
+        "target",
+        "x86_64-pc-windows-gnu",
+        "release",
+        "bolt_on_mod.dll"
+      ),
+      path.join(
+        root,
+        "native",
+        "bolt-on-mod",
+        "target",
+        "x86_64-pc-windows-msvc",
+        "release",
+        "bolt_on_mod.dll"
+      )
+    );
+  }
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+      continue;
+    }
+    if (fs.statSync(candidate).size === 0) {
+      throw new Error("DLL is empty: " + candidate);
+    }
+    if (!isPeFile(candidate)) {
+      throw new Error("DLL is not a Windows PE file: " + candidate);
+    }
+    return path.resolve(candidate);
+  }
+  if (explicit) {
+    throw new Error("DLL not found: " + path.resolve(explicit));
+  }
+  throw new Error(
+    "no Windows BoltOn.dll found; build it with tools/build-mod.ps1 " +
+      "(or cargo build --release in native/bolt-on-mod) or pass --dll <path>"
+  );
+}
+
+function addFile(entries, name, source) {
+  if (!fs.existsSync(source) || !fs.statSync(source).isFile()) {
+    throw new Error("missing package source file: " + source);
+  }
+  entries.push({ name, source: path.resolve(source) });
+}
+
+function addDirectory(entries, name) {
+  entries.push({ name, source: null });
+}
+
+function walk(entries, root, sourceRelative, packagePrefix) {
+  const directory = path.join(root, ...sourceRelative.split("/"));
+  if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) {
+    throw new Error("missing folder: " + sourceRelative);
+  }
+  for (const entry of sortedEntries(directory)) {
+    if (SKIP_NAMES.has(entry.name) || entry.name.endsWith(".pyc")) {
+      continue;
+    }
     const full = path.join(directory, entry.name);
+    const packagePath = packagePrefix + "/" + entry.name;
     if (entry.isDirectory()) {
-      // The old gun-model bank is an optional local override, not a package file.
-      if (relative === "assets/models/guns") {
-        continue;
-      }
-      // Generated WAVs are made at load time from the two base files.
-      if (relative === "assets/sounds/generated") {
-        continue;
-      }
-      walk(full, relative, files);
+      walk(entries, root, sourceRelative + "/" + entry.name, packagePath);
     } else if (entry.isFile() && !entry.name.toLowerCase().endsWith(".larpmod")) {
-      files.push(relative);
+      addFile(entries, packagePath, full);
     }
   }
 }
 
-function collectClipFolder(root, sub, prefix, files) {
-  const folder = sub
+function collectTopFiles(entries, root, sourceRelative, packagePrefix, filter) {
+  const directory = path.join(root, ...sourceRelative.split("/"));
+  if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) {
+    throw new Error("missing folder: " + sourceRelative);
+  }
+  for (const entry of sortedEntries(directory)) {
+    if (!entry.isFile() || SKIP_NAMES.has(entry.name)) {
+      continue;
+    }
+    if (filter && !filter(entry.name)) {
+      continue;
+    }
+    addFile(entries, packagePrefix + "/" + entry.name, path.join(directory, entry.name));
+  }
+}
+
+function collectClipFolder(entries, root, sub, prefix) {
+  const directory = sub
     ? path.join(root, "sound-clips", ...sub.split("/"))
     : path.join(root, "sound-clips");
-  if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+  if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) {
     throw new Error(
       "missing sound clip folder: " + (sub ? "sound-clips/" + sub : "sound-clips")
     );
   }
-  const entries = fs
-    .readdirSync(folder, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".wav"))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  collectTopFiles(
+    entries,
+    root,
+    sub ? "sound-clips/" + sub : "sound-clips",
+    prefix,
+    (name) => name.toLowerCase().endsWith(".wav")
+  );
+}
+
+function collectEntries(root, dllPath) {
+  root = path.resolve(root);
+  if (!dllPath) {
+    throw new Error("a path to BoltOn.dll is needed");
+  }
+  const entries = [];
+  addFile(entries, "bin/mods/BoltOn.dll", dllPath);
+
+  for (const name of [
+    "config.toml",
+    "config-attachment-models.toml",
+    "bolt-on-keys.ini",
+    "settings.ini"
+  ]) {
+    addFile(entries, "mods/BoltOn/" + name, path.join(root, name));
+  }
+
+  collectTopFiles(entries, root, "assets/models", "mods/BoltOn/assets/models");
+  collectTopFiles(
+    entries,
+    root,
+    "assets/sounds/base",
+    "mods/BoltOn/assets/sounds/base",
+    (name) => name.toLowerCase().endsWith(".wav")
+  );
+  collectClipFolder(entries, root, "", "mods/BoltOn/assets");
+  collectClipFolder(entries, root, "reloads", "mods/BoltOn/assets/reloads");
+  collectClipFolder(
+    entries,
+    root,
+    "attachment_sounds",
+    "mods/BoltOn/assets/attachment_sounds"
+  );
+
+  addDirectory(entries, "mods/BoltOn/stream/");
+  walk(entries, root, "tools", "tools");
+  walk(entries, root, "docs", "docs");
+  for (const name of [
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CREDITS.md",
+    "sound-clips/SOUND-AUDIT.md"
+  ]) {
+    addFile(entries, name, path.join(root, ...name.split("/")));
+  }
+
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const seen = new Set();
   for (const entry of entries) {
-    files.push(prefix + "/" + entry.name);
-  }
-}
-
-function collectFiles(root) {
-  const files = ["main.lua", "mod.toml", "config.toml", "settings.ini"];
-  for (const folder of ["assets/models", "assets/sounds"]) {
-    const full = path.join(root, ...folder.split("/"));
-    if (!fs.existsSync(full)) {
-      throw new Error("missing folder: " + folder);
+    const key = entry.name.toLowerCase();
+    if (seen.has(key)) {
+      throw new Error("duplicate package path (Windows is case-insensitive): " + entry.name);
     }
-    walk(full, folder, files);
+    seen.add(key);
   }
-  collectClipFolder(root, "", "assets", files);
-  collectClipFolder(root, "reloads", "assets/reloads", files);
-  collectClipFolder(root, "attachment_sounds", "assets/attachment_sounds", files);
-  files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return files;
+  return entries;
 }
 
-/// Map a package path to its source file. Recorded clips keep the sound-clips
-/// layout under assets/, so their bytes come from sound-clips/.
-function sourcePath(root, relative) {
-  const direct = path.join(root, ...relative.split("/"));
-  if (fs.existsSync(direct)) {
-    return direct;
-  }
-  if (relative.startsWith("assets/") && relative.toLowerCase().endsWith(".wav")) {
-    const rest = relative.slice("assets/".length);
-    if (!rest.startsWith("sounds/") && !rest.startsWith("models/")) {
-      const clip = path.join(root, "sound-clips", ...rest.split("/"));
-      if (fs.existsSync(clip)) {
-        return clip;
-      }
-    }
-  }
-  return direct;
-}
-
-function readVersion(root) {
-  const manifest = fs.readFileSync(path.join(root, "mod.toml"), "utf8");
-  const match = manifest.match(/^version\s*=\s*"([^"]+)"/m);
-  if (!match) {
-    throw new Error("no version in mod.toml");
-  }
-  return match[1];
-}
-
-function buildZip(root, files) {
+function buildZip(entries) {
   const chunks = [];
   const central = [];
   let offset = 0;
 
-  for (const relative of files) {
-    const name = Buffer.from(relative, "utf8");
-    const data = fs.readFileSync(sourcePath(root, relative));
+  for (const entry of entries) {
+    const isDirectory = entry.source === null;
+    const name = Buffer.from(entry.name, "utf8");
+    const data = isDirectory ? Buffer.alloc(0) : fs.readFileSync(entry.source);
     const compressed = zlib.deflateRawSync(data, { level: 9 });
     const checksum = crc32(data);
+    const external = isDirectory ? DIR_EXTERNAL_ATTR : FILE_EXTERNAL_ATTR;
 
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
@@ -155,25 +303,25 @@ function buildZip(root, files) {
     local.writeUInt16LE(0, 28);
     chunks.push(local, name, compressed);
 
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE((3 << 8) | 20, 4);
-    entry.writeUInt16LE(20, 6);
-    entry.writeUInt16LE(0, 8);
-    entry.writeUInt16LE(8, 10);
-    entry.writeUInt16LE(FIXED_TIME, 12);
-    entry.writeUInt16LE(FIXED_DATE, 14);
-    entry.writeUInt32LE(checksum, 16);
-    entry.writeUInt32LE(compressed.length, 20);
-    entry.writeUInt32LE(data.length, 24);
-    entry.writeUInt16LE(name.length, 28);
-    entry.writeUInt16LE(0, 30);
-    entry.writeUInt16LE(0, 32);
-    entry.writeUInt16LE(0, 34);
-    entry.writeUInt16LE(0, 36);
-    entry.writeUInt32LE(0x01a40000, 38);
-    entry.writeUInt32LE(offset, 42);
-    central.push(entry, name);
+    const centralEntry = Buffer.alloc(46);
+    centralEntry.writeUInt32LE(0x02014b50, 0);
+    centralEntry.writeUInt16LE((3 << 8) | 20, 4);
+    centralEntry.writeUInt16LE(20, 6);
+    centralEntry.writeUInt16LE(0, 8);
+    centralEntry.writeUInt16LE(8, 10);
+    centralEntry.writeUInt16LE(FIXED_TIME, 12);
+    centralEntry.writeUInt16LE(FIXED_DATE, 14);
+    centralEntry.writeUInt32LE(checksum, 16);
+    centralEntry.writeUInt32LE(compressed.length, 20);
+    centralEntry.writeUInt32LE(data.length, 24);
+    centralEntry.writeUInt16LE(name.length, 28);
+    centralEntry.writeUInt16LE(0, 30);
+    centralEntry.writeUInt16LE(0, 32);
+    centralEntry.writeUInt16LE(0, 34);
+    centralEntry.writeUInt16LE(0, 36);
+    centralEntry.writeUInt32LE(external, 38);
+    centralEntry.writeUInt32LE(offset, 42);
+    central.push(centralEntry, name);
 
     offset += local.length + name.length + compressed.length;
   }
@@ -183,8 +331,8 @@ function buildZip(root, files) {
   end.writeUInt32LE(0x06054b50, 0);
   end.writeUInt16LE(0, 4);
   end.writeUInt16LE(0, 6);
-  end.writeUInt16LE(files.length, 8);
-  end.writeUInt16LE(files.length, 10);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
   end.writeUInt32LE(centralSize, 12);
   end.writeUInt32LE(offset, 16);
   end.writeUInt16LE(0, 20);
@@ -192,14 +340,15 @@ function buildZip(root, files) {
   return Buffer.concat([...chunks, ...central, end]);
 }
 
-function pack(root, outFolder) {
+function pack(root, outFolder, explicitDll) {
   root = path.resolve(root || ROOT);
   const version = readVersion(root);
-  const name = "larp.bolt-on-" + version + ".larpmod";
+  const name = packageName(version);
+  const dllPath = findDll(root, explicitDll);
+  const entries = collectEntries(root, dllPath);
+  const archive = buildZip(entries);
   const outDir = path.resolve(outFolder || path.join(root, "dist"));
   fs.mkdirSync(outDir, { recursive: true });
-  const files = collectFiles(root);
-  const archive = buildZip(root, files);
   const output = path.join(outDir, name);
   if (archive.length > MAX_PACKAGE_BYTES) {
     fs.rmSync(output, { force: true });
@@ -208,27 +357,70 @@ function pack(root, outFolder) {
         archive.length +
         " bytes, over the " +
         MAX_PACKAGE_BYTES +
-        " byte (79 MB) limit"
+        " byte (" +
+        MAX_PACKAGE_BYTES / 1000000 +
+        " MB) limit"
     );
   }
   fs.writeFileSync(output, archive);
   const hash = crypto.createHash("sha256").update(archive).digest("hex");
-  return { files: files.length, output, bytes: archive.length, sha256: hash };
+  return {
+    entries: entries.length,
+    files: entries.filter((entry) => entry.source !== null).length,
+    folders: entries.filter((entry) => entry.source === null).length,
+    output,
+    bytes: archive.length,
+    sha256: hash,
+    version,
+    dll: dllPath
+  };
+}
+
+function parseArgs(argv, defaultPositionalLimit = 1) {
+  let root = ROOT;
+  let dll = null;
+  const positional = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--root" || arg === "--dll") {
+      if (!argv[i + 1]) {
+        throw new Error(arg + " needs a path");
+      }
+      if (arg === "--root") {
+        root = path.resolve(argv[i + 1]);
+      } else {
+        dll = path.resolve(argv[i + 1]);
+      }
+      i += 1;
+    } else if (arg.startsWith("--root=")) {
+      root = path.resolve(arg.slice("--root=".length));
+    } else if (arg.startsWith("--dll=")) {
+      dll = path.resolve(arg.slice("--dll=".length));
+    } else if (arg === "--help" || arg === "-h") {
+      positional.push(arg);
+    } else if (arg.startsWith("--")) {
+      throw new Error("unknown option: " + arg);
+    } else {
+      positional.push(arg);
+    }
+  }
+  if (positional.length > defaultPositionalLimit) {
+    throw new Error("too many arguments: " + positional.join(" "));
+  }
+  return { root, dll, positional };
 }
 
 if (require.main === module) {
   try {
-    const args = process.argv.slice(2);
-    let root = ROOT;
-    if (args[0] === "--root") {
-      if (!args[1]) {
-        throw new Error("--root needs a folder");
-      }
-      root = path.resolve(args[1]);
-      args.splice(0, 2);
+    const args = parseArgs(process.argv.slice(2));
+    if (args.positional[0] === "--help" || args.positional[0] === "-h") {
+      console.log("usage: node tools/pack.js [--root <dir>] [--dll <path>] [folder]");
+      process.exit(0);
     }
-    const result = pack(root, args[0]);
-    console.log(result.files + " files");
+    const result = pack(args.root, args.positional[0], args.dll);
+    console.log(
+      result.files + " files" + (result.folders ? " (+ " + result.folders + " folder entry)" : "")
+    );
     console.log(result.output);
     console.log("  " + result.bytes + " bytes");
     console.log("  limit " + MAX_PACKAGE_BYTES + " bytes");
@@ -240,11 +432,18 @@ if (require.main === module) {
 }
 
 module.exports = {
-  pack,
-  collectFiles,
-  sourcePath,
-  buildZip,
+  ROOT,
+  FIXED_TIME,
+  FIXED_DATE,
+  MAX_PACKAGE_BYTES,
+  FILE_EXTERNAL_ATTR,
+  DIR_EXTERNAL_ATTR,
+  packageName,
   readVersion,
-  crc32,
-  MAX_PACKAGE_BYTES
+  findDll,
+  collectEntries,
+  buildZip,
+  pack,
+  parseArgs,
+  crc32
 };

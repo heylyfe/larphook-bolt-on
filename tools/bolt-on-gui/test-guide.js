@@ -5,7 +5,7 @@
  * Covers: the guide builds into one file under the size budget, it carries no
  * external link and no script, every part in the catalogue has a row with its
  * picture, its price and its change, every mount has a heading the overview can
- * jump to, the stamp carries the version from mod.toml and a date, and the
+ * jump to, the stamp carries the version from native/bolt-on-mod/Cargo.toml and a date, and the
  * gallery shows one picture per starter build with its parts and its price.
  */
 
@@ -65,7 +65,7 @@ assert.ok(
 // ---- The stamp: the package version and a build day.
 const stamp = html.match(/Bolt-On (\d+\.\d+\.\d+[^<]*?) \u00b7 built (\d{4}-\d{2}-\d{2})/);
 assert.ok(stamp, "the guide has no version and build day in the corner");
-assert.strictEqual(stamp[1].trim(), info.version(), "the guide version matches mod.toml");
+assert.strictEqual(stamp[1].trim(), info.version(), "the guide version matches native/bolt-on-mod/Cargo.toml");
 assert.strictEqual(stamp[2], info.date(), "the guide carries the build day");
 
 // ---- Every part: one row, with its picture, its price and its change.
@@ -152,5 +152,5 @@ console.log(
   `guide: ${catalogue.items.length} parts in ${catalogue.slots.length} mounts, ${html.length} bytes, ` +
     `under the ${BUDGET} budget, no external link, no script`
 );
-console.log(`guide: stamp "${info.text()}", the same version as mod.toml`);
+console.log(`guide: stamp "${info.text()}", the same version as native/bolt-on-mod/Cargo.toml`);
 console.log(`guide: ${pictures} gallery pictures from the real screen, ${manifest.shots[0].width}x${manifest.shots[0].height}`);

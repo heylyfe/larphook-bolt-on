@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
-version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
+version here matches `native/bolt-on-mod/Cargo.toml`.
 
 ## 1.3.0
 

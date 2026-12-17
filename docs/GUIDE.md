@@ -498,7 +498,7 @@ bad-handle refusal, null/odd-pointer path off, field log order, once-only
 logging, spawn, follow, free, stand-in model, switch and missing-call behaviour.
 
 Remaining native gaps are listed under
-[What is missing and legacy](#what-is-missing-and-legacy): live gun bones on the
+[What is still missing](#what-is-still-missing): live gun bones on the
 real build, per-shape attachment model keys, the reload event, live test of
 laser beam look and WorldProbe, and the live game test itself. The fire event is
 covered by BBC-mods' checked `InitWpnRef` hook (`+0x050E_1440`, entry
@@ -967,7 +967,7 @@ stays at or below **-1 dBFS peak** with a soft limiter, gets a **10 ms cosine
 fade** and is written without clipping. The table is `SOUND_TABLE` in
 `native/bolt-on-mod/src/sound.rs`.
 
-### Sound clips folder and legacy shot files
+### Sound clips folder
 
 The `sound-clips/` folder holds the WAV clips and their evidence: `*.wav` (54
 shot clips, one per real gun), `reloads\` (53 clips plus report),
@@ -988,32 +988,13 @@ folder with this layout. Missing or changed variants can be rebuilt at
 44.1 kHz/16-bit from their base clips with
 `native/bolt-on-mod/examples/generate_sound_clips.rs`.
 
-The legacy LarpHook package uses `tools/make_sounds.py`, a standard-library,
-deterministic generator: the same bytes on every run. Each shot is three layers
-added together: a short mechanical click, a body of filtered noise with a fast
-attack and a low thump, and a quiet room tail. Each file is 44.1 kHz, mono,
-16-bit PCM and under 200 KB, ending on a fade. Each of the four cases has three
-variants that share length and shape and differ in noise seeds and body pitch,
-so a burst does not sound identical; `index.json` is written too.
-
-| Files | Bytes each | Seconds | Use |
-| --- | ---: | ---: | --- |
-| `shot.plain.1-3.wav` | 54,728 | 0.62 | no muzzle or barrel part |
-| `shot.suppressed.1-3.wav` | 83,834 | 0.95 | `muzzle.suppressor` or `muzzle.oilcan` |
-| `shot.compensated.1-3.wav` | 44,144 | 0.50 | `muzzle.compensator` or `muzzle.brake` |
-| `shot.long-barrel.1-3.wav` | 70,604 | 0.80 | `barrel.long` |
-
-The suppressed shot is duller than plain with a longer tail; the compensated
-shot is sharper with a shorter tail; the long-barrel shot is deeper.
-`BoltOn.fire` reads `assets/sounds/index.json` and asks `Larp.Audio.play` for
-the next variant of the case at default volume; it never changes the master
-volume. A refused permission or capability is not an error: the mod stays
-quiet. The case rule is one table, `sound_rules` in `assets/guns/guns.json`,
-which `embed.js` writes into both `main.lua` and the editor.
-`BoltOn.shot_target` gives the shot that gun should have, its measured numbers
-changed by the case rule; the legacy mod plays the twelve shared files for
-every gun, while the per-gun shot is made only in the editor. The legacy loader
-has no audio hook, so the backend records the request and nothing is heard.
+The old twelve synthesised shot files (`shot.*.wav`) remain in `assets/sounds/`
+and were used only by the removed Lua package. The BBC-mods plugin does not use
+them, and the release package ships only the two base WAVs plus the recorded
+clips under `mods/BoltOn/assets/`. The old sound list JSON file is removed.
+The case rule is one table, `sound_rules` in
+`assets/guns/guns.json`, which `embed.js` writes into the editor pages; the
+native plugin uses its own Rust sound table.
 
 ### Recipes and filter chain
 
@@ -1070,10 +1051,10 @@ can override sounds without code: put WAVs in `SideArmSounds` (shots) or
 ## Gun registry
 
 `assets/guns/guns.json` lists every gun on Nate's list, puts each one in a
-class, and says which parts that class takes. The legacy Lua mod (`main.lua`),
-the native BBC-mods plugin and the editor (`tools/bolt-on-gui`) read the same
-rules, so a part that fits a gun in one fits it in the other. `test-fit.js` and
-the Rust test `the_mod_and_the_editor_agree_on_every_gun` check that.
+class, and says which parts that class takes. The native BBC-mods plugin and
+the editor (`tools/bolt-on-gui`) follow the same rules, so a part that fits a
+gun in one fits it in the other. `test-fit.js` checks the editor rules and the
+native plugin tests check the Rust rules.
 
 There are **59 guns** in **9 classes** (pistol, revolver, SMG, assault rifle,
 shotgun, sniper, machine gun, launcher, stun). Each gun has an id, its name as
@@ -1119,7 +1100,7 @@ allows: the family's own fit lists and conflicts still apply on top, and
 have.
 
 A part that does not fit a gun is refused with the reason, in the same words in
-Lua and JS:
+the native plugin and the editor:
 
 - `muzzle.suppressor does not fit the Hauners H-AT (launcher): no muzzle slot`
 - `optic.scope8x does not fit the Girardi ES9 (pistol): refused on this gun`
@@ -1150,23 +1131,21 @@ optic/charm/paint only on launchers). The shipped registry is the 59-gun,
 9-class table above; those extra refusals are not in `assets/guns/guns.json`.
 
 Not done: a share code does not carry the gun yet (a pasted build fits its parts
-to the gun family; a saved build keeps its gun). The legacy Lua mod plays the
-same twelve shot files for every gun; the per-gun shot is made only in the
-editor. The BBC-mods plugin ships recorded attachment variants for every
-supported gun and part, with Rust-filtered recipes only as fallback. There is
-no shot event in the legacy loader, so `BoltOn.fire` still records the request
-and nothing is heard. The plugin matches the held gun at runtime to one of the
-59 ids using the current weapon entity from `GetCurWpnEnt`, the gun's model
-key, exact game weapon hash or display name; a hand-written `gun = "<id>"` line
-still overrides. Shared model keys are never guessed; when no match exists the
-mod falls back to recipe WAVs. All 58 guns that support a sound-changing slot
-have recorded variants for every part in that slot.
+to the gun family; a saved build keeps its gun). The editor makes each gun's
+shot in the page from its measured numbers. The BBC-mods plugin ships recorded
+audio clips for every supported gun and part, with Rust-filtered recipes only
+as fallback. The plugin matches the held gun at runtime to one of the 59 ids
+using the current weapon entity from `GetCurWpnEnt`, the gun's model key, exact
+game weapon hash or display name; a hand-written `gun = "<id>"` line still
+overrides. Shared model keys are never guessed; when no match exists the mod
+falls back to recipe WAVs. All 58 guns that support a sound-changing slot have
+recorded variants for every part in that slot.
 
 To change the registry, edit `assets/guns/guns.json`, then run
 `node tools/bolt-on-gui/embed.js`; it checks the file, writes class sound
-fallbacks back into it, and writes the `GUNS` block in legacy `main.lua` and the
-`#gun-registry` block in `tools/bolt-on-gui/index.html`. Then run
-`node tools/bolt-on-gui/test-fit.js --write` and rebuild the pages.
+fallbacks back into it, and writes the `#gun-registry` block in
+`tools/bolt-on-gui/index.html`. Then run `node tools/bolt-on-gui/test-fit.js --write`
+and rebuild the pages.
 
 ## Attachment models and recipes
 
@@ -1985,10 +1964,12 @@ credited in [ASSET-CREDITS.md](ASSET-CREDITS.md); keep all credits and licences.
 
 ## Part catalogue and plan model
 
-The catalogue and plan maths live in `tools/bolt-on-gui/catalogue.json`,
-`main.lua` and the generated Rust catalogue. Tests and `node verify.js` keep the
-copies equal: names, prices, effects, conditional effects, tags, cosmetic and
-default flags and fit rules.
+The catalogue and plan maths live in `tools/bolt-on-gui/catalogue.json` and
+the generated Rust catalogue in `native/bolt-on-mod/src/catalogue.rs`.
+`tools/embed-native-catalogue.ps1` regenerates the Rust file, and `node verify.js`
+keeps the item ids, slots, prices, effects, family rules and conflicts equal.
+The editor also checks names, conditional effects, tags, cosmetic and default
+flags and descriptions.
 
 ### Stat model and slots
 
@@ -2025,9 +2006,8 @@ and no cleaning. Attachments are permanent once bought.
 
 ### Fit rules
 
-Each gun has a family tag. The legacy planner chooses the family; the current
-plugin and editor use each gun's class from [Gun registry](#gun-registry), whose
-rules build on these family rules.
+Each gun has a family tag. The native plugin and editor use each gun's class from
+[Gun registry](#gun-registry), whose rules build on these family rules.
 
 | Slot | pistol | smg | rifle | sniper | lmg | shotgun |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2158,9 +2138,10 @@ M1913-style (21.2 mm wide, 10 mm slot pitch); each slot has its own interface
 catch ledge for magazines, latch for stocks). Surfaces use real material values
 (anodised aluminium, steel, blued steel, polymer, rubber, glass, brass, copper)
 and EEVEE with a three-light studio; no image texture files. The primitives have
-no image textures and no LODs and are not proof of fit on a real gun; LarpHook
-never loaded them. The shipped high-detail models are the 54 add-on GLBs in
-`assets/models/`, credited in [ASSET-CREDITS.md](ASSET-CREDITS.md).
+no image textures and no LODs and are not proof of fit on a real gun; the game
+spawns the game model keys from `config-attachment-models.toml`. The shipped
+high-detail models are the 54 add-on GLBs in `assets/models/`, credited in
+[ASSET-CREDITS.md](ASSET-CREDITS.md).
 
 ### Worked example
 
@@ -2185,8 +2166,7 @@ build that loses a close fight.
 
 ### Plan config, saving and sharing
 
-Set a loadout in `config.toml` and read `larphook.log` (legacy loader) or the
-plugin log (BBC-mods):
+Set a loadout in `config.toml` and read the plugin log (BBC-mods):
 
 ```toml
 family = "rifle"
@@ -2230,24 +2210,15 @@ net vs stock: damage -7, recoil -40, spread -8, range -9, aim +17, reload +12, n
 
 The change lines are in slot order and use the same field names as the plan
 line (`aim +6`, `aim 117`). With `development_mode = true` in the framework
-config the mod reloads within about 250 ms and logs the new plan; the reload
-runs `Larp.OnUnload`, so old guns go back to stock first. Without development
-mode, restart the game.
+config the mod reloads within about 250 ms and logs the new plan. Without
+development mode, restart the game or press F3 in game to reload settings and
+`config.toml`.
 
-On load `main.lua` builds the catalogue, family table and conflicts; checks each
-item (unique id, known slot, known field, effect unless default or cosmetic);
-logs one line with item and slot counts; plans `config.toml`; registers the
-`Customize` prompt through `Larp.UI.prompt` at 2.5 m (a refused `ui.prompts`
-permission or capability registers nothing and throws nothing; nothing draws
-the prompt yet); and on unload removes the prompt and puts changed guns back.
-
-Saved loadouts are kept per gun by name in LarpHook storage (`BoltOn.save`,
-`BoltOn.load`, `BoltOn.sheet`); storage has no list call, so loadouts are only
-counted when loaded by name. `BoltOn.items`, `fits`, `guns`, `gun`, `plan`,
-`save`, `load`, `sheet`, `describe`, `changes`, `net`, `set_target`, `apply`,
-`revert`, `revert_all`, `applied`, `conflicts`, `shot_sound`, `shot_target`,
-`fire`, `customize`, `editing` and `prompt_id` make up the Lua API. Every call
-fails with a code and a message and never returns a guessed value.
+The native plugin builds the catalogue, family table and conflicts at startup
+and checks each item (unique id, known slot, known field, effect unless default
+or cosmetic). It logs one line with item and slot counts and plans
+`config.toml`. Saved loadouts for the plugin live in `config.toml`; the offline
+editor keeps its saved build list in browser storage.
 
 The 3D editor's own saved builds and share code are described under
 [Offline editor and load times](#offline-editor-and-load-times).
@@ -2290,9 +2261,10 @@ script and no external link. Its gallery pictures are taken by `shots.js` from
 the real screen in headless Chrome at `?build=<id>&shot=1` into `shots/guide/`.
 
 Every page carries the version and build day small and grey in a corner:
-`Bolt-On 1.3.0 · built 2026-12-16`. The version comes from `mod.toml`, so a page
-cannot claim a version the package does not have; the day comes from
-`tools/bolt-on-gui/build-date.txt`, written by the build step.
+`Bolt-On 1.3.0 · built 2026-12-16`. The version comes from
+`native/bolt-on-mod/Cargo.toml`, so a page cannot claim a version the plugin
+crate does not have; the day comes from `tools/bolt-on-gui/build-date.txt`,
+written by the build step.
 
 In the editor:
 
@@ -2474,391 +2446,30 @@ build. Measuring "gun drawn" by reading pixels back from the canvas was dropped
 because it had to guess where the gun was and slowed the page; the
 `drawElements` hook is smaller and exact.
 
-## Legacy LarpHook package
-
-The old Lua package (`main.lua` and `mod.toml`) and its `.larpmod` installer are
-kept for old installs, its Lua tests and the catalogue/fit checks. LarpHook has
-no reliable weapon apply path, so Lua `BoltOn.apply` returns `UNSUPPORTED`. The
-primary Bolt-On package is the BBC-mods native Windows DLL in `native/bolt-on-mod`
-(`bin\mods\BoltOn.dll` via `bin\xinput1_4.dll`); the BBC-mods install does not
-load `main.lua`. Status on 2026-12-15: the package layout and `mod.toml` match
-LarpHook 0.5.0, and LarpCity v1.3.1 loads LarpHook from `Larp\mods\` at startup
-(normal `--execute` starts; `LARP_NO_MODS=1` turns mods off). In-game effects stay
-blocked: no draw hook, no audio hook and no verified weapon read/write path.
-
-### What the game gives us
-
-- `data/ttdb/weapons/ttdb_weapons.ttpf` (1.4 GB) and
-  `weapon_liveries.ttpf` (740 MB) are texture page stores, not stat tables. Both
-  start with `RDS5` and hold an `ETPF` index of texture pages, keyed by 64-bit
-  texture hashes. Stat tables are not in these files.
-- The archives next to the executable (`data.rpf`, `common.rpf` and 11 more)
-  start with `RPF9`. No reader or writer for this title's archives is verified.
-- The game executable has no words for attachment, optic, silencer or magazine.
-  It has "livery", "weaponinfo", "WeaponReady", "WeaponReloading" and
-  "weaponanimcontrollerdata". There is no attachment system to extend.
-- LarpHook gives Lua, timers, events, storage, config and logs. It gives no
-  weapon, player, frame or UI access. No mod can change a gun in game today.
-
-So this mod owns the whole system: parts, rules and numbers. It only needs one
-thing from the game later: read and write a weapon's stat block.
-
-### Implementation choice and phases
-
-Chosen way: **one Lua package with a TOML catalogue, and one small applier
-interface.** Reasons: it runs with today's framework (no native build, no hook);
-all numbers sit in one table in `main.lua` so balance changes need no logic
-change; a future native applier reads the same file; it is testable now by
-loading the package and planning a loadout. Rejected: a native DLL that writes
-weapon stats now (no verified way to reach a weapon, and guessed offsets are
-forbidden), and replacing the weapon table in an archive (the `.ttpf` files hold
-textures, not stats; an RPF9 stats table would need a verified reader/writer, a
-bad write breaks the game with no rollback, and the change would outlive the
-mod).
-
-| Phase | Work | State |
-| --- | --- | --- |
-| A1 | Catalogue, fit rules, stat maths, loadout planner | Built |
-| A2 | Save and load loadouts per gun, text stat sheet | Built |
-| B | Applier: write the planned stats to the real weapon | Blocked: needs a verified weapon read/write path |
-
-Phase B stays a stub that returns `UNSUPPORTED`. It never guesses.
-
-Phase B stages, each with a gate (a repo test or a test a person watches in the
-game; no gate passes on a guess):
-
-| Stage | Work | Gate |
-| --- | --- | --- |
-| B0 | Study `game_scarlett_master.exe` read only: follow `weaponinfo` and weapon-state names to the code that reads a gun's stats; write down field order. | Field table, each field tied to one number a player reads on screen |
-| B1 | Native test build logs one gun's capacity from memory, read only. | Value matches the game screen for two guns, and again after a restart |
-| B2 | One write with restore: capacity plus one, reload, see one more round, then restore. | Extra round shows, restore brings the old count back, no save file changes |
-| B3 | Adapter `weapon_stats` read, write, restore through the native interface, used by `BoltOn.set_target`. | One loadout changes one gun, and an unload puts it back |
-| B4 | Journal and crash test. | Kill the game with a loadout on; next start is stock |
-| B5 | Turn on `apply` and remove `UNSUPPORTED`. | Sheet matches the gun in game for three loadouts |
-
-Rules for every stage: read first (no write before B1 passes twice); a field
-counts as verified only when two separate readings agree with the screen (one
-reading is not proof); memory only (never write a save file or archive); game
-capability stays off on any build hash not in `compatibility.toml`; a failed
-restore logs the old and new value and keeps the journal entry for another try.
-B0 started on 2026-12-11; B1 to B5 wait for a field table and a game session.
-
-#### B0 findings (2026-12-11, read only)
-
-Build studied: `game_scarlett_master.exe`, 120,181,760 bytes, PE32+, image base
-`0x140000000`, hash `3a8cd33b3575`. Not in `compatibility.toml`, so every game
-capability stays off. Addresses fit this file only; ASLR moves them at run time.
-
-- The string `weaponinfo` sits at VA `0x14677ea86`; one function returns it:
-  `0x1458150a0` (`lea rax, [rip+0xf699df]; ret`).
-- That block is a vtable, not a table of records, starting at `0x1463e3630`
-  (15 entries, null at `0x1463e36a8`). The six entries before `0x1463e3660` are
-  `0x1432cd8b0`, `0x145afbc80` (jump to `0x141d45680`), `0x1432cda70`,
-  `0x141d45750`, and `0x145955790` twice (a function that is only `ret`).
-  Entries from `0x1463e3660`:
-
-  | Slot | Value | Disassembly gives |
-  | --- | --- | --- |
-  | `0x1463e3660` | `0x140a790c0` | a real function, not a getter |
-  | `0x1463e3668` | `0x1432cdad0` | `lea rax, [rip+0x34adf0e]; ret`; returns `Weapons` |
-  | `0x1463e3670` | `0x145815080` | returns `_common` |
-  | `0x1463e3678` | `0x1432cdae0` | `mov ax, 0x22; ret`; returns 34 |
-  | `0x1463e3680` | `0x1432cdaf0` | writes `0x6008fa03` at `[rdx]`, returns `rdx` |
-  | `0x1463e3688` | `0x1458150a0` | returns `weaponinfo` |
-  | `0x1463e3690` | `0x1432cdb00` | returns `something` |
-  | `0x1463e3698` | `0x140004870` | `mov al, 1; ret`; always true |
-  | `0x1463e36a0` | `0x14542c5c0` | walks a pointer array at `[rcx+0x20]`, count at `[rcx+0x1c]`, and calls slot `+0x10` of each element |
-
-- Constructor `0x1432cd710` installs two vtables: `lea rax, [rip+0x3115f10]`
-  gives `0x1463e3630` and stores it at `[rcx-0x98]`; `lea rdx, [rip+0x3115f89]`
-  gives `0x1463e36b0` and stores it at `[rcx]`. The object has two bases `0x98`
-  apart. The second vtable at `0x1463e36b0` has four entries; its first entry
-  is `0x1432cd710`, the constructor itself. The constructor starts a list at
-  `this+0x18` through `0x141dcf180` and frees a block at `this+0x20`; cleanup
-  entry `0x14542c5c0` uses the same fields.
-- Entry `0x1463e3648`, `0x141d45750`, is a second constructor. It sets up
-  `+0xb0`, calls `0x1432cdb10` to build the list at `+0xa0` to `+0xa8`, builds a
-  node at `+0xe0`, and links it at `+0xd8`.
-- `0x140004870` is two instructions, `mov al, 1; ret`. The next function,
-  `0x140004880`, writes 0 to 32-bit field `+0x19c` and `0xffff` to 16-bit field
-  `+0x184`, the shape of a reset for an index or handle.
-- `0x1432cdb10` clears `+0xa0` and `+0xa4`, frees block `+0xa8`, sets `+0xa8`
-  to null. It calls `0x145ed89a0`, reads a count at `[rax+4]` and array at
-  `[rax+8]`. Each entry is a 32-bit value. For each entry it adds a pointer to
-  one shared buffer, or null when the value is 0, and grows the array through
-  `0x145761eb0` when full. It is an initialiser for a list of blocks, not a
-  stat parser.
-- The vtable is reached through `lea` sites `0x1432c11c5`, `0x1432cd719`,
-  `0x1432cd8b9` and `0x145c6b6ce`; each loads `0x1463e3630` and `0x1463e36b0`.
-  Getters `0x1432cdb00` and `0x14542c5c0` also appear in tables `0x1463df130`
-  and `0x1463df620`.
-- Names become 32-bit hashes at run time. `0x1423fecc0` mixes a 32-bit key like
-  MurmurHash3 fmix32: `xor >> 16`, `imul 0x85ebca6b`, `xor >> 13`,
-  `imul 0xc2b2ae35`, `xor >> 16`. It also compares the `.rpf` suffix (string at
-  `0x1467814a7`, sites `0x1423fe870` and `0x1423fed0b`). The game hashes a name
-  and looks the entry up by hash, so the name getters have no direct callers.
-- The file has one export, `__XMemAllocationHooks__`. Nothing is exported for
-  weapons. `RDS5` files under `data/ttdb/weapons` are texture page stores and do
-  not hold stats.
-- Names tell us the game has a `weaponinfo` data type, but a name is not a
-  field. Nothing static so far gives a field order, offset or size. Two pointers
-  give a small handle: `0x1432cdb10` and `0x1432cda70` both touch `+0xa4`, and
-  `0x1432cdb10` owns a list at `+0xa0` to `+0xa8`. The code that fills the
-  object is not found yet. Class functions reached so far have no direct call or
-  jump: `0x1432cd710`, `0x1432cd8b0`, `0x141d45750`, `0x14542c5c0` and hash
-  function `0x1423fecc0` are called through vtables. Next ways forward: (1)
-  runtime gate B1, find the live block by a player-readable number such as
-  magazine capacity and walk back to its object (needs one game run); (2)
-  static deeper analysis with a full disassembler and vtable/RTTI analysis such
-  as Ghidra to follow virtual calls. Gate B1 still needs two game runs by the
-  player.
-
-#### Phase B investigation (read only, 2026-12-11, `v1.3.1-amd-rc.3`)
-
-The game was not started.
-
-| Question | Result |
-| --- | --- |
-| Does `ttdb_weapons.ttpf` hold gun stats? | No. It is a texture page store. |
-| Can that file be read without guessing? | Its container can. Header and `ETPF` block follow the public RDS5 layout. It holds textures, not numbers. |
-| Where are the stats then? | Not in any `ttdb` file. The `.rpf` archives are the likely place, but this is not proven. No entry name there is plain text. |
-| Can a live weapon's stat block be read? | No. No mod interface, no symbol, no table. |
-
-Evidence from file headers and string scans: `ttdb_weapons.ttpf` header is `RDS5`,
-8497 chunk entries, virtual size `0xa1fc3000`, tag `0x16000000`, `ETPF` at
-`0x10a00` (the documented RDS5/ETPF texture store, not a record table);
-`weapon_liveries.ttpf` has the same shape, 5448 chunks, `ETPF` at `0xab00`. Every
-other `ttdb` file is a `.ttpf` store (peds, props, ui, vfx, maps, terrain); no
-stats file exists by name anywhere on disk. No stat word appears in 1.4 GB of the
-weapons file: no `damage`, `recoil`, `ammo` or plain weapon name; the index is
-keyed by a 64-bit texture hash. All four archives start with RPF9 magic; a scan
-of `common.rpf` finds 0 readable entry names, so a resource cannot be picked by
-name. `larp.exe` has no `ttdb`, `ttpf` or `RDS5` string; the layer does not read
-these files, the game does. This proves only that gun stats are not in the `ttdb`
-files. It does not prove where they are; the archives are the likely place
-because they hold the rest of the game data. Phase B stays blocked: a live stat
-block needs a pointer nobody publishes; an offline read needs the archive schema
-and key, if stats are in an archive resource at all. Do not guess offsets or
-field layouts.
-
-Still unknown: (1) where weapon definitions live (not the `ttdb` files; the
-`.rpf` archives are likely but unproven, so phase A uses a family the player
-picks); (2) whether the game keeps weapon stats in that resource or in the save
-(this decides where phase B writes); (3) whether the game has a UI a mod can
-draw into (without one, the planner is driven by config and chat commands, not a
-workbench screen).
-
-### Package layout and install
-
-The `.larpmod` zip has these files at its root (there is no wrapper folder):
-
-```text
-main.lua
-mod.toml
-config.toml
-assets/models/<id>.glb
-assets/models/index.json
-assets/models/guns/...
-assets/sounds/<id>.wav
-assets/sounds/index.json
-```
-
-The sandbox removes `io`, `require`, `dofile` and `package`, so the Lua code is
-one file with no imports. Catalogue, rules and planner all live in `main.lua`.
-`mod.toml` (legacy LarpHook manifest; top comments say it is legacy and not used
-by the BBC-mods plugin):
-
-```toml
-schema_version = 1
-
-[mod]
-id = "larp.bolt-on"
-name = "Bolt-On"
-version = "1.3.0"
-author = "Bolt-On contributors"
-description = "Legacy LarpHook Lua package for Bolt-On gun attachments. Not used by the BBC-mods native plugin."
-type = "lua"
-entry = "main.lua"
-
-[compatibility]
-larphook = ">=0.2.0, <1.0.0"
-
-[permissions]
-storage = true
-assets = true
-input = false
-ui = false
-"ui.prompts" = true
-audio = true
-network = false
-```
-
-Windows install with PowerShell only (change `C:\Larp` to your LarpCity folder;
-the file goes into `Larp\mods\LarpHook\packages\larp.bolt-on`):
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\install.ps1 -Package larp.bolt-on-1.3.0.larpmod -Root "C:\Larp"
-```
-
-With the LarpHook CLI: `larphook-cli install larp.bolt-on-1.3.0.larpmod --root "C:\path\to\Larp" --yes`.
-Without either, extract the zip with Explorer into
-`Larp\mods\LarpHook\packages\larp.bolt-on`.
-
-The catalogue `add(...)` helper builds each id from the slot and key and takes
-the family list from the slot table; one example line:
-
-```lua
-add("muzzle", "suppressor", "Suppressor", 1200,
-    { damage = -8, recoil = -12, range = -12, ads = 6, noise = -55, move = -3 })
-```
-
-Fit rules and conflicts in `main.lua` use `FAMILIES` (one line per slot from the
-table under [Part catalogue and plan model](#part-catalogue-and-plan-model)) and:
-
-```lua
-local CONFLICTS = {
-    { a = "barrel.short", b = "underbarrel.bipod" },
-    { a = "magazine.drum", b = "stock.folding" },
-}
-```
-
-There is no draw hook and no input API. The mod registers one `Customize` prompt,
-but nothing draws it until the game gives the loader a draw hook, so a player
-cannot see or press it yet. Set a loadout in `config.toml` and read
-`larphook.log`; see [Plan config, saving and sharing](#plan-config-saving-and-sharing).
-
-### Turn it off without deleting it
-
-The packages loader skips any folder in `packages\` whose name starts with a
-dot. A disabled mod is only a renamed folder; its files, storage and
-`config.toml` stay on disk.
-
-```text
-larphook-cli mods disable larp.bolt-on --root C:\path\to\Larp
-larphook-cli mods enable larp.bolt-on --root C:\path\to\Larp
-larphook-cli mods list --root C:\path\to\Larp
-```
-
-`mods list` shows an `on` or `off` column. The command finds the folder by the
-id in `mod.toml`, so the folder name can differ from the id. Without the command
-line, rename `packages\larp.bolt-on` to `packages\.disabled-larp.bolt-on`; to
-turn it back on, remove the `.disabled-` prefix. Do either while the game is
-closed if you can. A disabled mod does not run: the next start logs no
-`[larp.bolt-on]` lines. If the game is running, restart it; the loaded copy stays
-in memory until then. A disabled mod reverts nothing because it never ran, which
-is safe today when the mod only logs a plan.
-
-### Safe to add and remove
-
-You can add the mod or delete it at any time. Every attachment disappears from
-the gun when the mod is gone. **The rule: the mod may change a live gun in memory
-and nothing else.** It never writes to a save file and never writes to the weapon
-table. With no save data touched, there is nothing to clean up:
-
-| What happens | What the gun does |
-| --- | --- |
-| Mod runs and you apply a loadout | Gun changes until the mod reverts it or the game exits |
-| Clean game exit | Unload callback reverts every gun, then memory is gone |
-| Game crashes | Changes were in memory only, so they are gone |
-| You delete the mod folder, then start the game | No mod runs, so the gun is stock. No cleanup code runs, and none is needed |
-| You delete the mod folder while the game runs | Loaded mod keeps working until the game exits. Deleting files does not unload a running mod |
-
-Guarantees come from this shape, not from cleanup code. A mod cannot run after
-you delete it, so a design that wrote into a save would leave parts on the gun
-for ever.
-
-How a change is undone: the mod keeps the original value of each changed gun in
-memory, keyed by gun id. To undo, it hands the saved value back to the target;
-the target owns the format, so the mod never guesses a field:
-
-```lua
-local target = {
-  read    = function(gun_id) end,  -- copy of the live stat block
-  write   = function(gun_id, stats) end,
-  restore = function(gun_id, original) end,
-}
-BoltOn.set_target(target)
-```
-
-The adapter must follow four rules: (1) read live memory only, never a save file
-or `ttdb_weapons.ttpf`; (2) return a copy, so the journal cannot change under the
-mod; (3) restore every field `write` changed, even when the game changed it
-since; (4) fail loudly: a failed restore logs one error line with gun id, loadout
-and reason and stays in the journal. While the mod runs, a second `revert_all`
-can try again; at unload there is no second try. `set_target` refuses a new
-target while any gun still has attachments, so original values can never be
-lost.
-
-Limits: no retry after unload (the unload callback runs once, then the framework
-drops all mod state including the journal; a failed restore leaves the gun
-changed until the game exits, the log names the gun and says so, and the next
-start is stock because the change was only in memory); a hot reload runs
-`Larp.OnUnload`, so the old version reverts its guns while the new one takes
-over, and the journal is not carried across, so a reload starts with stock guns
-and an empty journal; deleting mod files while the game runs does not unload it,
-and cleanup runs at the next reload or exit; phase B needs a verified weapon
-read and write path, until then `apply` returns `UNSUPPORTED` and no gun changes.
-
 ## Test list
 
-The Bolt-On suite has 38 tests in `tests/bolt_on.rs`. Run
-`cargo test --test bolt_on`. A1 and A2 share this one file, so the suite size is
-stated once here. The test `the_doc_lists_every_test_in_this_suite` fails when
-this number, or a test name in the table below, does not match the file.
+The current checks are:
 
-| Test | Checks |
-|---|---|
-| `catalogue_loads` | ids unique, slots known, families valid, one log line |
-| `the_shipped_models_are_read_at_start` | one summary line: 59 models, total bytes, no failures |
-| `every_catalogue_item_has_a_model_and_the_index_matches` | every item has a `.glb` and the index lists each id once |
-| `a_broken_index_logs_one_line_and_loads_no_models` | a cut-off index logs one line and the mod still starts |
-| `an_empty_index_logs_one_line_and_loads_no_models` | an empty index logs one line and the mod still starts |
-| `a_missing_or_refused_model_is_counted_and_the_rest_load` | a missing file and a refused name are counted; the other 57 load |
-| `every_item_trades_off` | each non-default item has one field worse than 100 |
-| `fit_rules` | pistol refuses barrel and stock; scope8 fits rifle only |
-| `a_gun_refuses_what_its_class_cannot_take` | a launcher refuses a suppressor, a revolver refuses a magazine, each with the slot named; family calls answer as before |
-| `the_mod_and_the_editor_agree_on_every_gun` | every part on every gun and family, and every derived sound, matches `fit-fixture.json` written from the editor's rules |
-| `the_gun_registry_matches_the_mod` | the gun table in `main.lua` is the one generated from `assets/guns/guns.json` |
-| `a_config_gun_is_planned_against_that_gun` | `gun = "duke-556"` in the config plans against that gun, and a part it refuses is reported |
-| `conflict_rules` | short barrel plus bipod is refused |
-| `worked_example` | the table above comes out number for number |
-| `plan_rejects_unknown_item` | error code, not a silent skip |
-| `save_and_load` | a loadout survives a runtime restart |
-| `applier_is_unsupported` | returns `UNSUPPORTED`, writes nothing |
-| `revert_restores_the_original` | every field is back, an untouched field stays, unknown gun is `NOT_FOUND` |
-| `unload_reverts_every_gun` | two guns change, the unload callback puts both back |
-| `a_failed_restore_stays_for_a_retry` | a failed restore is logged, stays in the journal, and a second call puts the gun back |
-| `apply_writes_no_storage` | apply adds no storage key, so nothing must be cleaned up |
-| `config_loadout_is_planned` | a config loadout is planned and logged with the right numbers |
-| `config_loadout_shows_each_change` | each fitted part logs its own signed change, then the net line, and nothing else |
-| `sheet_lists_each_change` | the text sheet shows the totals, each part line and the net line |
-| `config_loadout_reports_a_bad_item` | an unknown item logs the code and changes nothing |
-| `the_shipped_config_prints_a_plan` | the shipped `config.toml` gives the worked example |
-| `hot_reload_puts_the_guns_back` | a reload reverts every applied gun before the new plan |
-| `the_doc_lists_every_test_in_this_suite` | the test count and every test name here match the test file |
-| `the_gui_catalogue_matches_the_mod` | the GUI's catalogue copy matches the mod: names, prices, effects, tags, flags and fit rules |
-| `the_customize_prompt_is_its_own_prompt` | the prompt registers with the label `Customize` at 2.5 m, and the talk prompt lives beside it |
-| `activating_the_customize_prompt_opens_the_editor` | an activation from the host runs the mod's editing path |
-| `unloading_removes_the_customize_prompt` | the unload callback leaves no prompt behind |
-| `a_fitted_suppressor_picks_the_suppressed_sound` | every muzzle and barrel case picks the sound `assets/sounds/index.json` names |
-| `a_shot_is_requested_through_the_audio_host` | one play request at the default volume, and no master-volume change |
-| `repeated_shots_cycle_through_the_variants` | four shots use the three variants of the case in turn, then wrap, and the volume stays |
-| `a_missing_prompt_permission_registers_nothing` | a refused permission or capability means no prompt, no error, and the mod still starts |
-| `a_missing_audio_permission_means_no_request_and_no_error` | a refused permission or capability means no request and no error |
-| `every_part_agrees_with_the_editor_and_the_models` | all 59 items against the editor catalogue and the model index, 54 fit pairs both ways, both conflicts, and all 59 parts on the shipped rifle: 2,040 comparisons |
+| Command | Checks |
+| --- | --- |
+| `cargo test` | root version, lockfile, changelog and removed-legacy checks |
+| `cargo test --manifest-path native/bolt-on-mod/Cargo.toml` | native plugin unit and integration tests: runtime, editor, models, sounds, fresh install, smoke core and robustness |
+| `cargo clippy --manifest-path native/bolt-on-mod/Cargo.toml --all-targets -- -D warnings` | native warnings |
+| `python3 tools/balance_check.py` | catalogue balance and part trade-offs |
+| `python3 tools/sound_audit.py` | recorded clips, loudness, rate policy, package size and `sound-clips/SOUND-AUDIT.md` |
+| `node tools/bolt-on-gui/verify.js` | editor catalogue against `native/bolt-on-mod/src/catalogue.rs` and the page |
+| `node tools/bolt-on-gui/test-logic.js`, `test-fit.js`, `test-parts.js`, `test-builds.js`, `test-viewer.js`, `test-models.js`, `test-icons.js`, `test-guide.js`, `test-sound-bands.js` | editor logic, registry, pages, models, icons, guide and clip shapes (no browser) |
+| `node tools/bolt-on-gui/test-load.js`, `test-touch.js`, `test-sounds.js`, `test-share.js` | browser checks; set `BOLT_ON_ALLOW_NO_CHROME=1` only on a machine with no Chrome |
+| `node tools/parts-viewer/check.js`, `test-narrow.js`, `test-model-boxes.js` | parts-viewer drift, narrow layout and model-box import |
+| `node tools/pack.js --dll <path> dist` and `node tools/verify-pack.js --dll <path> dist` | release zip and its contents |
+| Windows PowerShell scripts `tools/test-mod.ps1`, `test-install.ps1`, `test-start-here.ps1`, `test-acceptance.ps1`, `windows-smoke.ps1` | DLL export, install, first run, doctor, smoke and acceptance checks |
 
-`tests/sounds.rs` holds one more test,
-`every_sound_listed_exists_and_is_a_valid_wav`, which checks that each listed
-file exists, is a valid 44.1 kHz mono 16-bit WAV, matches its declared size and
-length, that the three variants of a case differ and share one length band, that
-the folder holds no unlisted `.wav`, and measures each case's zero-crossing rate
-so the dull, sharp and deep shapes are measured and not only claimed.
+CI runs the Linux checks and the full Windows PowerShell suite. The Windows
+job builds `BoltOn.dll`, runs the sound audit, builds and checks the release
+zip, and installs it into a temporary game folder with the packaged
+`tools\START-HERE.ps1`.
 
-Run: `cargo test --test bolt_on`, then
-`larphook-cli mods validate "C:\path\to\Larp\mods\LarpHook\packages\larp.bolt-on"`
-(or validate the built `.larpmod` file).
-
-## What is missing and legacy
+## What is still missing
 
 Checked on 15 December 2026. BBC-mods loads `BoltOn.dll` as a drop-in plugin on
 stock LarpCity v1.2.2–v1.3.x. The plugin registers the Bolt-On Mod Settings tab
@@ -2924,13 +2535,6 @@ Not yet done:
 5. **Cosmetic parts have no stat effect:** `charm.*` and `paint.*` change no
    stat; they bind a game geometry key and spawn/fit like other parts.
 
-**Legacy LarpHook package:** `main.lua` and `mod.toml` remain for the old
-`.larpmod` installer, Lua tests and catalogue/fit checks; see
-[Legacy LarpHook package](#legacy-larphook-package). Both say at the top
-that they are the legacy LarpHook package and are not used by the BBC-mods
-install. LarpHook has no verified weapon read/write path, so `BoltOn.apply`
-returns `UNSUPPORTED`. The primary package is the native BBC-mods plugin.
-
 **Build and test with PowerShell:** from repo root on Windows:
 
 ```powershell
@@ -2948,6 +2552,19 @@ builds the DLL, checks the `bbc_mod_init` export with a small C# loader, and
 tests the PowerShell installer in a temporary fake LarpCity folder. No game is
 started. `install-mod.ps1` copies the DLL to `<Larp>\bin\mods\BoltOn.dll` and
 data to `<Larp>\mods\BoltOn\`.
+
+To make and check the release zip:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-mod.ps1
+node tools/pack.js --dll dist\BoltOn.dll dist
+node tools/verify-pack.js --dll dist\BoltOn.dll dist
+```
+
+`pack.js` reads the version from `native/bolt-on-mod/Cargo.toml`, writes
+`dist/BoltOn-v<version>-windows.zip`, and fails above 128,000,000 bytes.
+`verify-pack.js` checks the layout, the DLL PE and export name, fixed
+timestamps, source bytes and the absence of legacy files.
 
 ## More docs
 

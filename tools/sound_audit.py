@@ -69,7 +69,7 @@ CLIP_PEAK = 16384  # -6.02 dBFS, half scale
 CLIP_TRIM_RATIO = 0.1  # -20 dB below the clip's own peak
 CLIP_PAD_FRAMES = 88  # 2 ms leading pad
 CLIP_FADE_FRAMES = 220  # 5 ms trailing fade
-MAX_PACKAGE_BYTES = 79_000_000  # 79 MB hard pack limit; leaves about 15 MB headroom
+MAX_PACKAGE_BYTES = 128_000_000  # 128 MB hard release zip limit
 
 # Loudness rule for recorded attachment variants (K-weighted LUFS delta vs the
 # stock clip for the same gun). Suppressors and oil cans must be clearly quieter;
@@ -502,7 +502,7 @@ def measure_package(root: Path, audit: "Audit") -> dict | None:
                     "pack.js failed: " + (detail[-1] if detail else f"exit {result.returncode}"),
                 )
                 return None
-            packages = sorted(Path(temp).glob("*.larpmod"))
+            packages = sorted(Path(temp).glob("Bolt-On-v*-windows.zip"))
             if len(packages) != 1:
                 audit.fail("package", f"pack.js wrote {len(packages)} packages, expected 1")
                 return None
@@ -536,9 +536,11 @@ def measure_package(root: Path, audit: "Audit") -> dict | None:
                 if info.filename.lower().endswith(".wav")
             ]
             stats = {
+                "name": archive_path.name,
                 "bytes": package_bytes,
                 "limit": MAX_PACKAGE_BYTES,
-                "files": len(infos),
+                "files": sum(1 for info in infos if not info.is_dir()),
+                "folders": sum(1 for info in infos if info.is_dir()),
                 "unpacked": sum(info.file_size for info in infos),
                 "recorded_count": len(recorded),
                 "recorded_unpacked": sum(info.file_size for info in recorded),
@@ -571,9 +573,13 @@ def measure_package(root: Path, audit: "Audit") -> dict | None:
 def is_recorded_clip(name: str) -> bool:
     if not name.lower().endswith(".wav"):
         return False
-    if name.startswith("assets/reloads/") or name.startswith("assets/attachment_sounds/"):
+    prefix = "mods/BoltOn/assets/"
+    if not name.startswith(prefix):
+        return False
+    rest = name[len(prefix):]
+    if rest.startswith("reloads/") or rest.startswith("attachment_sounds/"):
         return True
-    return name.startswith("assets/") and "/" not in name[len("assets/"):]
+    return "/" not in rest
 
 
 def find_near_duplicate_groups(records: list[dict]) -> list[list[str]]:
@@ -764,7 +770,7 @@ def build_report(
     if package_stats:
         pkg = package_stats
         out.append(
-            "Measured from the built `.larpmod` package. The pack step fails above "
+            f"Measured from the built `{pkg['name']}` release package. The pack step fails above "
             f"**{fmt_bytes(MAX_PACKAGE_BYTES)} bytes ({limit_label()})**; the current "
             f"package leaves **{fmt_bytes(MAX_PACKAGE_BYTES - pkg['bytes'])} bytes "
             f"({(MAX_PACKAGE_BYTES - pkg['bytes']) / 1_000_000:.2f} MB)** of headroom."
@@ -773,12 +779,13 @@ def build_report(
         out.append("| Measure | Bytes | Share of package | Notes |")
         out.append("| --- | ---: | ---: | --- |")
         out.append(
-            f"| Package `.larpmod` (zip) | {fmt_bytes(pkg['bytes'])} | 100.0% | "
+            f"| Release package (zip) | {fmt_bytes(pkg['bytes'])} | 100.0% | "
             f"{pkg['bytes'] / 1_000_000:.2f} MB / {pkg['bytes'] / 1024 / 1024:.2f} MiB; "
             f"limit {fmt_bytes(pkg['limit'])} bytes ({limit_label()}) |"
         )
         out.append(
-            f"| Package unpacked | {fmt_bytes(pkg['unpacked'])} | — | {pkg['files']} files |"
+            f"| Package unpacked | {fmt_bytes(pkg['unpacked'])} | — | "
+            f"{pkg['files']} files plus {pkg['folders']} folder entry |"
         )
         out.append(
             f"| Recorded clips ({pkg['recorded_count']} WAVs, in zip) | "

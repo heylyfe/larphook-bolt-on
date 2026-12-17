@@ -1,17 +1,13 @@
 /* The gun registry, for the build scripts and the tests (Node only).
  *
  * assets/guns/guns.json is the one place a gun is written down. This module
- * reads it, works out each class's average sound, checks it, and writes the
- * two copies the mod and the page carry:
- *
- *   - the GUNS block in legacy main.lua (the Lua sandbox has no JSON decoder and no
- *     `load`, so the data goes in as a table, between two marker lines);
- *   - the `guns` key of catalogue.json, which embed.js puts in the page.
+ * reads it, works out each class's average sound, checks it, and provides the
+ * registry that embed.js puts in the page. It also provides the class-average
+ * values that embed.js writes back into guns.json.
  *
  *   const guns = require("./guns.js");
  *   guns.load();            // guns.json, with the class averages filled in
  *   guns.problems(reg, cat) // what is wrong with it, as sentences
- *   guns.luaBlock(reg)      // the text between the markers in main.lua
  */
 
 "use strict";
@@ -21,10 +17,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..", "..");
 const registryPath = path.join(root, "assets", "guns", "guns.json");
-const mainPath = path.join(root, "main.lua");
 
-const START = "-- GUNS:START";
-const END = "-- GUNS:END";
 const FAMILIES = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
 
 function round(value, digits) {
@@ -182,136 +175,12 @@ function problems(registry, catalogue) {
   return out;
 }
 
-// ---- The Lua block
-
-function luaString(text) {
-  return JSON.stringify(String(text));
-}
-
-function luaNumber(value) {
-  if (!Number.isFinite(value)) {
-    throw new Error(`not a number: ${value}`);
-  }
-  return String(value);
-}
-
-function luaList(list, write) {
-  return "{ " + list.map(write).join(", ") + (list.length ? " }" : "}");
-}
-
-function luaSound(sound) {
-  if (!sound) {
-    return "nil";
-  }
-  const fields = [
-    `bands = ${luaList(sound.bands, luaNumber)}`,
-    `centroid_hz = ${luaNumber(sound.centroid_hz)}`,
-    `decay_ms = ${luaNumber(sound.decay_ms)}`,
-    `decay_censored = ${sound.decay_censored ? "true" : "false"}`,
-  ];
-  if (sound.basis) {
-    fields.push(`basis = ${luaString(sound.basis)}`);
-  }
-  if (sound.source) {
-    fields.push(`source = ${luaString(sound.source)}`);
-  }
-  return "{ " + fields.join(", ") + " }";
-}
-
-/// The GUNS block for main.lua, markers included.
-function luaBlock(registry) {
-  const lines = [
-    START,
-    "-- Generated from assets/guns/guns.json by tools/bolt-on-gui/embed.js. Do not",
-    "-- edit by hand: change guns.json, then run `node tools/bolt-on-gui/embed.js`.",
-    "-- The class table (slots and refused parts) is a judgement, not a fact about",
-    "-- the game: docs/GUIDE.md#gun-registry gives the reasons. Sound numbers are measured from",
-    "-- gameplay video; a gun without them uses its class average, marked as such.",
-    "local GUN_CLASSES = {",
-  ];
-  for (const [name, group] of Object.entries(registry.classes)) {
-    lines.push(`    [${luaString(name)}] = {`);
-    lines.push(`        name = ${luaString(group.name)},`);
-    lines.push(`        family = ${group.family === null ? "nil" : luaString(group.family)},`);
-    lines.push(`        placeholder = ${luaString(group.placeholder)},`);
-    lines.push(`        slots = ${luaList(group.slots, luaString)},`);
-    lines.push(`        deny = ${luaList(group.deny, luaString)},`);
-    lines.push(`        sound = ${luaSound(group.sound_fallback)},`);
-    lines.push("    },");
-  }
-  lines.push("}");
-  lines.push("");
-  lines.push("local GUN_LIST = {");
-  for (const gun of registry.guns) {
-    lines.push(
-      `    { id = ${luaString(gun.id)}, name = ${luaString(gun.name)}, class = ${luaString(gun.class)}, ` +
-        `deny = ${luaList(gun.deny, luaString)},`,
-    );
-    lines.push(`        sound = ${luaSound(gun.sound)} },`);
-  }
-  lines.push("}");
-  lines.push("");
-  lines.push("local FAMILY_CLASS = {");
-  for (const family of FAMILIES) {
-    lines.push(`    ${family} = ${luaString(registry.family_class[family])},`);
-  }
-  lines.push("}");
-  lines.push("");
-  lines.push("local SOUND_RULES = {");
-  for (const rule of registry.sound_rules) {
-    lines.push(
-      `    { slot = ${luaString(rule.slot)}, items = ${luaList(rule.items, luaString)}, case = ${luaString(rule.case)} },`,
-    );
-  }
-  lines.push("}");
-  lines.push(`local SOUND_DEFAULT = ${luaString(registry.sound_default)}`);
-  lines.push("");
-  lines.push("-- Fixed rules, not measurements: no recording pairs a gun with and without");
-  lines.push("-- the part. docs/GUIDE.md#sounds says why each number is what it is.");
-  lines.push("local SOUND_TRANSFORMS = {");
-  for (const entry of registry.sound_cases) {
-    const rule = registry.sound_transforms[entry.case];
-    lines.push(
-      `    [${luaString(entry.case)}] = { bands = ${luaList(rule.bands, luaNumber)}, ` +
-        `decay = ${luaNumber(rule.decay)}, level = ${luaNumber(rule.level)} },`,
-    );
-  }
-  lines.push("}");
-  lines.push(`local BAND_MEANS = ${luaList(registry.band_means_hz, luaNumber)}`);
-  lines.push(END);
-  return lines.join("\n");
-}
-
-/// main.lua with its GUNS block replaced by `block`.
-function withBlock(source, block) {
-  const from = source.indexOf(START);
-  const to = source.indexOf(END);
-  if (from === -1 || to === -1 || to < from) {
-    throw new Error("main.lua is missing the GUNS:START and GUNS:END markers");
-  }
-  return source.slice(0, from) + block + source.slice(to + END.length);
-}
-
-/// The GUNS block as it stands in main.lua now.
-function currentBlock(source) {
-  const from = source.indexOf(START);
-  const to = source.indexOf(END);
-  if (from === -1 || to === -1 || to < from) {
-    return null;
-  }
-  return source.slice(from, to + END.length).replace(/\r\n/g, "\n");
-}
-
 module.exports = {
   registryPath,
-  mainPath,
   FAMILIES,
   read,
   load,
   fallbacks,
   withFallbacks,
   problems,
-  luaBlock,
-  withBlock,
-  currentBlock,
 };

@@ -1,6 +1,6 @@
 /* Pure loadout maths for the Bolt-On editor. No DOM, so Node can test it.
  *
- * Mirrors legacy main.lua: percent effects add to a stock 100, zoom
+ * Mirrors the native plugin planner: percent effects add to a stock 100, zoom
  * and pen are absolute values, and a stance adds the conditional effects.
  */
 
@@ -43,8 +43,8 @@
     });
 
     // ---- The gun registry (assets/guns/guns.json, copied into the catalogue
-    // by embed.js). main.lua carries the same data in its GUNS block and the
-    // same rules below; test-fit.js and cargo test hold the two to one fixture.
+    // by embed.js). The native plugin carries the same gun rules in Rust;
+    // test-fit.js holds the editor logic to fit-fixture.json.
     var registry = catalogue.guns || null;
     var gunById = {};
     if (registry) {
@@ -60,7 +60,7 @@
 
     /// Why a part does not fit, or null when it does. `target` is a gun id
     /// from the registry or one of the six families; a family keeps the old
-    /// family-only rule, word for word. The words match main.lua's.
+    /// family-only rule, word for word. The words match the native plugin's.
     function refusal(id, target) {
       var item = byId[id];
       if (!item) {
@@ -116,7 +116,7 @@
 
     // ---- The shot sound. One rule table decides the case from the fitted
     // parts; the gun gives the measured base; the case's transform is a fixed
-    // rule on top of it. main.lua does the same sums in the same order.
+    // rule on top of it. The native plugin does the same sums in the same order.
 
     function soundCase(items) {
       var rules = registry ? registry.sound_rules : [];

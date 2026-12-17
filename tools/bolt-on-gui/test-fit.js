@@ -3,16 +3,15 @@
  *   node test-fit.js           check
  *   node test-fit.js --write   rewrite fit-fixture.json after a rule change
  *
- * logic.js (the editor) and main.lua (the mod) each carry the fit rule and the
- * shot-sound rule. This test runs the editor's copy over every gun and every
- * part and compares the result with fit-fixture.json; `cargo test` runs the
- * mod's copy over the same fixture (the test
- * `the_mod_and_the_editor_agree_on_every_gun`). When both pass, the two agree
- * on every gun, every part and every sound case.
+ * logic.js (the editor) carries the fit rule and the shot-sound rule. This
+ * test runs the editor's copy over every gun and every part and compares the
+ * result with fit-fixture.json, the fixture the editor rules are checked
+ * against. The native BBC-mods plugin has its own Rust tests for the same
+ * guns, parts and sound cases.
  *
- * It also checks the registry itself, that the generated copies in main.lua
- * and index.html are fresh, that a family-only call still answers exactly as
- * before, that config.toml lists the same 59 guns and slot rules, and the
+ * It also checks the registry itself, that the generated copy in index.html
+ * is fresh, that a family-only call still answers exactly as before, that
+ * config.toml lists the same 59 guns and slot rules, and the
  * named cases: no optic, barrel, magazine or stock on a launcher, no magazine
  * on any revolver, charm and paint only on the stun gun, a choke and suppressor
  * on shotguns, and a normal rifle build unchanged.
@@ -135,14 +134,8 @@ check(
   "run node embed.js"
 );
 
-// ---- The generated copies are fresh
+// ---- The generated page copy is fresh
 
-const mainLua = fs.readFileSync(guns.mainPath, "utf8");
-check(
-  "main.lua's GUNS block matches guns.json",
-  guns.currentBlock(mainLua) === guns.luaBlock(registry),
-  "run node embed.js"
-);
 const index = fs.readFileSync(path.join(dir, "index.html"), "utf8");
 const embedded = (index.match(/<script type="application\/json" id="gun-registry">([\s\S]*?)<\/script>/) || [])[1];
 check(
@@ -369,7 +362,7 @@ check(
 
 const fixture = {
   about:
-    "Written by node tools/bolt-on-gui/test-fit.js --write from logic.js. cargo test checks main.lua against it; test-fit.js checks logic.js against it.",
+    "Written by node tools/bolt-on-gui/test-fit.js --write from logic.js. test-fit.js checks logic.js against it.",
   items: catalogue.items.map((item) => item.id),
   fits: {},
   loadouts: LOADOUTS,
@@ -406,9 +399,9 @@ if (write) {
 }
 const onDisk = fs.existsSync(fixturePath) ? fs.readFileSync(fixturePath, "utf8") : "";
 check(
-  "logic.js gives exactly the fixture main.lua is checked against",
+  "logic.js gives exactly the fixture the editor checks against",
   onDisk === text,
-  onDisk ? "the editor's rules changed: run node test-fit.js --write, then cargo test" : "no fixture: run node test-fit.js --write"
+  onDisk ? "the editor's rules changed: run node test-fit.js --write" : "no fixture: run node test-fit.js --write"
 );
 
 // ---- The decision table, so a run shows the rules and not only pass/fail

@@ -24,9 +24,9 @@
  *
  * The windows come from two recordings of a real sidearm that Nate supplied.
  * docs/GUIDE.md#sounds has the table. The recordings are not in this repository and
- * no part of them is in the build: the clips are synthesised by
- * tools/make_sounds.py. This test holds them to the shape of a real shot, so
- * the sound cannot drift back to thump-only.
+ * no part of them is in the build: the clips are synthesised by the old
+ * twelve-shot generator and kept in assets/sounds/. This test holds them to the
+ * shape of a real shot, so the sound cannot drift back to thump-only.
  *
  * MARGIN. A clip is allowed to sit this far outside a window, because the
  * three variants of a case move the pitch by up to 5%:
@@ -251,16 +251,22 @@ function band(share, window, margin) {
 }
 
 function main() {
-  const index = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8"));
+  const clips = [];
+  for (const model of ["plain", "suppressed", "compensated", "long-barrel"]) {
+    for (const variant of [1, 2, 3]) {
+      const id = `shot.${model}.${variant}`;
+      clips.push({ id, file: `${id}.wav` });
+    }
+  }
   const results = [];
   const check = (name, ok, detail) => {
     results.push({ name, ok: Boolean(ok), detail: detail === undefined ? "" : String(detail) });
   };
 
-  check("the index lists twelve clips", index.sounds.length === 12, index.sounds.length);
+  check("there are twelve old shot clips to check", clips.length === 12, clips.length);
 
   const rows = [];
-  for (const entry of index.sounds) {
+  for (const entry of clips) {
     const clip = readWav(path.join(dir, entry.file));
     const row = measure(clip);
     row.id = entry.id;

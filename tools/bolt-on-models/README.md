@@ -78,8 +78,9 @@ reads on the surface.
 - **No real gun meshes.** The repo has no game weapon models, and the game
   files are packed and encrypted. The fit shown here is geometric: a part sits
   on the proxy rail or barrel. It is not proof of fit on a real gun.
-- **Not in game.** These are Blender files. The game was not launched, and
-  nothing here is loaded by LarpHook.
+- **Not in game.** These are Blender files. The game spawns the game model
+  keys from `config-attachment-models.toml`; the GLBs here are for the offline
+  viewer, icons and model audit.
 - **Primitives only.** Shapes are boxes, cylinders and cones. They read as
   attachments at a glance, not as final art.
 - **No image textures.** Surfaces use material values only: dark anodised

@@ -28,13 +28,16 @@
   install. It builds `BoltOn.dll` from `native/bolt-on-mod` and installs it as
   `<Larp>\bin\mods\BoltOn.dll`, with the data files under `<Larp>\mods\BoltOn\`.
   BBC-mods loads it through `<Larp>\bin\xinput1_4.dll` and
-  `<Larp>\bin\bbc_mods.dll`. It does not use LarpHook. See
+  `<Larp>\bin\bbc_mods.dll`. See
   [docs/GUIDE.md](docs/GUIDE.md#plugin-and-file-paths).
-- **Legacy: LarpHook `.larpmod` package.** The old Lua package is still built
-  by `tools/pack.js` and `tools/pack.ps1` from `main.lua` and `mod.toml`, and
-  is kept only for old installs, its Lua tests and the catalogue/fit checks.
-  `mod.toml` and `main.lua` say at the top that they are the legacy LarpHook
-  path. The BBC-mods install does not load them.
+- **Release package:** `node tools/pack.js` builds
+  `dist/Bolt-On-v<version>-windows.zip` from the plugin DLL, mod data, editor,
+  tools and docs. `node tools/verify-pack.js` checks its layout and bytes.
+  Build the DLL first with `tools/build-mod.ps1` or
+  `cargo build --release --manifest-path native/bolt-on-mod/Cargo.toml`, or pass
+  `--dll <path>` to `pack.js`. The release zip has the `bin/mods/BoltOn.dll`
+  and `mods/BoltOn/` layout so its `tools\START-HERE.ps1` installs without a
+  build. See [docs/GUIDE.md](docs/GUIDE.md#plugin-and-file-paths).
 
 ## Install
 
@@ -44,7 +47,7 @@
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\START-HERE.ps1
    ```
 
-   It checks Rust and Node, builds `BoltOn.dll`, asks for the LarpCity folder (default `C:\Larp`), installs it and checks the files. Add `-Force` to replace an existing install.
+   It checks Rust and Node, builds `BoltOn.dll`, asks for the LarpCity folder (default `C:\Larp`), installs it and checks the files. Add `-Force` to replace an existing install. With the release zip, extract it and run the included `tools\START-HERE.ps1` instead; it uses the packaged DLL and data without building.
 
 2. Start LarpCity through BBC-mods (`bin\xinput1_4.dll` and `bin\bbc_mods.dll`), not `larp.exe` directly.
 

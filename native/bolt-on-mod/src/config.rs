@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Keybind parsing, `config.toml` (small TOML subset) parsing, the planner and
-//! the weapon state builder. The numbers and rules match `main.lua` and the
-//! editor catalogue.
+//! the weapon state builder. The numbers and rules match the editor catalogue.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -812,7 +811,7 @@ fn parse_string_array(value: &str) -> Result<Vec<String>, String> {
 }
 
 /// Parse the small part of TOML that `config.toml` uses. Other tables such as
-/// `[finishes]` are ignored, like the Lua mod ignores them.
+/// `[finishes]` are ignored, like the editor ignores them.
 pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
     #[derive(PartialEq)]
     enum Section {
@@ -1156,7 +1155,7 @@ pub fn quick_cycle_step(
     None
 }
 
-/// Plan the stats in the same order and with the same rules as `main.lua`.
+/// Plan the stats in the same order and with the same rules as the editor.
 /// The native runtime uses the default aim stance: the two conditional
 /// effects (`braced` and `hip`) do not apply.
 pub fn plan_for_items(

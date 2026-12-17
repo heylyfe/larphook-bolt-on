@@ -5,7 +5,7 @@
  * Covers: every sound row exists with its play button, the length and its mute;
  * one tap starts exactly one sound and a second tap stops it; a second row stops
  * the first; the sound the build makes is worked out from its parts and its gun
- * (the rule table main.lua uses), and Fire plays it; a gun that refuses a part
+ * (the rule table logic.js uses), and Fire plays it; a gun that refuses a part
  * takes it off and the sound follows; a sound picked by hand is an override
  * that travels with the build; the volume, the mute, the gun and the pick
  * survive a reload; the page synthesises the same clip Node does; the page

@@ -1,9 +1,10 @@
 /* The version and the build date, for the small stamp on every page.
  *
- * The version comes from mod.toml, so a page can never claim a version the
- * package does not have. The date comes from build-date.txt, one ISO day, which
- * the build step writes. Both are plain text, so every page carries the same
- * line and a screenshot shows which build it came from.
+ * The version comes from native/bolt-on-mod/Cargo.toml, so a page can never
+ * claim a version the plugin crate does not have. The date comes from
+ * build-date.txt, one ISO day, which the build step writes. Both are plain
+ * text, so every page carries the same line and a screenshot shows which build
+ * it came from.
  *
  * build.js, build-3d.js and build-guide.js call inject().
  */
@@ -14,21 +15,31 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const TOML = path.join(ROOT, "mod.toml");
+const TOML = path.join(ROOT, "native", "bolt-on-mod", "Cargo.toml");
 const DATE_FILE = path.join(__dirname, "build-date.txt");
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const START = "<!-- STAMP:START -->";
 const END = "<!-- STAMP:END -->";
 
-/// The version in the `[mod]` table of mod.toml.
+/// The version in the `[package]` table of native/bolt-on-mod/Cargo.toml.
 function version(toml = TOML) {
-  const text = fs.readFileSync(toml, "utf8");
-  const match = text.match(/^\s*version\s*=\s*"([^"]+)"/m);
-  if (!match) {
-    throw new Error("mod.toml has no version");
+  const lines = fs.readFileSync(toml, "utf8").replace(/\r\n/g, "\n").split("\n");
+  let inPackage = false;
+  for (const line of lines) {
+    if (/^\[/.test(line)) {
+      inPackage = line.trim() === "[package]";
+      continue;
+    }
+    if (!inPackage) {
+      continue;
+    }
+    const match = line.match(/^\s*version\s*=\s*"([^"]+)"/);
+    if (match) {
+      return match[1];
+    }
   }
-  return match[1];
+  throw new Error("native/bolt-on-mod/Cargo.toml has no [package] version");
 }
 
 /// The build day, as YYYY-MM-DD.
@@ -40,7 +51,7 @@ function date(file = DATE_FILE) {
   return text;
 }
 
-/// "Bolt-On 1.2.2 · built 2026-12-12".
+/// "Bolt-On 1.3.0 · built 2026-12-16".
 function text(file = DATE_FILE, toml = TOML) {
   return "Bolt-On " + version(toml) + " \u00b7 built " + date(file);
 }

@@ -1,10 +1,12 @@
-/* Check the editor against the mod and against itself.
+/* Check the editor catalogue against the native plugin and against itself.
  *
  *   node verify.js
  *
- * Reads main.lua at the repo root, parses every add(...) call, and compares it
- * with catalogue.json. Also checks that index.html carries the same JSON and
- * that the page loads no network resource.
+ * Reads native/bolt-on-mod/src/catalogue.rs, parses SLOTS, ITEMS, FAMILIES
+ * and CONFLICTS, and compares them with catalogue.json. Also checks that
+ * index.html carries the same JSON, that the catalogue descriptions and slot
+ * counts are valid, that the icon sheet covers every part, and that the page
+ * loads no network resource.
  */
 
 "use strict";
@@ -14,22 +16,26 @@ const path = require("path");
 
 const dir = __dirname;
 const root = path.resolve(dir, "..", "..");
-const mainPath = path.join(root, "main.lua");
+const nativePath = path.join(root, "native", "bolt-on-mod", "src", "catalogue.rs");
 const cataloguePath = path.join(dir, "catalogue.json");
 const indexPath = path.join(dir, "index.html");
 const appPath = path.join(dir, "app.js");
 
 const problems = [];
 const catalogue = JSON.parse(fs.readFileSync(cataloguePath, "utf8"));
-const source = fs.readFileSync(mainPath, "utf8");
+const nativeSource = fs.readFileSync(nativePath, "utf8");
 const html = fs.readFileSync(indexPath, "utf8");
 const app = fs.readFileSync(appPath, "utf8");
 
-const langs = parseLuaAdds(source);
-const expected = catalogue.items.length;
-if (langs.length !== expected) {
-  problems.push(`main.lua has ${langs.length} add() calls, expected ${expected}`);
+const native = parseNativeCatalogue(nativeSource);
+if (!native.slots.length) {
+  problems.push("native/bolt-on-mod/src/catalogue.rs has no SLOTS");
 }
+if (!native.items.length) {
+  problems.push("native/bolt-on-mod/src/catalogue.rs has no ITEMS");
+}
+
+compare("slots", native.slots, catalogue.slots);
 for (const item of catalogue.items) {
   if (!item.desc || !String(item.desc).trim()) {
     problems.push(`item has no description: ${item.id}`);
@@ -40,6 +46,9 @@ for (const item of catalogue.items) {
 // own laser and stock clear choice, so its minimum is two.
 const perSlot = new Map(catalogue.slots.map((slot) => [slot, 0]));
 for (const item of catalogue.items) {
+  if (!perSlot.has(item.slot)) {
+    problems.push(`item ${item.id} uses an unknown slot ${item.slot}`);
+  }
   perSlot.set(item.slot, (perSlot.get(item.slot) || 0) + 1);
 }
 for (const [slot, count] of perSlot) {
@@ -49,36 +58,54 @@ for (const [slot, count] of perSlot) {
   }
 }
 
-const byId = new Map(catalogue.items.map((item) => [item.id, item]));
-for (const entry of langs) {
-  const item = byId.get(entry.id);
-  if (!item) {
-    problems.push(`missing item: ${entry.id}`);
+const nativeById = new Map();
+for (const item of native.items) {
+  if (nativeById.has(item.id)) {
+    problems.push(`native catalogue has two items called ${item.id}`);
+  }
+  nativeById.set(item.id, item);
+}
+const catalogueById = new Map();
+for (const item of catalogue.items) {
+  if (catalogueById.has(item.id)) {
+    problems.push(`catalogue.json has two items called ${item.id}`);
+  }
+  catalogueById.set(item.id, item);
+  const mod = nativeById.get(item.id);
+  if (!mod) {
+    problems.push(`catalogue.json has an item the native plugin does not: ${item.id}`);
     continue;
   }
-  compare(entry.id, "slot", entry.slot, item.slot);
-  compare(entry.id, "name", entry.name, item.name);
-  compare(entry.id, "price", entry.price, item.price);
-  compare(entry.id, "effect", entry.effect, item.effect);
-  compare(entry.id, "tags", entry.tags, item.tags);
-  compare(entry.id, "default", Boolean(entry.extra.default), Boolean(item.default));
-  compare(entry.id, "cosmetic", Boolean(entry.extra.cosmetic), Boolean(item.cosmetic));
-  compare(entry.id, "conditional", entry.extra.conditional || null, item.conditional || null);
+  compare(`${item.id} slot`, mod.slot, item.slot);
+  compare(`${item.id} price`, mod.price, item.price);
+  compareEffects(item.id, mod.effect, item.effect);
 }
-for (const item of catalogue.items) {
-  if (!langs.some((entry) => entry.id === item.id)) {
-    problems.push(`catalogue.json has an item the mod does not: ${item.id}`);
+for (const item of native.items) {
+  if (!catalogueById.has(item.id)) {
+    problems.push(`native catalogue has an item catalogue.json does not: ${item.id}`);
   }
 }
 
 for (const slot of catalogue.slots) {
   if (!catalogue.families[slot]) {
     problems.push(`no family list for slot ${slot}`);
+  } else {
+    compare(`${slot} families`, native.families[slot] || [], catalogue.families[slot]);
+  }
+}
+for (const slot of Object.keys(native.families)) {
+  if (!catalogue.slots.includes(slot)) {
+    problems.push(`native catalogue has families for unknown slot ${slot}`);
   }
 }
 if (new Set(catalogue.slots).size !== 10) {
   problems.push("slots are not ten unique names");
 }
+compare(
+  "conflicts",
+  native.conflicts,
+  (catalogue.conflicts || []).map((pair) => [pair.a, pair.b]),
+);
 
 const embedded = readEmbeddedCatalogue(html);
 if (!embedded) {
@@ -139,13 +166,35 @@ if (problems.length) {
   console.error(problems.join("\n"));
   process.exit(1);
 }
-console.log(`catalogue matches main.lua: ${langs.length} items, ${catalogue.slots.length} slots`);
+console.log(
+  `catalogue matches native/bolt-on-mod/src/catalogue.rs: ${catalogue.items.length} items, ${catalogue.slots.length} slots`
+);
 console.log(`index.html carries the same JSON (${JSON.stringify(catalogue).length} bytes)`);
 console.log("no network calls in app.js or index.html");
 
-function compare(id, field, expected, actual) {
+function compare(what, expected, actual) {
   if (JSON.stringify(expected) !== JSON.stringify(actual)) {
-    problems.push(`${id}: ${field} is ${JSON.stringify(actual)}, the mod has ${JSON.stringify(expected)}`);
+    problems.push(`${what} differs: native/source has ${JSON.stringify(expected)}, catalogue has ${JSON.stringify(actual)}`);
+  }
+}
+
+function compareEffects(id, nativeEffect, catalogueEffect) {
+  const nativeKeys = Object.keys(nativeEffect).sort();
+  const catalogueKeys = Object.keys(catalogueEffect || {}).sort();
+  if (JSON.stringify(nativeKeys) !== JSON.stringify(catalogueKeys)) {
+    problems.push(
+      `${id}: effect keys are ${JSON.stringify(catalogueKeys)}, the native plugin has ${JSON.stringify(nativeKeys)}`
+    );
+    return;
+  }
+  for (const key of nativeKeys) {
+    const nativeValue = Number(nativeEffect[key]);
+    const catalogueValue = Number(catalogueEffect[key]);
+    if (!Number.isFinite(catalogueValue) || Math.abs(nativeValue - catalogueValue) > 1e-6) {
+      problems.push(
+        `${id}: ${key} is ${catalogueValue}, the native plugin has ${nativeValue}`
+      );
+    }
   }
 }
 
@@ -164,167 +213,50 @@ function readEmbeddedCatalogue(text) {
   }
 }
 
-/* ---- a small reader for the add(...) calls in main.lua */
+/* ---- reader for the generated Rust catalogue */
 
-function parseLuaAdds(text) {
-  const out = [];
-  const call = /^add\(/gm;
-  let match;
-  while ((match = call.exec(text))) {
-    const open = match.index + 3;
-    const close = findClose(text, open);
-    if (close === -1) {
-      break;
-    }
-    call.lastIndex = close + 1;
-    const args = splitTop(text.slice(open + 1, close));
-    if (args.length < 5) {
-      continue;
-    }
-    const slot = asString(args[0]);
-    const key = asString(args[1]);
-    const name = asString(args[2]);
-    const price = Number(args[3].trim());
-    const effect = asTable(args[4]);
-    const extra = args[5] ? asTable(args[5]) : {};
-    out.push({
-      id: `${slot}.${key}`,
-      slot,
-      name,
-      price,
-      effect,
-      tags: Array.isArray(extra.tags) ? extra.tags : [],
-      extra,
-    });
+function parseNativeCatalogue(text) {
+  const result = { slots: [], items: [], families: {}, conflicts: [] };
+  const slotsMatch = text.match(/pub const SLOTS:\s*\[&str;\s*\d+\]\s*=\s*\[([\s\S]*?)\];/);
+  if (slotsMatch) {
+    result.slots = [...slotsMatch[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   }
-  return out;
-}
-
-function findClose(text, openIndex) {
-  let depth = 0;
-  let quote = null;
-  for (let i = openIndex; i < text.length; i += 1) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === "\\") {
-        i += 1;
-      } else if (ch === quote) {
-        quote = null;
+  for (const line of text.split(/\r?\n/)) {
+    const item = line.match(
+      /^\s*Item \{\s*id:\s*"([^"]+)",\s*slot:\s*"([^"]+)",\s*price:\s*(-?\d+),\s*effect:\s*&\[(.*?)\]\s*\},?\s*$/
+    );
+    if (item) {
+      const effect = {};
+      for (const pair of item[4].matchAll(/\(\s*"([^"]+)"\s*,\s*(-?[\d.]+)\s*\)/g)) {
+        effect[pair[1]] = Number(pair[2]);
       }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === "(") {
-      depth += 1;
-    } else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        return i;
-      }
+      result.items.push({
+        id: item[1],
+        slot: item[2],
+        price: Number(item[3]),
+        effect,
+      });
     }
   }
-  return -1;
-}
-
-function splitTop(text) {
-  const parts = [];
-  let depth = 0;
-  let quote = null;
-  let start = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === "\\") {
-        i += 1;
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === "{" || ch === "(") {
-      depth += 1;
-    } else if (ch === "}" || ch === ")") {
-      depth -= 1;
-    } else if (ch === "," && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
+  const familiesMatch = text.match(
+    /pub const FAMILIES:\s*&\[\(&str,\s*&\[&str\]\)\]\s*=\s*&\[\n([\s\S]*?)\n\];/
+  );
+  if (familiesMatch) {
+    for (const row of familiesMatch[1].matchAll(
+      /\(\s*"([^"]+)"\s*,\s*&\[(.*?)\]\s*\),?/g
+    )) {
+      result.families[row[1]] = [...row[2].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     }
   }
-  parts.push(text.slice(start));
-  return parts.map((part) => part.trim());
-}
-
-function asString(text) {
-  const match = text.trim().match(/^["'](.*)["']$/);
-  return match ? match[1] : null;
-}
-
-function asTable(text) {
-  const trimmed = text.trim();
-  if (trimmed === "nil" || trimmed === "") {
-    return {};
-  }
-  if (trimmed[0] !== "{" || trimmed[trimmed.length - 1] !== "}") {
-    return {};
-  }
-  const out = {};
-  const list = [];
-  splitTop(trimmed.slice(1, -1)).forEach((entry) => {
-    if (!entry) {
-      return;
-    }
-    const eq = topEquals(entry);
-    if (eq === -1) {
-      list.push(parseValue(entry));
-      return;
-    }
-    const key = entry.slice(0, eq).trim();
-    const value = entry.slice(eq + 1).trim();
-    out[key] = parseValue(value);
-  });
-  return Object.keys(out).length || !list.length ? out : list;
-}
-
-function topEquals(entry) {
-  let depth = 0;
-  let quote = null;
-  for (let i = 0; i < entry.length; i += 1) {
-    const ch = entry[i];
-    if (quote) {
-      if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === "{" || ch === "(") {
-      depth += 1;
-    } else if (ch === "}" || ch === ")") {
-      depth -= 1;
-    } else if (ch === "=" && depth === 0) {
-      return i;
+  const conflictsMatch = text.match(
+    /pub const CONFLICTS:\s*&\[\(&str,\s*&str\)\]\s*=\s*&\[\n([\s\S]*?)\n\];/
+  );
+  if (conflictsMatch) {
+    for (const row of conflictsMatch[1].matchAll(
+      /\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\),?/g
+    )) {
+      result.conflicts.push([row[1], row[2]]);
     }
   }
-  return -1;
-}
-
-function parseValue(value) {
-  if (value.startsWith("{")) {
-    return asTable(value);
-  }
-  if (/^["']/.test(value)) {
-    return asString(value);
-  }
-  if (value === "true") {
-    return true;
-  }
-  if (value === "false") {
-    return false;
-  }
-  const num = Number(value);
-  return Number.isFinite(num) ? num : value;
+  return result;
 }

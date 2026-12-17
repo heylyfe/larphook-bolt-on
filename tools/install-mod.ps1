@@ -21,7 +21,7 @@
 # (direct model or closest geometry fallback) and fits that stock model box in
 # game and in the editor. It builds filtered sound variants at runtime. The
 # GLBs in assets\models are used by the offline browser viewer/icons and the
-# Lua asset report, not for in-game mesh injection. It does not install a
+# model audit, not for in-game mesh injection. It does not install a
 # gun-model bank or the old twelve-shot bank. A user may still drop an old GLB
 # into assets\models\guns as an optional override.
 #
@@ -91,7 +91,7 @@ try {
     $releaseDll = Join-Path $repo "bin\mods\BoltOn.dll"
     $releaseData = Join-Path $repo "mods\BoltOn"
     $releaseLayout = (-not $Dll) -and (-not $Keys) -and (-not $Settings) -and (-not $Config) -and (-not $AttachmentModels) -and
-        (-not (Test-Path -LiteralPath (Join-Path $repo "sound-clips") -PathType Container)) -and
+        (-not (Test-Path -LiteralPath (Join-Path $repo "native\bolt-on-mod\Cargo.toml") -PathType Leaf)) -and
         (Test-Path -LiteralPath $releaseDll -PathType Leaf) -and
         (Test-Path -LiteralPath (Join-Path $releaseData "settings.ini") -PathType Leaf)
     $dataSource = if ($releaseLayout) { $releaseData } else { $repo }

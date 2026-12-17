@@ -62,7 +62,7 @@ try {
     $repo = Split-Path -Parent $PSScriptRoot
     $releaseDll = Join-Path $repo "bin\mods\BoltOn.dll"
     $releaseData = Join-Path $repo "mods\BoltOn"
-    $releaseLayout = (-not (Test-Path -LiteralPath (Join-Path $repo "sound-clips") -PathType Container)) -and
+    $releaseLayout = (-not (Test-Path -LiteralPath (Join-Path $repo "native\bolt-on-mod\Cargo.toml") -PathType Leaf)) -and
         (Test-Path -LiteralPath $releaseDll -PathType Leaf) -and
         (Test-Path -LiteralPath (Join-Path $releaseData "settings.ini") -PathType Leaf)
 

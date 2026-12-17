@@ -1,11 +1,8 @@
-/* Copy catalogue.json and the gun registry into index.html, and the registry
- * into legacy main.lua.
+/* Copy catalogue.json and the gun registry into index.html.
  *
  * A browser cannot fetch a local JSON file from file://, so the page carries
- * the catalogue and the gun registry in script blocks. The Lua sandbox has no
- * JSON decoder and no `load`, so legacy main.lua carries the registry as a table
- * between its GUNS markers. Run this after any change to catalogue.json or
- * assets/guns/guns.json:
+ * the catalogue and the gun registry in script blocks. Run this after any
+ * change to catalogue.json or assets/guns/guns.json:
  *
  *   node embed.js
  *
@@ -86,12 +83,9 @@ html = replaceBlock(
 );
 writeIfChanged(indexPath, html);
 
-const main = lf(fs.readFileSync(guns.mainPath, "utf8"));
-writeIfChanged(guns.mainPath, guns.withBlock(main, guns.luaBlock(registry)));
-
 console.log(
   `embedded ${catalogue.items.length} items and ${registry.guns.length} guns into index.html; ` +
-    `wrote the GUNS block in legacy main.lua`,
+    `wrote class sound averages into guns.json`,
 );
 
 module.exports = { pageRegistry };

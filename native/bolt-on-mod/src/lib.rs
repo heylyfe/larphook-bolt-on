@@ -139,12 +139,6 @@ pub fn resolve_asset_root_from(dll_dir: Option<&Path>, exe_dir: Option<&Path>) -
     if let Some(dir) = dll_dir {
         let root = larp_root_from_dir(dir);
         candidates.push(root.join("mods").join("BoltOn"));
-        candidates.push(
-            root.join("mods")
-                .join("LarpHook")
-                .join("packages")
-                .join("larp.bolt-on"),
-        );
         candidates.push(root.join("BoltOn"));
         candidates.push(dir.join("BoltOn"));
         candidates.push(dir.to_path_buf());
@@ -153,13 +147,6 @@ pub fn resolve_asset_root_from(dll_dir: Option<&Path>, exe_dir: Option<&Path>) -
         candidates.push(dir.join("mods").join("BoltOn"));
         if let Some(parent) = dir.parent() {
             candidates.push(parent.join("mods").join("BoltOn"));
-            candidates.push(
-                parent
-                    .join("mods")
-                    .join("LarpHook")
-                    .join("packages")
-                    .join("larp.bolt-on"),
-            );
         }
         candidates.push(dir.to_path_buf());
     }

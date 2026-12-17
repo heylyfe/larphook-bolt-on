@@ -6,7 +6,7 @@
     "sound holds numbers measured from gameplay video (band shares of 20-200 Hz, 200-1000 Hz, 1-4 kHz and 4 kHz+, centroid, decay to -20 dB). No audio is in this repository. A gun with sound null was not found in either recording; it uses its class's sound_fallback, which is an average and says so.",
     "sound_transforms are fixed rules, not measurements: no recording pairs a gun with and without a suppressor or a long barrel.",
     "placeholder is the existing stand-in model the 3D editor shows for the class. It is not a model of the gun.",
-    "Generated copies: the GUNS block in tools/bolt-on-gui/index.html (and so in both built pages) and the GUNS block in legacy main.lua. Run node tools/bolt-on-gui/embed.js after any change."
+    "Generated copies: the gun-registry block in tools/bolt-on-gui/index.html (and so in both built pages). Run node tools/bolt-on-gui/embed.js after any change."
   ],
   "sources": {
     "R1": "Round one of the gameplay-video sound measurements: 25 guns, side-arm and weapon compilations, 1024-sample Hann window at 44.1 kHz.",

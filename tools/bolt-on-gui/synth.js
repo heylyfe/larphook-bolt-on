@@ -1,6 +1,6 @@
 /* The shot synth: one gunshot made from a handful of numbers.
  *
- * This is tools/make_sounds.py's recipe, ported to one pure function that the
+ * This is the old twelve-shot recipe, ported to one pure function that the
  * page and the Node tests both run. A shot is five layers added together, each
  * with its own envelope:
  *
