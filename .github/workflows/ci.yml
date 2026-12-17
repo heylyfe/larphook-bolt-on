@@ -183,7 +183,7 @@ jobs:
       - name: Install from the release package
         run: |
           $release = Join-Path $env:RUNNER_TEMP "bolt-on-release"
-       $game = Join-Path $env:RUNNER_TEMP "bolt-on-release-game"
+          $game = Join-Path $env:RUNNER_TEMP "bolt-on-release-game"
           if (Test-Path -LiteralPath $release) { Remove-Item -LiteralPath $release -Recurse -Force }
           if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
           $zip = (Get-ChildItem -Path "dist" -Filter "Bolt-On-v*-windows.zip" | Select-Object -First 1).FullName
