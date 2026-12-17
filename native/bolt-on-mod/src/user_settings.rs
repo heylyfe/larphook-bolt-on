@@ -174,6 +174,7 @@ pub fn parse_settings(text: &str) -> IniSettings {
         ..IniSettings::default()
     };
     let mut section = String::new();
+    let mut section_valid = true;
     let mut extras_seen = [false; 2];
     let mut reticle_choice_warned = false;
     let mut part_effects_default_warned = false;
@@ -191,11 +192,19 @@ pub fn parse_settings(text: &str) -> IniSettings {
         if clean.starts_with('[') {
             if clean.ends_with(']') && clean.len() >= 2 {
                 section = clean[1..clean.len() - 1].trim().to_ascii_lowercase();
+                section_valid = true;
             } else {
+                section_valid = false;
                 settings.warnings.push(format!(
                     "settings.ini: line {line_no}: bad section header `{clean}`; ignored"
                 ));
             }
+            continue;
+        }
+        if !section_valid {
+            settings.warnings.push(format!(
+                "settings.ini: line {line_no}: ignored `{clean}` after bad section header"
+            ));
             continue;
         }
         let Some((key, value)) = clean.split_once('=') else {
@@ -502,6 +511,33 @@ mod tests {
         assert!(!parsed.gun_allowed("AdB PD-90"));
         assert!(!parsed.gun_allowed("Arras Flasher"));
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+    }
+
+    #[test]
+    fn malformed_section_header_does_not_leak_into_previous_section() {
+        let parsed = parse_settings(
+            "mod_enabled = 1\nonly_listed = 0\n[guns]\nDuke 556 = 0\n[extras\nDuke 556 = 1\nphoto_mode = 1\nmod_enabled = 0\n[extras]\nloadout_card = 1\n",
+        );
+        assert!(!parsed.gun_allowed("Duke 556"), "bad header changed [guns]");
+        assert_eq!(parsed.guns.len(), 1, "bad header added gun entries: {:?}", parsed.guns);
+        assert!(!parsed.extras.photo_mode, "bad header changed [extras]");
+        assert!(parsed.mod_enabled, "bad header changed mod_enabled");
+        assert!(parsed.extras.loadout_card, "valid section after bad header failed");
+        assert!(
+            parsed
+                .warnings
+                .iter()
+                .any(|line| line.contains("bad section header")),
+            "{:?}",
+            parsed.warnings
+        );
+
+        let top = parse_settings("[bad\nmod_enabled = 0\n");
+        assert!(top.mod_enabled, "bad header at top level changed mod_enabled");
+        assert!(top
+            .warnings
+            .iter()
+            .any(|line| line.contains("bad section header")));
     }
 
     #[test]

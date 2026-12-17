@@ -4996,6 +4996,82 @@ fn settings_f3_reload_picks_up_master_switch_edit() {
 }
 
 #[test]
+fn f3_reload_ignores_lines_after_bad_section_header_and_logs() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f3-bad-section");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n[guns]\nDuke 556 = 0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(active_objects(&host).is_empty(), "blocked gun spawned parts");
+
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n[guns]\nDuke 556 = 0\n[extras\nDuke 556 = 1\nphoto_mode = 1\nmod_enabled = 0\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    let log = host.log_text();
+    assert!(log.contains("bad section header"), "{log}");
+    assert!(log.contains("settings.ini: reload; mod enabled"), "{log}");
+    assert!(
+        active_objects(&host).is_empty(),
+        "bad header turned the blocked gun on: {log}"
+    );
+    assert!(!log.contains("settings.ini: extras enabled"), "{log}");
+    assert!(runtime.mod_enabled, "bad header changed mod_enabled");
+}
+
+#[test]
+fn f3_reload_after_deleted_settings_and_config_keeps_last_loadout_and_logs() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f3-deleted");
+    make_package(temp.path());
+    let config_path = temp.path().join("config.toml");
+    fs::write(
+        &config_path,
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n[guns]\nDuke 556 = 0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(active_objects(&host).is_empty(), "blocked gun spawned parts");
+
+    // Delete both files while the mod is on: F3 falls back to defaults for
+    // settings and keeps the last good loadout for the missing config.
+    fs::remove_file(&settings_path).unwrap();
+    fs::remove_file(&config_path).unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    let log = host.log_text();
+    assert!(log.contains("settings.ini: not found"), "{log}");
+    assert!(log.contains("using defaults"), "{log}");
+    assert!(log.contains("keeping previous loadout"), "{log}");
+    assert!(runtime.mod_enabled, "deleted settings must use enabled default");
+    assert!(runtime.loadout.is_some(), "deleted config lost the loadout");
+    runtime.shutdown(&mut host);
+}
+
+#[test]
 fn settings_editor_session_shows_mod_and_gun_allowed_state() {
     let _guard = lock_settings();
     let temp = TempRoot::new("settings-editor");

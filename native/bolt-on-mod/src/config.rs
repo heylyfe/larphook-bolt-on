@@ -406,8 +406,16 @@ fn parse_settings_keys(
         if line.is_empty() {
             continue;
         }
-        if line.starts_with('[') && line.ends_with(']') && line.len() >= 2 {
-            in_keys = line[1..line.len() - 1].trim().eq_ignore_ascii_case("keys");
+        if line.starts_with('[') {
+            if line.ends_with(']') && line.len() >= 2 {
+                in_keys = line[1..line.len() - 1].trim().eq_ignore_ascii_case("keys");
+            } else {
+                in_keys = false;
+                out.warnings.push(format!(
+                    "keybinds: settings.ini [keys] line {}: bad section header `{line}`; ignored",
+                    line_no + 1
+                ));
+            }
             continue;
         }
         if !in_keys {
@@ -1593,6 +1601,25 @@ mod keybind_tests {
             .warnings
             .iter()
             .any(|w| w.contains("`toggle` cannot use key 0x70")));
+    }
+
+    #[test]
+    fn malformed_section_header_does_not_keep_keys_active() {
+        let settings = "[keys]\nopen_editor = G\n[extras\nreload = F9\nphoto_mode = 1\n[extras]\nloadout_card = 1\n";
+        let keys = parse_keybinds_merged(settings, None);
+        assert_eq!(keys.keys[ACTION_OPEN_EDITOR], b'G' as u32);
+        assert_eq!(
+            keys.keys[ACTION_RELOAD], DEFAULT_KEYS[ACTION_RELOAD],
+            "line after bad header changed reload: {:?}",
+            keys.warnings
+        );
+        assert!(
+            keys.warnings
+                .iter()
+                .any(|line| line.contains("bad section header")),
+            "{:?}",
+            keys.warnings
+        );
     }
 
     #[test]
