@@ -159,6 +159,7 @@ pub struct FakeHost {
     pub freed: Vec<usize>,
     pub updated: usize,
     pub bad_events: Vec<String>,
+    pub sounds: Vec<(PathBuf, SoundChannel, f32)>,
     pub seen_faults: BTreeSet<&'static str>,
     pub paused: bool,
     pub chaos: Option<Chaos>,
@@ -212,6 +213,7 @@ impl FakeHost {
             freed: Vec::new(),
             updated: 0,
             bad_events: Vec::new(),
+            sounds: Vec::new(),
             seen_faults: BTreeSet::new(),
             paused: false,
             chaos: None,
@@ -420,9 +422,9 @@ impl Host for FakeHost {
 
     fn sound_play(
         &mut self,
-        _path: &Path,
-        _channel: SoundChannel,
-        _volume: f32,
+        path: &Path,
+        channel: SoundChannel,
+        volume: f32,
     ) -> Result<(), i32> {
         if let Some(code) = self.sound_err {
             return Err(code);
@@ -432,6 +434,7 @@ impl Host for FakeHost {
                 return Err(0);
             }
         }
+        self.sounds.push((path.to_path_buf(), channel, volume));
         Ok(())
     }
 

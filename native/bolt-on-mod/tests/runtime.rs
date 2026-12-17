@@ -1980,22 +1980,17 @@ fn wav_validation_and_base_sounds_load() {
     assert_eq!(bank.cases.len(), shot_specs);
     assert_eq!(bank.reload_file_count(), reload_specs);
     assert_eq!(bank.reload_cases.len(), reload_specs);
-    assert_eq!(bank.sidearm.len(), 0);
-    assert_eq!(bank.reloads.len(), 0);
     assert!(bank
         .reload_base
         .as_ref()
         .unwrap()
         .ends_with("base/reload.wav"));
-    for files in bank.cases.values() {
-        assert_eq!(files.len(), 1);
-        for file in files {
-            let info = validate_wav(file).unwrap();
-            assert_eq!(info.bits, 16);
-            assert_eq!(info.channels, 1);
-            assert_eq!(info.sample_rate, 22050);
-            assert!(file.ends_with("generated/") || file.to_string_lossy().contains("generated"));
-        }
+    for file in bank.cases.values() {
+        let info = validate_wav(file).unwrap();
+        assert_eq!(info.bits, 16);
+        assert_eq!(info.channels, 1);
+        assert_eq!(info.sample_rate, 22050);
+        assert!(file.ends_with("generated/") || file.to_string_lossy().contains("generated"));
     }
     assert!(bank.shot_path("plain", 1).is_none());
     assert!(bank
@@ -2077,8 +2072,8 @@ fn each_recipe_writes_a_wav_with_balanced_level_and_safe_peak() {
 }
 
 #[test]
-fn sidearm_and_reload_assets_are_preferred_when_present() {
-    let temp = TempRoot::new("extra-sounds");
+fn legacy_sidearm_and_reload_folders_do_not_replace_per_gun_sounds() {
+    let temp = TempRoot::new("extra-sounds-ignored");
     make_package(temp.path());
     let sidearm = temp.path().join("SideArmSounds");
     let reloads = temp.path().join("PistolReloads");
@@ -2088,18 +2083,34 @@ fn sidearm_and_reload_assets_are_preferred_when_present() {
     fs::write(reloads.join("broken.wav"), b"broken").unwrap();
 
     let bank = SoundBank::load(temp.path(), None);
-    assert_eq!(bank.sidearm.len(), 2);
-    assert_eq!(bank.reloads.len(), 1);
-    let first = bank.shot_path("plain", 1).unwrap();
-    let second = bank.shot_path("plain", 2).unwrap();
-    let third = bank.shot_path("plain", 3).unwrap();
-    assert!(first.ends_with("SideArmSounds/sidearm.1.wav"));
-    assert!(second.ends_with("SideArmSounds/sidearm.2.wav"));
-    assert_eq!(first, third);
+    assert!(
+        bank.warnings.is_empty(),
+        "legacy folders must be ignored without warnings: {:?}",
+        bank.warnings
+    );
+    let paths = bank.shot_paths("suppressed");
+    assert_eq!(paths.len(), 1, "one case must hold one clip: {paths:?}");
+    assert!(
+        paths[0].ends_with("generated/suppressed.wav"),
+        "{}",
+        paths[0].display()
+    );
+    let first = bank.shot_path("suppressed", 1).unwrap();
+    let tenth = bank.shot_path("suppressed", 10).unwrap();
+    assert_eq!(first, tenth, "shot selection must not cycle variants");
+    assert!(!first.to_string_lossy().contains("SideArmSounds"));
+    let reloads = bank.reload_paths_for(Some("reload-extended"));
+    assert_eq!(reloads.len(), 1);
+    assert!(reloads[0].ends_with("generated/reload-extended.wav"));
     assert!(bank
         .reload_path(1)
         .unwrap()
-        .ends_with("PistolReloads/reload.1.wav"));
+        .ends_with("base/reload.wav"));
+    assert!(!bank
+        .reload_path_for(Some("reload-extended"), 1)
+        .unwrap()
+        .to_string_lossy()
+        .contains("PistolReloads"));
 
     let mut items = BTreeMap::new();
     items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
@@ -2866,13 +2877,13 @@ fn runtime_sound_events_play_wavs_and_reload_preference() {
     let _guard = lock_settings();
     let temp = TempRoot::new("sounds-run");
     make_package(temp.path());
-    let reloads = temp.path().join("PistolReloads");
-    write_valid_wav(&reloads.join("reload.1.wav"));
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
     host.events.push_back(EVENT_SHOT);
+    host.events.push_back(0);
     host.events.push_back(EVENT_SHOT);
     host.events.push_back(EVENT_RELOAD);
     let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
     runtime.tick(&mut host);
     runtime.tick(&mut host);
     runtime.tick(&mut host);
@@ -2891,9 +2902,155 @@ fn runtime_sound_events_play_wavs_and_reload_preference() {
     assert_eq!(reload_plays.len(), 1);
     assert!(shots[0].0.ends_with("generated/suppressed.wav"));
     assert!(shots[1].0.ends_with("generated/suppressed.wav"));
-    assert!(reload_plays[0].0.ends_with("PistolReloads/reload.1.wav"));
+    assert!(reload_plays[0]
+        .0
+        .ends_with("generated/reload-extended.wav"));
     assert_eq!(shots[0].2, 1.0);
     assert_eq!(reload_plays[0].2, 1.0);
+}
+
+#[test]
+fn clip_selection_returns_one_path_per_gun_and_case() {
+    let temp = TempRoot::new("clip-selection");
+    make_package(temp.path());
+    write_valid_wav(&temp.path().join("assets/attachment_sounds/Duke 556_suppressor.wav"));
+    write_valid_wav(&temp.path().join("assets/attachment_sounds/Girardi ES9_suppressor.wav"));
+    for name in ["other.1.wav", "other.2.wav", "other.3.wav"] {
+        write_valid_wav(&temp.path().join("SideArmSounds").join(name));
+    }
+    for name in ["reload.1.wav", "reload.2.wav"] {
+        write_valid_wav(&temp.path().join("PistolReloads").join(name));
+    }
+
+    let bank = SoundBank::load(temp.path(), None);
+    assert!(
+        bank.warnings.is_empty(),
+        "unexpected sound warnings: {:?}",
+        bank.warnings
+    );
+    let recipe = bank.shot_paths("suppressed");
+    assert_eq!(recipe.len(), 1, "one case must give one clip: {recipe:?}");
+    assert!(
+        recipe[0].ends_with("generated/suppressed.wav"),
+        "{}",
+        recipe[0].display()
+    );
+    assert_eq!(
+        bank.shot_path("suppressed", 1),
+        bank.shot_path("suppressed", 7),
+        "a shot must not cycle to another take"
+    );
+
+    let duke = bank.clip_variant("duke-556", "suppressor").unwrap();
+    assert!(
+        duke.ends_with("attachment_sounds/Duke 556_suppressor.wav"),
+        "{}",
+        duke.display()
+    );
+    let girardi = bank.clip_variant("girardi-es9", "suppressor").unwrap();
+    assert!(
+        girardi.ends_with("attachment_sounds/Girardi ES9_suppressor.wav"),
+        "{}",
+        girardi.display()
+    );
+    assert_ne!(duke, girardi, "a gun must never select another gun's clip");
+    assert!(
+        bank.clip_variant("duke-556", "drum").is_none(),
+        "a missing variant must fall back to the recipe"
+    );
+
+    let reload = bank.reload_paths_for(Some("reload-extended"));
+    assert_eq!(reload.len(), 1, "one magazine case gives one reload: {reload:?}");
+    assert!(
+        reload[0].ends_with("generated/reload-extended.wav"),
+        "{}",
+        reload[0].display()
+    );
+    assert!(bank.reload_path(1).unwrap().ends_with("base/reload.wav"));
+    assert!(!reload[0].to_string_lossy().contains("PistolReloads"));
+}
+
+#[test]
+fn one_shot_event_plays_one_clip_and_a_held_event_does_not_burst() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("one-shot-one-sound");
+    make_package(temp.path());
+    write_valid_wav(&temp.path().join("assets/attachment_sounds/Duke 556_suppressor.wav"));
+    for name in ["other.1.wav", "other.2.wav", "other.3.wav"] {
+        write_valid_wav(&temp.path().join("SideArmSounds").join(name));
+    }
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 1, "one shot event played {:?}", host.sounds);
+    let expected = "assets/attachment_sounds/Duke 556_suppressor.wav";
+    assert_eq!(host.sounds[0].1, SoundChannel::Shot);
+    assert!(
+        host.sounds[0].0.ends_with(expected),
+        "{}",
+        host.sounds[0].0.display()
+    );
+    let first_path = host.sounds[0].0.clone();
+
+    // The same shot hook staying set or firing again on later ticks is still
+    // one shot: it must not replay or cycle through other clips.
+    for _ in 0..4 {
+        host.events.push_back(EVENT_SHOT);
+        runtime.tick(&mut host);
+    }
+    assert_eq!(
+        host.sounds.len(),
+        1,
+        "a held shot event burst into {:?}",
+        host.sounds
+    );
+
+    // One clear tick, then a second real shot plays the same single clip.
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 2, "second shot did not play: {:?}", host.sounds);
+    assert_eq!(host.sounds[1].0, first_path);
+    assert!(host
+        .sounds
+        .iter()
+        .all(|(path, channel, _)| *channel == SoundChannel::Shot
+            && !path.to_string_lossy().contains("SideArmSounds")));
+}
+
+#[test]
+fn new_slot_parts_do_not_play_mod_sounds() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("new-slot-silent");
+    make_package(temp.path());
+    write_valid_wav(&temp.path().join("SideArmSounds/other.1.wav"));
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nbipod = \"bipod.harris\"\nbayonet = \"bayonet.blade\"\nflashlight = \"flashlight.torch\"\ngrenade_launcher = \"grenade_launcher.m203\"\noptic = \"optic.reddot\"\ncharm = \"charm.paracord\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert!(
+        host.sounds.is_empty(),
+        "new-slot cosmetic or model parts played mod sounds: {:?}",
+        host.sounds
+    );
 }
 
 #[test]
@@ -3091,6 +3248,8 @@ fn runtime_matched_gun_uses_clip_without_config_gun_line() {
     host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
     host.events.push_back(EVENT_SHOT);
     let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(0);
     runtime.tick(&mut host);
     host.events.push_back(EVENT_SHOT);
     runtime.tick(&mut host);
@@ -6435,6 +6594,8 @@ fn missing_clip_at_play_time_reprepares_and_falls_back_to_recipe() {
         fs::remove_file(&reload_clip).unwrap();
         host.sound_error = None;
         host.sound_cache = Some(WavCache::default());
+        host.events.push_back(0);
+        runtime.tick(&mut host);
         host.events.push_back(event);
         runtime.tick(&mut host);
         assert_eq!(

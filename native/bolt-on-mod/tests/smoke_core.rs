@@ -12,7 +12,8 @@ use bolt_on_mod::smoke::{
     bolt_on_smoke_editor_fallback_begin, bolt_on_smoke_init, bolt_on_smoke_last_error,
     bolt_on_smoke_live_objects, bolt_on_smoke_note_selfcheck, bolt_on_smoke_part_count,
     bolt_on_smoke_restore_config, bolt_on_smoke_select_part, bolt_on_smoke_set_key,
-    bolt_on_smoke_shutdown, bolt_on_smoke_tick, SmokeEngineTable, ENGINE_FLAG_EVENTS,
+    bolt_on_smoke_shutdown, bolt_on_smoke_sound_check, bolt_on_smoke_tick, SmokeEngineTable,
+    ENGINE_FLAG_EVENTS,
     ENGINE_FLAG_MODEL, ENGINE_FLAG_SOUND, ENGINE_FLAG_WEAPON, SMOKE_ENGINE_MAGIC,
     SMOKE_ENGINE_VERSION,
 };
@@ -41,6 +42,13 @@ fn write_package(root: &Path) {
         )
         .unwrap();
     }
+    let clip_dir = root.join("assets/attachment_sounds");
+    fs::create_dir_all(&clip_dir).unwrap();
+    fs::copy(
+        repo_root().join("sound-clips/attachment_sounds/Duke 556_suppressor.wav"),
+        clip_dir.join("Duke 556_suppressor.wav"),
+    )
+    .unwrap();
     fs::copy(repo_root().join("config.toml"), root.join("config.toml")).unwrap();
     fs::copy(
         repo_root().join("config-attachment-models.toml"),
@@ -106,6 +114,7 @@ fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
     check(bolt_on_smoke_tick(32), "warm-up ticks");
 
     press_key(0x72); // F3 reload
+    check(bolt_on_smoke_sound_check(), "sound check");
 
     // Editor fallback staging controls.
     check(
@@ -165,6 +174,10 @@ fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
     assert!(log.contains("reload: keys "), "{log}");
     assert!(log.contains("editor fallback: Saved "), "{log}");
     assert!(log.contains("editor fallback: Removed "), "{log}");
+    assert!(
+        log.contains("smoke: one shot event = one sound_play with one clip"),
+        "{log}"
+    );
     assert!(
         log.contains("summary: 58 of 58 parts spawned, 101 of 101 recipe models spawned, 0 errors"),
         "{log}"

@@ -83,11 +83,11 @@ struct SpawnedModel {
     scale: [f32; 3],
 }
 
-/// One fitted-part sound selection, already resolved to absolute paths. The
-/// steady shot/reload tick only indexes this list; it does not build maps,
-/// allocate paths or format a log line.
+/// One fitted-part sound selection, already resolved to one absolute path.
+/// One shot or reload event plays this one clip; there is no per-event
+/// variant list or cycling.
 struct PreparedClip {
-    paths: Vec<PathBuf>,
+    path: PathBuf,
     case_id: &'static str,
     source: &'static str,
 }
@@ -379,8 +379,8 @@ pub struct Runtime {
     restore_failed: BTreeSet<u32>,
     restore_warned: BTreeSet<u32>,
     pub swapped: Option<(u32, ModelSwap)>,
-    pub shot_variant: usize,
-    pub reload_variant: usize,
+    shot_event_active: bool,
+    reload_event_active: bool,
     prepared_sounds: Option<PreparedSounds>,
     sound_dirty: bool,
     sounds_on: bool,
@@ -911,8 +911,8 @@ impl Runtime {
             restore_failed: BTreeSet::new(),
             restore_warned: BTreeSet::new(),
             swapped: None,
-            shot_variant: 0,
-            reload_variant: 0,
+            shot_event_active: false,
+            reload_event_active: false,
             prepared_sounds: None,
             sound_dirty: true,
             sounds_on: settings::sounds(),
@@ -1151,12 +1151,28 @@ impl Runtime {
                 self.prepare_sounds(host);
             }
             if settings::sounds() && self.effects_active() {
+                // Play only on the rising edge of each event bit. One shot
+                // whose hook stays set across several ticks, or fires several
+                // times in the same shot, must play one sound, not a burst.
                 if events & EVENT_SHOT != 0 {
-                    self.play_shot(host);
+                    if !self.shot_event_active {
+                        self.play_shot(host);
+                    }
+                    self.shot_event_active = true;
+                } else {
+                    self.shot_event_active = false;
                 }
                 if events & EVENT_RELOAD != 0 {
-                    self.play_reload(host);
+                    if !self.reload_event_active {
+                        self.play_reload(host);
+                    }
+                    self.reload_event_active = true;
+                } else {
+                    self.reload_event_active = false;
                 }
+            } else {
+                self.shot_event_active = false;
+                self.reload_event_active = false;
             }
         } else {
             if self.needs_apply || self.gun_identity_seen.is_none() {
@@ -1224,11 +1240,9 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "sounds: 1 base shot + {} generated variants, {} magazine reload variants, 1 base reload, {} SideArmSounds files, {} reload overrides; clips: {} shot, {} reload, {} attachment variants",
+                "sounds: 1 base shot + {} generated variants, {} magazine reload variants, 1 base reload; clips: {} shot, {} reload, {} attachment variants",
                 bank.shot_file_count(),
                 bank.reload_file_count(),
-                bank.sidearm.len(),
-                bank.reloads.len(),
                 bank.clip_shot_count(),
                 bank.clip_reload_count(),
                 bank.clip_variant_count()
@@ -2341,11 +2355,9 @@ impl Runtime {
                 host.log(
                     LogLevel::Info,
                     &format!(
-                        "reload: sounds 1 base + {} generated, {} magazine reloads, {} SideArmSounds, {} reload overrides; clips {} shot, {} reload, {} attachment variants",
+                        "reload: sounds 1 base + {} generated, {} magazine reloads; clips {} shot, {} reload, {} attachment variants",
                         bank.shot_file_count(),
                         bank.reload_file_count(),
-                        bank.sidearm.len(),
-                        bank.reloads.len(),
                         bank.clip_shot_count(),
                         bank.clip_reload_count(),
                         bank.clip_variant_count()
@@ -3747,43 +3759,32 @@ impl Runtime {
         };
         let gun_id = self.resolved_gun_id.as_deref();
         let shot = shot_spec_for_items(&items).and_then(|spec| {
-            let (mut paths, source) = match gun_id.and_then(|id| {
+            let (path, source) = match gun_id.and_then(|id| {
                 spec.clip_variant
                     .and_then(|name| sounds.clip_variant(id, name))
             }) {
-                Some(path) => (vec![path], "clip"),
-                None => (sounds.shot_paths(spec.case_id), "recipe"),
+                Some(path) => (path, "clip"),
+                None => (sounds.shot_paths(spec.case_id).into_iter().next()?, "recipe"),
             };
-            if paths.is_empty() {
-                return None;
-            }
-            let paths = paths
-                .drain(..)
-                .map(|path| std::path::absolute(&path).unwrap_or(path))
-                .collect();
             Some(PreparedClip {
-                paths,
+                path: std::path::absolute(&path).unwrap_or(path),
                 case_id: spec.case_id,
                 source,
             })
         });
         let reload = reload_spec_for_items(&items).and_then(|spec| {
-            let (mut paths, source) = match gun_id.and_then(|id| {
+            let (path, source) = match gun_id.and_then(|id| {
                 spec.clip_variant
                     .and_then(|name| sounds.clip_variant(id, name))
             }) {
-                Some(path) => (vec![path], "clip"),
-                None => (sounds.reload_paths_for(Some(spec.case_id)), "recipe"),
+                Some(path) => (path, "clip"),
+                None => (
+                    sounds.reload_paths_for(Some(spec.case_id)).into_iter().next()?,
+                    "recipe",
+                ),
             };
-            if paths.is_empty() {
-                return None;
-            }
-            let paths = paths
-                .drain(..)
-                .map(|path| std::path::absolute(&path).unwrap_or(path))
-                .collect();
             Some(PreparedClip {
-                paths,
+                path: std::path::absolute(&path).unwrap_or(path),
                 case_id: spec.case_id,
                 source,
             })
@@ -3802,47 +3803,47 @@ impl Runtime {
                 let Some(clip) = clip_opt else {
                     continue;
                 };
-                let paths = std::mem::take(&mut clip.paths);
-                clip.paths = preload_clip_paths(
+                let mut kept = preload_clip_paths(
                     host,
                     label,
-                    paths,
+                    vec![clip.path.clone()],
                     &mut self.sound_preload_warned,
                     &mut preload_count,
                 );
-                if clip.paths.is_empty() && clip.source == "clip" {
-                    let fallback: Vec<PathBuf> = if is_shot {
-                        sounds.shot_paths(clip.case_id)
+                if kept.is_empty() && clip.source == "clip" {
+                    let fallback = if is_shot {
+                        sounds.shot_paths(clip.case_id).into_iter().next()
                     } else {
-                        sounds.reload_paths_for(Some(clip.case_id))
+                        sounds.reload_paths_for(Some(clip.case_id)).into_iter().next()
                     }
-                    .into_iter()
-                    .map(|path| std::path::absolute(&path).unwrap_or(path))
-                    .collect();
-                    clip.paths = preload_clip_paths(
-                        host,
-                        label,
-                        fallback,
-                        &mut self.sound_preload_warned,
-                        &mut preload_count,
-                    );
-                    if !clip.paths.is_empty() {
-                        clip.source = "recipe";
+                    .map(|path| std::path::absolute(&path).unwrap_or(path));
+                    if let Some(fallback) = fallback {
+                        kept = preload_clip_paths(
+                            host,
+                            label,
+                            vec![fallback],
+                            &mut self.sound_preload_warned,
+                            &mut preload_count,
+                        );
+                        if !kept.is_empty() {
+                            clip.source = "recipe";
+                        }
                     }
                 }
-                if clip.paths.is_empty() {
-                    clear = true;
-                } else {
-                    let names = clip
-                        .paths
-                        .iter()
-                        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                if let Some(path) = kept.into_iter().next() {
+                    clip.path = path;
+                    let name = clip
+                        .path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("clip")
+                        .to_string();
                     summary.push(format!(
-                        "{label} {} ({}) {names}",
+                        "{label} {} ({}) {name}",
                         clip.case_id, clip.source
                     ));
+                } else {
+                    clear = true;
                 }
             }
             if clear {
@@ -3874,16 +3875,10 @@ impl Runtime {
         {
             return;
         }
-        let variant = self.shot_variant.wrapping_add(1);
         let Some(clip) = self.prepared_sounds.as_ref().and_then(|p| p.shot.as_ref()) else {
             return;
         };
-        if clip.paths.is_empty() {
-            return;
-        }
-        let index = (variant.max(1) - 1) % clip.paths.len();
-        self.shot_variant = variant;
-        let result = host.sound_play(&clip.paths[index], SoundChannel::Shot, 1.0);
+        let result = host.sound_play(&clip.path, SoundChannel::Shot, 1.0);
         match result {
             Ok(()) => {}
             Err(UNSUPPORTED) => {
@@ -3918,7 +3913,6 @@ impl Runtime {
         {
             return;
         }
-        let variant = self.reload_variant.wrapping_add(1);
         let Some(clip) = self
             .prepared_sounds
             .as_ref()
@@ -3926,12 +3920,7 @@ impl Runtime {
         else {
             return;
         };
-        if clip.paths.is_empty() {
-            return;
-        }
-        let index = (variant.max(1) - 1) % clip.paths.len();
-        self.reload_variant = variant;
-        let result = host.sound_play(&clip.paths[index], SoundChannel::Reload, 1.0);
+        let result = host.sound_play(&clip.path, SoundChannel::Reload, 1.0);
         match result {
             Ok(()) => {}
             Err(UNSUPPORTED) => {

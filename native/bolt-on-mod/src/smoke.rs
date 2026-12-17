@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::fake_host::{seed_bounds, FakeHost};
-use crate::host::{Host, LogLevel, ModelBoxLookup};
+use crate::host::{Host, LogLevel, ModelBoxLookup, SoundChannel, EVENT_SHOT};
 use crate::runtime::Runtime;
 use crate::shape::GunBounds;
 use crate::weapon::WeaponState;
@@ -167,6 +167,87 @@ impl SmokeState {
         let config = self.initial_config.clone();
         self.write_config(&config)?;
         self.runtime.smoke_reload_loadout(&mut self.host);
+        Ok(())
+    }
+
+    /// One shot event must call sound_play once with the gun's single clip,
+    /// and an event bit that stays set over several ticks must not burst.
+    fn check_sound(&mut self) -> Result<(), String> {
+        self.write_config(
+            "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+        )?;
+        self.runtime.smoke_reload_loadout(&mut self.host);
+        self.host.events.clear();
+        tick_step(self);
+        self.host.sounds.clear();
+
+        self.host.events.push_back(EVENT_SHOT);
+        tick_step(self);
+        if self.host.sounds.len() != 1 {
+            return Err(format!(
+                "one shot event made {} sound_play call(s), expected 1: {:?}",
+                self.host.sounds.len(),
+                self.host.sounds
+            ));
+        }
+        let expected = "assets/attachment_sounds/Duke 556_suppressor.wav";
+        let (path, channel, _) = &self.host.sounds[0];
+        if *channel != SoundChannel::Shot || !path.ends_with(expected) {
+            return Err(format!(
+                "one shot event played the wrong clip or channel: {:?}",
+                self.host.sounds[0]
+            ));
+        }
+        let first_path = path.clone();
+
+        // Repeated event bits across ticks are one shot, not a burst of clips.
+        for _ in 0..4 {
+            self.host.events.push_back(EVENT_SHOT);
+            tick_step(self);
+        }
+        if self.host.sounds.len() != 1 {
+            return Err(format!(
+                "a held shot event made {} sound_play call(s), expected 1: {:?}",
+                self.host.sounds.len(),
+                self.host.sounds
+            ));
+        }
+
+        // After a clear tick, the next event plays the same one clip again.
+        self.host.events.push_back(0);
+        tick_step(self);
+        self.host.events.push_back(EVENT_SHOT);
+        tick_step(self);
+        if self.host.sounds.len() != 2 || self.host.sounds[1].0 != first_path {
+            return Err(format!(
+                "second shot did not play the same single clip: {:?}",
+                self.host.sounds
+            ));
+        }
+
+        // A gun with no fitted sound part calls sound_play zero times.
+        self.clear_parts()?;
+        self.host.events.clear();
+        self.host.events.push_back(0);
+        tick_step(self);
+        self.host.sounds.clear();
+        self.host.events.push_back(EVENT_SHOT);
+        tick_step(self);
+        if !self.host.sounds.is_empty() {
+            return Err(format!(
+                "a stock gun with no fitted parts played mod sound(s): {:?}",
+                self.host.sounds
+            ));
+        }
+        self.host.events.clear();
+        self.host.sounds.clear();
+        self.restore_config()?;
+        tick_step(self);
+        self.host.sounds.clear();
+        self.host.log(
+            LogLevel::Info,
+            "smoke: one shot event = one sound_play with one clip; held event not replayed; stock gun no sound",
+        );
         Ok(())
     }
 
@@ -403,6 +484,16 @@ pub extern "C" fn bolt_on_smoke_clear_parts() -> i32 {
 pub extern "C" fn bolt_on_smoke_restore_config() -> i32 {
     with_state(1, |state| {
         state.restore_config()?;
+        Ok(0)
+    })
+}
+
+/// Check one shot event plays one sound_play with the gun's single clip, a
+/// held event bit does not burst, and a stock gun plays no mod clip.
+#[unsafe(no_mangle)]
+pub extern "C" fn bolt_on_smoke_sound_check() -> i32 {
+    with_state(1, |state| {
+        state.check_sound()?;
         Ok(0)
     })
 }

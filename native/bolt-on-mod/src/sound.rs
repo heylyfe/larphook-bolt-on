@@ -1665,36 +1665,6 @@ fn wav_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn find_named_dirs(base: &Path, target_lower: &str, depth: usize, out: &mut Vec<PathBuf>) {
-    if depth == 0 {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(base) else {
-        return;
-    };
-    let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    children.sort();
-    for path in children {
-        if !path.is_dir() {
-            continue;
-        }
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        if name == ".git" || name == "target" || name == "node_modules" {
-            continue;
-        }
-        if name == target_lower {
-            out.push(path.clone());
-            continue;
-        }
-        if depth > 1 {
-            find_named_dirs(&path, target_lower, depth - 1, out);
-        }
-    }
-}
-
 /// Recorded clip index built from filenames only. Startup reads no WAV bytes;
 /// a clip is loaded and cached by `audio` the first time it plays.
 #[derive(Clone, Debug, Default)]
@@ -1764,15 +1734,11 @@ impl ClipIndex {
 
 #[derive(Clone, Debug, Default)]
 pub struct SoundBank {
-    /// Attachment shot case -> one generated WAV file.
-    pub cases: BTreeMap<String, Vec<PathBuf>>,
-    /// Magazine case -> one generated reload WAV file.
-    pub reload_cases: BTreeMap<String, Vec<PathBuf>>,
-    /// Optional extra shot WAVs from a SideArmSounds folder.
-    pub sidearm: Vec<PathBuf>,
-    /// Optional reload WAVs from a PistolReloads folder.
-    pub reloads: Vec<PathBuf>,
-    /// The shipped base reload, used when no PistolReloads override exists.
+    /// Attachment shot case -> exactly one generated WAV file.
+    pub cases: BTreeMap<String, PathBuf>,
+    /// Magazine case -> exactly one generated reload WAV file.
+    pub reload_cases: BTreeMap<String, PathBuf>,
+    /// The shipped base reload, used when no magazine case exists.
     pub reload_base: Option<PathBuf>,
     /// Recorded gun clips, scanned lazily by filename at startup.
     pub clips: ClipIndex,
@@ -1780,7 +1746,7 @@ pub struct SoundBank {
 }
 
 impl SoundBank {
-    pub fn load(root: &Path, dll_dir: Option<&Path>) -> SoundBank {
+    pub fn load(root: &Path, _dll_dir: Option<&Path>) -> SoundBank {
         let mut bank = SoundBank::default();
         let sounds_dir = root.join("assets").join("sounds");
         let base_dir = sounds_dir.join("base");
@@ -1834,10 +1800,7 @@ impl SoundBank {
                 let rendered = render_recipe(spec, samples, base_loudness, info.sample_rate);
                 match write_wav(&path, &rendered, info.sample_rate) {
                     Ok(()) => {
-                        bank.cases
-                            .entry(spec.case_id.to_string())
-                            .or_default()
-                            .push(path);
+                        bank.cases.insert(spec.case_id.to_string(), path);
                     }
                     Err(why) => bank.warnings.push(format!("{}: {why}", path.display())),
                 }
@@ -1852,79 +1815,22 @@ impl SoundBank {
                     render_recipe(spec, reload_samples, base_loudness, reload_info.sample_rate);
                 match write_wav(&path, &rendered, reload_info.sample_rate) {
                     Ok(()) => {
-                        bank.reload_cases
-                            .entry(spec.case_id.to_string())
-                            .or_default()
-                            .push(path);
+                        bank.reload_cases.insert(spec.case_id.to_string(), path);
                     }
                     Err(why) => bank.warnings.push(format!("{}: {why}", path.display())),
                 }
             }
         }
-
-        let mut sidearm_dirs = Vec::new();
-        let mut reload_dirs = Vec::new();
-        find_named_dirs(root, "sidearmsounds", 4, &mut sidearm_dirs);
-        find_named_dirs(root, "pistolreloads", 4, &mut reload_dirs);
-        if let Some(dir) = dll_dir {
-            find_named_dirs(dir, "sidearmsounds", 3, &mut sidearm_dirs);
-            find_named_dirs(dir, "pistolreloads", 3, &mut reload_dirs);
-        }
-        sidearm_dirs.sort();
-        sidearm_dirs.dedup();
-        reload_dirs.sort();
-        reload_dirs.dedup();
-
-        for dir in sidearm_dirs {
-            let files = wav_files(&dir);
-            let mut good = 0usize;
-            for path in files {
-                match validate_wav(&path) {
-                    Ok(_) => {
-                        bank.sidearm.push(path);
-                        good += 1;
-                    }
-                    Err(why) => bank.warnings.push(format!("{}: {why}", path.display())),
-                }
-            }
-            if good == 0 {
-                bank.warnings.push(format!(
-                    "{}: no valid WAV files; using the base shot",
-                    dir.display()
-                ));
-            }
-        }
-        for dir in reload_dirs {
-            let files = wav_files(&dir);
-            let mut good = 0usize;
-            for path in files {
-                match validate_wav(&path) {
-                    Ok(_) => {
-                        bank.reloads.push(path);
-                        good += 1;
-                    }
-                    Err(why) => bank.warnings.push(format!("{}: {why}", path.display())),
-                }
-            }
-            if good == 0 {
-                bank.warnings.push(format!(
-                    "{}: no valid WAV files; using the base reload",
-                    dir.display()
-                ));
-            }
-        }
-        bank.reloads.sort();
-        bank.reloads.dedup();
         bank.clips = ClipIndex::load(root);
         bank
     }
 
     pub fn shot_file_count(&self) -> usize {
-        self.cases.values().map(|files| files.len()).sum()
+        self.cases.len()
     }
 
     pub fn reload_file_count(&self) -> usize {
-        self.reload_cases.values().map(|files| files.len()).sum()
+        self.reload_cases.len()
     }
 
     pub fn clip_shot_count(&self) -> usize {
@@ -1983,72 +1889,34 @@ impl SoundBank {
             .collect()
     }
 
-    /// Every shot file a case can select, in cycling order. Used to preload
-    /// fitted-part clips once when the loadout changes.
+    /// The one shot file a case can select. A case never holds a folder of
+    /// clips and never cycles through other guns' sounds.
     pub fn shot_paths(&self, case_id: &str) -> Vec<PathBuf> {
-        if !self.sidearm.is_empty() {
-            return self.sidearm.clone();
-        }
-        self.cases.get(case_id).cloned().unwrap_or_default()
+        self.cases.get(case_id).cloned().into_iter().collect()
     }
 
-    /// Every reload file a magazine case can select, in cycling order.
+    /// The one reload file a magazine case can select.
     pub fn reload_paths_for(&self, case_id: Option<&str>) -> Vec<PathBuf> {
-        if !self.reloads.is_empty() {
-            return self.reloads.clone();
-        }
-        if let Some(case_id) = case_id {
-            if let Some(files) = self.reload_cases.get(case_id) {
-                if !files.is_empty() {
-                    return files.clone();
-                }
-            }
-        }
-        self.reload_base.iter().cloned().collect()
+        self.reload_path_for(case_id, 1).into_iter().collect()
     }
 
-    /// Pick a shot file for a case and a 1-based take number. SideArmSounds
-    /// files, when present, replace the generated cases and cycle in order.
-    pub fn shot_path(&self, case_id: &str, variant: usize) -> Option<PathBuf> {
-        if !self.sidearm.is_empty() {
-            let index = (variant.max(1) - 1) % self.sidearm.len();
-            return Some(self.sidearm[index].clone());
-        }
-        let files = self.cases.get(case_id)?.as_slice();
-        if files.is_empty() {
-            return None;
-        }
-        let index = (variant.max(1) - 1) % files.len();
-        Some(files[index].clone())
+    /// Pick the one shot file for a case. The take argument is kept for
+    /// callers from older builds; it never selects another gun or take.
+    pub fn shot_path(&self, case_id: &str, _variant: usize) -> Option<PathBuf> {
+        self.cases.get(case_id).cloned()
     }
 
-    /// Pick a reload file by 1-based take number. A PistolReloads override
-    /// wins; otherwise the one shipped base reload is used.
-    pub fn reload_path(&self, variant: usize) -> Option<PathBuf> {
-        if !self.reloads.is_empty() {
-            let index = (variant.max(1) - 1) % self.reloads.len();
-            return Some(self.reloads[index].clone());
-        }
+    /// Pick the shipped base reload. The take argument is ignored.
+    pub fn reload_path(&self, _variant: usize) -> Option<PathBuf> {
         self.reload_base.clone()
     }
 
-    /// Pick a reload file for the fitted magazine. A PistolReloads override
-    /// still wins. Without one, the magazine's generated case plays; with no
-    /// magazine recipe the shipped base reload plays.
-    pub fn reload_path_for(&self, case_id: Option<&str>, variant: usize) -> Option<PathBuf> {
-        if !self.reloads.is_empty() {
-            let index = (variant.max(1) - 1) % self.reloads.len();
-            return Some(self.reloads[index].clone());
-        }
-        if let Some(case_id) = case_id {
-            if let Some(files) = self.reload_cases.get(case_id) {
-                if !files.is_empty() {
-                    let index = (variant.max(1) - 1) % files.len();
-                    return Some(files[index].clone());
-                }
-            }
-        }
-        self.reload_base.clone()
+    /// Pick the one reload file for the fitted magazine: its generated case,
+    /// or the shipped base reload when there is no magazine recipe.
+    pub fn reload_path_for(&self, case_id: Option<&str>, _variant: usize) -> Option<PathBuf> {
+        case_id
+            .and_then(|case_id| self.reload_cases.get(case_id).cloned())
+            .or_else(|| self.reload_base.clone())
     }
 }
 

@@ -85,6 +85,8 @@ try {
     foreach ($name in @("shot.wav", "reload.wav")) {
         Copy-Item -LiteralPath (Join-Path $root ("assets\sounds\base\" + $name)) -Destination (Join-Path $assetRoot ("assets\sounds\base\" + $name)) -Force
     }
+    New-Item -ItemType Directory -Path (Join-Path $assetRoot "assets\attachment_sounds") -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root "sound-clips\attachment_sounds\Duke 556_suppressor.wav") -Destination (Join-Path $assetRoot "assets\attachment_sounds\Duke 556_suppressor.wav") -Force
 
     $logPath = Join-Path $logsDir "bolt-on.log"
     $artifactDir = Join-Path $OutDir "smoke-logs"

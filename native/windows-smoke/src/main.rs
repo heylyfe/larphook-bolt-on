@@ -72,6 +72,7 @@ fn run() -> Result<(), String> {
         select_part: PartFn,
         clear_parts: SimpleFn,
         restore_config: SimpleFn,
+        sound_check: SimpleFn,
         live_objects: U32Fn,
         busy: U32Fn,
         note_selfcheck: SimpleFn,
@@ -223,6 +224,9 @@ fn run() -> Result<(), String> {
         if !log.contains("editor fallback: Saved ") || !log.contains("editor fallback: Removed ") {
             problems.push("missing editor fallback stage/remove line".to_string());
         }
+        if !log.contains("smoke: one shot event = one sound_play with one clip") {
+            problems.push("missing one-shot-one-sound smoke line".to_string());
+        }
         if !log.contains("model box dump: 121 of 121 names checked, 121 found, 0 missing") {
             problems.push("missing box dump line".to_string());
         }
@@ -313,6 +317,7 @@ fn run() -> Result<(), String> {
                 select_part: symbol(module, "bolt_on_smoke_select_part")?,
                 clear_parts: symbol(module, "bolt_on_smoke_clear_parts")?,
                 restore_config: symbol(module, "bolt_on_smoke_restore_config")?,
+                sound_check: symbol(module, "bolt_on_smoke_sound_check")?,
                 live_objects: symbol(module, "bolt_on_smoke_live_objects")?,
                 busy: symbol(module, "bolt_on_smoke_busy")?,
                 note_selfcheck: symbol(module, "bolt_on_smoke_note_selfcheck")?,
@@ -374,6 +379,11 @@ fn run() -> Result<(), String> {
 
         // Trigger a config/key reload with F3.
         press_key(VK_F3)?;
+        check(
+            (exports.sound_check)(),
+            "sound check",
+            exports.last_error,
+        )?;
 
         // Open the editor with F1, then close the panel and pump frames.
         press_key(VK_F1)?;

@@ -362,8 +362,6 @@ try {
         Copy-Wavs (Join-Path $repo "sound-clips") (Join-Path $data "assets") $Force.IsPresent
         Copy-Wavs (Join-Path $repo "sound-clips\reloads") (Join-Path $data "assets\reloads") $Force.IsPresent
         Copy-Wavs (Join-Path $repo "sound-clips\attachment_sounds") (Join-Path $data "assets\attachment_sounds") $Force.IsPresent
-        Copy-Tree (Join-Path $repo "SideArmSounds") (Join-Path $data "SideArmSounds") $Force.IsPresent
-        Copy-Tree (Join-Path $repo "PistolReloads") (Join-Path $data "PistolReloads") $Force.IsPresent
         Write-Output "installed data in $data"
     }
 
