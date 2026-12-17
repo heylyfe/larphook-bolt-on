@@ -598,32 +598,32 @@ fn preload_clip_paths(
 ) -> Vec<PathBuf> {
     let mut kept = Vec::new();
     for path in paths {
-        match host.sound_preload(&path) {
-            Ok(()) => match crate::sound::validate_wav(&path) {
-                Ok(_) => {
+        match crate::sound::validate_wav(&path) {
+            Ok(_) => match host.sound_preload(&path) {
+                Ok(()) => {
                     *preload_count += 1;
                     kept.push(path);
                 }
-                Err(why) => {
+                Err(code) => {
                     let key = format!("{label}:{}", path.display());
                     if warned.insert(key) {
                         host.log(
                             LogLevel::Warn,
                             &format!(
-                                "sound clip invalid for {}: {why}; game keeps running",
+                                "sound preload failed for {} (code {code}); game keeps running",
                                 path.display()
                             ),
                         );
                     }
                 }
             },
-            Err(code) => {
+            Err(why) => {
                 let key = format!("{label}:{}", path.display());
                 if warned.insert(key) {
                     host.log(
                         LogLevel::Warn,
                         &format!(
-                            "sound preload failed for {} (code {code}); game keeps running",
+                            "sound clip invalid for {}: {why}; game keeps running",
                             path.display()
                         ),
                     );
@@ -1113,6 +1113,9 @@ impl Runtime {
                 self.parts_dirty = false;
                 self.needs_apply = false;
                 self.prepared_sounds = None;
+                self.shot_event_active = false;
+                self.reload_event_active = false;
+                host.sound_stop();
                 host.log(
                     LogLevel::Info,
                     &format!("attachments: off; restored {restored} weapon(s)"),
@@ -1145,6 +1148,9 @@ impl Runtime {
             self.sound_dirty = true;
             if !sounds_on {
                 self.prepared_sounds = None;
+                self.shot_event_active = false;
+                self.reload_event_active = false;
+                host.sound_stop();
             }
         }
 
@@ -1192,6 +1198,7 @@ impl Runtime {
                 self.parts_dirty = true;
                 self.gun_identity_seen = None;
                 self.sound_dirty = true;
+                host.sound_stop();
                 self.free_all_parts(host);
             }
             if self.needs_apply || self.gun_identity_seen.is_none() {
@@ -1371,6 +1378,9 @@ impl Runtime {
         self.swapped = None;
         self.needs_apply = false;
         self.prepared_sounds = None;
+        self.shot_event_active = false;
+        self.reload_event_active = false;
+        host.sound_stop();
         if !self.applied.is_empty() {
             host.log(
                 LogLevel::Warn,
@@ -2164,6 +2174,9 @@ impl Runtime {
         }
         self.swapped = None;
         self.prepared_sounds = None;
+        self.shot_event_active = false;
+        self.reload_event_active = false;
+        host.sound_stop();
         self.sound_dirty = true;
         self.needs_apply = false;
         restored
@@ -2443,6 +2456,8 @@ impl Runtime {
         }
         let enabled = !self.mod_enabled;
         self.mod_enabled = enabled;
+        self.shot_event_active = false;
+        self.reload_event_active = false;
         self.mod_settings.mod_enabled = enabled;
         user_settings::set_mod_enabled(enabled);
         host.reset_input_state();
@@ -2527,6 +2542,9 @@ impl Runtime {
             self.parts_dirty = false;
             self.needs_apply = false;
             self.prepared_sounds = None;
+            self.shot_event_active = false;
+            self.reload_event_active = false;
+            host.sound_stop();
             host.log(
                 LogLevel::Info,
                 &format!("toggle: off; restored {restored} weapon(s)"),
@@ -2667,6 +2685,9 @@ impl Runtime {
                 self.sounds = None;
                 self.sounds_loaded = false;
                 self.prepared_sounds = None;
+                self.shot_event_active = false;
+                self.reload_event_active = false;
+                host.sound_stop();
             }
         }
         self.reload_loadout(host, false);
@@ -2739,6 +2760,10 @@ impl Runtime {
             self.free_all_parts(host);
             self.parts_dirty = false;
             self.needs_apply = false;
+            self.prepared_sounds = None;
+            self.shot_event_active = false;
+            self.reload_event_active = false;
+            host.sound_stop();
         }
     }
 
@@ -3948,6 +3973,35 @@ impl Runtime {
     /// model key chooses the gun id. No match leaves the recipe fallback on.
     fn resolve_gun(&mut self, host: &mut dyn Host) {
         if !host.has_weapon_hook() {
+            let Some(loaded) = self.loadout.clone() else {
+                return;
+            };
+            let Some(override_id) = loaded.config.gun.clone() else {
+                return;
+            };
+            if self.gun_identity_seen.is_some()
+                && self.resolved_gun_id.as_deref() == Some(override_id.as_str())
+            {
+                return;
+            }
+            let display = gun_name_for_id(&override_id)
+                .map(str::to_string)
+                .unwrap_or_else(|| override_id.clone());
+            let host_family = host.weapon_family();
+            let info = self.held_gun_info_for(
+                &loaded,
+                &display,
+                Some(override_id.as_str()),
+                host_family,
+            );
+            self.last_known_gun = Some(info.clone());
+            self.held_gun = Some(info);
+            if self.resolved_gun_id.as_deref() != Some(override_id.as_str()) {
+                self.resolved_gun_id = Some(override_id);
+                self.sound_dirty = true;
+            }
+            self.gun_identity_seen = Some((0, None, None));
+            self.update_gun_allowed(host, &display);
             return;
         }
         let Some(loaded) = self.loadout.clone() else {
@@ -4245,6 +4299,9 @@ impl Runtime {
         {
             return;
         }
+        // A reload replaces any mod shot sound still playing, and with no mod
+        // reload clip it must still stop the shot so the stock reload is clear.
+        host.sound_stop();
         let Some(clip) = self
             .prepared_sounds
             .as_ref()

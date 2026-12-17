@@ -741,6 +741,10 @@ impl Host for GameHost {
         audio::play_wav(path)
     }
 
+    fn sound_stop(&mut self) {
+        audio::stop_wav();
+    }
+
     fn sound_preload(&mut self, path: &Path) -> Result<(), i32> {
         audio::preload_wav(path)
     }

@@ -474,6 +474,12 @@ fn wav_chunks(data: &[u8]) -> Result<(WavInfo, usize, usize), String> {
     if bits != 16 {
         return Err(format!("only 16-bit PCM is supported (got {bits})"));
     }
+    let frame_bytes = 2usize * channels as usize;
+    if !(data_bytes as usize).is_multiple_of(frame_bytes) {
+        return Err(format!(
+            "data chunk is not a whole sample frame ({data_bytes} bytes for {channels} channel(s))"
+        ));
+    }
     Ok((
         WavInfo {
             channels,
@@ -486,11 +492,17 @@ fn wav_chunks(data: &[u8]) -> Result<(WavInfo, usize, usize), String> {
     ))
 }
 
+/// Check a WAV byte slice for the RIFF/WAVE header and the fmt/data chunks.
+/// Only 16-bit PCM WAV with whole sample frames is accepted.
+pub fn validate_wav_bytes(data: &[u8]) -> Result<WavInfo, String> {
+    wav_chunks(data).map(|(info, _, _)| info)
+}
+
 /// Check the RIFF/WAVE header and the fmt/data chunks. Only 16-bit PCM WAV is
 /// accepted, which is what the base files are.
 pub fn validate_wav(path: &Path) -> Result<WavInfo, String> {
     let data = fs::read(path).map_err(|error| format!("read failed: {error}"))?;
-    wav_chunks(&data).map(|(info, _, _)| info)
+    validate_wav_bytes(&data)
 }
 
 fn read_wav_samples(path: &Path) -> Result<(WavInfo, Vec<f32>), String> {

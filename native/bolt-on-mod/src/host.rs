@@ -109,6 +109,9 @@ pub trait Host {
     fn weapon_write(&mut self, state: &WeaponState) -> Result<(), i32>;
     fn weapon_restore(&mut self, weapon_id: u32) -> Result<(), i32>;
     fn sound_play(&mut self, path: &Path, channel: SoundChannel, volume: f32) -> Result<(), i32>;
+    /// Stop any WAV the mod started. Called when the mod, sounds, attachments
+    /// or the held gun's allow state turns off, and on shutdown.
+    fn sound_stop(&mut self) {}
     /// Read a clip into the audio cache ahead of a shot or reload tick.
     fn sound_preload(&mut self, _path: &Path) -> Result<(), i32> {
         Ok(())

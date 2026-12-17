@@ -133,6 +133,21 @@ impl WavCache {
         Ok(bytes)
     }
 
+    /// Drop one cached path, for example after its bytes fail WAV validation.
+    pub fn remove(&mut self, path: &Path) -> bool {
+        let key = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let removed = self
+            .entries
+            .remove(path)
+            .or_else(|| self.entries.remove(&key));
+        if let Some(entry) = removed {
+            self.bytes = self.bytes.saturating_sub(entry.bytes.len());
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -178,6 +193,23 @@ fn cached_wav(path: &Path) -> Result<Arc<Vec<u8>>, i32> {
     cache.get(path)
 }
 
+fn drop_cached_wav(path: &Path) {
+    let Some(cache) = WAV_CACHE.get() else {
+        return;
+    };
+    let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.remove(path);
+}
+
+fn checked_cached_wav(path: &Path) -> Result<Arc<Vec<u8>>, i32> {
+    let bytes = cached_wav(path)?;
+    if crate::sound::validate_wav_bytes(&bytes).is_err() {
+        drop_cached_wav(path);
+        return Err(-4);
+    }
+    Ok(bytes)
+}
+
 #[cfg(any(windows, test))]
 const SND_ASYNC: u32 = 0x0001;
 #[cfg(any(windows, test))]
@@ -200,7 +232,7 @@ fn play_bytes(bytes: &[u8]) -> Result<(), i32> {
     }
 
     let flags = playback_flags();
-    // SAFETY: `bytes` is a valid WAV image. `play_wav` keeps the Arc alive
+    // SAFETY: `bytes` is a validated WAV image. `play_wav` keeps the Arc alive
     // until the next successful PlaySoundW call replaces it, even if the
     // bounded cache evicts this entry while the sound is still playing.
     let ok = unsafe { PlaySoundW(bytes.as_ptr() as *const u16, 0, flags) };
@@ -216,16 +248,34 @@ fn play_bytes(_bytes: &[u8]) -> Result<(), i32> {
     Err(2)
 }
 
-/// Read a WAV into the bounded cache ahead of the first shot tick.
+#[cfg(windows)]
+fn stop_bytes() {
+    #[link(name = "winmm")]
+    extern "system" {
+        fn PlaySoundW(psz_sound: *const u16, hmod: usize, fdw_sound: u32) -> i32;
+    }
+
+    // SAFETY: a null sound pointer with no flags stops the sound started by
+    // this process. The playing buffer is still pinned while this call runs.
+    unsafe {
+        PlaySoundW(std::ptr::null(), 0, 0);
+    }
+}
+
+#[cfg(not(windows))]
+fn stop_bytes() {}
+
+/// Read a WAV into the bounded cache ahead of the first shot tick. Invalid,
+/// empty or corrupt bytes are rejected and evicted from the cache.
 pub fn preload_wav(path: &Path) -> Result<(), i32> {
-    cached_wav(path).map(|_| ())
+    checked_cached_wav(path).map(|_| ())
 }
 
 /// Play a cached WAV file. The first call for a path reads the file; later
 /// calls play the cached bytes. The previous playing buffer stays pinned until
 /// the next call succeeds, so async playback never reads a freed allocation.
 pub fn play_wav(path: &Path) -> Result<(), i32> {
-    let bytes = cached_wav(path)?;
+    let bytes = checked_cached_wav(path)?;
     let playing = PLAYING_WAV.get_or_init(|| Mutex::new(None));
     let mut playing = playing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let previous = playing.take();
@@ -235,6 +285,17 @@ pub fn play_wav(path: &Path) -> Result<(), i32> {
         Err(_) => *playing = previous,
     }
     result
+}
+
+/// Stop the mod's currently playing WAV and release its pinned buffer. Safe to
+/// call when no sound is playing or from any thread.
+pub fn stop_wav() {
+    let playing = PLAYING_WAV.get_or_init(|| Mutex::new(None));
+    let mut playing = playing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if playing.is_some() {
+        stop_bytes();
+        *playing = None;
+    }
 }
 
 /// Drain cache eviction log lines from the process-wide cache.
@@ -257,5 +318,50 @@ mod tests {
         assert_eq!(flags & SND_MEMORY, SND_MEMORY);
         assert_eq!(flags & SND_ASYNC, SND_ASYNC);
         assert_eq!(flags & SND_NODEFAULT, SND_NODEFAULT);
+    }
+
+    fn test_wav_path(tag: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::env::temp_dir().join(format!(
+            "bolt-on-audio-{tag}-{}-{id}.wav",
+            std::process::id()
+        ))
+    }
+
+    fn valid_wav_bytes() -> Vec<u8> {
+        let mut data = Vec::new();
+        data.extend_from_slice(b"RIFF");
+        data.extend_from_slice(&(36u32 + 2).to_le_bytes());
+        data.extend_from_slice(b"WAVEfmt ");
+        data.extend_from_slice(&16u32.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&22050u32.to_le_bytes());
+        data.extend_from_slice(&44100u32.to_le_bytes());
+        data.extend_from_slice(&2u16.to_le_bytes());
+        data.extend_from_slice(&16u16.to_le_bytes());
+        data.extend_from_slice(b"data");
+        data.extend_from_slice(&2u32.to_le_bytes());
+        data.extend_from_slice(&1000i16.to_le_bytes());
+        data
+    }
+
+    #[test]
+    fn corrupt_or_empty_wav_is_rejected_and_not_left_in_cache() {
+        for (tag, bytes) in [
+            ("corrupt", b"not a wav".to_vec()),
+            ("empty", Vec::new()),
+        ] {
+            let path = test_wav_path(tag);
+            std::fs::write(&path, &bytes).unwrap();
+            assert_eq!(preload_wav(&path), Err(-4));
+            assert_eq!(play_wav(&path), Err(-4));
+            std::fs::write(&path, valid_wav_bytes()).unwrap();
+            assert_eq!(preload_wav(&path), Ok(()));
+            #[cfg(not(windows))]
+            assert_eq!(play_wav(&path), Err(2));
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }
