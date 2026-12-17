@@ -40,6 +40,8 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Mod tests
         run: cargo test
+      - name: Native plugin clippy
+        run: cargo clippy --manifest-path native/bolt-on-mod/Cargo.toml --all-targets -- -D warnings
       - name: Native plugin tests
         run: cargo test --manifest-path native/bolt-on-mod/Cargo.toml
       - name: Balance check
@@ -94,6 +96,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v5
         with:
@@ -112,6 +116,8 @@ jobs:
           node tools/parts-viewer/build.js
       - name: Mod tests
         run: cargo test
+      - name: Native plugin clippy
+        run: cargo clippy --manifest-path native\bolt-on-mod\Cargo.toml --all-targets -- -D warnings
       - name: Native plugin tests
         run: cargo test --manifest-path native\bolt-on-mod\Cargo.toml
       - name: Build Bolt-On BBC-mods plugin DLL with PowerShell
