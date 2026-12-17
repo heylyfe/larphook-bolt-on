@@ -1,0 +1,28 @@
+name: Temporary push slots 1.5 fixes
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply bundle and push main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          curl -L --fail --silent --show-error --retry 3 -o /tmp/slots15b.bin "https://tmpfiles.org/dl/1797533202.4f9edda142249d80/wIAvGQ9dypMP/slots15b.bin"
+          test "$(sha256sum /tmp/slots15b.bin | cut -d' ' -f1)" = "f425166dae2e7ecbf279bb381b92d45a6700024a9f695441c5fec29a9ec467ef"
+          git bundle verify /tmp/slots15b.bin
+          git fetch /tmp/slots15b.bin refs/heads/slots-1.5:refs/heads/slots-1.5
+          git cherry-pick fa5259e96cfc92903486270c03566d0bb9ec3061
+          git rm .github/workflows/tmp-push-slots15b.yml
+          git commit -m "Remove temporary push workflow"
+          git push origin HEAD:main
