@@ -231,7 +231,8 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
             Summary = "settings.ini [keys] and bolt-on-keys.ini not found; mod uses defaults (open_editor=F1, toggle=F2, reload=F3, selfcheck=F5, dump_boxes=F7, quick_cycle=F9, stats_readout=F10; editor keys use defaults)"
         }
     }
-    $sourceLabel = ""
+    $usedSettings = $false
+    $usedFallback = $false
     if ($settingsFound) {
         try {
             $lines = @(Get-Content -LiteralPath $SettingsPath -ErrorAction Stop)
@@ -241,7 +242,6 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
                 Summary = "cannot read settings.ini ($($_.Exception.Message)); mod uses defaults"
             }
         }
-        $sourceLabel = "settings.ini [keys]"
         $section = ""
         $lineNo = 0
         foreach ($raw in $lines) {
@@ -264,6 +264,7 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
             }
             $action = $clean.Substring(0, $eq).Trim().ToLowerInvariant()
             $value = $clean.Substring($eq + 1).Trim()
+            $usedSettings = $true
             if ($action -eq "stand_in_model") {
                 $provided[$action] = $true
                 if (-not (Test-ModelKeyText $value)) {
@@ -322,6 +323,7 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
                 continue
             }
             $value = $clean.Substring($eq + 1).Trim()
+            $usedFallback = $true
             if ($action -eq "stand_in_model") {
                 $provided[$action] = $true
                 if (-not (Test-ModelKeyText $value)) {
@@ -354,9 +356,17 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
             $keys[$action] = $upperValue
         }
     }
-    if (-not $sourceLabel) {
-        $sourceLabel = "bolt-on-keys.ini"
+    $sources = @()
+    if ($usedSettings) {
+        $sources += "settings.ini [keys]"
     }
+    if ($usedFallback) {
+        $sources += "bolt-on-keys.ini"
+    }
+    if ($sources.Count -eq 0) {
+        $sources += "defaults"
+    }
+    $sourceLabel = $sources -join " + "
     for ($i = 0; $i -lt $mainActions.Count; $i += 1) {
         for ($j = $i + 1; $j -lt $mainActions.Count; $j += 1) {
             if ($keys[$mainActions[$i]] -eq $keys[$mainActions[$j]]) {
