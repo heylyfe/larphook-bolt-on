@@ -126,6 +126,9 @@ pub trait Host {
     fn model_swap(&mut self, weapon_id: u32, model: &ModelSwap) -> Result<(), i32>;
     fn poll_events(&mut self) -> u32;
     fn key_down(&mut self, vk: u32) -> bool;
+    /// Drop pending game events and treat held keys as already seen when the
+    /// master switch changes, so a stale shot or reload cannot fire on F8 on.
+    fn reset_input_state(&mut self) {}
     /// Optional gun family from the game, for fit checks.
     fn weapon_family(&mut self) -> Option<String> {
         None

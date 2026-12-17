@@ -276,6 +276,7 @@ struct FakeHost {
     key_queries: [u32; 16],
     key_query_count: usize,
     optic_zooms: Vec<f32>,
+    ensure_hooks_calls: Vec<u32>,
     time_ms: u64,
 }
 
@@ -358,6 +359,10 @@ impl Host for FakeHost {
 
     fn optic_zoom(&mut self, factor: f32) {
         self.optic_zooms.push(factor);
+    }
+
+    fn ensure_hooks(&mut self, features: u32) {
+        self.ensure_hooks_calls.push(features);
     }
 
     fn gun_names(&mut self) -> Option<Vec<String>> {
@@ -459,6 +464,10 @@ impl Host for FakeHost {
             self.key_query_count += 1;
         }
         *self.keys.get(&vk).unwrap_or(&false)
+    }
+
+    fn reset_input_state(&mut self) {
+        self.events.clear();
     }
 
     fn weapon_family(&mut self) -> Option<String> {
@@ -5742,4 +5751,362 @@ fn laser_off_is_empty_and_laser_frees_on_f8_part_removal_gun_change_and_shutdown
     runtime.shutdown(&mut host);
     assert!(host.freed_parts.contains(&current_beam), "shutdown kept beam");
     assert!(host.freed_parts.contains(&current_dot), "shutdown kept dot");
+}
+
+#[test]
+fn f8_off_retries_failed_restore_and_returns_exact_stock() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f8-restore-retry");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut base = WeaponState::stock(7, 30);
+    base.game = GameStats::new(5.0, 6.0, 5.8, 6.2, 25.0);
+    base.raw_damage_min = 12.0;
+    base.accuracy_block = AccuracyBlock {
+        accuracy_spread: 2.5,
+        recoil_accuracy_max: 1.0,
+        recoil_error_time: 0.0,
+        recoil_recovery_rate: 1.0,
+        bloom_per_shot: 0.175,
+    };
+    let mut host = FakeHost::normal(base);
+    host.emulate_memory = true;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(runtime.applied.contains(&7));
+    assert_ne!(host.equipped.unwrap().game, base.game);
+    host.restore_error = Some(0);
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(runtime.applied.contains(&7), "failed restore dropped tracking");
+    assert_eq!(
+        host.log_text().matches("restore failed for weapon 7").count(),
+        1,
+        "{}",
+        host.log_text()
+    );
+    assert_ne!(host.equipped.unwrap().game, base.game);
+    let writes_before = host.writes.len();
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.log_text().matches("restore failed for weapon 7").count(),
+        1,
+        "retry log spam: {}",
+        host.log_text()
+    );
+    assert_eq!(host.writes.len(), writes_before);
+    host.restore_error = None;
+    runtime.tick(&mut host);
+    assert!(runtime.applied.is_empty());
+    assert!(runtime.baselines.is_empty());
+    assert_eq!(host.equipped.unwrap().game, base.game);
+    assert_eq!(host.equipped.unwrap().accuracy_block, base.accuracy_block);
+    assert_eq!(host.equipped.unwrap().raw_damage_min, base.raw_damage_min);
+    assert_eq!(host.writes.len(), writes_before, "off retry wrote a weapon");
+    assert!(host.log_text().contains("restored weapon 7 to its baseline"));
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(runtime.applied.contains(&7));
+    assert_ne!(host.equipped.unwrap().game, base.game);
+    runtime.shutdown(&mut host);
+    assert_eq!(host.equipped.unwrap().game, base.game);
+}
+
+#[test]
+fn f8_off_on_many_cycles_keeps_objects_hooks_and_logs_flat() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f8-cycles");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.scope4x\"\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.emulate_memory = true;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let expected_active = active_objects(&host).len();
+    assert!(expected_active >= 5, "active: {:?}", active_objects(&host));
+    assert_eq!(
+        host.ensure_hooks_calls.len(),
+        1,
+        "hooks: {:?}",
+        host.ensure_hooks_calls
+    );
+    let writes_initial = host.writes.len();
+    let models_initial = host.models.len();
+    let restores_initial = host.restores.len();
+    for cycle in 1..=25usize {
+        press_key(&mut host, &mut runtime, 0x77);
+        assert!(
+            active_objects(&host).is_empty(),
+            "cycle {cycle} off left objects: {:?}",
+            active_objects(&host)
+        );
+        assert!(runtime.applied.is_empty(), "cycle {cycle} off left applied");
+        assert!(runtime.baselines.is_empty(), "cycle {cycle} off left baselines");
+        assert!(runtime.swapped.is_none(), "cycle {cycle} off left swapped");
+        assert_eq!(
+            host.optic_zooms.last().copied(),
+            Some(1.0),
+            "cycle {cycle} off zoom"
+        );
+        assert_eq!(
+            host.writes.len(),
+            writes_initial + cycle - 1,
+            "cycle {cycle} off wrote"
+        );
+        assert_eq!(
+            host.restores.len(),
+            restores_initial + cycle,
+            "cycle {cycle} restores"
+        );
+        assert_eq!(
+            host.log_text().matches("mod disabled by F8").count(),
+            cycle
+        );
+        assert_eq!(
+            host.log_text().matches("mod enabled by F8").count(),
+            cycle - 1
+        );
+        press_key(&mut host, &mut runtime, 0x77);
+        assert_eq!(
+            active_objects(&host).len(),
+            expected_active,
+            "cycle {cycle} on active: {:?}",
+            active_objects(&host)
+        );
+        assert!(runtime.applied.contains(&7));
+        assert!(runtime.swapped.is_some());
+        assert_eq!(
+            host.optic_zooms.last().copied(),
+            Some(4.0),
+            "cycle {cycle} on zoom"
+        );
+        assert_eq!(
+            host.writes.len(),
+            writes_initial + cycle,
+            "cycle {cycle} on writes"
+        );
+        assert_eq!(
+            host.models.len(),
+            models_initial + cycle,
+            "cycle {cycle} on models"
+        );
+        assert_eq!(
+            host.log_text().matches("mod enabled by F8").count(),
+            cycle
+        );
+        assert_eq!(
+            host.ensure_hooks_calls.len(),
+            1,
+            "cycle {cycle} stacked hooks: {:?}",
+            host.ensure_hooks_calls
+        );
+        assert_eq!(
+            host.spawned_parts.len(),
+            host.freed_parts.len() + expected_active,
+            "cycle {cycle} leaked objects"
+        );
+    }
+    assert!(!host.log_text().contains("restore failed"), "{}", host.log_text());
+    let unique_freed: BTreeSet<usize> = host.freed_parts.iter().copied().collect();
+    assert_eq!(unique_freed.len(), host.freed_parts.len(), "double free");
+    runtime.shutdown(&mut host);
+    assert!(active_objects(&host).is_empty());
+    assert_eq!(host.spawned_parts.len(), host.freed_parts.len());
+}
+
+#[test]
+fn f8_off_clears_stale_events_and_held_keys() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f8-stale-events");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    host.events.push_back(EVENT_RELOAD);
+    host.set_key(DEFAULT_KEYS[0], true);
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(host.sounds.is_empty(), "off played sounds: {:?}", host.sounds);
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(
+        host.sounds.is_empty(),
+        "stale event played on F8 on: {:?}",
+        host.sounds
+    );
+    assert!(
+        !host.log_text().contains("editor: open requested"),
+        "held F1 opened editor on F8 on: {}",
+        host.log_text()
+    );
+    host.set_key(DEFAULT_KEYS[0], false);
+    runtime.tick(&mut host);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[0]);
+    assert!(
+        host.log_text().contains("editor: open requested"),
+        "F1 did not work after release: {}",
+        host.log_text()
+    );
+    bolt_on_mod::editor_win::close();
+    runtime.tick(&mut host);
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn f8_on_reads_config_changed_while_off() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f8-refresh-config");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.writes.last().unwrap().slot_text(0), "muzzle.suppressor");
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(active_objects(&host).is_empty());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nbarrel = \"barrel.long\"\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, 0x77);
+    let last = host.writes.last().unwrap();
+    assert_eq!(last.slot_text(0), "");
+    assert_eq!(last.slot_text(1), "barrel.long");
+    assert!(
+        host.spawned_parts
+            .iter()
+            .rev()
+            .take(4)
+            .any(|entry| entry.0 == "barrel"),
+        "new config part was not spawned"
+    );
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn editor_remove_optic_and_laser_resets_zoom_and_frees_beam() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("editor-remove-optic-laser");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.scope4x\"\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.optic_zooms.last().copied(), Some(4.0));
+    let (beam, dot) = laser_object_ids(&host);
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    runtime.editor_fallback = Some(session);
+    runtime
+        .editor_fallback
+        .as_mut()
+        .unwrap()
+        .select_slot_name("laser");
+    settings::request_editor_remove_part();
+    runtime.tick(&mut host);
+    assert!(host.freed_parts.contains(&beam), "laser removal kept beam");
+    assert!(host.freed_parts.contains(&dot), "laser removal kept dot");
+    let spawned_after_laser = host.spawned_parts.len();
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.spawned_parts.len(),
+        spawned_after_laser,
+        "laser respawned after editor removal"
+    );
+    assert_eq!(
+        host.optic_zooms.last().copied(),
+        Some(4.0),
+        "optic zoom changed when only laser was removed"
+    );
+    runtime
+        .editor_fallback
+        .as_mut()
+        .unwrap()
+        .select_slot_name("optic");
+    settings::request_editor_remove_part();
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.optic_zooms.last().copied(),
+        Some(1.0),
+        "optic removal did not reset zoom"
+    );
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    assert!(!saved.contains("optic.scope4x"), "{saved}");
+    assert!(!saved.contains("laser.dbla"), "{saved}");
+    assert!(
+        active_objects(&host).is_empty(),
+        "parts left after removing optic/laser: {:?}",
+        active_objects(&host)
+    );
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn f8_off_retries_failed_laser_free_before_respawning() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f8-laser-free-retry");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let expected = active_objects(&host).len();
+    assert!(expected >= 3, "active: {:?}", active_objects(&host));
+    host.fail_free = true;
+    press_key(&mut host, &mut runtime, 0x77);
+    assert_eq!(
+        active_objects(&host).len(),
+        expected,
+        "failed free lost objects"
+    );
+    let spawned_before_on = host.spawned_parts.len();
+    press_key(&mut host, &mut runtime, 0x77);
+    assert_eq!(
+        host.spawned_parts.len(),
+        spawned_before_on,
+        "spawned duplicates while old free failed"
+    );
+    assert_eq!(
+        active_objects(&host).len(),
+        expected,
+        "active changed while old free failed"
+    );
+    host.fail_free = false;
+    host.time_ms += 501;
+    runtime.tick(&mut host);
+    assert_eq!(
+        active_objects(&host).len(),
+        expected,
+        "did not recover after free succeeded: {:?}",
+        active_objects(&host)
+    );
+    assert_eq!(
+        host.spawned_parts.len(),
+        host.freed_parts.len() + expected
+    );
+    runtime.shutdown(&mut host);
+    assert!(active_objects(&host).is_empty());
 }

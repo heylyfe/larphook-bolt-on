@@ -282,7 +282,12 @@ mod win {
             Frozen { threads }
         }
 
-        fn move_out(&self, from: usize, len: usize, map: &[(usize, usize)]) {
+        fn move_out(
+            &self,
+            from: usize,
+            len: usize,
+            map: &[(usize, usize)],
+        ) -> Result<(), String> {
             #[repr(C, align(16))]
             struct Aligned(CONTEXT);
             for &handle in &self.threads {
@@ -291,17 +296,26 @@ mod win {
                     let mut context: Aligned = std::mem::zeroed();
                     context.0.ContextFlags = CONTEXT_CONTROL_AMD64;
                     if GetThreadContext(handle, &mut context.0) == 0 {
-                        continue;
+                        return Err("cannot read a frozen thread context".to_string());
                     }
                     let rip = context.0.Rip as usize;
                     if rip >= from && rip < from + len {
-                        if let Some(&(_, to)) = map.iter().find(|(offset, _)| from + offset == rip) {
-                            context.0.Rip = to as u64;
-                            SetThreadContext(handle, &context.0);
+                        let Some(&(_, to)) = map.iter().find(|(offset, _)| from + offset == rip) else {
+                            return Err(format!(
+                                "a frozen thread is inside the replaced prologue at +0x{:X}",
+                                rip - from
+                            ));
+                        };
+                        context.0.Rip = to as u64;
+                        if SetThreadContext(handle, &context.0) == 0 {
+                            return Err(
+                                "cannot move a frozen thread out of the replaced prologue".to_string()
+                            );
                         }
                     }
                 }
             }
+            Ok(())
         }
     }
 
@@ -370,7 +384,19 @@ mod win {
             drop(frozen);
             return Err("the game code page cannot be made writable".to_string());
         }
-        frozen.move_out(target, plan.entry_len, &map);
+        if let Err(why) = frozen.move_out(target, plan.entry_len, &map) {
+            // SAFETY: restore the original protection before aborting the patch.
+            unsafe {
+                VirtualProtect(
+                    target as *const _,
+                    plan.entry_len,
+                    old_protect,
+                    &mut old_protect,
+                );
+            }
+            drop(frozen);
+            return Err(why);
+        }
         // SAFETY: target is writable and other threads are frozen.
         unsafe {
             std::ptr::copy_nonoverlapping(patch.as_ptr(), target as *mut u8, plan.entry_len);

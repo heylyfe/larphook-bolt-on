@@ -484,6 +484,10 @@ impl Host for FakeHost {
         *self.keys.get(&vk).unwrap_or(&false)
     }
 
+    fn reset_input_state(&mut self) {
+        self.events.clear();
+    }
+
     fn weapon_family(&mut self) -> Option<String> {
         self.family.clone()
     }

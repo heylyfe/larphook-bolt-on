@@ -516,6 +516,12 @@ impl Host for GameHost {
         crate::optics::set_zoom(factor);
     }
 
+    fn reset_input_state(&mut self) {
+        hooks::clear_events();
+        self.last_lmb = true;
+        self.last_reload_key = true;
+    }
+
     fn ensure_hooks(&mut self, features: u32) {
         let wanted = features & !self.hook_features_attempted;
         if wanted == 0 {
@@ -637,60 +643,62 @@ impl Host for GameHost {
         if block.is_none() && data.is_none() {
             return Err(3);
         }
-        let newly_saved = !self.saved_weapon.contains_key(&state.weapon_id);
-        if newly_saved {
-            let base_accuracy = match block {
-                Some(block) => match self.read_accuracy_block(block) {
+        let existing = self.saved_weapon.get(&state.weapon_id).copied();
+        let mut saved = existing.unwrap_or(SavedWeapon {
+            block: None,
+            base_accuracy: AccuracyBlock::default(),
+            data: None,
+            base_raw_damage: 0.0,
+            base_raw_damage_min: 0.0,
+        });
+        let mut changed = existing.is_none();
+        if let Some(block) = block {
+            if saved.block != Some(block) {
+                saved.block = Some(block);
+                saved.base_accuracy = match self.read_accuracy_block(block) {
                     Some(values) => values,
                     None => return Err(3),
-                },
-                None => AccuracyBlock::default(),
-            };
-            let (base_raw_damage, base_raw_damage_min) = match data {
-                Some(data) => match self.read_raw_damage(data) {
-                    Some(values) => values,
-                    None => return Err(3),
-                },
-                None => (0.0, 0.0),
-            };
-            self.saved_weapon.insert(
-                state.weapon_id,
-                SavedWeapon {
-                    block,
-                    base_accuracy,
-                    data,
-                    base_raw_damage,
-                    base_raw_damage_min,
-                },
-            );
+                };
+                changed = true;
+            }
+        } else if existing.is_none() {
+            saved.block = None;
+            changed = true;
         }
-        let saved = self.saved_weapon.get(&state.weapon_id).copied();
+        if let Some(data) = data {
+            if saved.data != Some(data) {
+                saved.data = Some(data);
+                let (base_raw_damage, base_raw_damage_min) = match self.read_raw_damage(data) {
+                    Some(values) => values,
+                    None => return Err(3),
+                };
+                saved.base_raw_damage = base_raw_damage;
+                saved.base_raw_damage_min = base_raw_damage_min;
+                changed = true;
+            }
+        } else if existing.is_none() {
+            saved.data = None;
+            changed = true;
+        }
+        if changed {
+            self.saved_weapon.insert(state.weapon_id, saved);
+        }
         if let Some(block) = block {
             if !self.write_accuracy_block(block, state.accuracy_block) {
-                if let Some(saved) = saved {
-                    let _ = self.write_accuracy_block(block, saved.base_accuracy);
-                }
-                if newly_saved {
-                    self.saved_weapon.remove(&state.weapon_id);
-                }
+                let _ = self.write_accuracy_block(block, saved.base_accuracy);
                 return Err(4);
             }
         }
         if let Some(data) = data {
             if !self.write_raw_damage(data, state.game.raw_damage, state.raw_damage_min) {
-                if let Some(saved) = saved {
-                    if let Some(block) = block {
-                        let _ = self.write_accuracy_block(block, saved.base_accuracy);
-                    }
-                    let _ = self.write_raw_damage(
-                        data,
-                        saved.base_raw_damage,
-                        saved.base_raw_damage_min,
-                    );
+                if let Some(block) = block {
+                    let _ = self.write_accuracy_block(block, saved.base_accuracy);
                 }
-                if newly_saved {
-                    self.saved_weapon.remove(&state.weapon_id);
-                }
+                let _ = self.write_raw_damage(
+                    data,
+                    saved.base_raw_damage,
+                    saved.base_raw_damage_min,
+                );
                 return Err(4);
             }
         }
@@ -701,14 +709,28 @@ impl Host for GameHost {
         let Some(saved) = self.saved_weapon.get(&weapon_id).copied() else {
             return Ok(());
         };
+        let current_block = self.weapon_stats_block(weapon_id);
+        let current_data = self.weapon_data(weapon_id);
         if let Some(block) = saved.block {
-            if !self.write_accuracy_block(block, saved.base_accuracy) {
-                return Err(4);
+            match current_block {
+                Some(current) if current == block => {
+                    if !self.write_accuracy_block(block, saved.base_accuracy) {
+                        return Err(4);
+                    }
+                }
+                Some(_) => {}
+                None => return Err(4),
             }
         }
         if let Some(data) = saved.data {
-            if !self.write_raw_damage(data, saved.base_raw_damage, saved.base_raw_damage_min) {
-                return Err(4);
+            match current_data {
+                Some(current) if current == data => {
+                    if !self.write_raw_damage(data, saved.base_raw_damage, saved.base_raw_damage_min) {
+                        return Err(4);
+                    }
+                }
+                Some(_) => {}
+                None => return Err(4),
             }
         }
         self.saved_weapon.remove(&weapon_id);

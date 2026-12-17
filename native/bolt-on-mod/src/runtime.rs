@@ -313,6 +313,8 @@ pub struct Runtime {
     pub needs_apply: bool,
     pub baselines: BTreeMap<u32, WeaponState>,
     pub applied: BTreeSet<u32>,
+    restore_failed: BTreeSet<u32>,
+    restore_warned: BTreeSet<u32>,
     pub swapped: Option<(u32, ModelSwap)>,
     pub shot_variant: usize,
     pub reload_variant: usize,
@@ -837,6 +839,8 @@ impl Runtime {
             needs_apply: active && mod_enabled,
             baselines: BTreeMap::new(),
             applied: BTreeSet::new(),
+            restore_failed: BTreeSet::new(),
+            restore_warned: BTreeSet::new(),
             swapped: None,
             shot_variant: 0,
             reload_variant: 0,
@@ -880,14 +884,19 @@ impl Runtime {
 
     fn tick_inner(&mut self, host: &mut dyn Host) {
         let f8_down = host.key_down(KEY_MOD_TOGGLE);
-        if f8_down && !self.f8_prev {
+        let toggled = f8_down && !self.f8_prev;
+        if toggled {
             self.toggle_mod_enabled(host);
         }
         self.f8_prev = f8_down;
         if !self.mod_enabled {
-            // Off path: only F8 (above) and the configured reload key are
-            // checked. No gun lookup, stat write, sound work, event poll or
-            // editor work runs while the mod is off.
+            // Off path: only F8 (above), a pending restore retry and the
+            // configured reload key are checked. No gun lookup, stat write,
+            // sound work, event poll or editor work runs while the mod is off.
+            if !toggled {
+                self.retry_pending_restores(host);
+                self.retry_orphans(host);
+            }
             if settings::keybinds() {
                 let vk = self.keys.keys[ACTION_RELOAD];
                 if vk != 0 {
@@ -904,6 +913,10 @@ impl Runtime {
                 self.key_prev[ACTION_RELOAD] = false;
             }
             return;
+        }
+        if !toggled {
+            self.retry_pending_restores(host);
+            self.retry_orphans(host);
         }
         self.ensure_hooks(host);
         if settings::take_selfcheck_stop() {
@@ -973,15 +986,20 @@ impl Runtime {
             if !self.active {
                 host.optic_zoom(1.0);
                 let ids: Vec<u32> = self.applied.iter().copied().collect();
+                let mut restored = 0usize;
                 for weapon_id in &ids {
-                    self.restore_weapon(host, *weapon_id);
+                    if self.restore_weapon(host, *weapon_id) {
+                        restored += 1;
+                    }
                 }
                 self.swapped = None;
                 self.free_all_parts(host);
                 self.parts_dirty = false;
+                self.needs_apply = false;
+                self.prepared_sounds = None;
                 host.log(
                     LogLevel::Info,
-                    &format!("attachments: off; restored {} weapon(s)", ids.len()),
+                    &format!("attachments: off; restored {restored} weapon(s)"),
                 );
             } else {
                 self.needs_apply = true;
@@ -1216,6 +1234,18 @@ impl Runtime {
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
         for weapon_id in applied_ids {
             self.restore_weapon(host, weapon_id);
+        }
+        self.swapped = None;
+        self.needs_apply = false;
+        self.prepared_sounds = None;
+        if !self.applied.is_empty() {
+            host.log(
+                LogLevel::Warn,
+                &format!(
+                    "shutdown: {} weapon(s) could not be restored",
+                    self.applied.len()
+                ),
+            );
         }
         let tracked = if let Some(run) = self.selfcheck.as_mut() {
             run.probe = None;
@@ -1763,14 +1793,72 @@ impl Runtime {
         self.swapped = None;
         self.parts_dirty = false;
         let ids: Vec<u32> = self.applied.iter().copied().collect();
+        let mut restored = 0usize;
         for weapon_id in &ids {
-            self.restore_weapon(host, *weapon_id);
+            if self.restore_weapon(host, *weapon_id) {
+                restored += 1;
+            }
         }
         self.swapped = None;
         self.prepared_sounds = None;
         self.sound_dirty = true;
         self.needs_apply = false;
-        ids.len()
+        restored
+    }
+
+    /// Retry any weapon restore that failed earlier. A failed restore keeps
+    /// the weapon in `applied` and its baseline, so the next tick can put the
+    /// stock values back without losing the original baseline.
+    fn retry_pending_restores(&mut self, host: &mut dyn Host) {
+        if self.restore_failed.is_empty() {
+            return;
+        }
+        let ids: Vec<u32> = self.restore_failed.iter().copied().collect();
+        for weapon_id in ids {
+            if self.applied.contains(&weapon_id) {
+                self.restore_weapon(host, weapon_id);
+            } else {
+                self.restore_failed.remove(&weapon_id);
+                self.restore_warned.remove(&weapon_id);
+            }
+        }
+    }
+
+    /// Re-read config.toml without touching live game state. Used while the
+    /// mod is off and when F8 turns it back on, so a config saved by the
+    /// editor just before F8 off is not lost.
+    fn refresh_loadout_from_disk(&mut self, host: &mut dyn Host) -> bool {
+        let mut loaded = match sets::load_set(self.set_index, self.root.as_deref()) {
+            Ok(loaded) => loaded,
+            Err(why) => {
+                host.log(
+                    LogLevel::Error,
+                    &format!(
+                        "loadout set `{}`: {why}; keeping previous loadout",
+                        sets::SET_NAMES[self.set_index]
+                    ),
+                );
+                return false;
+            }
+        };
+        if let Ok(plan) = plan_with_effects(&loaded.config, &self.mod_settings.part_effects) {
+            loaded.plan = plan;
+        }
+        self.resolved_gun_id = loaded.config.gun.clone();
+        self.gun_identity_seen = None;
+        if let Some(session) = self.editor_fallback.as_mut() {
+            session.config = loaded.config.clone();
+            session.apply_extras(self.mod_settings.extras);
+            session.part_effects = self.mod_settings.part_effects.clone();
+            session.reticles = self.mod_settings.reticles.clone();
+            session.settings_path = self
+                .root
+                .as_ref()
+                .map(|root| root.join(user_settings::SETTINGS_FILE));
+        }
+        self.loadout = Some(loaded);
+        self.swapped = None;
+        true
     }
 
     fn update_gun_allowed(&mut self, host: &mut dyn Host, gun_name: &str) {
@@ -2000,6 +2088,8 @@ impl Runtime {
         self.mod_enabled = enabled;
         self.mod_settings.mod_enabled = enabled;
         user_settings::set_mod_enabled(enabled);
+        host.reset_input_state();
+        self.key_prev = [true; ACTION_COUNT];
         let saved = match self.root.clone() {
             Some(root) => {
                 let path = root.join(user_settings::SETTINGS_FILE);
@@ -2029,6 +2119,10 @@ impl Runtime {
             self.quick_cycle_weapon = None;
             self.sound_dirty = true;
             self.needs_apply = true;
+            self.reload_editor_reticles(host);
+            self.refresh_loadout_from_disk(host);
+            self.retry_pending_restores(host);
+            self.retry_orphans(host);
             self.ensure_hooks(host);
             if host.has_weapon_hook() {
                 self.resolve_gun(host);
@@ -2066,12 +2160,19 @@ impl Runtime {
             host.optic_zoom(1.0);
             self.free_all_parts(host);
             let ids: Vec<u32> = self.applied.iter().copied().collect();
+            let mut restored = 0usize;
             for weapon_id in &ids {
-                self.restore_weapon(host, *weapon_id);
+                if self.restore_weapon(host, *weapon_id) {
+                    restored += 1;
+                }
             }
+            self.swapped = None;
+            self.parts_dirty = false;
+            self.needs_apply = false;
+            self.prepared_sounds = None;
             host.log(
                 LogLevel::Info,
-                &format!("toggle: off; restored {} weapon(s)", ids.len()),
+                &format!("toggle: off; restored {restored} weapon(s)"),
             );
         } else {
             self.active = true;
@@ -2160,34 +2261,7 @@ impl Runtime {
         if !self.mod_enabled {
             // Keep the parsed loadout fresh while off so a later F8 enable uses
             // edits made to config.toml during the off period.
-            match sets::load_set(self.set_index, self.root.as_deref()) {
-                Ok(loaded) => {
-                    self.resolved_gun_id = loaded.config.gun.clone();
-                    self.gun_identity_seen = None;
-                    if let Some(session) = self.editor_fallback.as_mut() {
-                        session.config = loaded.config.clone();
-                        session.mod_enabled = self.mod_enabled;
-                        session.gun_allowed = self.gun_allowed;
-                        session.only_listed = self.mod_settings.only_listed;
-                        session.apply_extras(self.mod_settings.extras);
-                        session.part_effects = self.mod_settings.part_effects.clone();
-                        session.reticles = self.mod_settings.reticles.clone();
-                        session.settings_path = self
-                            .root
-                            .as_ref()
-                            .map(|root| root.join(user_settings::SETTINGS_FILE));
-                    }
-                    self.loadout = Some(loaded);
-                    self.swapped = None;
-                }
-                Err(why) => host.log(
-                    LogLevel::Error,
-                    &format!(
-                        "loadout set `{}`: {why}; keeping previous loadout",
-                        sets::SET_NAMES[self.set_index]
-                    ),
-                ),
-            }
+            self.refresh_loadout_from_disk(host);
             return;
         }
         self.ensure_hooks(host);
@@ -2332,6 +2406,7 @@ impl Runtime {
             self.swapped = None;
             self.free_all_parts(host);
             self.parts_dirty = false;
+            self.needs_apply = false;
         }
     }
 
@@ -2477,6 +2552,8 @@ impl Runtime {
         match host.weapon_write(&write) {
             Ok(()) => {
                 self.applied.insert(weapon_id);
+                self.restore_failed.remove(&weapon_id);
+                self.restore_warned.remove(&weapon_id);
                 self.needs_apply = false;
                 self.write_warned = false;
                 host.log(
@@ -2489,6 +2566,10 @@ impl Runtime {
                 );
             }
             Err(code) => {
+                // Keep the weapon tracked so F8 off or a reload still asks
+                // the host to put the stock baseline back after a partial
+                // write or a failed write.
+                self.applied.insert(weapon_id);
                 if !self.write_warned {
                     host.log(
                         LogLevel::Warn,
@@ -2501,14 +2582,20 @@ impl Runtime {
         }
     }
 
-    fn restore_weapon(&mut self, host: &mut dyn Host, weapon_id: u32) {
+    fn restore_weapon(&mut self, host: &mut dyn Host, weapon_id: u32) -> bool {
         if !host.has_weapon_hook() {
-            return;
+            self.applied.remove(&weapon_id);
+            self.baselines.remove(&weapon_id);
+            self.restore_failed.remove(&weapon_id);
+            self.restore_warned.remove(&weapon_id);
+            return true;
         }
         match host.weapon_restore(weapon_id) {
             Ok(()) => {
                 self.applied.remove(&weapon_id);
                 self.baselines.remove(&weapon_id);
+                self.restore_failed.remove(&weapon_id);
+                self.restore_warned.remove(&weapon_id);
                 if self
                     .swapped
                     .as_ref()
@@ -2521,11 +2608,20 @@ impl Runtime {
                     LogLevel::Info,
                     &format!("restored weapon {weapon_id} to its baseline"),
                 );
+                true
             }
-            Err(code) => host.log(
-                LogLevel::Warn,
-                &format!("restore failed for weapon {weapon_id} (code {code}); game keeps running"),
-            ),
+            Err(code) => {
+                self.restore_failed.insert(weapon_id);
+                if self.restore_warned.insert(weapon_id) {
+                    host.log(
+                        LogLevel::Warn,
+                        &format!(
+                            "restore failed for weapon {weapon_id} (code {code}); game keeps running"
+                        ),
+                    );
+                }
+                false
+            }
         }
     }
 
@@ -2858,6 +2954,10 @@ impl Runtime {
         if !settings::spawn_parts() || self.attach_disabled {
             return false;
         }
+        self.retry_orphans(host);
+        if !self.orphan_objects.is_empty() {
+            return false;
+        }
         let mut complete = true;
         let desired: BTreeMap<String, &shape::PartPlacement> = placements
             .iter()
@@ -3178,11 +3278,15 @@ impl Runtime {
         if self.laser.is_some() {
             return;
         }
+        let anchor = placement.anchor;
+        let item = placement.item.clone();
+        self.retry_orphans(host);
+        if !self.orphan_objects.is_empty() {
+            return;
+        }
         if host.now_ms() < self.next_laser_ms {
             return;
         }
-        let anchor = placement.anchor;
-        let item = placement.item.clone();
         let gun = match host.gun_aim_pose() {
             Ok(pose) if attach::pose_is_sane(&pose) => pose,
             Ok(_) => return,
@@ -3906,11 +4010,12 @@ impl Runtime {
             .unwrap_or_else(|| "none".to_string());
         let freed_normal: usize = self.parts.values().map(|part| part.objects.len()).sum();
         self.free_all_parts(host);
+        let mut restored_weapons = 0usize;
         for weapon in saved.applied_weapons.clone() {
-            self.restore_weapon(host, weapon);
+            if self.restore_weapon(host, weapon) {
+                restored_weapons += 1;
+            }
         }
-        self.applied.clear();
-        self.baselines.clear();
         self.swapped = None;
         self.needs_apply = false;
         self.attach_disabled = false;
@@ -3965,7 +4070,7 @@ impl Runtime {
             format!("freed normal attachment objects: {freed_normal}"),
             format!(
                 "restored weapon(s) to baseline: {} [{}]",
-                saved.applied_weapons.len(),
+                restored_weapons,
                 saved
                     .applied_weapons
                     .iter()
@@ -5058,8 +5163,6 @@ impl Runtime {
         self.gun_identity_seen = saved.gun_identity_seen.clone();
         self.attach_disabled = saved.attach_disabled;
         self.swapped = None;
-        self.baselines.clear();
-        self.applied.clear();
         self.needs_apply = false;
         if !saved.active {
             host.optic_zoom(1.0);

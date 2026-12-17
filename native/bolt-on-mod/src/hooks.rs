@@ -272,6 +272,12 @@ pub fn take_events() -> u32 {
     PENDING_EVENTS.swap(0, Ordering::AcqRel)
 }
 
+/// Drop event bits raised before the mod was turned off, so F8 on does not
+/// replay an old shot or reload.
+pub fn clear_events() {
+    PENDING_EVENTS.store(0, Ordering::Release);
+}
+
 /// Last equipped ped and weapon hash seen by the `SetCurrentPedWeapon` hook.
 pub fn selected_weapon() -> (usize, u32) {
     (
