@@ -14,9 +14,9 @@ use crate::boxdump;
 use crate::catalogue::SLOTS;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
-    plan_for_items_with_zoom, quick_cycle_step, save_items_to_config, KeyBinds, LoadedLoadout,
-    ACTION_COUNT, ACTION_DUMP_BOXES, ACTION_OPEN_EDITOR, ACTION_QUICK_CYCLE, ACTION_RELOAD,
-    ACTION_SELFCHECK, ACTION_STATS_READOUT, ACTION_TOGGLE,
+    plan_for_items_with_effects, plan_with_effects, quick_cycle_step, save_items_to_config,
+    KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES, ACTION_OPEN_EDITOR,
+    ACTION_QUICK_CYCLE, ACTION_RELOAD, ACTION_SELFCHECK, ACTION_STATS_READOUT, ACTION_TOGGLE,
 };
 use crate::editor::{pretty_item_name, pretty_slot, EditorGun, EditorSession, PreviewSource};
 use crate::editor_win;
@@ -596,6 +596,15 @@ impl Runtime {
         for warning in &mod_settings.warnings {
             host.log(LogLevel::Warn, warning);
         }
+        if !mod_settings.part_effects.is_empty() {
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "settings.ini: part effects tuned for {} field(s)",
+                    mod_settings.part_effects.field_count()
+                ),
+            );
+        }
         let mod_enabled = mod_settings.mod_enabled;
         user_settings::set_mod_enabled(mod_enabled);
         user_settings::set_gun_allowed(true);
@@ -641,7 +650,10 @@ impl Runtime {
 
         let set_index = settings::set_index();
         let loadout = match sets::load_set(set_index, root.as_deref()) {
-            Ok(loaded) => {
+            Ok(mut loaded) => {
+                if let Ok(plan) = plan_with_effects(&loaded.config, &mod_settings.part_effects) {
+                    loaded.plan = plan;
+                }
                 host.log(LogLevel::Info, &loadout_line(&loaded));
                 Some(loaded)
             }
@@ -898,6 +910,7 @@ impl Runtime {
             session.mod_enabled = self.mod_enabled;
             session.gun_allowed = self.gun_allowed;
             session.only_listed = self.mod_settings.only_listed;
+            session.part_effects = self.mod_settings.part_effects.clone();
         }
         self.handle_editor_fallback(host);
         let attachments_on = settings::attachments();
@@ -1662,6 +1675,7 @@ impl Runtime {
         session.mod_enabled = self.mod_enabled;
         session.gun_allowed = list_allowed;
         session.only_listed = self.mod_settings.only_listed;
+        session.part_effects = self.mod_settings.part_effects.clone();
         Ok(session)
     }
 
@@ -1838,7 +1852,10 @@ impl Runtime {
             host.show_toast(&format!("Stats: {gun_name} not in database"));
             return;
         };
-        let fitted = stats::apply_effect(stock, stats::effects_for_items(&items));
+        let fitted = stats::apply_effect(
+            stock,
+            stats::effects_for_items_with(&items, &self.mod_settings.part_effects),
+        );
         let base = self.baselines.get(&weapon_id).copied().unwrap_or(state);
         let min_stock = if base.raw_damage_min.is_finite() && base.raw_damage_min > 0.0 {
             base.raw_damage_min
@@ -1849,10 +1866,15 @@ impl Runtime {
             stats::scale_raw_damage_min(min_stock, stock.raw_damage, fitted.raw_damage);
         let optic_fitted = items.get("optic").is_some_and(|id| !is_stock_item(id));
         let optic_zoom = if optic_fitted {
-            plan_for_items_with_zoom(&items, loaded.config.rounds, &loaded.config.optic_zoom)
-                .ok()
-                .map(|plan| crate::optics::clamp_zoom(plan.stats[10]))
-                .or(Some(1.0))
+            plan_for_items_with_effects(
+                &items,
+                loaded.config.rounds,
+                &loaded.config.optic_zoom,
+                &self.mod_settings.part_effects,
+            )
+            .ok()
+            .map(|plan| crate::optics::clamp_zoom(plan.stats[10]))
+            .or(Some(1.0))
         } else {
             None
         };
@@ -1934,6 +1956,7 @@ impl Runtime {
             session.mod_enabled = enabled;
             session.gun_allowed = self.gun_allowed;
             session.only_listed = self.mod_settings.only_listed;
+            session.part_effects = self.mod_settings.part_effects.clone();
         }
     }
 
@@ -1967,6 +1990,15 @@ impl Runtime {
         let loaded_settings = user_settings::load_settings(self.root.as_deref());
         for warning in &loaded_settings.warnings {
             host.log(LogLevel::Warn, warning);
+        }
+        if !loaded_settings.part_effects.is_empty() {
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "settings.ini: part effects tuned for {} field(s)",
+                    loaded_settings.part_effects.field_count()
+                ),
+            );
         }
         self.mod_settings = loaded_settings;
         self.mod_enabled = self.mod_settings.mod_enabled;
@@ -2024,6 +2056,7 @@ impl Runtime {
                         session.mod_enabled = self.mod_enabled;
                         session.gun_allowed = self.gun_allowed;
                         session.only_listed = self.mod_settings.only_listed;
+                        session.part_effects = self.mod_settings.part_effects.clone();
                     }
                     self.loadout = Some(loaded);
                     self.swapped = None;
@@ -2090,7 +2123,7 @@ impl Runtime {
     fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
         // Parse the new config first: a broken file must leave the live
         // loadout and its written weapon state untouched.
-        let loaded = match sets::load_set(self.set_index, self.root.as_deref()) {
+        let mut loaded = match sets::load_set(self.set_index, self.root.as_deref()) {
             Ok(loaded) => loaded,
             Err(why) => {
                 host.log(
@@ -2103,6 +2136,9 @@ impl Runtime {
                 return;
             }
         };
+        if let Ok(plan) = plan_with_effects(&loaded.config, &self.mod_settings.part_effects) {
+            loaded.plan = plan;
+        }
         // F3 / set reload: put every applied gun back to stock first, then
         // apply the reloaded loadout from a clean baseline.
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
@@ -2127,6 +2163,7 @@ impl Runtime {
         self.gun_identity_seen = None;
         if let Some(session) = self.editor_fallback.as_mut() {
             session.config = loaded.config.clone();
+            session.part_effects = self.mod_settings.part_effects.clone();
         }
         self.loadout = Some(loaded);
         self.swapped = None;
@@ -2238,9 +2275,12 @@ impl Runtime {
         // can be fitted even when the CWeaponInfo slot/stat offsets are still
         // unverified.
         self.swap_model(host, weapon_id, &family, &items);
-        let plan =
-            match plan_for_items_with_zoom(&items, loaded.config.rounds, &loaded.config.optic_zoom)
-            {
+        let plan = match plan_for_items_with_effects(
+            &items,
+            loaded.config.rounds,
+            &loaded.config.optic_zoom,
+            &self.mod_settings.part_effects,
+        ) {
                 Ok(plan) => plan,
                 Err(why) => {
                     host.optic_zoom(1.0);

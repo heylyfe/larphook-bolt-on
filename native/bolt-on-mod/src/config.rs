@@ -716,6 +716,28 @@ pub fn plan_for_items_with_zoom(
     rounds_base: Option<f64>,
     optic_zoom: &BTreeMap<String, f32>,
 ) -> Result<Plan, String> {
+    plan_for_items_with_effects(items, rounds_base, optic_zoom, &stats::PartEffects::default())
+}
+
+fn apply_plan_stat(stats: &mut [f32; STAT_COUNT], field: &str, value: f32) {
+    let Some(index) = field_index(field) else {
+        return;
+    };
+    if index >= 10 {
+        stats[index] = value;
+    } else {
+        stats[index] += value;
+    }
+}
+
+/// Plan the stats with optional `[optic_zoom]` overrides and tuned part
+/// effects from `settings.ini`. Missing fields keep their catalogue value.
+pub fn plan_for_items_with_effects(
+    items: &BTreeMap<String, String>,
+    rounds_base: Option<f64>,
+    optic_zoom: &BTreeMap<String, f32>,
+    part_effects: &stats::PartEffects,
+) -> Result<Plan, String> {
     let mut stats = [100.0f32; STAT_COUNT];
     stats[10] = 1.0;
     stats[11] = 1.0;
@@ -728,19 +750,22 @@ pub fn plan_for_items_with_zoom(
         };
         let item = item_by_id(id).ok_or_else(|| format!("no item `{id}`"))?;
         price += item.price;
-        game_effect = game_effect.plus(stats::item_effect(id));
+        game_effect = game_effect.plus(part_effects.menu_effect(id));
         if item.slot == "optic" {
             optic_id = Some(id.as_str());
         }
         for (field, value) in item.effect {
-            let Some(index) = field_index(field) else {
+            let tuned = part_effects.plan_value(id, field, *value);
+            apply_plan_stat(&mut stats, field, tuned);
+        }
+        for (field, value) in part_effects.overrides(id) {
+            let Some(stat_name) = field.plan_stat_name() else {
                 continue;
             };
-            if index >= 10 {
-                stats[index] = *value;
-            } else {
-                stats[index] += *value;
+            if item.effect.iter().any(|(builtin, _)| *builtin == stat_name) {
+                continue;
             }
+            apply_plan_stat(&mut stats, stat_name, value);
         }
     }
     if let Some(id) = optic_id {
@@ -758,6 +783,18 @@ pub fn plan_for_items_with_zoom(
         rounds,
         game_effect,
     })
+}
+
+pub fn plan_with_effects(
+    config: &LoadoutConfig,
+    part_effects: &stats::PartEffects,
+) -> Result<Plan, String> {
+    plan_for_items_with_effects(
+        &config.items,
+        config.rounds,
+        &config.optic_zoom,
+        part_effects,
+    )
 }
 
 pub fn plan(config: &LoadoutConfig) -> Result<Plan, String> {

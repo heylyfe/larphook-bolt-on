@@ -1833,7 +1833,7 @@ mod windows_impl {
             );
             let sub = match &blocked {
                 Some(why) => why.clone(),
-                None => crate::editor::item_effect_summary(item),
+                None => session.item_effect_summary(item),
             };
             draw_text(
                 hdc,

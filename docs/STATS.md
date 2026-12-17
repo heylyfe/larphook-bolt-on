@@ -91,13 +91,44 @@ frame FOV at `+0x50`) while the game is aiming. The per-optic values are in
 `[optic_zoom]` in `config.toml`; see `docs/OPTICS.md` for the research, the
 values, the restore rules and the limits.
 
-## Part effects (0-10 bars; tune `native/bolt-on-mod/src/stats.rs`)
+## Part effects (0-10 bars; tune in `settings.ini` `[part_effects]`)
 
 Effects add to the gun's stock bars and clamp to 0-10. Raw damage per shot
 scales by 4% per Damage-bar point and stays at least 1; the real `+0x0B0` and
 `+0x0B8` fields are written with that scaled value. Optics, charm and paint
 have zero menu-bar effect. Optics drive the camera zoom through `[optic_zoom]`
 and the camera FOV hook; see `docs/OPTICS.md`.
+
+### Tune table in `settings.ini`
+
+Edit `[part_effects]` in `settings.ini` to change part effects without editing
+code. Each line has a part id and space-separated `field=value` pairs:
+
+```ini
+[part_effects]
+; one line per part
+muzzle.suppressor = damage=2 accuracy=0.3 handling=-0.4 range=-0.8 plan_damage=-8 ads=6 move=-3 noise=-55 recoil=-12 plan_range=-12
+```
+
+Fields:
+
+- `damage`, `accuracy`, `handling`, `range`: menu-bar changes in 0-10 bar
+  points (clamped to -10..10). These feed the editor panel, preview and
+  compare, the F10 readout, and the real applied stats.
+- `plan_damage`, `plan_range`: the plan's damage and range percentage changes
+  (the catalogue names them `damage` and `range`), clamped to -1000..1000.
+- `ads`, `move`, `noise`, `recoil`, `spread`, `reload`, `capacity`: plan
+  percentage changes, clamped to -1000..1000.
+- `zoom` (clamped to 1..8) and `pen` (clamped to 0..100): absolute values.
+
+The shipped `settings.ini` lists every non-stock part that has an effect with
+its current default values. Missing parts and missing fields use the built-in
+defaults below; an old `settings.ini` without `[part_effects]` works
+unchanged. Unknown part ids, unknown fields and bad numbers are ignored with a
+warning in `logs\bolt-on.log`; valid out-of-range numbers are clamped. Bad
+values never crash or zero a stat. F3 reloads the table, and F8 keeps it and
+its comments intact. Only the listed defaults stay in code; editing the table
+changes the stats, plan, game write, F10 readout, editor preview and compare.
 
 | Part id | Damage | Accuracy | Handling | Range |
 | --- | ---: | ---: | ---: | ---: |

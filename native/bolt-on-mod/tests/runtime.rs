@@ -1483,6 +1483,179 @@ fn stats_readout_logs_full_block_with_stock_fitted_and_diff() {
 }
 
 #[test]
+fn part_effects_tune_game_stats_editor_f10_and_f3_reload() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("part-effects-runtime");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.scope4x\"\n",
+    )
+    .unwrap();
+    let settings_path = temp.path().join("settings.ini");
+    let settings = "mod_enabled = 1\nonly_listed = 0\n\n[guns]\nHillinger Heathen = 1\n\n[part_effects]\n; tune the suppressor\nmuzzle.suppressor = damage=2 accuracy=1 handling=0.5 range=1 plan_damage=20 plan_range=30\noptic.scope4x = zoom=2\n";
+    fs::write(&settings_path, settings).unwrap();
+    let weapon = WeaponState {
+        raw_damage_min: 15.0,
+        ..WeaponState::stock(0x1CDD_313E, 30)
+    };
+    let mut host = FakeHost::normal(weapon);
+    host.gun_name = Some("Hillinger Heathen".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+
+    let write = host.writes.last().expect("tuned part was not applied");
+    assert_eq!(write.slot_text(0), "muzzle.suppressor");
+    assert!((write.game.damage - 7.0).abs() < 0.001, "tuned menu damage");
+    assert!((write.game.accuracy - 6.0).abs() < 0.001, "tuned accuracy");
+    assert!((write.game.handling - 5.5).abs() < 0.001, "tuned handling");
+    assert!((write.game.range - 6.0).abs() < 0.001, "tuned range");
+    assert!((write.game.raw_damage - 27.0).abs() < 0.001, "tuned raw damage");
+    assert!((write.stats[0] - 120.0).abs() < 0.001, "tuned plan damage");
+    // Suppressor tuned +30, plus scope4x built-in +25.
+    assert!((write.stats[4] - 155.0).abs() < 0.001, "tuned plan range");
+    assert!((write.stats[10] - 2.0).abs() < 0.001, "tuned optic zoom");
+    assert_eq!(host.optic_zooms.last().copied(), Some(2.0));
+
+    // F10 readout uses the same tuned values.
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 did not write a stats block");
+    for expected in [
+        "  Damage: stock 5.00, fitted 7.00, diff +2.00",
+        "  Accuracy: stock 6.20, fitted 7.20, diff +1.00",
+        "  Handling: stock 5.80, fitted 6.30, diff +0.50",
+        "  Range: stock 6.20, fitted 7.20, diff +1.00",
+        "  Raw damage: stock 30.00, fitted 32.40, diff +2.40",
+        "optic zoom: 2.00",
+    ] {
+        assert!(block.contains(expected), "missing `{expected}` in:\n{block}");
+    }
+
+    // Edit settings.ini, add a bad line, then F3 reload picks up the edit.
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[guns]\nHillinger Heathen = 1\n\n[part_effects]\nmuzzle.suppressor = damage=4 accuracy=1 handling=0.5 range=1 plan_damage=40 plan_range=30\noptic.scope4x = zoom=4\nnot.a.part = damage=1\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    let write = host.writes.last().expect("F3 did not reapply tuned part");
+    assert!((write.game.damage - 9.0).abs() < 0.001, "F3 damage");
+    assert!((write.game.raw_damage - 29.0).abs() < 0.001, "F3 raw");
+    assert!((write.stats[0] - 140.0).abs() < 0.001, "F3 plan damage");
+    assert!((write.stats[10] - 4.0).abs() < 0.001, "F3 zoom");
+    assert_eq!(host.optic_zooms.last().copied(), Some(4.0));
+    assert!(
+        host.log_text().contains("unknown part") && host.log_text().contains("not.a.part"),
+        "missing warning in:\n{}",
+        host.log_text()
+    );
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 after reload did not write a stats block");
+    assert!(block.contains("  Damage: stock 5.00, fitted 9.00, diff +4.00"), "{block}");
+    assert!(block.contains("optic zoom: 4.00"), "{block}");
+}
+
+#[test]
+fn part_effects_absent_or_missing_field_keep_builtin_defaults() {
+    let _guard = lock_settings();
+    let config = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n";
+
+    // Old settings.ini without [part_effects]: untouched built-in behaviour.
+    let old = TempRoot::new("part-effects-old");
+    make_package(old.path());
+    fs::write(old.path().join("config.toml"), config).unwrap();
+    fs::write(
+        old.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(old.path(), &mut host);
+    runtime.tick(&mut host);
+    let write = host.writes.last().expect("old settings did not apply");
+    assert!((write.game.damage - 4.7).abs() < 0.001);
+    assert!((write.game.accuracy - 5.3).abs() < 0.001);
+    assert!((write.game.handling - 4.6).abs() < 0.001);
+    assert!((write.game.range - 4.2).abs() < 0.001);
+    assert!((write.game.raw_damage - 24.7).abs() < 0.001);
+    assert!((write.stats[0] - 92.0).abs() < 0.001);
+    assert!((write.stats[4] - 88.0).abs() < 0.001);
+
+    // One tuned field: other menu and plan fields stay built-in.
+    let partial = TempRoot::new("part-effects-partial");
+    make_package(partial.path());
+    fs::write(partial.path().join("config.toml"), config).unwrap();
+    fs::write(
+        partial.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 0\n\n[part_effects]\nmuzzle.suppressor = damage=1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(partial.path(), &mut host);
+    runtime.tick(&mut host);
+    let write = host.writes.last().expect("partial settings did not apply");
+    assert!((write.game.damage - 6.0).abs() < 0.001, "tuned damage");
+    assert!((write.game.accuracy - 5.3).abs() < 0.001, "built-in accuracy");
+    assert!((write.game.handling - 4.6).abs() < 0.001, "built-in handling");
+    assert!((write.game.range - 4.2).abs() < 0.001, "built-in range");
+    assert!((write.game.raw_damage - 26.0).abs() < 0.001, "tuned raw");
+    assert!((write.stats[0] - 92.0).abs() < 0.001, "built-in plan damage");
+    assert!((write.stats[4] - 88.0).abs() < 0.001, "built-in plan range");
+}
+
+#[test]
+fn part_effects_bad_lines_warn_without_zeroing_stats() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("part-effects-bad");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 0\n\n[part_effects]\nnot.a.part = damage=3\nmuzzle.suppressor = damage=oops accuracy=99 handling=nan bogus=4\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let warnings: Vec<&str> = host
+        .logs
+        .iter()
+        .filter(|(level, _)| *level == LogLevel::Warn)
+        .map(|(_, message)| message.as_str())
+        .collect();
+    let joined = warnings.join("\n");
+    assert!(joined.contains("unknown part") && joined.contains("not.a.part"), "{joined}");
+    assert!(joined.contains("bad number") && joined.contains("oops"), "{joined}");
+    assert!(joined.contains("bad number") && joined.contains("nan"), "{joined}");
+    assert!(joined.contains("unknown field") && joined.contains("bogus"), "{joined}");
+    assert!(joined.contains("clamped"), "{joined}");
+    let write = host.writes.last().expect("bad settings must not stop stats");
+    assert!((write.game.damage - 4.7).abs() < 0.001, "bad number keeps default");
+    assert!((write.game.accuracy - 10.0).abs() < 0.001, "accuracy clamped to bar max");
+    assert!((write.game.handling - 4.6).abs() < 0.001, "nan keeps default");
+    assert!((write.game.range - 4.2).abs() < 0.001);
+    assert!((write.game.raw_damage - 24.7).abs() < 0.001);
+    assert!((write.stats[0] - 92.0).abs() < 0.001, "built-in plan damage");
+    assert!((write.stats[4] - 88.0).abs() < 0.001, "built-in plan range");
+}
+
+#[test]
 fn stats_readout_missing_gun_and_quiet_noop_cases() {
     let _guard = lock_settings();
     let stock = "family = \"rifle\"\nrounds = 30\n[items]\n";
@@ -4484,7 +4657,7 @@ fn settings_f8_toggle_writes_file_and_restores_stock() {
     let settings_path = temp.path().join("settings.ini");
     fs::write(
         &settings_path,
-        "; keep this comment\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n",
+        "; keep this comment\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n\n[part_effects]\n; keep this table comment\nmuzzle.suppressor = damage=1\n",
     )
     .unwrap();
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
@@ -4503,6 +4676,11 @@ fn settings_f8_toggle_writes_file_and_restores_stock() {
     let text = fs::read_to_string(&settings_path).unwrap();
     assert!(text.contains("mod_enabled = 0"), "{text}");
     assert!(text.contains("; keep this comment"), "{text}");
+    assert!(text.contains("; keep this table comment"), "{text}");
+    assert!(
+        text.contains("muzzle.suppressor = damage=1"),
+        "F8 lost the part tune table: {text}"
+    );
     assert!(host.restores.contains(&7), "restores: {:?}", host.restores);
     assert!(active_objects(&host).is_empty(), "parts still active");
     assert_eq!(host.writes.len(), writes_before, "F8 off wrote a weapon");

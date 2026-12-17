@@ -53,8 +53,216 @@ impl GameEffect {
     }
 }
 
-/// Tunable per-part effects. Edit this table to tune balance, then update the
-/// matching table in `docs/STATS.md`. Only non-optic slots have effects.
+/// One tunable field in the `[part_effects]` table. The four menu fields use
+/// the 0-10 bar points shown in the editor and F10 readout. The plan fields
+/// use the percentage changes written to the weapon plan; `plan_damage` and
+/// `plan_range` map to the plan's `damage` and `range`, `zoom` and `pen` are
+/// absolute values. Only non-optic slots have menu effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EffectField {
+    Damage,
+    Accuracy,
+    Handling,
+    Range,
+    PlanDamage,
+    Ads,
+    Move,
+    Noise,
+    Recoil,
+    PlanRange,
+    Spread,
+    Reload,
+    Capacity,
+    Zoom,
+    Pen,
+}
+
+impl EffectField {
+    pub const ALL: [EffectField; 15] = [
+        EffectField::Damage,
+        EffectField::Accuracy,
+        EffectField::Handling,
+        EffectField::Range,
+        EffectField::PlanDamage,
+        EffectField::Ads,
+        EffectField::Move,
+        EffectField::Noise,
+        EffectField::Recoil,
+        EffectField::PlanRange,
+        EffectField::Spread,
+        EffectField::Reload,
+        EffectField::Capacity,
+        EffectField::Zoom,
+        EffectField::Pen,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            EffectField::Damage => "damage",
+            EffectField::Accuracy => "accuracy",
+            EffectField::Handling => "handling",
+            EffectField::Range => "range",
+            EffectField::PlanDamage => "plan_damage",
+            EffectField::Ads => "ads",
+            EffectField::Move => "move",
+            EffectField::Noise => "noise",
+            EffectField::Recoil => "recoil",
+            EffectField::PlanRange => "plan_range",
+            EffectField::Spread => "spread",
+            EffectField::Reload => "reload",
+            EffectField::Capacity => "capacity",
+            EffectField::Zoom => "zoom",
+            EffectField::Pen => "pen",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let lower = text.trim().to_ascii_lowercase();
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|field| field.name() == lower)
+    }
+
+    pub fn is_menu(self) -> bool {
+        matches!(
+            self,
+            EffectField::Damage
+                | EffectField::Accuracy
+                | EffectField::Handling
+                | EffectField::Range
+        )
+    }
+
+    pub fn is_absolute(self) -> bool {
+        matches!(self, EffectField::Zoom | EffectField::Pen)
+    }
+
+    /// Map a plan field name to its tunable field. The catalogue uses
+    /// `damage` and `range` for plan stats; the table names those
+    /// `plan_damage` and `plan_range` so they do not look like menu bars.
+    pub fn from_plan_stat(name: &str) -> Option<Self> {
+        match name {
+            "damage" => Some(EffectField::PlanDamage),
+            "ads" => Some(EffectField::Ads),
+            "move" => Some(EffectField::Move),
+            "noise" => Some(EffectField::Noise),
+            "recoil" => Some(EffectField::Recoil),
+            "range" => Some(EffectField::PlanRange),
+            "spread" => Some(EffectField::Spread),
+            "reload" => Some(EffectField::Reload),
+            "capacity" => Some(EffectField::Capacity),
+            "zoom" => Some(EffectField::Zoom),
+            "pen" => Some(EffectField::Pen),
+            _ => None,
+        }
+    }
+
+    pub fn plan_stat_name(self) -> Option<&'static str> {
+        match self {
+            EffectField::PlanDamage => Some("damage"),
+            EffectField::Ads => Some("ads"),
+            EffectField::Move => Some("move"),
+            EffectField::Noise => Some("noise"),
+            EffectField::Recoil => Some("recoil"),
+            EffectField::PlanRange => Some("range"),
+            EffectField::Spread => Some("spread"),
+            EffectField::Reload => Some("reload"),
+            EffectField::Capacity => Some("capacity"),
+            EffectField::Zoom => Some("zoom"),
+            EffectField::Pen => Some("pen"),
+            _ => None,
+        }
+    }
+
+    /// Clamp a tuned value to the same safe ranges used by the stat write:
+    /// menu bars at most one full 0-10 bar, plan percent fields within a
+    /// broad finite change, zoom through the camera limit and pen in 0-100.
+    pub fn clamp_value(self, value: f32) -> f32 {
+        if !value.is_finite() {
+            return match self {
+                EffectField::Zoom | EffectField::Pen => 1.0,
+                _ => 0.0,
+            };
+        }
+        match self {
+            EffectField::Damage
+            | EffectField::Accuracy
+            | EffectField::Handling
+            | EffectField::Range => value.clamp(-10.0, 10.0),
+            EffectField::Zoom => crate::optics::clamp_zoom(value),
+            EffectField::Pen => value.clamp(0.0, 100.0),
+            _ => value.clamp(-1000.0, 1000.0),
+        }
+    }
+}
+
+/// Per-part overrides from `settings.ini` `[part_effects]`. Missing parts and
+/// missing fields fall back to the built-in tables, so an empty table and an
+/// old `settings.ini` behave exactly like the defaults.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartEffects {
+    overrides: BTreeMap<String, BTreeMap<EffectField, f32>>,
+}
+
+impl PartEffects {
+    pub fn is_empty(&self) -> bool {
+        self.overrides.is_empty()
+    }
+
+    pub fn field_count(&self) -> usize {
+        self.overrides.values().map(|fields| fields.len()).sum()
+    }
+
+    pub fn set(&mut self, id: &str, field: EffectField, value: f32) {
+        self.overrides
+            .entry(id.trim().to_ascii_lowercase())
+            .or_default()
+            .insert(field, field.clamp_value(value));
+    }
+
+    pub fn get(&self, id: &str, field: EffectField) -> Option<f32> {
+        self.overrides
+            .get(&id.trim().to_ascii_lowercase())
+            .and_then(|fields| fields.get(&field).copied())
+    }
+
+    pub fn overrides(&self, id: &str) -> impl Iterator<Item = (EffectField, f32)> + '_ {
+        let key = id.trim().to_ascii_lowercase();
+        self.overrides
+            .get(&key)
+            .into_iter()
+            .flat_map(|fields| fields.iter().map(|(field, value)| (*field, *value)))
+    }
+
+    /// Built-in menu effect with any tuned fields applied.
+    pub fn menu_effect(&self, id: &str) -> GameEffect {
+        let base = item_effect(id);
+        GameEffect {
+            damage: self
+                .get(id, EffectField::Damage)
+                .unwrap_or(base.damage),
+            accuracy: self
+                .get(id, EffectField::Accuracy)
+                .unwrap_or(base.accuracy),
+            handling: self
+                .get(id, EffectField::Handling)
+                .unwrap_or(base.handling),
+            range: self.get(id, EffectField::Range).unwrap_or(base.range),
+        }
+    }
+
+    /// Tuned value for one catalogue plan field, or the built-in value when
+    /// the field is not in the table.
+    pub fn plan_value(&self, id: &str, stat_name: &str, default: f32) -> f32 {
+        EffectField::from_plan_stat(stat_name)
+            .and_then(|field| self.get(id, field))
+            .unwrap_or(default)
+    }
+}
+
+/// Built-in per-part menu effects. Edit the defaults in `stats.rs`, or tune
+/// them at runtime in `settings.ini` `[part_effects]`.
 pub fn item_effect(id: &str) -> GameEffect {
     let e = |damage, accuracy, handling, range| GameEffect {
         damage,
@@ -108,13 +316,22 @@ pub fn item_effect(id: &str) -> GameEffect {
     }
 }
 
-/// Sum the effects of every fitted item. Stock item ids have zero effects.
-pub fn effects_for_items(items: &BTreeMap<String, String>) -> GameEffect {
+/// Sum the effects of every fitted item with `settings.ini` tuning applied.
+pub fn effects_for_items_with(
+    items: &BTreeMap<String, String>,
+    part_effects: &PartEffects,
+) -> GameEffect {
     let mut total = GameEffect::ZERO;
     for id in items.values() {
-        total = total.plus(item_effect(id));
+        total = total.plus(part_effects.menu_effect(id));
     }
     total
+}
+
+/// Sum the built-in effects of every fitted item. Stock item ids have zero
+/// effects.
+pub fn effects_for_items(items: &BTreeMap<String, String>) -> GameEffect {
+    effects_for_items_with(items, &PartEffects::default())
 }
 
 /// Add an effect to a stock gun: bars clamp to 0..10, raw damage scales with

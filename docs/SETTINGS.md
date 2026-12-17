@@ -15,6 +15,10 @@ only_listed = 0
 [guns]
 ; 1 = this gun can have attachments, 0 = this gun stays stock
 Kozlov KZ-59 = 1
+
+[part_effects]
+; one line per part: part_id = field=value pairs
+muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damage=-8 ads=6 move=-3 noise=-55 recoil=-12 plan_range=-12
 ```
 
 - `mod_enabled`: master switch. `0` turns the mod off: stock sounds, models,
@@ -30,12 +34,36 @@ Kozlov KZ-59 = 1
   assault-rifle, shotgun, sniper and machine-gun class rows, while the
   catalogue fit rules enable it only for `smg`, `rifle`, `sniper` and `lmg`.
   `settings.ini` only controls whether the gun is allowed at all.
+- `[part_effects]`: optional part effect tune table. One line per part, with
+  `part_id = field=value` pairs separated by spaces. The shipped file lists
+  every non-stock part that has a stats effect using its current default
+  values; missing lines or fields fall back to the built-in defaults, so an
+  old `settings.ini` without this section behaves the same as before.
+  - `damage`, `accuracy`, `handling`, `range`: menu-bar changes in 0-10 bar
+    points, clamped to -10..10. Raw damage scales by 4% per Damage point.
+  - `plan_damage`, `plan_range`: changes to the plan's damage and range stat
+    percentages (the catalogue calls these `damage` and `range`), clamped to
+    -1000..1000.
+  - `ads`, `move`, `noise`, `recoil`, `spread`, `reload`, `capacity`: plan
+    percentage changes, clamped to -1000..1000.
+  - `zoom`: absolute optic zoom, clamped to 1..8. `pen`: absolute armour
+    piercing, clamped to 0..100.
+  - Unknown part ids, unknown fields and bad or non-finite numbers are ignored
+    with a warning in `logs\bolt-on.log`; bad values never zero a stat. Valid
+    out-of-range numbers are clamped.
+  - The table applies to the editor stats and preview/compare, the stats
+    panel, game-applied stats, and the F10 readout. F3 reloads edits. F8 and
+    the editor keep the table and its comments intact when saving.
+  - Example: make the suppressor give +2 Damage instead of -0.3, while keeping
+    its other built-in values:
+    `muzzle.suppressor = damage=2` (missing fields stay built-in).
 
 ## Hotkeys and reload
 
-- **F8** flips `mod_enabled`, writes the new value back to `settings.ini`, and
-  logs the new state. Turning it off mid-game restores stock weapons, models,
-  stats and sounds right away.
+- **F8** flips `mod_enabled`, writes the new value back to `settings.ini`
+  (keeping comments and the `[part_effects]` table), and logs the new state.
+  Turning it off mid-game restores stock weapons, models, stats and sounds
+  right away.
 - **F9** is the quick-test part cycle on the held gun. With the mod on and an
   allowed gun held, each press moves to the next slot that has choices for that
   gun, fits the next valid part in that slot, applies stats, model and sound at

@@ -12,9 +12,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::catalogue::{Item, CONFLICTS, ITEMS, SLOTS};
-use crate::config::{
-    self, family_allows, item_by_id, plan_for_items_with_zoom, LoadoutConfig, Plan,
-};
+use crate::config::{self, family_allows, item_by_id, plan_with_effects, LoadoutConfig, Plan};
 use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
@@ -237,6 +235,7 @@ pub enum ActionOutcome {
 pub struct EditorSession {
     pub config_path: Option<PathBuf>,
     pub config: LoadoutConfig,
+    pub part_effects: stats::PartEffects,
     pub gun: EditorGun,
     pub models: Vec<NamedModel>,
     pub table: BTreeMap<String, String>,
@@ -269,6 +268,7 @@ impl EditorSession {
         Self {
             config_path,
             config,
+            part_effects: stats::PartEffects::default(),
             gun,
             models,
             table,
@@ -597,14 +597,9 @@ impl EditorSession {
         ITEMS.iter().filter(|item| item.slot == slot).collect()
     }
 
-    /// Current plan: same numbers, rounding and price as `config.toml`.
+    /// Current plan with `settings.ini` part tuning applied.
     pub fn plan(&self) -> Plan {
-        plan_for_items_with_zoom(
-            &self.config.items,
-            self.config.rounds,
-            &self.config.optic_zoom,
-        )
-        .unwrap_or(Plan {
+        plan_with_effects(&self.config, &self.part_effects).unwrap_or(Plan {
             stats: {
                 let mut stats = [100.0f32; 12];
                 stats[10] = 1.0;
@@ -653,7 +648,15 @@ impl EditorSession {
 
     fn stats_for_items(&self, items: &BTreeMap<String, String>) -> crate::weapon::GameStats {
         let stock = stats::stock_for_name(&self.gun.name, &self.gun.family);
-        stats::apply_effect(stock, stats::effects_for_items(items))
+        stats::apply_effect(
+            stock,
+            stats::effects_for_items_with(items, &self.part_effects),
+        )
+    }
+
+    /// Tuned picker-card effect line for this session's `[part_effects]` table.
+    pub fn item_effect_summary(&self, item: &Item) -> String {
+        item_effect_summary_with(item, &self.part_effects)
     }
 
     pub fn price(&self) -> i64 {
@@ -1208,10 +1211,29 @@ pub fn short_field_name(field: &str) -> &'static str {
     }
 }
 
-/// Short effect line for a picker card. Absolute zoom/pen fields show their
-/// new value; the rest show the signed change.
+/// Short effect line for a picker card with built-in values.
 pub fn item_effect_summary(item: &Item) -> String {
-    if item.effect.is_empty() {
+    item_effect_summary_with(item, &stats::PartEffects::default())
+}
+
+/// Short effect line for a picker card with `[part_effects]` tuning applied.
+/// Absolute zoom/pen fields show their new value; the rest show the signed
+/// change.
+pub fn item_effect_summary_with(item: &Item, part_effects: &stats::PartEffects) -> String {
+    let mut fields: Vec<(&'static str, f32)> = Vec::new();
+    for (field, value) in item.effect {
+        fields.push((*field, part_effects.plan_value(item.id, field, *value)));
+    }
+    for (field, value) in part_effects.overrides(item.id) {
+        let Some(stat_name) = field.plan_stat_name() else {
+            continue;
+        };
+        if item.effect.iter().any(|(builtin, _)| *builtin == stat_name) {
+            continue;
+        }
+        fields.push((stat_name, value));
+    }
+    if fields.is_empty() {
         return if config::is_stock_item(item.id) {
             "Stock part".to_string()
         } else {
@@ -1219,15 +1241,15 @@ pub fn item_effect_summary(item: &Item) -> String {
         };
     }
     let mut parts = Vec::new();
-    for (field, value) in item.effect {
-        let absolute = *field == "zoom" || *field == "pen";
+    for (field, value) in fields {
+        let absolute = field == "zoom" || field == "pen";
         if absolute {
             parts.push(format!("{} {:.2}", short_field_name(field), value));
-        } else if *value != 0.0 {
+        } else if value != 0.0 {
             parts.push(format!(
                 "{} {}{:.0}",
                 short_field_name(field),
-                if *value > 0.0 { "+" } else { "" },
+                if value > 0.0 { "+" } else { "" },
                 value
             ));
         }

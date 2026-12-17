@@ -561,6 +561,70 @@ fn editor_stats_panel_previews_part_changes_and_ignores_optics() {
 }
 
 #[test]
+fn editor_part_effects_apply_to_panel_preview_compare_plan_and_picker() {
+    let temp = TempDir::new("tune-editor");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.scope4x\"\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    session
+        .part_effects
+        .set("muzzle.suppressor", stats::EffectField::Damage, 2.0);
+    session
+        .part_effects
+        .set("muzzle.suppressor", stats::EffectField::PlanDamage, 20.0);
+    session
+        .part_effects
+        .set("optic.scope4x", stats::EffectField::Zoom, 2.0);
+
+    // Stats panel: tuned damage, other suppressor fields keep their defaults.
+    let rows = session.stat_rows(None);
+    assert!((rows[0].current - 7.0).abs() < 0.001, "tuned damage");
+    assert!((rows[1].current - 6.3).abs() < 0.001, "built-in accuracy");
+    assert!((rows[2].current - 5.4).abs() < 0.001, "built-in handling");
+    assert!((rows[3].current - 5.4).abs() < 0.001, "built-in range");
+    assert!((rows[4].current - 27.0).abs() < 0.001, "tuned raw damage");
+
+    // Preview delta uses the tuned fit too.
+    let preview = session.stat_rows(Some("barrel.long"));
+    assert!(preview[0].preview > preview[0].current, "long barrel adds damage");
+    assert!((preview[4].preview - preview[4].current - 0.3).abs() < 0.001);
+
+    // Compare right side matches the tuned stats panel.
+    let compare = session.compare_stat_rows(CompareSource::Stock, CompareSource::Current);
+    assert!((compare[0].right - 7.0).abs() < 0.001);
+    assert!((compare[0].delta() - 2.0).abs() < 0.001);
+    assert!((compare[3].right - 5.4).abs() < 0.001);
+    assert!((compare[4].right - 27.0).abs() < 0.001);
+
+    // Plan menu effect and plan stats use the tuning.
+    let plan = session.plan();
+    assert_eq!(plan.game_effect.damage, 2.0);
+    assert!((plan.stats[0] - 120.0).abs() < 0.001, "plan damage");
+    assert!((plan.stats[10] - 2.0).abs() < 0.001, "tuned optic zoom");
+
+    // Picker summary shows the tuned plan effect.
+    let suppressor = bolt_on_mod::config::item_by_id("muzzle.suppressor").unwrap();
+    let summary = session.item_effect_summary(suppressor);
+    assert!(summary.contains("DMG +20"), "{summary}");
+}
+
+#[test]
+fn editor_config_save_leaves_settings_tune_table_and_comments_untouched() {
+    let temp = TempDir::new("tune-save-settings");
+    let settings_path = temp.path().join("settings.ini");
+    let settings = "; keep header\nmod_enabled = 1\n\n[part_effects]\n; keep table comment\nmuzzle.suppressor = damage=1\n";
+    fs::write(&settings_path, settings).unwrap();
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    session
+        .part_effects
+        .set("muzzle.suppressor", stats::EffectField::Damage, 1.0);
+    session.pick_item("muzzle.suppressor").unwrap();
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    assert!(saved.contains("# keep this top comment"), "{saved}");
+    assert!(saved.contains("# keep this items comment"), "{saved}");
+    assert_eq!(fs::read_to_string(&settings_path).unwrap(), settings);
+}
+
+#[test]
 fn compare_stats_match_real_stat_calculation_for_stock_and_fitted() {
     let temp = TempDir::new("compare-stock-fitted");
     let text = "family = \"rifle\"\nrounds = 30\n[items]\n";

@@ -8,6 +8,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::config::item_by_id;
+use crate::stats::{EffectField, PartEffects};
+
 /// File name under the Bolt-On data folder (`<Larp>\mods\BoltOn`).
 pub const SETTINGS_FILE: &str = "settings.ini";
 
@@ -39,12 +42,15 @@ pub fn reset() {
     GUN_ALLOWED.store(true, Ordering::Release);
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IniSettings {
     pub mod_enabled: bool,
     pub only_listed: bool,
     /// Gun names exactly as shown in `config.toml` and the player sees them.
     pub guns: BTreeMap<String, bool>,
+    /// Tuned part effect values from `[part_effects]`; missing parts and fields
+    /// fall back to the built-in defaults.
+    pub part_effects: PartEffects,
     pub warnings: Vec<String>,
     /// True when the file was found and read.
     pub from_file: bool,
@@ -56,6 +62,7 @@ impl Default for IniSettings {
             mod_enabled: true,
             only_listed: false,
             guns: BTreeMap::new(),
+            part_effects: PartEffects::default(),
             warnings: Vec::new(),
             from_file: false,
         }
@@ -201,6 +208,53 @@ pub fn parse_settings(text: &str) -> IniSettings {
                     ));
                 }
             },
+            "part_effects" => {
+                let lower = key.to_ascii_lowercase();
+                let Some(item) = item_by_id(&lower) else {
+                    settings.warnings.push(format!(
+                        "settings.ini: line {line_no}: unknown part `{key}` in [part_effects]; ignored"
+                    ));
+                    continue;
+                };
+                for token in value.split_whitespace() {
+                    let Some((field_name, number)) = token.split_once('=') else {
+                        settings.warnings.push(format!(
+                            "settings.ini: line {line_no}: bad part effect `{token}` for `{}`; expected field=value",
+                            item.id
+                        ));
+                        continue;
+                    };
+                    let Some(field) = EffectField::parse(field_name) else {
+                        settings.warnings.push(format!(
+                            "settings.ini: line {line_no}: unknown field `{}` for `{}`; ignored",
+                            field_name.trim(),
+                            item.id
+                        ));
+                        continue;
+                    };
+                    let raw = number.trim();
+                    let parsed = match raw.parse::<f32>() {
+                        Ok(value) if value.is_finite() => value,
+                        _ => {
+                            settings.warnings.push(format!(
+                                "settings.ini: line {line_no}: bad number `{raw}` for `{}` `{}`; using built-in default",
+                                item.id,
+                                field.name()
+                            ));
+                            continue;
+                        }
+                    };
+                    let clamped = field.clamp_value(parsed);
+                    if (clamped - parsed).abs() > 1e-6 {
+                        settings.warnings.push(format!(
+                            "settings.ini: line {line_no}: value `{raw}` for `{}` `{}` clamped to {clamped}",
+                            item.id,
+                            field.name()
+                        ));
+                    }
+                    settings.part_effects.set(item.id, field, clamped);
+                }
+            }
             other => {
                 settings.warnings.push(format!(
                     "settings.ini: line {line_no}: unknown section `[{other}]`; ignored"
@@ -377,5 +431,166 @@ mod tests {
         assert!(!parsed.gun_allowed("Duke 556"));
         assert!(parsed.gun_allowed("Arras Flasher"));
         assert!(parsed.gun_allowed("not a real gun"));
+    }
+
+    #[test]
+    fn part_effect_table_parses_overrides_and_missing_fields_use_builtin() {
+        let old = parse_settings("mod_enabled = 1\n[guns]\nDuke 556 = 1\n");
+        assert!(old.part_effects.is_empty());
+        assert_eq!(
+            old.part_effects.menu_effect("muzzle.suppressor"),
+            crate::stats::item_effect("muzzle.suppressor")
+        );
+
+        let parsed = parse_settings(
+            "; tune\nmod_enabled = 1\n[part_effects]\n; my part\nmuzzle.suppressor = damage=2 accuracy=1 plan_damage=10 spread=-3\n",
+        );
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        let effect = parsed.part_effects.menu_effect("muzzle.suppressor");
+        assert_eq!(effect.damage, 2.0);
+        assert_eq!(effect.accuracy, 1.0);
+        assert_eq!(effect.handling, -0.4); // missing field keeps built-in
+        assert_eq!(effect.range, -0.8);
+        assert_eq!(
+            parsed
+                .part_effects
+                .plan_value("muzzle.suppressor", "damage", -8.0),
+            10.0
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .plan_value("muzzle.suppressor", "spread", 6.0),
+            -3.0
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .plan_value("muzzle.suppressor", "range", -12.0),
+            -12.0
+        );
+        // An untouched part still uses the built-in values.
+        assert_eq!(
+            parsed.part_effects.menu_effect("barrel.long"),
+            crate::stats::item_effect("barrel.long")
+        );
+    }
+
+    #[test]
+    fn bad_part_effect_lines_warn_ignore_bad_values_and_clamp() {
+        let parsed = parse_settings(
+            "[part_effects]\nnot.a.part = damage=1\nmuzzle.suppressor = damage=oops accuracy=99 handling=nan range=inf bogus=2 plan_damage=9999 zoom=99 pen=-5\n",
+        );
+        let warnings = parsed.warnings.join("\n");
+        assert!(warnings.contains("unknown part `not.a.part`"), "{warnings}");
+        assert!(warnings.contains("bad number `oops`"), "{warnings}");
+        assert!(warnings.contains("bad number `nan`"), "{warnings}");
+        assert!(warnings.contains("bad number `inf`"), "{warnings}");
+        assert!(warnings.contains("unknown field `bogus`"), "{warnings}");
+        assert!(warnings.contains("clamped"), "{warnings}");
+
+        // Bad numbers do not zero the stat; each keeps its built-in default.
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::Damage),
+            None
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .menu_effect("muzzle.suppressor")
+                .damage,
+            crate::stats::item_effect("muzzle.suppressor").damage
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::Accuracy),
+            Some(10.0)
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::PlanDamage),
+            Some(1000.0)
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::Zoom),
+            Some(crate::optics::MAX_ZOOM)
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::Pen),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn shipped_settings_part_effect_table_matches_builtin_defaults() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.ini");
+        let text = fs::read_to_string(&path).unwrap();
+        let parsed = parse_settings(&text);
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        let mut listed = 0usize;
+        for item in crate::catalogue::ITEMS {
+            let menu = crate::stats::item_effect(item.id);
+            let has_effect = !item.effect.is_empty()
+                || menu != crate::stats::GameEffect::ZERO;
+            let stock = item.id.ends_with(".none")
+                || item.id.ends_with(".standard")
+                || item.id.ends_with(".irons");
+            if stock || !has_effect {
+                assert!(
+                    parsed.part_effects.overrides(item.id).next().is_none(),
+                    "shipped table should not list stock or cosmetic part {}",
+                    item.id
+                );
+                continue;
+            }
+            listed += 1;
+            assert_eq!(
+                parsed.part_effects.menu_effect(item.id),
+                menu,
+                "menu defaults for {}",
+                item.id
+            );
+            for (field, value) in item.effect {
+                assert_eq!(
+                    parsed.part_effects.plan_value(item.id, field, *value),
+                    *value,
+                    "plan default {field} for {}",
+                    item.id
+                );
+            }
+        }
+        assert_eq!(listed, 42);
+    }
+
+    #[test]
+    fn mod_enabled_save_keeps_part_effect_table_and_comments() {
+        let text = "; keep this header\nmod_enabled = 1\nonly_listed = 0\n\n[part_effects]\n; keep this part comment\nmuzzle.suppressor = damage=1 accuracy=0.5 plan_damage=20\n\n; Muzzle\n";
+        let updated = replace_mod_enabled(text, "0");
+        assert!(updated.contains("; keep this header"), "{updated}");
+        assert!(updated.contains("; keep this part comment"), "{updated}");
+        assert!(
+            updated.contains("muzzle.suppressor = damage=1 accuracy=0.5 plan_damage=20"),
+            "{updated}"
+        );
+        assert!(updated.contains("mod_enabled = 0"), "{updated}");
+        let parsed = parse_settings(&updated);
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::PlanDamage),
+            Some(20.0)
+        );
+        assert_eq!(
+            parsed.part_effects.menu_effect("muzzle.suppressor").accuracy,
+            0.5
+        );
     }
 }
