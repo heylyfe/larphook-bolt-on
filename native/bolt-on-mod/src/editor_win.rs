@@ -13,6 +13,8 @@ use crate::editor::EditorSession;
 pub struct EditorPump {
     /// Config file change summary for the runtime to log and reload.
     pub changed: Option<String>,
+    /// Read-only message for the runtime to log without reloading the loadout.
+    pub message: Option<String>,
     pub closed: bool,
 }
 
@@ -119,6 +121,7 @@ mod windows_impl {
         photo_dragging: bool,
         last_mouse: Option<(i32, i32)>,
         changed: Option<String>,
+        message: Option<String>,
         closed: bool,
         width: i32,
         height: i32,
@@ -187,6 +190,7 @@ mod windows_impl {
             0x43 => Some(EditorKey::Compare),
             0x50 => Some(EditorKey::Photo),
             0x52 => Some(EditorKey::Reticle),
+            0x4C => Some(EditorKey::Card),
             0x53 => Some(EditorKey::Save),
             0x42 => Some(EditorKey::Background),
             0xBB | 0x6B => Some(EditorKey::ZoomIn),
@@ -359,6 +363,12 @@ mod windows_impl {
                             }
                             unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                         }
+                        EditorAction::SaveLoadoutCard => {
+                            let _ = editor.session.save_loadout_card();
+                            editor.message = editor.session.notice.clone();
+                            editor.hover = None;
+                            unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                        }
                         EditorAction::CompareSource(side, source) => {
                             editor.session.set_compare_source(side, source);
                             editor.hover = None;
@@ -388,7 +398,11 @@ mod windows_impl {
             WM_KEYDOWN => {
                 let vk = wparam as u32;
                 if let Some(key) = key_for_vk(vk) {
-                    match editor.session.handle_key(key) {
+                    let outcome = editor.session.handle_key(key);
+                    if key == EditorKey::Card {
+                        editor.message = editor.session.notice.clone();
+                    }
+                    match outcome {
                         ActionOutcome::Close => unsafe {
                             DestroyWindow(hwnd);
                         },
@@ -528,6 +542,7 @@ mod windows_impl {
             photo_dragging: false,
             last_mouse: None,
             changed: None,
+            message: None,
             closed: false,
             width,
             height,
@@ -585,15 +600,18 @@ mod windows_impl {
         if !editor.closed {
             return EditorPump {
                 changed: editor.changed.take(),
+                message: editor.message.take(),
                 closed: false,
             };
         }
         let changed = editor.changed.take();
+        let message = editor.message.take();
         ACTIVE.with(|cell| cell.set(ptr::null_mut()));
         let boxed = unsafe { Box::from_raw(raw) };
         drop(boxed);
         EditorPump {
             changed,
+            message,
             closed: true,
         }
     }
@@ -963,12 +981,31 @@ mod windows_impl {
                 Rect::new(
                     layout.header.x + 250.0,
                     layout.header.y + 6.0,
-                    (layout.photo_toggle.x - layout.header.x - 262.0).max(80.0),
+                    (layout.card_button.x - layout.header.x - 262.0).max(80.0),
                     30.0,
                 ),
                 fonts.body,
                 COLOR_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            let card_hover = editor.hover == Some(EditorAction::SaveLoadoutCard);
+            fill_round(
+                hdc,
+                layout.card_button,
+                if card_hover {
+                    COLOR_CARD_HOVER
+                } else {
+                    COLOR_CARD
+                },
+                4,
+            );
+            draw_text(
+                hdc,
+                "Loadout Card  L",
+                layout.card_button,
+                fonts.small,
+                COLOR_TEXT,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             );
             let photo_hover = editor.hover == Some(EditorAction::PhotoToggle);
             fill_round(

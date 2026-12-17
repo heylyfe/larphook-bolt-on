@@ -119,7 +119,14 @@ that set active, so the active set always survives a restart through
    **Enter** or **S** to save a 1280×720 PNG to
    `<Larp>\screenshots\bolt-on\<gun-name>_<timestamp>.png`. **Esc** or **P**
    returns to the normal editor unchanged.
-6. Close the panel with **Esc** or the **Close** button.
+6. Press **L** or click **Loadout Card** to save a 1280×720 loadout card PNG
+   to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`; a
+   second save in the same second gets a `-2` suffix. The card shows the gun
+   side view with the chosen reticle, the gun name, every fitted part by slot
+   and display name, and the changed stats. A stock gun exports a card that
+   says it is stock. The card is read-only and does not change the loadout or
+   settings.
+7. Close the panel with **Esc** or the **Close** button.
 
 Implementation notes:
 
@@ -154,6 +161,20 @@ Implementation notes:
   the log and F10 readout, and drawn only in Bolt-On's own editor views; the
   live aimed view is unchanged because there is no verified reticle/render
   hook.
+- Loadout card export reuses the photo mode offscreen renderer and writes one
+  1280×720 PNG under `<Larp>\screenshots\bolt-on\` with the name
+  `loadout-<gun-name>_<UTC timestamp>.png` (a second save in the same second
+  gets `-2`). The layout has a header with the gun name, family and stock or
+  part count, a gun side-view panel with the chosen reticle, a fitted parts
+  panel with slot and display name, and a stats panel with the four menu bars,
+  raw damage and changed plan numbers. A small `BOLT-ON` mark sits in the
+  corner; there are no URLs, buttons, hint lines or window frames. The card is
+  read-only: saving it does not write `config.toml` or `settings.ini` and does
+  not reload the loadout. The editor sends the saved path to the runtime as a
+  plain log line (`editor: Saved loadout card: <path>`) and shows it in the
+  panel notice. The picture uses the same bounds-based side view as photo
+  mode, not the live game renderer; if no gun model box is available, the
+  editor shows an error and writes no file.
 
 Keybind file defaults:
 

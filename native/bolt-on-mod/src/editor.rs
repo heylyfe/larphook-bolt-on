@@ -25,7 +25,7 @@ use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
 pub const KEY_HINTS: &str =
-    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  R: reticle  ·  C: compare  ·  P: photo  ·  Esc: close";
+    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  R: reticle  ·  C: compare  ·  P: photo  ·  L: card  ·  Esc: close";
 pub const COMPARE_KEY_HINTS: &str =
     "C: back to editor  ·  Click a source on each side  ·  Esc: back";
 
@@ -188,6 +188,7 @@ pub enum EditorKey {
     Compare,
     Photo,
     Reticle,
+    Card,
     Save,
     Background,
     ZoomIn,
@@ -232,6 +233,7 @@ pub enum EditorAction {
     CompareToggle,
     PhotoToggle,
     CycleReticle,
+    SaveLoadoutCard,
     CompareSource(CompareSide, CompareSource),
     Close,
 }
@@ -460,9 +462,10 @@ impl EditorSession {
                     self.close_photo();
                     ActionOutcome::NoChange
                 }
-                EditorKey::Backspace | EditorKey::Compare | EditorKey::Reticle => {
-                    ActionOutcome::NoChange
-                }
+                EditorKey::Backspace
+                | EditorKey::Compare
+                | EditorKey::Reticle
+                | EditorKey::Card => ActionOutcome::NoChange,
             };
         }
         match key {
@@ -502,6 +505,10 @@ impl EditorSession {
                 Ok(Some(_)) => ActionOutcome::Changed,
                 Ok(None) | Err(_) => ActionOutcome::NoChange,
             },
+            EditorKey::Card => {
+                let _ = self.save_loadout_card();
+                ActionOutcome::NoChange
+            }
             EditorKey::Save | EditorKey::Background | EditorKey::ZoomIn | EditorKey::ZoomOut => {
                 ActionOutcome::NoChange
             }
@@ -590,6 +597,10 @@ impl EditorSession {
 
     pub fn save_photo(&mut self) -> Result<PathBuf, String> {
         photo::save_photo(self)
+    }
+
+    pub fn save_loadout_card(&mut self) -> Result<PathBuf, String> {
+        crate::card::save_loadout_card(self)
     }
 
     pub fn set_compare_source(&mut self, side: CompareSide, source: CompareSource) {
@@ -935,6 +946,10 @@ impl EditorSession {
                 Ok(Some(_)) => ActionOutcome::Changed,
                 Ok(None) | Err(_) => ActionOutcome::NoChange,
             },
+            EditorAction::SaveLoadoutCard => {
+                let _ = self.save_loadout_card();
+                ActionOutcome::NoChange
+            }
             EditorAction::CompareSource(side, source) => {
                 self.set_compare_source(side, source);
                 ActionOutcome::NoChange
@@ -1795,6 +1810,7 @@ pub struct EditorLayout {
     pub close: Rect,
     pub compare_toggle: Rect,
     pub photo_toggle: Rect,
+    pub card_button: Rect,
     pub reticle_button: Option<Rect>,
     pub preview: Rect,
     pub stats: Rect,
@@ -1832,6 +1848,12 @@ impl EditorLayout {
             82.0,
             header.h - 10.0,
         );
+        let card_button = Rect::new(
+            photo_toggle.x - 120.0,
+            header.y + 5.0,
+            114.0,
+            header.h - 10.0,
+        );
         let hints = Rect::new(margin, height - margin - 20.0, width - margin * 2.0, 20.0);
         if session.photo.open {
             let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
@@ -1842,6 +1864,7 @@ impl EditorLayout {
                 close: empty,
                 compare_toggle: empty,
                 photo_toggle: empty,
+                card_button: empty,
                 reticle_button: None,
                 preview: empty,
                 stats: empty,
@@ -1939,6 +1962,7 @@ impl EditorLayout {
             close,
             compare_toggle,
             photo_toggle,
+            card_button,
             reticle_button,
             preview,
             stats,
@@ -1964,6 +1988,9 @@ impl EditorLayout {
         }
         if self.photo_toggle.contains(x, y) {
             return Some(EditorAction::PhotoToggle);
+        }
+        if self.card_button.contains(x, y) {
+            return Some(EditorAction::SaveLoadoutCard);
         }
         if let Some(rect) = &self.reticle_button {
             if rect.contains(x, y) {

@@ -14,7 +14,7 @@ One line per file in `docs/`.
 | [BBC-MODS.md](BBC-MODS.md) | How Bolt-On loads as a BBC-mods plugin, where files go and the startup log. |
 | [GUNS.md](GUNS.md) | The 59-gun registry, classes, allowed slots and stand-in models. |
 | [LASER.md](LASER.md) | Laser slot: research findings, spawned beam and dot, real limits and real-PC tests. |
-| [INGAME.md](INGAME.md) | Player view: what Bolt-On does in game, including editor photo mode and saved PNGs, and what still waits on game offsets. |
+| [INGAME.md](INGAME.md) | Player view: what Bolt-On does in game, including editor photo mode, loadout card export and saved PNGs, and what still waits on game offsets. |
 | [LOADING.md](LOADING.md) | Load-time measurements for the offline 3D page and what made it faster. |
 | [MODEL-AUDIT.md](MODEL-AUDIT.md) | Full audit of all 54 add-on models, chosen variants, runtime game keys and fixed gaps. |
 | [NATIVE-GAPS.md](NATIVE-GAPS.md) | What rhaihook and BBC-mods provide, and which named hooks do not exist. |
@@ -30,6 +30,7 @@ One line per file in `docs/`.
 | [preview/readme-header.png](preview/readme-header.png) | Wide README banner composed from the offline fitted-rifle render. |
 | [preview/editor-window-1280x720.png](preview/editor-window-1280x720.png) | Offscreen test screenshot of the in-game editor window at 1280x720. |
 | [preview/editor-compare-1280x720.png](preview/editor-compare-1280x720.png) | Offscreen test screenshot of the in-game side-by-side compare view at 1280x720. |
+| [preview/loadout-card-1280x720.png](preview/loadout-card-1280x720.png) | Offscreen test render of an exported loadout card at 1280x720. |
 | [preview/fitted-gun-rifle.png](preview/fitted-gun-rifle.png) | Offline viewer picture of a fitted rifle beside the stock gun. |
 | [preview/part-detail-barrel-long.png](preview/part-detail-barrel-long.png) | Offline viewer three-view picture and fit readout for barrel.long. |
 | [preview/parts-54.png](preview/parts-54.png) | Offline viewer contact sheet of all 54 add-on parts. |

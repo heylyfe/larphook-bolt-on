@@ -7,11 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bolt_on_mod::card;
 use bolt_on_mod::config::{parse_and_plan, parse_config, plan_for_items, render_config_items};
 use bolt_on_mod::editor::{
     reticle_placement_for_parts, slot_card_reticle_placement, ActionOutcome, CompareSide,
     CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout, EditorSession,
-    PhotoBackground, PreviewProjection, PreviewSource, Rect, ScreenRect, WindowRect,
+    PhotoBackground, PhotoState, PreviewProjection, PreviewSource, Rect, ScreenRect, WindowRect,
     COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
     WINDOW_PREFERRED_WIDTH,
 };
@@ -1100,7 +1101,15 @@ fn window_rect_clamps_for_small_and_offscreen_cases() {
 
 #[test]
 fn on_screen_key_hints_and_missing_box_marker_are_plain() {
-    for phrase in ["Up/Down", "Left/Right", "Enter", "Backspace", "C", "Esc"] {
+    for phrase in [
+        "Up/Down",
+        "Left/Right",
+        "Enter",
+        "Backspace",
+        "C",
+        "L: card",
+        "Esc",
+    ] {
         assert!(KEY_HINTS.contains(phrase), "{phrase}");
     }
     for phrase in ["C", "Esc"] {
@@ -1301,6 +1310,7 @@ fn photo_mode_layout_hides_panels_and_has_button_and_hints() {
     assert_eq!(photo.close, empty);
     assert_eq!(photo.compare_toggle, empty);
     assert_eq!(photo.photo_toggle, empty);
+    assert_eq!(photo.card_button, empty);
     assert_eq!(photo.preview, empty);
     assert_eq!(photo.stats, empty);
     assert_eq!(photo.price, empty);
@@ -1742,4 +1752,328 @@ fn editor_save_preserves_settings_reticles_and_comments() {
     assert!(saved.contains("optic.reddot = chevron"), "{saved}");
     let config = fs::read_to_string(temp.path().join("config.toml")).unwrap();
     assert!(config.contains("optic = \"optic.reddot\""), "{config}");
+}
+
+#[test]
+fn loadout_card_button_and_key_save_card_without_changing_config() {
+    let temp = TempDir::new("card-button");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    session.screenshot_dir = Some(temp.path().join("screenshots").join("bolt-on"));
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(layout.card_button.w > 0.0);
+    assert!(layout.card_button.right() < layout.photo_toggle.x);
+    assert_eq!(
+        layout.hit_test(
+            layout.card_button.x + layout.card_button.w / 2.0,
+            layout.card_button.y + layout.card_button.h / 2.0
+        ),
+        Some(EditorAction::SaveLoadoutCard)
+    );
+    let config_before = fs::read(temp.path().join("config.toml")).unwrap();
+    assert_eq!(
+        session.handle_action(EditorAction::SaveLoadoutCard),
+        ActionOutcome::NoChange
+    );
+    assert!(session
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("Saved loadout card"));
+    assert_eq!(
+        fs::read(temp.path().join("config.toml")).unwrap(),
+        config_before
+    );
+    let dir = temp.path().join("screenshots").join("bolt-on");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(
+        session.handle_key(EditorKey::Card),
+        ActionOutcome::NoChange
+    );
+    assert!(fs::read_dir(&dir).unwrap().count() >= 2);
+    assert_eq!(
+        fs::read(temp.path().join("config.toml")).unwrap(),
+        config_before
+    );
+    let count = fs::read_dir(&dir).unwrap().count();
+    session.open_photo();
+    assert_eq!(
+        session.handle_key(EditorKey::Card),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), count);
+}
+
+#[test]
+fn loadout_card_layout_and_stock_gun() {
+    let layout =
+        card::LoadoutCardLayout::compute(card::CARD_WIDTH as f32, card::CARD_HEIGHT as f32);
+    for rect in [
+        layout.header,
+        layout.gun_panel,
+        layout.parts_panel,
+        layout.stats_panel,
+        layout.footer,
+    ] {
+        assert!(rect.x >= 0.0 && rect.y >= 0.0);
+        assert!(rect.right() <= card::CARD_WIDTH as f32);
+        assert!(rect.bottom() <= card::CARD_HEIGHT as f32);
+    }
+    assert!(layout.gun_panel.right() < layout.parts_panel.x);
+    assert!(layout.gun_panel.bottom() < layout.stats_panel.y);
+    assert!(layout.parts_panel.bottom() < layout.stats_panel.y);
+
+    let temp = TempDir::new("card-stock");
+    let session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    let data = card::card_data(&session);
+    assert!(data.stock);
+    assert!(data.parts.is_empty());
+    assert!(data.subtitle().contains("STOCK"));
+    assert!(data.plan_changes.is_empty());
+    for row in &data.stat_rows {
+        assert_eq!(row.delta(), 0.0);
+    }
+    let bytes = card::render_loadout_card_png(&session).unwrap();
+    let (width, height, rgb) = decode_stored_png(&bytes);
+    assert_eq!((width, height), (card::CARD_WIDTH, card::CARD_HEIGHT));
+    assert_eq!(pixel(&rgb, width, 0, 0), card::CARD_BACKGROUND);
+    let mut non_background = 0usize;
+    for y in 0..height {
+        for x in 0..width {
+            if pixel(&rgb, width, x, y) != card::CARD_BACKGROUND {
+                non_background += 1;
+            }
+        }
+    }
+    assert!(non_background > 10_000, "card drawn: {non_background}");
+    assert!(bytes.len() > 10_000 && bytes.len() < 5_000_000);
+}
+
+#[test]
+fn loadout_card_every_slot_filled_and_long_names() {
+    let temp = TempDir::new("card-all-slots");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\noptic = \"optic.reddot\"\nunderbarrel = \"underbarrel.angled\"\nlaser = \"laser.dbla\"\nmagazine = \"magazine.extended\"\nstock = \"stock.heavy\"\nammo = \"ammo.ap\"\ncharm = \"charm.dogtag\"\npaint = \"paint.olive\"\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    session.gun.name =
+        "Duke 556 Very Long Test Gun Name That Keeps Going Beyond The Header".to_string();
+    let data = card::card_data(&session);
+    assert!(!data.stock);
+    assert_eq!(data.parts.len(), 10);
+    for slot in bolt_on_mod::catalogue::SLOTS {
+        assert!(data.parts.iter().any(|part| part.slot == slot), "{slot}");
+    }
+    assert!(data.parts.iter().any(|part| part.name == "Suppressor"));
+    assert!(data.parts.iter().any(|part| part.name == "Long barrel"));
+    let fitted = card::fit_text("A very long part display name that keeps going", 2, 252.0);
+    assert!(fitted.ends_with("..."));
+    assert!(card::text_width(&fitted, 2) <= 252.0);
+    let bytes = card::render_loadout_card_png(&session).unwrap();
+    let (width, height, _) = decode_stored_png(&bytes);
+    assert_eq!((width, height), (card::CARD_WIDTH, card::CARD_HEIGHT));
+    assert!(bytes.len() > 10_000);
+}
+
+#[test]
+fn loadout_card_reticle_drawn_and_stats_match_panel() {
+    let temp = TempDir::new("card-reticle");
+    let mut part_bounds = BTreeMap::new();
+    part_bounds.insert(model_key64("w_at_optic_dot_01"), part_box());
+    part_bounds.insert(model_key64("w_at_pi_suppressor_01"), part_box());
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.reddot\"\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), part_bounds);
+    session
+        .reticles
+        .insert("optic.reddot".to_string(), Reticle::Ring);
+    let data = card::card_data(&session);
+    assert_eq!(
+        data.stat_rows,
+        session.compare_stat_rows(CompareSource::Stock, CompareSource::Current)
+    );
+    let panel_rows = session.stat_rows(None);
+    for (index, row) in panel_rows.iter().enumerate() {
+        assert!((data.stat_rows[index].right - row.current).abs() < 0.001);
+    }
+    for label in ["damage", "ads", "noise", "recoil"] {
+        assert!(
+            data.plan_changes
+                .iter()
+                .any(|change| change.label == label),
+            "{label}"
+        );
+    }
+    let layout =
+        card::LoadoutCardLayout::compute(card::CARD_WIDTH as f32, card::CARD_HEIGHT as f32);
+    let scene = layout.gun_panel.inset(14.0);
+    let view = session.preview_bounds().unwrap();
+    let projection = photo::photo_projection(view, scene, &PhotoState::default());
+    let parts = session.preview_parts();
+    let (cx, cy, radius) = reticle_placement_for_parts(&parts, &projection).unwrap();
+    let (main, _) = reticle::colors(card::CARD_PANEL);
+    let mut signatures = std::collections::BTreeSet::new();
+    for reticle in [
+        Reticle::Dot,
+        Reticle::Holo,
+        Reticle::Ring,
+        Reticle::Crosshair,
+        Reticle::Chevron,
+    ] {
+        session
+            .reticles
+            .insert("optic.reddot".to_string(), reticle);
+        let bytes = card::render_loadout_card_png(&session).unwrap();
+        let (width, height, rgb) = decode_stored_png(&bytes);
+        let x0 = (cx - radius - 3.0).max(0.0) as u32;
+        let x1 = (cx + radius + 3.0).min(width as f32 - 1.0) as u32;
+        let y0 = (cy - radius - 3.0).max(0.0) as u32;
+        let y1 = (cy + radius + 3.0).min(height as f32 - 1.0) as u32;
+        let mut count = 0usize;
+        let mut signature = String::new();
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if pixel(&rgb, width, x, y) == main {
+                    count += 1;
+                    signature.push_str(&format!("{x},{y};"));
+                }
+            }
+        }
+        assert!(count > 0, "{} reticle not drawn in card", reticle.id());
+        signatures.insert(signature);
+    }
+    assert_eq!(signatures.len(), 5);
+
+    let temp2 = TempDir::new("card-no-optic");
+    let no_optic = make_session(
+        &temp2,
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+        Some(test_gun_model()),
+        BTreeMap::new(),
+    );
+    let bytes = card::render_loadout_card_png(&no_optic).unwrap();
+    let (width, height, rgb) = decode_stored_png(&bytes);
+    let mut reticle_pixels = 0usize;
+    for y in 0..height {
+        for x in 0..width {
+            if pixel(&rgb, width, x, y) == main {
+                reticle_pixels += 1;
+            }
+        }
+    }
+    assert_eq!(reticle_pixels, 0, "no optic must draw no reticle");
+}
+
+#[test]
+fn loadout_card_file_name_and_second_save_suffix() {
+    assert_eq!(
+        card::loadout_card_file_name("Duke 556", "20261217-024755"),
+        "loadout-duke-556_20261217-024755.png"
+    );
+    assert_eq!(
+        card::loadout_card_file_name("Hawk & Little .38", "20261217-024755"),
+        "loadout-hawk-little-38_20261217-024755.png"
+    );
+    assert_eq!(
+        card::loadout_card_file_name("  ", "20261217-024755"),
+        "loadout-gun_20261217-024755.png"
+    );
+    assert_eq!(
+        card::loadout_card_file_name("Duke 556", "../bad"),
+        "loadout-duke-556_bad.png"
+    );
+    let temp = TempDir::new("card-name");
+    let dir = temp.path().join("screenshots").join("bolt-on");
+    fs::create_dir_all(&dir).unwrap();
+    let first = card::unique_loadout_card_path(&dir, "Duke 556", "20261217-024755");
+    assert_eq!(
+        first,
+        dir.join("loadout-duke-556_20261217-024755.png")
+    );
+    fs::write(&first, b"x").unwrap();
+    let second = card::unique_loadout_card_path(&dir, "Duke 556", "20261217-024755");
+    assert_eq!(
+        second,
+        dir.join("loadout-duke-556_20261217-024755-2.png")
+    );
+}
+
+#[test]
+fn loadout_card_save_writes_1280x720_png_and_does_not_change_settings() {
+    let temp = TempDir::new("card-save");
+    let settings_path = temp.path().join("settings.ini");
+    let settings = "; keep header\nmod_enabled = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n";
+    fs::write(&settings_path, settings).unwrap();
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.reddot\"\n";
+    let mut part_bounds = BTreeMap::new();
+    part_bounds.insert(model_key64("w_at_optic_dot_01"), part_box());
+    part_bounds.insert(model_key64("w_at_pi_suppressor_01"), part_box());
+    let mut session = make_session(&temp, text, Some(test_gun_model()), part_bounds);
+    session.settings_path = Some(settings_path.clone());
+    session
+        .reticles
+        .insert("optic.reddot".to_string(), Reticle::Holo);
+    session.screenshot_dir = Some(temp.path().join("screenshots").join("bolt-on"));
+    let config_before = fs::read(temp.path().join("config.toml")).unwrap();
+    let settings_before = fs::read(&settings_path).unwrap();
+    let config_state = session.config.clone();
+    let plan_before = session.plan();
+    let reticles_before = session.reticles.clone();
+    let path = card::save_loadout_card_at(&mut session, "20261217-024755").unwrap();
+    assert_eq!(
+        path,
+        temp.path()
+            .join("screenshots")
+            .join("bolt-on")
+            .join("loadout-duke-556_20261217-024755.png")
+    );
+    assert!(path.exists());
+    assert!(session
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("Saved loadout card"));
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    assert_eq!(
+        u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
+        card::CARD_WIDTH
+    );
+    assert_eq!(
+        u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
+        card::CARD_HEIGHT
+    );
+    assert!(
+        bytes.len() > 10_000 && bytes.len() < 5_000_000,
+        "png size {}",
+        bytes.len()
+    );
+    assert_eq!(
+        fs::read(temp.path().join("config.toml")).unwrap(),
+        config_before
+    );
+    assert_eq!(fs::read(&settings_path).unwrap(), settings_before);
+    assert_eq!(session.config, config_state);
+    assert_eq!(session.plan(), plan_before);
+    assert_eq!(session.reticles, reticles_before);
+    let second = card::save_loadout_card_at(&mut session, "20261217-024755").unwrap();
+    assert_eq!(
+        second,
+        temp.path()
+            .join("screenshots")
+            .join("bolt-on")
+            .join("loadout-duke-556_20261217-024755-2.png")
+    );
+    assert!(second.exists());
+
+    let temp2 = TempDir::new("card-nogun");
+    let mut missing = make_session(&temp2, BASE_CONFIG, None, BTreeMap::new());
+    missing.screenshot_dir = Some(temp2.path().join("shots"));
+    assert!(card::save_loadout_card_at(&mut missing, "20261217-024755").is_err());
+    assert!(missing
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("no gun model box"));
+    assert!(!temp2
+        .path()
+        .join("shots")
+        .join("loadout-duke-556_20261217-024755.png")
+        .exists());
 }

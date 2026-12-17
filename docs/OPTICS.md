@@ -187,6 +187,7 @@ Where the reticle is drawn:
 - the F1 editor preview;
 - both sides of the side-by-side compare view (the stock side has no reticle);
 - photo mode and the saved 1280x720 PNG;
+- the exported loadout card PNG;
 - the optic slot card in the editor loadout list.
 
 A gun with no add-on optic (or with `optic.irons`) shows no reticle. The
@@ -206,7 +207,7 @@ texture/material swap; neither is added here.
 - **Reticle / sight-picture texture or overlay.** There is no verified render,
   Present or DXGI hook in BBC-mods or Bolt-On, and no separate reticle/lens
   model. The per-optic reticle choice above is saved and drawn only in Bolt-On's
-owner editor views (preview, compare, photo mode and optic slot card); it is
+owner editor views (preview, compare, photo mode, loadout card and optic slot card); it is
   not drawn over the live aimed view. Drawing it there would need a render hook
   or a game-native reticle texture/material swap. Bolt-On does not fake one.
 - **Weapon aim cone, sensitivity or bullet direction.** The camera hook changes
@@ -235,7 +236,7 @@ owner editor views (preview, compare, photo mode and optic slot card); it is
 - Confirm the camera hook log line says `camera=true` and no scan failure is
   logged on build 1.0.2.1.
 - Fit each optic, select the Optic slot and press **R** or click **Reticle**;
-  confirm the reticle changes in the preview, compare, photo mode and optic
-  slot card, and that the live aimed view is unchanged.
+  confirm the reticle changes in the preview, compare, photo mode, loadout
+  card and optic slot card, and that the live aimed view is unchanged.
 - Confirm the choice survives **F3** reload and **F8** off/on with comments
   intact, and that **F10** logs the chosen reticle.

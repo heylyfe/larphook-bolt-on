@@ -71,8 +71,8 @@ optic.holo = holo
   thermal and night vision use `crosshair`). Unknown optic ids, non-optic ids
   and bad values are ignored with a warning in `logs\bolt-on.log`; a bad value
   falls back to that optic's default. The chosen reticle is drawn in the F1
-  editor preview, side-by-side compare, photo mode and optic slot card, and is
-  recorded in the log and the F10 readout. It is not yet drawn over the live
+  editor preview, side-by-side compare, photo mode, loadout card and optic
+  slot card, and is recorded in the log and the F10 readout. It is not yet drawn over the live
   aimed view. F3 reloads edits; F8 and editor saves keep the table and its
   comments intact.
 

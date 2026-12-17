@@ -39,8 +39,9 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   Keys: **Up/Down** moves the slot, **Left/Right** moves the part, **Enter**
   stages the highlighted part, **Backspace** removes the part in the chosen
   slot, **R** cycles the reticle when the Optic slot has an add-on optic
-  fitted, **C** opens or closes the compare view, **P** opens photo mode, and
-  **Esc** closes compare first and then the panel. Mouse clicks still work.
+  fitted, **C** opens or closes the compare view, **P** opens photo mode,
+  **L** saves a loadout card, and **Esc** closes compare first and then the
+  panel. Mouse clicks still work.
   Every stage or remove writes
   `mods\BoltOn\config.toml` and makes the config set active, so it survives a
   restart. The reticle choice is written to `mods\BoltOn\settings.ini` under
@@ -80,6 +81,26 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   photo mode and in the saved PNG. **Esc** or **P** returns to the normal
   editor unchanged. The editor window has no touch input, so framing uses
   mouse drag and wheel (or the keys).
+- **Loadout card.** Press **L** or click **Loadout Card** in the editor
+  header. The editor renders one 1280×720 PNG for the current gun and writes
+  it to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<UTC timestamp>.png`,
+  for example `loadout-duke-556_20261217-024755.png`; a second save in the
+  same second gets a `-2` suffix. A short notice in the editor and one
+  `editor: Saved loadout card: <path>` line in `logs\bolt-on.log` show the
+  saved path. The card has a dark background and three panels: the gun side
+  view with its fitted parts and chosen reticle; a fitted parts list with each
+  part's slot and display name; and a stats panel with the Damage, Accuracy,
+  Handling and Range bars out of 10 plus raw damage, with the change from
+  stock, and the plan changes where a part changed them (damage, recoil,
+  spread, range, ADS, noise, move, zoom and so on). The gun name and family
+  sit at the top, with a small `BOLT-ON` mark in the corner and no URLs. A gun
+  with no add-on parts exports a card that says `STOCK BUILD` and shows no
+  fitted parts. The card has no buttons, hint lines or window frame. It is
+  read-only: it does not change the loadout, `config.toml`, `settings.ini` or
+  the game. The picture uses the same bounds-based side view as photo mode,
+  not the live game renderer; if no gun model box is available, the editor
+  shows an error and writes no file. The expected layout is in
+  `docs\preview\loadout-card-1280x720.png`.
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
   selected set), checks the same 10 slots, 62 items, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts
@@ -395,6 +416,10 @@ contract.
   boxes** once in game and read `logs\bolt-on-model-boxes.json`; the live
   `LookupModelByKey` result, model index and handle were not checked against a
   real game image.
+- The loadout card is proved only with the offscreen renderer here. A real PC
+  should confirm the **Loadout Card** button and **L** key in the live F1
+  window, the saved PNG path and log line, and that the card is readable on
+  screen for a stock gun and a fully fitted gun.
 - The build 1.0.2.1 function patterns are copied from BBC-mods' source table
   and tested against a fake image. They were not checked against a real game
   image here.

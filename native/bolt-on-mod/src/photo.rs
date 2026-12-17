@@ -169,7 +169,7 @@ pub fn photo_projection(view: GunBounds, rect: Rect, state: &PhotoState) -> Prev
     }
 }
 
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let mut out = String::new();
     let mut last_dash = false;
     for ch in text.chars() {
@@ -293,26 +293,39 @@ pub fn render_photo_png(session: &EditorSession) -> Result<Vec<u8>, String> {
     let projection = session
         .photo_projection(rect)
         .ok_or_else(|| "no gun model box from the game yet; photo not saved".to_string())?;
-    draw_gun(&mut canvas, &projection, gun);
     let parts = session.preview_parts();
-    for part in &parts {
-        draw_part(&mut canvas, &projection, part, session.photo.background.rgb());
+    draw_scene(
+        &mut canvas,
+        &projection,
+        gun,
+        &parts,
+        session.current_reticle(),
+        session.photo.background.rgb(),
+    );
+    Ok(encode_png(PHOTO_WIDTH, PHOTO_HEIGHT, &canvas.pixels))
+}
+
+/// Draw the gun, fitted parts and chosen reticle into a canvas with a given
+/// projection. Shared by photo mode and the loadout card renderer.
+pub(crate) fn draw_scene(
+    canvas: &mut Canvas,
+    projection: &PreviewProjection,
+    gun: GunBounds,
+    parts: &[crate::editor::PreviewPart],
+    reticle: Option<Reticle>,
+    background: (u8, u8, u8),
+) {
+    draw_gun(canvas, projection, gun);
+    for part in parts {
+        draw_part(canvas, projection, part, background);
     }
-    if let Some(reticle) = session.current_reticle() {
+    if let Some(reticle) = reticle {
         if let Some((cx, cy, radius)) =
-            crate::editor::reticle_placement_for_parts(&parts, &projection)
+            crate::editor::reticle_placement_for_parts(parts, projection)
         {
-            draw_reticle(
-                &mut canvas,
-                reticle,
-                cx,
-                cy,
-                radius,
-                session.photo.background.rgb(),
-            );
+            draw_reticle(canvas, reticle, cx, cy, radius, background);
         }
     }
-    Ok(encode_png(PHOTO_WIDTH, PHOTO_HEIGHT, &canvas.pixels))
 }
 
 fn draw_gun(canvas: &mut Canvas, projection: &PreviewProjection, gun: GunBounds) {
@@ -511,14 +524,14 @@ fn paint_part_shape(
     }
 }
 
-struct Canvas {
-    width: usize,
-    height: usize,
-    pixels: Vec<u8>,
+pub(crate) struct Canvas {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) pixels: Vec<u8>,
 }
 
 impl Canvas {
-    fn new(width: usize, height: usize, background: (u8, u8, u8)) -> Self {
+    pub(crate) fn new(width: usize, height: usize, background: (u8, u8, u8)) -> Self {
         let mut pixels = Vec::with_capacity(width * height * 3);
         for _ in 0..width * height {
             pixels.extend_from_slice(&[background.0, background.1, background.2]);
@@ -530,7 +543,7 @@ impl Canvas {
         }
     }
 
-    fn set(&mut self, x: i32, y: i32, color: (u8, u8, u8)) {
+    pub(crate) fn set(&mut self, x: i32, y: i32, color: (u8, u8, u8)) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }
@@ -540,7 +553,7 @@ impl Canvas {
         self.pixels[index + 2] = color.2;
     }
 
-    fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, color: (u8, u8, u8)) {
+    pub(crate) fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, color: (u8, u8, u8)) {
         let r = r.max(0.5);
         let x0 = (cx - r).floor() as i32;
         let x1 = (cx + r).ceil() as i32;
@@ -557,7 +570,7 @@ impl Canvas {
         }
     }
 
-    fn fill_rect(&mut self, rect: Rect, color: (u8, u8, u8)) {
+    pub(crate) fn fill_rect(&mut self, rect: Rect, color: (u8, u8, u8)) {
         let x0 = rect.x.round() as i32;
         let y0 = rect.y.round() as i32;
         let x1 = (rect.x + rect.w).round() as i32;
@@ -569,7 +582,7 @@ impl Canvas {
         }
     }
 
-    fn stroke_rect(&mut self, rect: Rect, color: (u8, u8, u8)) {
+    pub(crate) fn stroke_rect(&mut self, rect: Rect, color: (u8, u8, u8)) {
         let x0 = rect.x.round() as i32;
         let y0 = rect.y.round() as i32;
         let x1 = (rect.x + rect.w).round() as i32;
@@ -580,7 +593,7 @@ impl Canvas {
         self.line(x1 as f32, y0 as f32, x1 as f32, y1 as f32, color);
     }
 
-    fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: (u8, u8, u8)) {
+    pub(crate) fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, color: (u8, u8, u8)) {
         let mut x0 = x0.round() as i32;
         let mut y0 = y0.round() as i32;
         let x1 = x1.round() as i32;
@@ -607,7 +620,7 @@ impl Canvas {
         }
     }
 
-    fn fill_polygon(&mut self, points: &[(f32, f32)], color: (u8, u8, u8)) {
+    pub(crate) fn fill_polygon(&mut self, points: &[(f32, f32)], color: (u8, u8, u8)) {
         if points.len() < 3 {
             return;
         }
@@ -686,7 +699,7 @@ fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc.to_be_bytes());
 }
 
-fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     let stride = width as usize * 3;
     let mut raw = Vec::with_capacity((stride + 1) * height as usize);
     for y in 0..height as usize {

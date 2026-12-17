@@ -19,6 +19,7 @@
 pub mod attach;
 pub mod audio;
 pub mod boxdump;
+pub mod card;
 pub mod catalogue;
 pub mod config;
 pub mod detour;

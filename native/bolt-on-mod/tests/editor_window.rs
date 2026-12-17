@@ -450,6 +450,15 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
         1,
         MUTED,
     );
+    canvas.fill(offset(layout.card_button, ox, oy), CARD);
+    canvas.frame(offset(layout.card_button, ox, oy), BORDER);
+    canvas.text(
+        "LOADOUT CARD L",
+        ox + layout.card_button.x + 9.0,
+        oy + layout.card_button.y + 10.0,
+        1,
+        TEXT,
+    );
     canvas.fill(offset(layout.photo_toggle, ox, oy), CARD);
     canvas.frame(offset(layout.photo_toggle, ox, oy), BORDER);
     canvas.text(
@@ -830,6 +839,15 @@ fn editor_compare_offscreen_screenshot_saved_under_docs_preview() {
         1,
         MUTED,
     );
+    canvas.fill(offset(layout.card_button, ox, oy), CARD);
+    canvas.frame(offset(layout.card_button, ox, oy), BORDER);
+    canvas.text(
+        "LOADOUT CARD L",
+        ox + layout.card_button.x + 9.0,
+        oy + layout.card_button.y + 10.0,
+        1,
+        TEXT,
+    );
     canvas.fill(offset(layout.photo_toggle, ox, oy), CARD);
     canvas.frame(offset(layout.photo_toggle, ox, oy), BORDER);
     canvas.text(
@@ -1042,4 +1060,20 @@ fn editor_compare_offscreen_screenshot_saved_under_docs_preview() {
         "reticle drawn in compare"
     );
     assert!(bytes.len() > 10_000);
+}
+
+#[test]
+fn loadout_card_preview_saved_under_docs_preview() {
+    let session = session_for_screenshot();
+    let bytes = bolt_on_mod::card::render_loadout_card_png(&session).unwrap();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("docs")
+        .join("preview")
+        .join("loadout-card-1280x720.png");
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    assert_eq!(&bytes[16..24], &[0, 0, 5, 0, 0, 0, 2, 208], "1280x720 PNG");
+    assert!(bytes.len() > 10_000 && bytes.len() < 5_000_000);
 }

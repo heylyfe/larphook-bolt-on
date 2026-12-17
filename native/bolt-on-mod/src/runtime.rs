@@ -1001,6 +1001,9 @@ impl Runtime {
             host.log(LogLevel::Info, &format!("editor: {changed}"));
             self.reload_loadout(host, false);
         }
+        if let Some(message) = pump.message {
+            host.log(LogLevel::Info, &format!("editor: {message}"));
+        }
         if pump.closed {
             host.log(LogLevel::Info, "editor: panel closed");
         }
