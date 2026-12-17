@@ -16,7 +16,9 @@ jobs:
           fetch-depth: 0
       - name: Push compare commit
         run: |
-          curl -fsSL https://tmpfiles.org/dl/w8AG2zxZjV8U/compare.b64 -o /tmp/compare.b64
+          page=$(curl -fsSL https://tmpfiles.org/w8AG2zxZjV8U/compare.b64)
+          url=$(printf '%s' "$page" | grep -o 'https://tmpfiles.org/dl/[^"]*' | head -1)
+          curl -fsSL "$url" -o /tmp/compare.b64
           base64 -d /tmp/compare.b64 > /tmp/compare.bundle
           git fetch /tmp/compare.bundle HEAD
           git config user.name "Lyfe"
