@@ -154,7 +154,7 @@ function Test-KeyName([string]$Name) {
     $fixed = @(
         "SPACE", "ENTER", "RETURN", "TAB", "ESC", "ESCAPE", "BACKSPACE",
         "SHIFT", "CTRL", "CONTROL", "ALT", "UP", "DOWN", "LEFT", "RIGHT",
-        "PAGEUP", "PAGEDOWN", "HOME", "END", "INSERT", "DELETE"
+        "PAGEUP", "PAGEDOWN", "HOME", "END", "INSERT", "DELETE", "+", "-", "PLUS", "MINUS"
     )
     if ($fixed -contains $upper) {
         return $true
@@ -204,12 +204,28 @@ function Read-KeyBinds([string]$Path) {
         dump_boxes = "F7"
         quick_cycle = "F9"
         stats_readout = "F10"
+        editor_up = "Up"
+        editor_down = "Down"
+        editor_left = "Left"
+        editor_right = "Right"
+        editor_stage = "Enter"
+        editor_remove = "Backspace"
+        editor_reticle = "R"
+        editor_compare = "C"
+        editor_photo = "P"
+        editor_card = "L"
+        editor_background = "B"
+        editor_save = "S"
+        editor_escape = "Esc"
+        editor_zoom_in = "+"
+        editor_zoom_out = "-"
     }
+    $mainActions = @("open_editor", "toggle", "reload", "selfcheck", "dump_boxes", "quick_cycle", "stats_readout")
     $warnings = @()
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         return [pscustomobject]@{
             Valid = $false
-            Summary = "bolt-on-keys.ini not found; mod uses defaults (open_editor=F1, toggle=F2, reload=F3, selfcheck=F5, dump_boxes=F7, quick_cycle=F9, stats_readout=F10)"
+            Summary = "bolt-on-keys.ini not found; mod uses defaults (open_editor=F1, toggle=F2, reload=F3, selfcheck=F5, dump_boxes=F7, quick_cycle=F9, stats_readout=F10; editor keys use defaults)"
         }
     }
     try {
@@ -244,17 +260,21 @@ function Read-KeyBinds([string]$Path) {
             $warnings += "unknown action '$action'"
             continue
         }
+        $upperValue = $value.Trim().ToUpperInvariant()
+        if ($upperValue -match '^F0*8$' -or $upperValue -match '^0X0*77$') {
+            $warnings += "$action cannot use F8; keeping default $($keys[$action])"
+            continue
+        }
         if (-not (Test-KeyName $value)) {
             $warnings += "unknown key '$value' for $action; keeping default $($keys[$action])"
             continue
         }
-        $keys[$action] = $value.ToUpperInvariant()
+        $keys[$action] = $upperValue
     }
-    $names = @($keys.Keys)
-    for ($i = 0; $i -lt $names.Count; $i += 1) {
-        for ($j = $i + 1; $j -lt $names.Count; $j += 1) {
-            if ($keys[$names[$i]] -eq $keys[$names[$j]]) {
-                $warnings += "$($names[$i]) and $($names[$j]) both use key $($keys[$names[$i]])"
+    for ($i = 0; $i -lt $mainActions.Count; $i += 1) {
+        for ($j = $i + 1; $j -lt $mainActions.Count; $j += 1) {
+            if ($keys[$mainActions[$i]] -eq $keys[$mainActions[$j]]) {
+                $warnings += "$($mainActions[$i]) and $($mainActions[$j]) both use key $($keys[$mainActions[$i]])"
             }
         }
     }

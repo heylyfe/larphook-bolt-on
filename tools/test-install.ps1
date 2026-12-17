@@ -211,6 +211,29 @@ try {
         Write-Output $docFake.Text
     }
 
+    $keysTestPath = Join-Path $fake "mods\BoltOn\bolt-on-keys.ini"
+    $keysBackup = [System.IO.File]::ReadAllText($keysTestPath)
+    try {
+        [System.IO.File]::WriteAllText($keysTestPath, $keysBackup + "`neditor_photo = Q`neditor_zoom_in = PLUS`neditor_zoom_out = MINUS`n")
+        $docCustomKeys = Invoke-Child $doctor @("-Root", $fake)
+        Check "doctor accepts custom editor keys including PLUS and MINUS" (
+            $docCustomKeys.Code -eq 0 -and
+            $docCustomKeys.Text -match "OK keys: valid" -and
+            $docCustomKeys.Text -notmatch "(?m)^(FAIL|WARN) keys:"
+        ) ("exit " + $docCustomKeys.Code)
+        if ($docCustomKeys.Code -ne 0) { Write-Output $docCustomKeys.Text }
+
+        [System.IO.File]::WriteAllText($keysTestPath, $keysBackup + "`neditor_photo = F8`n")
+        $docF8 = Invoke-Child $doctor @("-Root", $fake)
+        Check "doctor warns when an editor key uses fixed F8" (
+            $docF8.Code -eq 0 -and
+            $docF8.Text -match "WARN keys: fallback: editor_photo cannot use F8"
+        ) ("exit " + $docF8.Code)
+        if ($docF8.Text -notmatch "WARN keys: fallback: editor_photo cannot use F8") { Write-Output $docF8.Text }
+    } finally {
+        [System.IO.File]::WriteAllText($keysTestPath, $keysBackup)
+    }
+
     $docRepo = Invoke-Child $doctor @("-Root", $repo)
     Check "doctor handles the real repo path with FAIL and no crash" (
         $docRepo.Code -ne 0 -and
