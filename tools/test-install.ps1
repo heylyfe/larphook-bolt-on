@@ -167,8 +167,8 @@ try {
 
     $installedModels = Count-Glbs (Join-Path $fake "mods\BoltOn\assets\models")
     $sourceModels = Count-Glbs (Join-Path $repo "assets\models")
-    Check "mods\Bolt-On\assets\models\ has 60 GLB files" (
-        $installedModels -eq 60 -and $sourceModels -eq 60
+    Check "mods\Bolt-On\assets\models\ has 62 GLB files" (
+        $installedModels -eq 62 -and $sourceModels -eq 62
     ) ("installed " + $installedModels + ", repo " + $sourceModels)
 
     $expectedShots = Count-Wavs (Join-Path $repo "sound-clips")
@@ -202,8 +202,8 @@ try {
         $docFake.Text -match "OK mod folders: mods\\BoltOn, stream," -and
         $docFake.Text -match "OK config: valid" -and
         $docFake.Text -match "OK keys: valid" -and
-        $docFake.Text -match "OK models: 60 model files" -and
-        $docFake.Text -match "OK parts: 60 catalogue items" -and
+        $docFake.Text -match "OK models: 62 model files" -and
+        $docFake.Text -match "OK parts: 62 catalogue items" -and
         $docFake.Text -notmatch "(?m)^FAIL " -and
         $docFake.Text -notmatch "doctor error"
     ) ("exit " + $docFake.Code)
