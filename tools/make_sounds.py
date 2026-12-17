@@ -27,9 +27,11 @@ variants of a case share the length and the shape, and differ in their noise
 seeds and their pitch, so repeated fire does not sound identical. Every seed is
 fixed, so the same script gives the same bytes on every run.
 
-The mod cannot play these files yet: the loader's only audio backend records
-the request and plays nothing. main.lua reads index.json and asks Larp.Audio
-for the file that matches the fitted parts.
+The legacy LarpHook mod cannot play these files: its loader's only audio backend
+records the request and plays nothing. Legacy main.lua reads index.json and asks
+Larp.Audio for the file that matches the fitted parts. The primary BBC-mods
+plugin plays its recorded clips directly with PlaySoundW and does not use this
+index.
 """
 
 import hashlib
@@ -428,8 +430,8 @@ def main():
     index = {
         "schema_version": 1,
         "playback": (
-            "none: LarpHook has no audio API with a real backend yet, so the mod "
-            "cannot play these files"
+            "none: legacy LarpHook sound list; the BBC-mods plugin does not use this "
+            "file and plays recorded clips directly"
         ),
         "sounds": entries,
     }

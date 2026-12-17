@@ -51,7 +51,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   restart. With `reticle_choice = 1`, the reticle choice is written to
   `mods\BoltOn\settings.ini` under `[reticles]` and is drawn in the editor
   preview, side-by-side compare, photo mode, loadout card and optic slot card;
-  it is not yet drawn over the live aimed view. The
+  it is not drawn over the live aimed view (editor views only; the game has no
+  verified draw or reticle hook, see `docs/ROADMAP.md`). The
   key line is shown at the bottom of the panel; the expected layout is in
   `docs\preview\editor-window-1280x720.png`.
 - **Side-by-side compare.** Press **C** or click **Compare** in the editor
@@ -435,13 +436,16 @@ contract.
 - The build 1.0.2.1 function patterns are copied from BBC-mods' source table
   and tested against a fake image. They were not checked against a real game
   image here.
-- The legacy LarpHook package remains in the repo and its own tests, but the
-  new plugin does not use LarpHook.
+- The legacy LarpHook package remains in the repo for its installer, tests
+  and catalogue tools. Its `main.lua` and `mod.toml` are labelled legacy at the
+  top; the BBC-mods plugin does not use LarpHook, `main.lua` or `mod.toml`.
+- Reticle choice is drawn in the editor views only, not over the live aimed
+  view. See `docs/ROADMAP.md` for what a safe live reticle needs.
 
 ## Editor and package
 
 The HTML loadout editor works on its own and still builds the same pages
-(`tools\bolt-on-gui\build.js`, `build-3d.js`). The `.larpmod` builders now leave
-the old `assets/models/guns/` bank out of the package; it is an optional local
-override. The Lua `BoltOn.apply` still returns `UNSUPPORTED`; the native plugin
-is the separate BBC-mods path.
+(`tools\bolt-on-gui\build.js`, `build-3d.js`). The `.larpmod` builders are the
+legacy LarpHook package path and leave the old `assets/models/guns/` bank out;
+it is an optional local override. The legacy Lua `BoltOn.apply` still returns
+`UNSUPPORTED`; the primary package is the BBC-mods native plugin.

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "playback": "none: LarpHook has no audio API with a real backend yet, so the mod cannot play these files",
+  "playback": "none: legacy LarpHook sound list; the BBC-mods plugin does not use this file and plays recorded clips directly",
   "sounds": [
     {
       "id": "shot.plain.1",

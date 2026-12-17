@@ -4,7 +4,7 @@
  * reads it, works out each class's average sound, checks it, and writes the
  * two copies the mod and the page carry:
  *
- *   - the GUNS block in main.lua (the Lua sandbox has no JSON decoder and no
+ *   - the GUNS block in legacy main.lua (the Lua sandbox has no JSON decoder and no
  *     `load`, so the data goes in as a table, between two marker lines);
  *   - the `guns` key of catalogue.json, which embed.js puts in the page.
  *

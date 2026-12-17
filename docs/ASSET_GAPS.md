@@ -62,8 +62,8 @@ works on its own without the game.
   switches choose the same slots and parts. `docs\preview\editor-window-1280x720.png`
   is the offscreen test screenshot of the expected layout.
 - **Loadout planner and fit rules.** `config.toml` and the Stock, Quiet rifle
-  and Long-range rifle sets use the same catalogue and numbers as `main.lua`
-  and the browser editor. Every compatible gun family accepts the same parts
+  and Long-range rifle sets use the same catalogue and numbers as legacy
+  `main.lua`, the native plugin and the browser editor. Every compatible gun family accepts the same parts
   per slot in the tests.
 - **Keybinds.** `mods\BoltOn\settings.ini` `[keys]` is the main keybind list
   and defaults to F1 (open editor and log plan), F2 (toggle), F3 (reread), F5
@@ -149,7 +149,9 @@ works on its own without the game.
 
 ## Legacy LarpHook package
 
-The old Lua package and its LarpHook tests remain in the repo. LarpHook has
-no verified weapon read/write path, so `BoltOn.apply` returns `UNSUPPORTED`
-there. The native BBC-mods plugin is the separate path described above and in
-`docs/BBC-MODS.md`.
+The old Lua package (`main.lua` and `mod.toml`) and its LarpHook tests remain
+in the repo for the old `.larpmod` installer and catalogue checks. Both files
+say at the top that they are the legacy LarpHook package and are not used by
+the BBC-mods install. LarpHook has no verified weapon read/write path, so
+`BoltOn.apply` returns `UNSUPPORTED` there. The primary package is the native
+BBC-mods plugin described above and in `docs/BBC-MODS.md`.

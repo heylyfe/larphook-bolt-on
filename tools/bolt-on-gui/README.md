@@ -3,10 +3,11 @@
 A loadout editor for the Bolt-On mod. It runs in a browser from `file://`, with
 no server, no build step and no network.
 
-**It is not an in-game menu.** LarpHook gives a mod no render hook and no input
-hook, `ui.overlay` is off, and `compatibility.toml` targets a test build. So a
-mod cannot draw or click inside LarpCity. This editor is the working substitute:
-it runs in a browser from disk and writes the same `config.toml` the mod reads.
+**It is not the in-game menu.** The primary BBC-mods plugin has its own F1
+attachment editor inside LarpCity. This browser editor runs from disk and
+writes the same `config.toml` the plugin reads. The legacy LarpHook package
+(`main.lua`) could not draw or click inside LarpCity, so this editor was its
+working substitute.
 
 ## Use it
 
@@ -23,8 +24,10 @@ it runs in a browser from disk and writes the same `config.toml` the mod reads.
 4. Read the sheet. Green is a gain, red is a loss, and the last line is the net
    change against the stock gun.
 5. Press **Export config.toml** and put the file at
-   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml`. The file carries the
-   finish on each part in a `[finishes]` table, which the mod ignores.
+   `Larp\mods\BoltOn\config.toml` for the BBC-mods plugin (or at
+   `Larp\mods\LarpHook\packages\larp.bolt-on\config.toml` for the legacy
+   LarpHook package). The file carries the finish on each part in a `[finishes]`
+   table, which the mod ignores.
 6. Start the game. The mod logs the plan and the change lines.
 
 The editor remembers your loadout in `localStorage`. **Reset** clears every
@@ -46,9 +49,9 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `test-load.js` | Opens the page from `file://` in a headless Chrome: one rifle decoded for the first screen, the switch decodes the next one, a fitted part is decoded when it fits, and the rows show their picture. Skips with exit 0 when there is no Chrome. |
 | `test-guide.js` | Checks the built guide: the size budget, no external link and no script, a row for every part, the stamp against `mod.toml`, and one picture per starter build. |
 | `synth.js` | Makes a shot in the page from a gun's measured numbers: four bands of seeded noise and a room tail, set by measuring the clip and correcting it. The same seed gives the same samples in Node and in the browser. No audio file. `docs/SOUNDS.md` has the recipe. |
-| `guns.js` | Reads `assets/guns/guns.json`, checks it, works out each class's sound fallback, and writes the `GUNS` block for `main.lua`. Node only. |
+| `guns.js` | Reads `assets/guns/guns.json`, checks it, works out each class's sound fallback, and writes the `GUNS` block for legacy `main.lua`. Node only. |
 | `test-fit.js` | The gun registry and the fit rule: every class, the launcher, revolver, shotgun, stun and thrown cases, family calls unchanged, the rifle builds planned the same on a rifle gun, the sound rule, and the parity fixture. `--write` writes `fit-fixture.json` again. No browser. |
-| `fit-fixture.json` | Every part on every gun and family, and every derived sound, written from `logic.js`. The Rust test runs `main.lua` against it, so the mod and the editor agree. |
+| `fit-fixture.json` | Every part on every gun and family, and every derived sound, written from `logic.js`. The Rust test runs legacy `main.lua` against it, so the Lua mod and the editor agree. |
 | `test-sounds.js` | Works the sounds in a headless Chrome: twelve rows, the case worked out from the parts and marked, Fire playing its takes in turn, the gun list changing the shot and removing parts the gun refuses, the page making the same samples as Node, the volume, the mute, the override and the gun surviving a reload, no network, the page budget, and no sound block. Skips with exit 0 when there is no Chrome. |
 | `models.js` | Makes the small copy of a part model the page carries: no attribute the viewer does not read, positions as int16 with one scale and one offset on the node, one packed view per accessor. `build-3d.js` runs it on every part and rifle; `test-models.js` checks the result. |
 | `pack.js` | Strips a page's own code and style sheet: comments and spare space go, names and order stay. Only the built page is stripped; the source files keep both. |
@@ -69,12 +72,12 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `icons.js` | Reads `assets/models/icons/parts.png` and `index.json` and writes the sheet into a page. Node only, so it is not shipped. |
 | `test-icons.js` | Checks the picture sheet: a rectangle for all 59 parts, no two the same, under 200 KB, the same bytes on a rebuild, and a picture in every part row of both pages. |
 | `index.html` | The source page. It also carries a copy of the catalogue and of the gun registry, because a browser cannot read a local JSON file from `file://`. |
-| `catalogue.json` | The catalogue, copied from `main.lua`. This is the file to edit. |
-| `embed.js` | Copies `catalogue.json` into `index.html`, and the gun registry (`assets/guns/guns.json`) into `index.html` and `main.lua`. Run it after every catalogue or registry change. |
+| `catalogue.json` | The catalogue source. The native plugin catalogue and legacy `main.lua` are kept in step with it. This is the file to edit. |
+| `embed.js` | Copies `catalogue.json` into `index.html`, and the gun registry (`assets/guns/guns.json`) into `index.html` and legacy `main.lua`. Run it after every catalogue or registry change. |
 | `logic.js` | The stat maths. Same rules as the mod: percent effects add to stock 100, zoom and pen are absolute, a stance adds the conditional effects. |
 | `app.js` | Page wiring: mounts, pickers, part pictures, the selected part card, the slide-over parts sheet, compare column, sheet, storage, export. |
 | `style.css` | Dark theme, readable at 360 px, visible focus rings. The desktop layout above 1200 px wide; at 1200 px and below the parts move into a slide-over sheet with two rows of slot tabs and 40 px buttons. |
-| `verify.js` | Checks the catalogue against `main.lua` and the page. |
+| `verify.js` | Checks the catalogue against legacy `main.lua` and the page. |
 | `test-logic.js` | Checks the maths against the mod's shipped example. |
 
 ## Checks
@@ -129,8 +132,8 @@ node test-load.js
 `measure-load.js` needs a browser too. `docs/LOADING.md` has the numbers and
 what they mean.
 
-`verify.js` reads `main.lua` at the repo root and compares every `add(...)` call
-with `catalogue.json`. It also fails when `index.html` holds a stale copy of the
+`verify.js` reads the legacy `main.lua` at the repo root and compares every
+`add(...)` call with `catalogue.json`. It also fails when `index.html` holds a stale copy of the
 catalogue, when a slot has no family list, or when the page loads anything from
 the network.
 
@@ -144,8 +147,9 @@ the network.
 - The editor plans aim stance by default. The stance selector shows what the
   mod's planner would do for hip and braced; the mod's `config.toml` path always
   uses aim, so keep the selector on **Aim** for an exported file.
-- No save file and no game memory is touched. The mod itself still returns
-  `UNSUPPORTED` when it tries to apply a loadout.
+- No save file and no game memory is touched. The legacy Lua path still returns
+  `UNSUPPORTED` when it tries to apply a loadout; the BBC-mods plugin applies
+  attachments in game.
 
 ## Export format
 

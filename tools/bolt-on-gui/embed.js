@@ -1,9 +1,9 @@
 /* Copy catalogue.json and the gun registry into index.html, and the registry
- * into main.lua.
+ * into legacy main.lua.
  *
  * A browser cannot fetch a local JSON file from file://, so the page carries
  * the catalogue and the gun registry in script blocks. The Lua sandbox has no
- * JSON decoder and no `load`, so main.lua carries the registry as a table
+ * JSON decoder and no `load`, so legacy main.lua carries the registry as a table
  * between its GUNS markers. Run this after any change to catalogue.json or
  * assets/guns/guns.json:
  *
@@ -91,7 +91,7 @@ writeIfChanged(guns.mainPath, guns.withBlock(main, guns.luaBlock(registry)));
 
 console.log(
   `embedded ${catalogue.items.length} items and ${registry.guns.length} guns into index.html; ` +
-    `wrote the GUNS block in main.lua`,
+    `wrote the GUNS block in legacy main.lua`,
 );
 
 module.exports = { pageRegistry };

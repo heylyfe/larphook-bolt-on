@@ -1612,7 +1612,7 @@
   }
 
   /// The sound this build makes with its parts, worked out by the same rule
-  /// table main.lua uses.
+  /// table legacy main.lua uses.
   function soundNow() {
     return CATALOGUE.guns ? mod.soundTarget(mod.targetOf(state), state.items) : null;
   }

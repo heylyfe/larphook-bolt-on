@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source": "examples/bolt-on/main.lua",
+  "source": "tools/bolt-on-gui/catalogue.json",
   "slots": ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"],
   "families": {
     "muzzle": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],

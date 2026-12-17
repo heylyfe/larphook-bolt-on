@@ -1,9 +1,9 @@
 # The gun registry
 
 `assets/guns/guns.json` lists every gun on Nate's list, puts each one in a class,
-and says which parts that class takes. The mod (`main.lua`) and the editor
-(`tools/bolt-on-gui`) read the same rules, so a part that fits a gun in one fits
-it in the other. `test-fit.js` and the Rust test
+and says which parts that class takes. The legacy Lua mod (`main.lua`), the
+native BBC-mods plugin and the editor (`tools/bolt-on-gui`) read the same
+rules, so a part that fits a gun in one fits it in the other. `test-fit.js` and the Rust test
 `the_mod_and_the_editor_agree_on_every_gun` check that.
 
 ## What is in it
@@ -106,7 +106,7 @@ by their names. Any of these can be moved by editing `guns.json`.
 
 Edit `assets/guns/guns.json`, then run `node tools/bolt-on-gui/embed.js`. It
 checks the file, writes the class sound fallbacks back into it, and writes the
-generated copies: the `GUNS` block in `main.lua` (the mod's Lua has no JSON
+generated copies: the `GUNS` block in the legacy `main.lua` (its Lua has no JSON
 reader) and the `#gun-registry` block in `tools/bolt-on-gui/index.html`. Then
 run `node tools/bolt-on-gui/test-fit.js --write` to write `fit-fixture.json`
 again, and rebuild the pages.

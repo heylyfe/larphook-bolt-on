@@ -1,6 +1,13 @@
-# Bolt-On: gun attachments mod
+# Bolt-On: gun attachments mod (legacy LarpHook path)
 
-Design for `larp.bolt-on`, a LarpHook package that adds attachments to guns.
+> **Legacy path.** This document describes the old LarpHook Lua package
+> (`main.lua` and `mod.toml`) and its `.larpmod` installer. LarpHook has no
+> reliable weapon apply path, so the Lua `BoltOn.apply` returns `UNSUPPORTED`.
+> The primary Bolt-On package is the BBC-mods native Windows DLL plugin in
+> `native/bolt-on-mod` (`bin\mods\BoltOn.dll` via `bin\xinput1_4.dll`); see
+> [BBC-MODS.md](BBC-MODS.md). The BBC-mods install does not load `main.lua`.
+
+Design for `larp.bolt-on`, the legacy LarpHook package that adds attachments to guns.
 Every number below is final and lives in the catalogue.
 
 Phase A1 is built in this repository and tested by the suite listed under
@@ -404,21 +411,24 @@ With the LarpHook CLI: `larphook-cli install larp.bolt-on-1.3.0.larpmod --root "
 Without either, extract the zip with Explorer into
 `Larp\mods\LarpHook\packages\larp.bolt-on`.
 
-`mod.toml`:
+`mod.toml` (legacy LarpHook package manifest; the top comments say it is
+legacy and not used by the BBC-mods plugin):
 
 ```toml
+# Legacy LarpHook package manifest. ...
 schema_version = 1
 
 [mod]
 id = "larp.bolt-on"
 name = "Bolt-On"
 version = "1.3.0"
-author = "LarpHook"
-description = "Gun attachments: muzzle, barrel, optic, underbarrel, magazine, stock, ammo and cosmetic parts."
+author = "Bolt-On contributors"
+description = "Legacy LarpHook Lua package for Bolt-On gun attachments. Not used by the BBC-mods native plugin."
 type = "lua"
 entry = "main.lua"
 
 [compatibility]
+# Legacy LarpHook loader only. The BBC-mods plugin does not need LarpHook.
 larphook = ">=0.2.0, <1.0.0"
 
 [permissions]

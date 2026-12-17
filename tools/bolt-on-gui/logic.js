@@ -1,6 +1,6 @@
 /* Pure loadout maths for the Bolt-On editor. No DOM, so Node can test it.
  *
- * Mirrors examples/bolt-on/main.lua: percent effects add to a stock 100, zoom
+ * Mirrors legacy main.lua: percent effects add to a stock 100, zoom
  * and pen are absolute values, and a stance adds the conditional effects.
  */
 

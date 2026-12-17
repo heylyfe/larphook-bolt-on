@@ -1,15 +1,24 @@
+-- LEGACY LARP HOOK PATH - NOT USED BY THE BBC-MODS INSTALL.
+-- Bolt-On's primary package is the BBC-mods native Windows DLL plugin in
+-- native/bolt-on-mod (installed as <Larp>\bin\mods\BoltOn.dll and loaded
+-- through <Larp>\bin\xinput1_4.dll). That plugin does not load this file and
+-- does not use LarpHook. This Lua file and mod.toml are kept only for the old
+-- LarpHook .larpmod package, its Lua tests and the catalogue/fit checks.
+--
 -- Bolt-On: gun attachments for LarpCity.
--- Catalogue, gun registry, fit rules, planner, shot sounds and loadout storage.
+-- Catalogue, gun registry, fit rules, planner, shot sounds and loadout storage
+-- for the legacy LarpHook path.
 --
 -- The Lua sandbox has no file access and no `require`, so the catalogue lives
 -- in this file. Every number is a percent change against the unmodified gun;
 -- zoom and pen are absolute. Nothing here touches the game: BoltOn.apply
 -- returns UNSUPPORTED until a verified weapon interface exists.
 --
--- Two loader APIs merged for this version: Larp.UI.prompt registers a prompt,
--- and Larp.Audio asks for a sound. Both backends record the call and do
--- nothing else: the game has no draw hook and no audio hook yet, so a player
--- sees no prompt and hears no shot. The mod never pretends otherwise.
+-- On the legacy LarpHook path, two loader APIs are merged: Larp.UI.prompt
+-- registers a prompt, and Larp.Audio asks for a sound. Both backends record
+-- the call and do nothing else: the legacy loader has no draw hook and no
+-- audio hook, so a player sees no prompt and hears no shot. The mod never
+-- pretends otherwise.
 
 BoltOn = {}
 
