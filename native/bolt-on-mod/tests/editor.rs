@@ -81,6 +81,10 @@ fn test_gun_model() -> GunModel {
         ("ammo", [-0.05, -0.062, 0.023]),
         ("charm", [-0.20, -0.062, 0.023]),
         ("paint", [0.0, 0.045, 0.0]),
+        ("bipod", [0.17, -0.062, 0.0]),
+        ("bayonet", [0.38, -0.062, 0.0]),
+        ("flashlight", [0.25, -0.062, 0.0]),
+        ("grenade_launcher", [0.28, -0.062, 0.0]),
     ] {
         nodes.insert(
             slot.to_string(),
@@ -453,7 +457,28 @@ fn hit_test_covers_every_slot_card_part_card_and_the_close_button() {
     let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
     let layout = EditorLayout::compute(1200.0, 680.0, &session);
-    assert_eq!(layout.slot_cards.len(), 10);
+    assert_eq!(layout.slot_cards.len(), 14);
+    let mut column_x: Vec<f32> = layout
+        .slot_cards
+        .iter()
+        .map(|(_, rect)| rect.x)
+        .collect();
+    column_x.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    column_x.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+    assert_eq!(column_x.len(), 2, "14 slot cards use two columns");
+    for x in &column_x {
+        let column: Vec<_> = layout
+            .slot_cards
+            .iter()
+            .filter(|(_, rect)| (rect.x - *x).abs() < 0.5)
+            .collect();
+        assert_eq!(column.len(), 7, "two columns of seven cards");
+        let mut previous_bottom = f32::NEG_INFINITY;
+        for (_, rect) in column {
+            assert!(rect.y >= previous_bottom - 0.01, "cards do not overlap");
+            previous_bottom = rect.bottom();
+        }
+    }
     for (_, rect) in &layout.slot_cards {
         assert!(rect.right() < layout.items_panel.x);
     }
@@ -733,7 +758,7 @@ fn compare_stats_between_two_builds_and_last_compared_snapshot() {
             .map(|(_, part)| part.clone())
             .unwrap()
     };
-    assert_eq!(names_a.len(), 10);
+    assert_eq!(names_a.len(), 14);
     assert_eq!(find(&names_a, "muzzle"), "Suppressor");
     assert_eq!(find(&names_a, "barrel"), "Long barrel");
     assert_eq!(find(&names_a, "optic"), "Stock");
@@ -1040,21 +1065,24 @@ fn keyboard_navigation_visits_every_slot_and_part_then_stages_and_removes() {
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
     assert_eq!(session.selected_slot(), "muzzle");
 
-    // Down visits all 10 slots and wraps back to muzzle.
+    // Down visits all 14 slots and wraps back to muzzle.
     let mut seen_slots = Vec::new();
-    for _ in 0..10 {
+    for _ in 0..14 {
         assert_eq!(session.handle_key(EditorKey::Down), ActionOutcome::NoChange);
         seen_slots.push(session.selected_slot());
     }
-    assert_eq!(seen_slots.len(), 10);
+    assert_eq!(seen_slots.len(), 14);
     assert_eq!(seen_slots[0], "barrel");
-    assert_eq!(seen_slots[9], "muzzle");
+    assert_eq!(seen_slots[8], "paint");
+    assert_eq!(seen_slots[9], "bipod");
+    assert_eq!(seen_slots[10], "bayonet");
+    assert_eq!(seen_slots[13], "muzzle");
     assert_eq!(session.handle_key(EditorKey::Up), ActionOutcome::NoChange);
-    assert_eq!(session.selected_slot(), "paint");
+    assert_eq!(session.selected_slot(), "grenade_launcher");
 
     // In every slot, Right visits every part and wraps; Left goes back.
     let mut total_parts = 0usize;
-    for slot_index in 0..10 {
+    for slot_index in 0..14 {
         session.select_slot(slot_index);
         let slot = session.selected_slot();
         let items = session.slot_items(slot);
@@ -1087,7 +1115,7 @@ fn keyboard_navigation_visits_every_slot_and_part_then_stages_and_removes() {
         assert_eq!(seen.len(), count, "{slot}: every part reachable");
         total_parts += count;
     }
-    assert_eq!(total_parts, 62);
+    assert_eq!(total_parts, 70);
 
     // Enter stages the focused part, Backspace removes it, Escape closes.
     session.select_slot(0);
@@ -1281,7 +1309,7 @@ fn drawn_boxes_match_offline_editor_fixture_for_all_slot_kinds() {
             (values[0].to_string(), values[1].to_string(), bounds)
         })
         .collect();
-    assert_eq!(fixture_rows.len(), 9);
+    assert_eq!(fixture_rows.len(), 13);
     let mut config_text = String::from("family = \"rifle\"\nrounds = 30\n[items]\n");
     for (_, item, _) in &fixture_rows {
         let slot = item.split('.').next().unwrap();
@@ -1302,7 +1330,7 @@ fn drawn_boxes_match_offline_editor_fixture_for_all_slot_kinds() {
     part_box.insert(key, part_bounds);
     let session = EditorSession::new(config, None, gun, models, table, part_box);
     let parts = session.preview_parts();
-    assert_eq!(parts.len(), 9);
+    assert_eq!(parts.len(), 13);
     for (slot, item, expected) in &fixture_rows {
         let part = parts
             .iter()
@@ -1835,13 +1863,13 @@ fn loadout_card_layout_and_stock_gun() {
 #[test]
 fn loadout_card_every_slot_filled_and_long_names() {
     let temp = TempDir::new("card-all-slots");
-    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\noptic = \"optic.reddot\"\nunderbarrel = \"underbarrel.angled\"\nlaser = \"laser.dbla\"\nmagazine = \"magazine.extended\"\nstock = \"stock.heavy\"\nammo = \"ammo.ap\"\ncharm = \"charm.dogtag\"\npaint = \"paint.olive\"\n";
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\noptic = \"optic.reddot\"\nunderbarrel = \"underbarrel.angled\"\nlaser = \"laser.dbla\"\nmagazine = \"magazine.extended\"\nstock = \"stock.heavy\"\nammo = \"ammo.ap\"\ncharm = \"charm.dogtag\"\npaint = \"paint.olive\"\nbipod = \"bipod.harris\"\nbayonet = \"bayonet.blade\"\nflashlight = \"flashlight.torch\"\ngrenade_launcher = \"grenade_launcher.m203\"\n";
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
     session.gun.name =
         "Duke 556 Very Long Test Gun Name That Keeps Going Beyond The Header".to_string();
     let data = card::card_data(&session);
     assert!(!data.stock);
-    assert_eq!(data.parts.len(), 10);
+    assert_eq!(data.parts.len(), 14);
     for slot in bolt_on_mod::catalogue::SLOTS {
         assert!(data.parts.iter().any(|part| part.slot == slot), "{slot}");
     }
@@ -2131,4 +2159,55 @@ fn minimized_window_rect_and_wm_size_stay_untouched() {
     assert!(!window_size_is_minimized(2));
     assert!(mouse_leave_keeps_drag(true));
     assert!(!mouse_leave_keeps_drag(false));
+}
+
+#[test]
+fn new_slot_items_pick_save_and_parse_round_trip() {
+    let temp = TempDir::new("new-slots-roundtrip");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
+    let picks = [
+        ("bipod", "bipod.harris"),
+        ("bayonet", "bayonet.blade"),
+        ("flashlight", "flashlight.torch"),
+        ("grenade_launcher", "grenade_launcher.m203"),
+    ];
+    for (_, item) in picks {
+        session.pick_item(item).unwrap_or_else(|why| panic!("{item}: {why}"));
+    }
+    let path = temp.path().join("config.toml");
+    let saved = fs::read_to_string(&path).unwrap();
+    for (slot, item) in picks {
+        assert!(
+            saved.contains(&format!("{slot} = \"{item}\"")),
+            "{slot} missing from saved config: {saved}"
+        );
+    }
+    let parsed = parse_config(&saved).unwrap();
+    assert_eq!(parsed.family, "rifle");
+    for (slot, item) in picks {
+        assert_eq!(parsed.items.get(slot).map(String::as_str), Some(item));
+    }
+    let reloaded = make_session(&temp, &saved, Some(test_gun_model()), BTreeMap::new());
+    let parts = reloaded.preview_parts();
+    assert_eq!(parts.len(), 4, "four new parts have preview boxes");
+    let slots: BTreeMap<&str, &str> = parts
+        .iter()
+        .map(|part| (part.slot.as_str(), part.item.as_str()))
+        .collect();
+    for (slot, item) in picks {
+        assert_eq!(slots.get(slot).copied(), Some(item), "{slot} preview");
+    }
+    // Picking a stock choice removes the line on save and still parses.
+    let mut session2 = reloaded;
+    session2.pick_item("flashlight.none").unwrap();
+    let saved2 = fs::read_to_string(&path).unwrap();
+    assert!(!saved2.contains("flashlight ="), "{saved2}");
+    let parsed2 = parse_config(&saved2).unwrap();
+    assert!(!parsed2.items.contains_key("flashlight"));
+    assert_eq!(parsed2.items.get("bipod").map(String::as_str), Some("bipod.harris"));
+    assert_eq!(
+        parsed2.items.get("grenade_launcher").map(String::as_str),
+        Some("grenade_launcher.m203")
+    );
 }

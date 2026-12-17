@@ -129,6 +129,10 @@ fn gun_model() -> GunModel {
         ("ammo", [-0.05, -0.062, 0.023]),
         ("charm", [-0.20, -0.062, 0.023]),
         ("paint", [0.0, 0.045, 0.0]),
+        ("bipod", [0.17, -0.062, 0.0]),
+        ("bayonet", [0.38, -0.062, 0.0]),
+        ("flashlight", [0.25, -0.062, 0.0]),
+        ("grenade_launcher", [0.28, -0.062, 0.0]),
     ] {
         nodes.insert(
             slot.to_string(),
@@ -310,7 +314,7 @@ fn every_non_stock_part_has_a_valid_shipped_glb() {
             .unwrap_or_else(|why| panic!("{}: {why}", item.id));
         assert!(bounds.is_sane(), "{}: bad bounds {bounds:?}", item.id);
     }
-    assert_eq!(count, 54, "non-stock parts");
+    assert_eq!(count, 58, "non-stock parts");
 }
 
 #[test]
@@ -425,7 +429,7 @@ fn every_shipped_part_recipe_passes_the_clamps_on_every_compatible_family() {
             item.slot
         );
     }
-    assert_eq!(parts, 54, "non-stock parts");
+    assert_eq!(parts, 58, "non-stock parts");
     assert!(fits > 200, "only {fits} family fits checked");
     println!("recipe clamp proof: {parts} parts, {fits} fits, {models} recipe models");
 }
@@ -459,7 +463,7 @@ fn no_two_parts_in_a_slot_share_a_model_key_and_offset() {
         rows.sort();
         rows
     };
-    assert_eq!(by_slot.len(), 10, "expected ten attachment slots");
+    assert_eq!(by_slot.len(), 14, "expected fourteen attachment slots");
     for (slot, parts) in &by_slot {
         for left in 0..parts.len() {
             for right in left + 1..parts.len() {
@@ -496,7 +500,7 @@ fn every_shipped_part_resolves_to_a_renderable_game_model() {
     assert_eq!(catalog.len(), 76);
     let (table, warnings) = load_attachment_model_table(Some(&repo_root()));
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(table.len(), 54);
+    assert_eq!(table.len(), 58);
     for item in bolt_on_mod::catalogue::ITEMS {
         if bolt_on_mod::config::is_stock_item(item.id) {
             continue;

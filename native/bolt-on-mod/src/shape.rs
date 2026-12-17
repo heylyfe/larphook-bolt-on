@@ -101,6 +101,10 @@ pub fn shape_for_item(item: &str, slot: &str) -> ShapeSpec {
         }
         "underbarrel.sling" => spec(ShapeKind::Ring, 0.10, 0.16, 0.06),
         "laser.dbla" => spec(ShapeKind::Box, 0.14, 0.12, 0.12),
+        "bipod.harris" => spec(ShapeKind::Stick, 0.10, 0.30, 0.18),
+        "bayonet.blade" => spec(ShapeKind::Stick, 0.24, 0.08, 0.06),
+        "flashlight.torch" => spec(ShapeKind::Box, 0.14, 0.12, 0.12),
+        "grenade_launcher.m203" => spec(ShapeKind::Tube, 0.24, 0.14, 0.12),
         "magazine.extended" => spec(ShapeKind::Block, 0.16, 0.42, 0.16),
         "magazine.drum" => spec(ShapeKind::Block, 0.24, 0.34, 0.22),
         "magazine.quickdraw" => spec(ShapeKind::Block, 0.14, 0.30, 0.14),
@@ -118,6 +122,10 @@ pub fn shape_for_item(item: &str, slot: &str) -> ShapeSpec {
             "optic" => spec(ShapeKind::Box, 0.22, 0.16, 0.16),
             "underbarrel" => spec(ShapeKind::Stick, 0.10, 0.30, 0.12),
             "laser" => spec(ShapeKind::Box, 0.14, 0.12, 0.12),
+            "bipod" => spec(ShapeKind::Stick, 0.10, 0.30, 0.18),
+            "bayonet" => spec(ShapeKind::Stick, 0.24, 0.08, 0.06),
+            "flashlight" => spec(ShapeKind::Box, 0.14, 0.12, 0.12),
+            "grenade_launcher" => spec(ShapeKind::Tube, 0.24, 0.14, 0.12),
             "magazine" => spec(ShapeKind::Block, 0.15, 0.36, 0.15),
             "stock" => spec(ShapeKind::Stick, 0.28, 0.30, 0.18),
             "ammo" => spec(ShapeKind::Box, 0.12, 0.14, 0.12),
@@ -212,6 +220,10 @@ pub fn fallback_anchor(bounds: &GunBounds, slot: &str) -> [f32; 3] {
         "optic" => [centre[0], bounds.max[1], centre[2]],
         "underbarrel" => [centre[0] + length * 0.12, bounds.min[1], centre[2]],
         "laser" => [centre[0] + length * 0.07, bounds.min[1], centre[2]],
+        "bipod" => [centre[0] + length * 0.10, bounds.min[1], centre[2]],
+        "bayonet" => [centre[0] + length * 0.28, bounds.min[1], centre[2]],
+        "flashlight" => [centre[0] + length * 0.16, bounds.min[1], centre[2]],
+        "grenade_launcher" => [centre[0] + length * 0.20, bounds.min[1], centre[2]],
         "magazine" => [centre[0], bounds.min[1], centre[2]],
         "stock" => [bounds.min[0], centre[1], centre[2]],
         "ammo" => [centre[0] - length * 0.08, bounds.min[1], centre[2] + half_width],
@@ -260,8 +272,13 @@ pub fn place_parts(
             "muzzle" | "barrel" => center[0] = anchor[0] + size[0] / 2.0,
             "stock" => center[0] = anchor[0] - size[0] / 2.0,
             "optic" | "paint" => center[1] = anchor[1] + size[1] / 2.0,
-            "underbarrel" | "laser" | "magazine" | "ammo" | "charm" => {
+            "underbarrel" | "laser" | "magazine" | "ammo" | "charm" | "bipod"
+            | "flashlight" | "grenade_launcher" => {
                 center[1] = anchor[1] - size[1] / 2.0
+            }
+            "bayonet" => {
+                center[0] = anchor[0] + size[0] / 2.0;
+                center[1] = anchor[1] - size[1] / 2.0;
             }
             _ => {}
         }
@@ -405,7 +422,7 @@ pub fn slot_rotation(slot: &str, part: &GunBounds) -> [f32; 4] {
     });
     let (src_x, src_y, src_z) = match slot {
         "charm" => (order[2], order[0], order[1]),
-        "underbarrel" | "magazine" if spans[1] >= spans[0].max(spans[2]) => {
+        "underbarrel" | "bipod" | "magazine" if spans[1] >= spans[0].max(spans[2]) => {
             let (horizontal, depth) = if spans[0] >= spans[2] { (0, 2) } else { (2, 0) };
             (horizontal, 1, depth)
         }
@@ -451,6 +468,10 @@ pub fn slot_target_size(slot: &str, gun_size: [f32; 3]) -> [f32; 3] {
         "optic" => [0.28 * length, 0.24 * height, 0.85 * width],
         "underbarrel" => [0.20 * length, 0.28 * height, 0.85 * width],
         "laser" => [0.16 * length, 0.24 * height, 0.75 * width],
+        "bipod" => [0.16 * length, 0.28 * height, 0.80 * width],
+        "bayonet" => [0.26 * length, 0.14 * height, 0.55 * width],
+        "flashlight" => [0.14 * length, 0.22 * height, 0.70 * width],
+        "grenade_launcher" => [0.24 * length, 0.30 * height, 0.85 * width],
         "magazine" => [0.18 * length, 0.36 * height, 0.85 * width],
         "ammo" => [0.14 * length, 0.16 * height, 0.60 * width],
         "charm" => [0.08 * length, 0.18 * height, 0.50 * width],
@@ -525,8 +546,11 @@ fn compute_fit(
         "muzzle" | "barrel" => origin[0] = -rotated.min[0] * scale[0],
         "stock" => origin[0] = -rotated.max[0] * scale[0],
         "optic" | "paint" => origin[1] = -rotated.min[1] * scale[1],
-        "underbarrel" | "laser" | "magazine" | "ammo" | "charm" => {
-            origin[1] = -rotated.max[1] * scale[1]
+        "underbarrel" | "laser" | "magazine" | "ammo" | "charm" | "bipod" | "flashlight"
+        | "grenade_launcher" => origin[1] = -rotated.max[1] * scale[1],
+        "bayonet" => {
+            origin[0] = -rotated.min[0] * scale[0];
+            origin[1] = -rotated.max[1] * scale[1];
         }
         _ => {}
     }
@@ -720,8 +744,13 @@ pub fn model_contact_local(placement: &PartPlacement, part: &GunBounds) -> [f32;
         "optic" | "paint" => {
             point[1] = placement.local_origin[1] + rotated.min[1] * placement.scale[1]
         }
-        "underbarrel" | "laser" | "magazine" | "ammo" | "charm" => {
+        "underbarrel" | "laser" | "magazine" | "ammo" | "charm" | "bipod" | "flashlight"
+        | "grenade_launcher" => {
             point[1] = placement.local_origin[1] + rotated.max[1] * placement.scale[1]
+        }
+        "bayonet" => {
+            point[0] = placement.local_origin[0] + rotated.min[0] * placement.scale[0];
+            point[1] = placement.local_origin[1] + rotated.max[1] * placement.scale[1];
         }
         _ => {}
     }

@@ -2,6 +2,7 @@
 //! The weapon state the mod reads, changes and restores.
 
 pub const SLOT_NAME_MAX: usize = 32;
+pub const SLOT_COUNT: usize = crate::catalogue::SLOTS.len();
 pub const STAT_COUNT: usize = 12;
 pub const STAT_NAMES: [&str; STAT_COUNT] = [
     "damage", "rate", "recoil", "spread", "range", "ads", "reload", "noise", "capacity", "move",
@@ -61,7 +62,7 @@ pub struct WeaponState {
     pub weapon_id: u32,
     pub flags: u32,
     pub rounds: u32,
-    pub slots: [[u8; SLOT_NAME_MAX]; 10],
+    pub slots: [[u8; SLOT_NAME_MAX]; SLOT_COUNT],
     pub stats: [f32; STAT_COUNT],
     pub game: GameStats,
     pub accuracy_block: AccuracyBlock,
@@ -79,7 +80,7 @@ impl Default for WeaponState {
             weapon_id: 0,
             flags: 0,
             rounds: 0,
-            slots: [[0u8; SLOT_NAME_MAX]; 10],
+            slots: [[0u8; SLOT_NAME_MAX]; SLOT_COUNT],
             stats,
             game: GameStats::default(),
             accuracy_block: AccuracyBlock::default(),

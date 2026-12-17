@@ -46,7 +46,11 @@ const SLOT_NOTES = {
   stock: "The back of the gun. Recoil, aim speed and movement.",
   ammo: "The round itself. Damage, penetration, noise and reach.",
   charm: "A small look on the sling. No stat change.",
-  paint: "A colour for the gun. No stat change."
+  paint: "A colour for the gun. No stat change.",
+  bipod: "A folding bipod under the barrel. Steadier aim and tighter spread; heavier to carry.",
+  bayonet: "A blade under the muzzle. Fits rifle, SMG, shotgun and sniper classes; modelled stats only.",
+  flashlight: "A rail torch. Fits every gun except launchers and the stun gun; a real beam and dot in game.",
+  grenade_launcher: "A model of an underbarrel launcher. Fits SMG, rifle and shotgun classes; modelled stats only."
 };
 
 const esc = (value) =>
@@ -97,7 +101,7 @@ function iconHtml(item) {
   );
 }
 
-/// The ten-mount overview: what each one holds, how many parts and the prices.
+/// The fourteen-mount overview: what each one holds, how many parts and the prices.
 function slotTable() {
   const rows = ["<table>", "<thead><tr><th>Mount</th><th>What it holds</th><th class=\"num\">Parts</th><th class=\"num\">Price</th></tr></thead>", "<tbody>"];
   for (const slot of catalogue.slots) {

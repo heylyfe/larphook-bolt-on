@@ -172,9 +172,6 @@ const stunSlots = ["charm", "paint"];
 const launchers = registry.guns.filter((gun) => gun.class === "launcher");
 const stunGuns = registry.guns.filter((gun) => gun.class === "stun");
 const revolvers = registry.guns.filter((gun) => gun.class === "revolver");
-const ordinary = registry.guns.filter(
-  (gun) => !["launcher", "stun", "revolver"].includes(gun.class)
-);
 check("four launchers", launchers.length === 4, launchers.length);
 check(
   "a launcher takes no optic, barrel, magazine or stock part",
@@ -205,7 +202,7 @@ check(
           ? !mod.fits(item.id, gun.id) &&
             mod.refusal(item.id, gun.id) ===
               `${item.id} does not fit the ${gun.name} (revolver): no magazine slot`
-          : mod.fits(item.id, gun.id)
+          : mod.fits(item.id, gun.id) === classOf(gun).slots.includes(item.slot)
       )
     )
 );
@@ -230,15 +227,49 @@ check(
           `${item.id} does not fit the Coil Shocker (stun): no ${item.slot} slot`
     )
 );
+const baseSlots = [
+  "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine",
+  "stock", "ammo", "charm", "paint",
+];
+const expectedClassSlots = {
+  "assault-rifle": allSlots.slice(),
+  smg: allSlots.slice(),
+  shotgun: [...baseSlots, "bayonet", "flashlight", "grenade_launcher"],
+  sniper: [...baseSlots, "bipod", "bayonet", "flashlight"],
+  "machine-gun": [...baseSlots, "bipod", "flashlight"],
+  pistol: [...baseSlots, "flashlight"],
+  revolver: [...baseSlots.filter((slot) => slot !== "magazine"), "flashlight"],
+  launcher: launcherSlots.slice(),
+  stun: stunSlots.slice(),
+};
+const classMismatch = registry.guns.filter((gun) => {
+  const expected = expectedClassSlots[gun.class];
+  return (
+    !expected ||
+    JSON.stringify(classOf(gun).slots) !== JSON.stringify(expected) ||
+    catalogue.items.some((item) => expected.includes(item.slot) !== mod.fits(item.id, gun.id))
+  );
+});
 check(
-  "every other gun takes every part in every slot",
-  ordinary.length === 49 &&
-    ordinary.every((gun) =>
-      allSlots.length === 10 &&
-        catalogue.items.every((item) => mod.fits(item.id, gun.id))
-    ),
-  ordinary.filter((gun) => !catalogue.items.every((item) => mod.fits(item.id, gun.id))).map((gun) => gun.id).join(" ")
+  "every gun takes every part in its class slots and no others",
+  allSlots.length === 14 && classMismatch.length === 0,
+  classMismatch.map((gun) => gun.id).join(" ")
 );
+const newSlotFamilies = {
+  bipod: ["smg", "rifle", "sniper", "lmg"],
+  bayonet: ["smg", "rifle", "sniper", "shotgun"],
+  flashlight: ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
+  grenade_launcher: ["smg", "rifle", "shotgun"],
+};
+for (const [slot, allowed] of Object.entries(newSlotFamilies)) {
+  const items = catalogue.items.filter((item) => item.slot === slot);
+  const ok =
+    items.length >= 2 &&
+    guns.FAMILIES.every((family) =>
+      items.every((item) => mod.fits(item.id, family) === allowed.includes(family))
+    );
+  check(`${slot}: family rule matches the supported family list`, ok, allowed.join(" "));
+}
 check(
   "every gun uses the same slot table as config.toml",
   (() => {

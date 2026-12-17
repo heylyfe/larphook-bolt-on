@@ -43,7 +43,7 @@ fn native_plugin_version_matches_lockfile_changelog_and_readme() {
     let changelog = fs::read_to_string(root().join("CHANGELOG.md")).expect("read CHANGELOG.md");
     let heading = changelog
         .lines()
-        .find(|line| line.starts_with("## "))
+        .find(|line| line.starts_with("## ") && line.trim() != "## Unreleased")
         .expect("CHANGELOG.md has a version heading");
     assert_eq!(
         heading.trim(),

@@ -1,6 +1,6 @@
 # Bolt-On guide
 
-For first-run checks, in-game details, stats, optics, laser, sounds and limits.
+For first-run checks, in-game details, stats, optics, laser, beam slots, sounds and limits.
 Settings and the keybind list are in [README.md](../README.md).
 
 ## First-run and acceptance checks
@@ -34,7 +34,7 @@ Bolt-On changes no game file. Close LarpCity before installing.
    - `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (fallback only)
    - `C:\Larp\mods\BoltOn\assets\sounds\base\shot.wav` and `reload.wav`
    - clips in `C:\Larp\mods\BoltOn\assets\` (`*.wav`, `reloads\`, `attachment_sounds\`)
-   - 62 model GLBs in `C:\Larp\mods\BoltOn\assets\models\`
+   - 70 model GLBs in `C:\Larp\mods\BoltOn\assets\models\`
 4. Check the install at any time:
 
    ```powershell
@@ -53,7 +53,7 @@ Bolt-On changes no game file. Close LarpCity before installing.
      active lines.
    - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stats_readout 0x79, ...)`
    - `loadout: family rifle ... items ...` with the shipped rifle build.
-   - `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`
+   - `attachment coverage: 58 of 58 parts have a game model; 0 use code shape fallback`
    - `sounds: 1 base shot + 16 generated variants, 5 magazine reload variants, ... clips: 54 shot, 53 reload, 863 attachment variants`
    - `guns: 59 of 59 matched` and `sound clips: 58 guns have a clip, 1 has no clip and use recipes, 0 had no match`
    - After about 60 seconds: `tick timing: <n> ticks in 60.0 s, average <n> us, worst <n> us`.
@@ -83,11 +83,11 @@ Bolt-On changes no game file. Close LarpCity before installing.
    and `mod keeps running`. Use **Mod Settings > Bolt-On** fallback switches:
    **Editor fallback: next slot**, **next part**, **stage part**, **remove part**.
 10. **F5 self-check:** hold the gun and press **F5** (or turn on **Run
-    self-check**). It walks all 54 parts in about 12 seconds (200 ms steps, up
+    self-check**). It walks all 58 parts in about 12 seconds (200 ms steps, up
     to 120 s) and writes `logs\bolt-on-selfcheck.log`. Each part block lists
     the slot, part id, recipe rows, fit scale, rotation, position, one line per
     recipe model and a final PASS/FAIL. The summary looks like
-    `summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors`.
+    `summary: 58 of 58 parts spawned, 101 of 101 recipe models spawned, 0 errors`.
     It restores the loadout exactly and stops safely with **F5** again or
     **Stop self-check**. Send back the whole self-check log if a part fails.
 11. **F7 model box dump:** hold a gun, press **F7** (or turn on **Dump model
@@ -205,7 +205,7 @@ still check:
 - **Optics**: see the optics test list below (zoom amount, stock return, hip
   and vehicle unchanged, cutscene, LarpCity FOV setting, `camera=true` log).
 - **Self-check and box dump**: live `attach_pose` matrix readback, game
-  executable version read, 54-part spawn/free walk, and `LookupModelByKey`
+  executable version read, 58-part spawn/free walk, and `LookupModelByKey`
   model index/handle results.
 - **Side-by-side compare, photo mode and card** in the live window: two-gun
   layout, source buttons, C/Esc keys, Photo button/P key, drag/wheel framing,
@@ -228,7 +228,7 @@ The rehearsal checks:
 1. `tools/install-mod.ps1 -GamePath <fake>` with the real DLL and repo assets
    produces a non-empty `bin\mods\BoltOn.dll`, a parsing
    `mods\BoltOn\config.toml`, `mods\BoltOn\config-attachment-models.toml`,
-   62 model GLBs in `mods\BoltOn\assets\models\`, the sound clips (54 shot,
+   70 model GLBs in `mods\BoltOn\assets\models\`, the sound clips (54 shot,
    53 reload, 863 attachment variants, and 2 base clips: 970 clips plus 2 base
    clips), and `mods\BoltOn\stream\`.
 2. `tools/doctor.ps1` gives OK for the installed files and no FAIL line.
@@ -364,7 +364,7 @@ BBC-mods saves state switches in `<Larp>\mods.ini` and applies them live.
 | `bolt_on.set_quiet` | switch | 0 | Active set: Quiet rifle |
 | `bolt_on.set_long_range` | switch | 0 | Active set: Long-range rifle |
 | `bolt_on.open_editor` | momentary | 0 | Open the editor; reads back off and queues one open |
-| `bolt_on.run_selfcheck` | momentary | 0 | Start the 54-part self-check |
+| `bolt_on.run_selfcheck` | momentary | 0 | Start the 58-part self-check |
 | `bolt_on.stop_selfcheck` | momentary | 0 | Stop a self-check safely |
 | `bolt_on.dump_model_boxes` | momentary | 0 | Dump all catalog and sound.rs gun model boxes |
 | `bolt_on.stop_model_box_dump` | momentary | 0 | Stop a box dump safely |
@@ -575,7 +575,7 @@ the test suite uses a fake game image and fake host.
   URLs, buttons or frames. A stock gun says `STOCK BUILD`. It changes no
   loadout, config or settings. Preview: [loadout card](preview/loadout-card-1280x720.png).
 - **Loadout planning and fit rules:** the plugin reads `config.toml` (or the
-  selected set), checks the same 10 slots, 62 items, conflicts and gun families
+  selected set), checks the same 14 slots, 70 items, conflicts and gun families
   as the HTML editor, and logs the plan. Every gun family accepts the same parts
   in each slot that the editor allows.
 - **Part fit uses game models as recipes:** each fitted part takes one or more
@@ -593,18 +593,21 @@ the test suite uses a fake game image and fake host.
 - **Startup model coverage:** every non-stock part is resolved once at startup
   and after F3. Each logs
   `part model: <slot> <item> -> <first model> 0x<key> (<table|closest game geometry>)`;
-  the summary is `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`.
-  All 91 shipped recipe models come from the 76-name catalog (63 distinct game
-  models), in 21 composite recipes (58 models) plus 33 single-model rows, with no
+  the summary is `attachment coverage: 58 of 58 parts have a game model; 0 use code shape fallback`.
+  All 101 shipped recipe models come from the 76-name catalog (65 distinct game
+  models), in 24 composite recipes (67 models) plus 34 single-model rows, with no
   same-slot collisions. Composite recipes: all five barrels (tube + muzzle collar
   + rail piece), all five stocks (grip and skin/rail pieces),
-  `underbarrel.bipod` (two mirrored vertical posts), `underbarrel.laser` and
-  `laser.dbla` (light/flashlight body + mount + red rail-plate lens),
-  `magazine.drum` (four stacked `w_at_ar_mag_02a` pieces), `magazine.belt` (wide
-  box + two fanned `w_at_ar_mag_03b` blocks) and all six charms (two-piece
-  hanging chains). Single-model rows: all 6 muzzle parts, all 9 optics,
-  `underbarrel.angled`, `underbarrel.vertical`, `underbarrel.flashlight`,
-  `underbarrel.sling` (strap-like `w_at_ar_magpull_01`),
+  `underbarrel.bipod`, `bipod.harris` (two mirrored vertical posts),
+  `underbarrel.laser` and `laser.dbla` (light/flashlight body + mount + red
+  rail-plate lens), `bayonet.blade` (rail mount + side plate + suppressor tube
+  blade), `grenade_launcher.m203` (suppressor tube + rail mount + grip + 40 mm
+  round), `magazine.drum` (four stacked `w_at_ar_mag_02a` pieces),
+  `magazine.belt` (wide box + two fanned `w_at_ar_mag_03b` blocks) and all six
+  charms (two-piece hanging chains). Single-model rows: all 6 muzzle parts, all
+  9 optics, `underbarrel.angled`, `underbarrel.vertical`,
+  `underbarrel.flashlight`, `underbarrel.sling` (strap-like
+  `w_at_ar_magpull_01`), `flashlight.torch` (`w_at_flashlight_torch_02`),
   `magazine.extended/quickdraw/taped`, all 5 ammo parts and all 6 paint rows.
   `config-attachment-models.toml` holds the editable rows; press F3 after an
   edit. An empty row logs `part <name>: no game model (code shape <kind>)`.
@@ -626,7 +629,7 @@ the test suite uses a fake game image and fake host.
   loadout exactly, checks the no-attachment gun spawns no extra objects, the
   held gun model is untouched, part coordinates follow a gun move and stay put
   after one shot, and the attached-gun sound call works without changing the
-  stock sound path. It has a 54-part cap, 120-second cap and second-run guard.
+  stock sound path. It has a 58-part cap, 120-second cap and second-run guard.
   F7 writes JSON and a readable `.txt` copy.
 - **Stream override (optional, off by default):** can replace a stock
   attachment model with a cooked `.zdr` from `<Larp>\mods\BoltOn\stream\`.
@@ -695,18 +698,28 @@ Verified against public GTA VI 1.0.2.1 research (Kerosene,
   in memory, so the gun behaves differently and deals scaled damage. The menu
   bars are modelled in the editor; the game's menu bars are not written until a
   verified offset or hook is found. Weapon range (`WeaponRanges`) is not
-  written.
+  written. The new slots follow the same rule: accuracy changes from
+  `bipod.harris` use the verified accuracy block, while handling changes are
+  modelled only.
 - **Part effects:** add to stock bars and clamp to 0-10. Raw damage scales by
   4% per Damage point and stays at least 1; `+0x0B0` and `+0x0B8` are written
   with that value. Optics, charm and paint have zero menu-bar effect. Optics
   drive camera zoom through `[optic_zoom]` below. Full field descriptions,
-  override rules and the full 42-part built-in values are in
+  override rules and the full 46-part built-in values are in
   [README.md](../README.md#settings). Stock parts (`.none`, `.standard`,
   `.irons`), optics, charm and paint have no menu-bar effect.
 - **Laser stat mapping:** `laser.dbla` (dedicated `laser` slot, price 300,
   spread -5, move -1) maps to Accuracy +0.6 and Handling -0.1 bars; the real
   beam and dot are described under Laser. `laser.none` is stock and changes no
   stat.
+- **New slot stat mapping:** `bipod.harris` (price 400, recoil -4, spread -8,
+  ads +8, move -5) maps to Accuracy +0.8 and Handling +0.3 bars; the accuracy
+  change is written to the real accuracy block and handling is modelled only.
+  `bayonet.blade` (price 150, recoil -2, ads +2, move -1) maps to Handling
+  -0.2; `flashlight.torch` (price 150, move -2) maps to Handling -0.1;
+  `grenade_launcher.m203` (price 700, recoil -6, ads +8, move -5) maps to
+  Handling -1.2.
+  Bayonet and launcher have no extra in-game effect.
 - **Accuracy block scaling** for Accuracy-bar delta `d` clamped to -3..+3:
   `AccuracySpread × (1 - 0.08 * d)`, `RecoilAccuracyMax × (1 - 0.06 * d)`,
   bloom per shot × `(1 - 0.07 * d)`. Values stay finite and positive.
@@ -728,7 +741,7 @@ Verified against public GTA VI 1.0.2.1 research (Kerosene,
 
   ```text
   stats readout: Hillinger Heathen
-  build: Muzzle=Suppressor | Barrel=Long barrel | Optic=Scope 4x | Underbarrel=empty | Laser=empty | Magazine=empty | Stock=empty | Ammo=Hollow point | Charm=empty | Paint=empty
+  build: Muzzle=Suppressor | Barrel=Long barrel | Optic=Scope 4x | Underbarrel=empty | Laser=empty | Magazine=empty | Stock=empty | Ammo=Hollow point | Charm=empty | Paint=empty | Bipod=empty | Bayonet=empty | Flashlight=empty | Launcher=empty
   menu stats (0-10):
     Damage: stock 5.00, fitted 5.70, diff +0.70
     Accuracy: stock 6.20, fitted 7.00, diff +0.80
@@ -745,8 +758,8 @@ Verified against public GTA VI 1.0.2.1 research (Kerosene,
 - **Editor panel:** shows Damage, Accuracy, Handling and Range bars out of 10
   plus raw damage per shot (one decimal). The fitted values are current; the
   hovered/focused part previews with a brighter segment and visible `+`/`-`
-  beside each stat. Optics preview no menu-bar change; laser shows its Accuracy
-  and Handling preview. Compare shows the same five rows on both sides with the
+  beside each stat. Optics preview no menu-bar change; laser and the four new
+  slots show their Accuracy/Handling preview. Compare shows the same five rows on both sides with the
   same calculation; the middle column shows the change (`+`/`-` to one decimal,
   `0.0` when equal).
 - **Stock baselines:** Hillinger Heathen `5.0 / 6.2 / 5.8 / 6.2`, raw `30.0`;
@@ -911,6 +924,94 @@ by **Igor Pakov**, **CC-BY**,
 <https://sketchfab.com/models/709c964683e64c8ab70d861584edbbf7>. The beam and
 dot are spawned by the mod from game models, not the Sketchfab model. Credits:
 [CREDITS.md](../CREDITS.md) and [ASSET-CREDITS.md](ASSET-CREDITS.md).
+
+## Bipod, bayonet, flashlight and launcher
+
+Checked on 17 December 2026; no live session was run here. These four slots
+follow the existing ten in editor order: `bipod`, `bayonet`, `flashlight` and
+`grenade_launcher`. They use the same catalogue, `config.toml` slots, family
+rules, stat write/restore, editor, compare, F9, F10, self-check and
+`config-attachment-models.toml` rows. Settings stay trimmed: the built-in
+defaults live in code for all 46 non-stock parts with effects.
+
+| Slot | Families | Stock | Part | Price | Effect summary |
+| --- | --- | --- | --- | ---: | --- |
+| `bipod` | smg, rifle, sniper, lmg | `bipod.none` | `bipod.harris` | 400 | recoil -4, spread -8, ads +8, move -5; Accuracy +0.8, Handling +0.3 |
+| `bayonet` | smg, rifle, sniper, shotgun | `bayonet.none` | `bayonet.blade` | 150 | recoil -2, ads +2, move -1; Handling -0.2 |
+| `flashlight` | all six families | `flashlight.none` | `flashlight.torch` | 150 | move -2; Handling -0.1; tag `light` |
+| `grenade_launcher` | smg, rifle, shotgun | `grenade_launcher.none` | `grenade_launcher.m203` | 700 | recoil -6, ads +8, move -5; Handling -1.2 |
+
+**What is real in game:**
+
+- **Flashlight:** `flashlight.torch` spawns two real world entities, a wide
+  beam and a dot, through the same verified object spawn/matrix path as the
+  laser (`CObjDataInit`, `CObjCreateSync`, `CObjAddWorldSync`,
+  `SetEntityMatrixFast`). The beam starts at the held gun pose plus the fitted
+  flashlight placement anchor plus 0.04 m forward, follows the gun and aim, and
+  uses a `WorldProbe` raycast. It is wider and shorter than the laser: beam
+  thickness 0.055 m, dot diameter 0.18 m, fixed range 14 m, maximum 35 m, and
+  minimum length 0.20 m. It reuses `w_at_sr_suppressor_01` for the beam and
+  `w_at_pi_muzzle_03` for the dot. It is freed on part removal, gun change, F8
+  off, spawn-parts off and shutdown. Laser and flashlight can both be fitted at
+  once and free independently. Logs use `flashlight: beam ...`,
+  `flashlight: off (no flashlight part fitted)` and
+  `flashlight: freed beam and dot`. There is no verified dynamic light or tint
+  call, so this is a visible beam and dot entity, not a real light source or
+  lit area.
+- **Bipod:** `bipod.harris` is a model plus stats. Its accuracy change is real
+  through the verified accuracy-block write; its handling change is modelled
+  only. There is no verified prone/bracing hook, so it has no conditional
+  "only when steady" effect.
+- **Bayonet:** `bayonet.blade` is a model plus modelled stats only. No verified
+  melee reach or damage offset exists, so it does not change melee.
+- **Grenade launcher:** `grenade_launcher.m203` is a model plus modelled stats
+  only. There is no verified safe extra fire-mode or launch path, so it does
+  not add a fire mode or launch grenades.
+
+**Editor and keys:** the F1 editor has 14 slot cards in two columns of 7; the
+existing 10 cards keep their behaviour. Up/Down moves through all 14 slots and
+Left/Right picks parts; **1–9/0** still picks slots 0–8 and slot 9 (Paint); use
+the arrow keys or click for the four new slots. **F9** cycles all 14 slots in
+editor order for the held gun. **F10** includes `Bipod`, `Bayonet`,
+`Flashlight` and `Launcher` in its build line. Compare and the loadout card
+include the new slots. Self-check walks all 58 parts and 101 recipe models. The
+box dump still looks up the same 121 model names because no new game model
+names were added.
+
+**Game model recipes:** 10 new rows were added to
+`config-attachment-models.toml`: `bipod.harris` uses two mirrored
+`w_at_vertgrip_02` posts; `bayonet.blade` uses `w_at_rail_bottom_01`,
+`w_at_rail_side_02` and `w_at_sg_suppressor_01`; `flashlight.torch` uses
+`w_at_flashlight_torch_02`; `grenade_launcher.m203` uses
+`w_at_sg_suppressor_01`, `w_at_rail_bottom_01`, `w_at_vertgrip_02` and
+`w_ammo_40mm_01`. The model catalog has 65 distinct used game models across 101
+recipe models in 24 composite recipes and 34 single-model rows.
+
+**Offline models and credits:** 8 new GLBs were added to `assets/models/` and
+`tools/bolt-on-models/preview/`: copies of existing stock/add-on models for
+`bipod.none`, `bipod.harris` (copy of `underbarrel.bipod`), `bayonet.none`,
+`flashlight.none`, `flashlight.torch` (copy of `underbarrel.flashlight`) and
+`grenade_launcher.none`, plus two new procedural code shapes for
+`bayonet.blade` and `grenade_launcher.m203` (own work, GPL-3.0-or-later,
+generated by `tools/bolt-on-models/build_parts.py`). Credits: `bipod.harris`
+reuses the `underbarrel.bipod` credit (**RECON FLEX KEYMOD BIPOD** by
+**417000**, CC-BY, <https://sketchfab.com/models/a171773a49334034b3cb21adb1f67aed>);
+`flashlight.torch` reuses the `underbarrel.flashlight` credit (**SureFire
+M600DF Game Ready Flashlight** by **mbvisuals1**, CC-BY,
+<https://sketchfab.com/models/c04c7a9b2f8346bd90c3938b0af8024a>).
+
+**Sketchfab picks to pull (all CC-BY 4.0; download needs a free account):**
+
+| Slot | Model | Author | Poly count | Link |
+| --- | --- | --- | ---: | --- |
+| `bayonet` | M9 Bayonet | Austin Cain | 9.7k tris | <https://sketchfab.com/3d-models/m9-bayonet-6643da2a5e5846d7b939e7f1127c60ec> |
+| `grenade_launcher` | Low-Poly M203 Underbarrel Grenade Launcher | notcplkerry | 3.9k tris | <https://sketchfab.com/3d-models/low-poly-m203-underbarrel-grenade-launcher-b6e4e48313714a5a85b39b38ea34e165> |
+| `flashlight` | Surefire X300U-B Flashlight | eNse7en | 7.6k tris | <https://sketchfab.com/3d-models/surefire-x300u-b-flashlight-5268684501b34088a77599dc3d78cb31> |
+| `bipod` | Harris Bipod (Low-Poly) | GoldbergR | 4.8k tris | <https://sketchfab.com/3d-models/harris-bipod-low-poly-daa7dd1e247e453496974a5d252396f4> |
+
+The flashlight and bipod rows are optional upgrades; the shipped copies of the
+existing underbarrel models are usable now. The bayonet and launcher rows are
+interim repo shapes listed so Nate can pull the chosen models later.
 
 ## Sounds
 
@@ -1114,21 +1215,24 @@ per-gun `deny` entry today.
 
 | Class | Family | Slots | Stand-in model | Why |
 | --- | --- | --- | --- | --- |
-| pistol | pistol | all ten | carbine | All ten slots and all parts; no class-specific refusals. |
-| revolver | pistol | muzzle, barrel, optic, underbarrel, laser, stock, ammo, charm, paint | carbine | No magazine: there is no speed-loader part. Every other slot and part. |
-| smg | smg | all ten | carbine | All ten slots and all parts; no class-specific refusals. |
-| assault-rifle | rifle | all ten | rifle | All ten slots and all parts. |
-| shotgun | shotgun | all ten | marksman | All ten slots and all parts, including the shotgun choke and suppressor. |
-| sniper | sniper | all ten | marksman | All ten slots and all parts. |
-| machine-gun | lmg | all ten | rifle | All ten slots and all parts. |
-| launcher | none | muzzle, underbarrel, ammo, charm, paint | marksman | No optic (scope), barrel, magazine or stock parts on a launcher. |
+| pistol | pistol | all ten + flashlight | carbine | All ten slots plus the flashlight slot; no class-specific refusals. |
+| revolver | pistol | muzzle, barrel, optic, underbarrel, laser, stock, ammo, charm, paint, flashlight | carbine | No magazine: there is no speed-loader part. Every other slot plus flashlight. |
+| smg | smg | all fourteen | carbine | All fourteen slots and all parts; no class-specific refusals. |
+| assault-rifle | rifle | all fourteen | rifle | All fourteen slots and all parts. |
+| shotgun | shotgun | all ten + bayonet, flashlight, grenade_launcher | marksman | All ten slots plus bayonet, flashlight and launcher; includes the shotgun choke and suppressor. |
+| sniper | sniper | all ten + bipod, bayonet, flashlight | marksman | All ten slots plus bipod, bayonet and flashlight. |
+| machine-gun | lmg | all ten + bipod, flashlight | rifle | All ten slots plus bipod and flashlight. |
+| launcher | none | muzzle, underbarrel, ammo, charm, paint | marksman | No optic (scope), barrel, magazine, stock or new slots on a launcher. |
 | stun | none | charm, paint | carbine | Charm or paint only on the stun gun. |
 
 "All ten" is muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo,
-charm and paint. A class with a family can never take more than that family
-allows: the family's own fit lists and conflicts still apply on top, and
-`guns.js` refuses a registry where a class lists a slot its family does not
-have.
+charm and paint. The four new slots are `bipod`, `bayonet`, `flashlight` and
+`grenade_launcher`; their family rules are `bipod` (smg, rifle, sniper, lmg),
+`bayonet` (smg, rifle, sniper, shotgun), `flashlight` (all six families) and
+`grenade_launcher` (smg, rifle, shotgun). A class with a family can never take
+more than that family allows: the family's own fit lists and conflicts still
+apply on top, and `guns.js` refuses a registry where a class lists a slot its
+family does not have.
 
 A part that does not fit a gun is refused with the reason, in the same words in
 the native plugin and the editor:
@@ -1191,8 +1295,9 @@ The table is one plain file next to `config.toml`:
 Edit one line and press **F3** in game (or restart). No rebuild is needed.
 `stand_in_model` in `settings.ini` `[keys]` (or fallback `bolt-on-keys.ini`) is
 only the fallback model key for unmatched parts; it no longer chooses modeled
-parts. The 54 add-on parts each have a model in `assets/models/<part id>.glb`:
-48 third-party Sketchfab derivatives and 6 paint code shapes. These GLBs are
+parts. The 58 add-on parts each have a model in `assets/models/<part id>.glb`:
+50 third-party Sketchfab derivatives (including two copies of existing
+derivatives) and 8 code shapes (6 paint and 2 new slot shapes). These GLBs are
 used by the offline 3D viewer, icon sheet and model audit; they are **not**
 spawned or drawn in game. The runtime, editor preview and self-check use the
 game model keys and fitted game model boxes.
@@ -1218,9 +1323,9 @@ shell-saddle names without one of those words are dropped, while
 resolves every non-stock part once and prints
 `part model: <slot> <item> -> <model> 0x<key>` or
 `part <name>: no game model (code shape <kind>)`, followed by
-`attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`.
-All 54 parts have explicit rows: 33 single-model rows and 21 composite recipes,
-91 recipe models in total from 63 distinct game models. Every part in a slot
+`attachment coverage: 58 of 58 parts have a game model; 0 use code shape fallback`.
+All 58 parts have explicit rows: 34 single-model rows and 24 composite recipes,
+101 recipe models in total from 65 distinct game models. Every part in a slot
 uses its own model keys.
 
 Matching works in this order:
@@ -1271,7 +1376,7 @@ To change one line, for example make the suppressor use
 ```
 
 Then press **F3** (or restart). The plugin reloads the table and logs
-`reload: attachment models 54 line(s) from ...`. Use `"auto"` for automatic
+`reload: attachment models 58 line(s) from ...`. Use `"auto"` for automatic
 matching; use `""` to force the code-shape fallback. The fake-host tests in
 `native/bolt-on-mod/tests/attachments.rs` cover startup listing once, name
 matching for suppressor, brake, scope, grip and magazine, unknown-part log and
@@ -1294,6 +1399,8 @@ so it stays flush:
 | optic | 0.25 | 2.50 | ammo | 0.30 | 3.00 |
 | underbarrel | 0.25 | 2.50 | charm | 0.30 | 4.00 |
 | laser | 0.25 | 2.50 | paint | 0.25 | 3.00 |
+| bipod | 0.25 | 2.50 | bayonet | 0.25 | 2.50 |
+| flashlight | 0.25 | 2.50 | grenade_launcher | 0.25 | 2.50 |
 | other | 0.25 | 2.50 | | | |
 
 Self-check reports one line per recipe model with its name, key, local offset,
@@ -1355,7 +1462,7 @@ clamps. Auto-fit previews in side/top/front views with the same overlap and
 distance warnings before it changes anything. **Keep it** fills the sliders so
 you can adjust by hand; **Discard** leaves the recipe unchanged. The readout
 says plainly when a model uses a proxy box, because that fit is a guess until
-the dump covers it. **Auto-fit all parts** runs the same rule for all 54 parts
+the dump covers it. **Auto-fit all parts** runs the same rule for all 58 parts
 on the chosen gun preview family and shows a table with part, slot, real or
 proxy box, any clamp hit and any warning. **Download tuned
 config-attachment-models.toml** writes the whole table with every tuned recipe.
@@ -1392,10 +1499,10 @@ instead of pretending it is a match. Of the 121 names, only the 76 spawnable
 attachment/ammo names can appear in `config-attachment-models.toml`; the 45
 weapon root names are whole guns.
 
-All 54 parts use explicit keys: 21 composite recipes and 33 single-model rows;
-91 recipe models use 63 distinct game models from the 76 spawnable names. After
+All 58 parts use explicit keys: 24 composite recipes and 34 single-model rows;
+101 recipe models use 65 distinct game models from the 76 spawnable names. After
 the collision pass there are **0 same-slot shared-key groups, 0 identical
-key+offset groups and 0 identical recipes**. The 14 remaining cross-slot
+key+offset groups and 0 identical recipes**. The 16 remaining cross-slot
 shared-key groups are intentional generic rail/hardware or ammunition reuse at a
 different slot scale/mount: `w_ammo_12g_01` (`ammo.rubber`, `charm.shell`),
 `w_ammo_50cal_pistol_01` (`ammo.hollow`, `charm.spent-case`),
@@ -1404,14 +1511,17 @@ different slot scale/mount: `w_ammo_12g_01` (`ammo.rubber`, `charm.shell`),
 `w_at_optic_riser_02` (`charm.medal`, `stock.skeleton`),
 `w_at_pi_muzzle_03` (`barrel.light`, `charm.medal`),
 `w_at_pi_railplate_01` (`barrel.short`, `laser.dbla`, `stock.heavy`,
-`underbarrel.laser`), `w_at_rail_bottom_01` (`barrel.heavy`, `charm.dogtag`,
-`paint.desert`, `stock.folding`), `w_at_rail_bottom_02` (`charm.dogtag`,
-`paint.night`, `stock.skeleton`), `w_at_rail_side_01` (`barrel.light`,
-`charm.paracord`, `paint.worn`, `stock.light`), `w_at_rail_side_02`
-(`paint.ranger`, `stock.riser`), `w_at_railcover_01` (`barrel.long`,
+`underbarrel.laser`), `w_at_rail_bottom_01` (`barrel.heavy`,
+`bayonet.blade`, `charm.dogtag`, `grenade_launcher.m203`, `paint.desert`,
+`stock.folding`), `w_at_rail_bottom_02` (`charm.dogtag`, `paint.night`,
+`stock.skeleton`), `w_at_rail_side_01` (`barrel.light`, `charm.paracord`,
+`paint.worn`, `stock.light`), `w_at_rail_side_02` (`bayonet.blade`,
+`paint.ranger`, `stock.riser`), `w_at_railcover_01` (`barrel.long`,
 `paint.olive`, `stock.heavy`), `w_at_sg_choke_01_d01` (`charm.shell`,
-`stock.folding`) and `w_at_sg_rail_01` (`charm.paracord`, `paint.rust`,
-`stock.light`).
+`stock.folding`), `w_at_sg_rail_01` (`charm.paracord`, `paint.rust`,
+`stock.light`), `w_at_sg_suppressor_01` (`barrel.heavy`, `bayonet.blade`,
+`grenade_launcher.m203`) and `w_at_vertgrip_02` (`underbarrel.bipod`,
+`bipod.harris`, `grenade_launcher.m203`).
 
 Per-slot summary:
 
@@ -1427,8 +1537,12 @@ Per-slot summary:
 | ammo | 5 | 5/5 | 0 | 5 distinct cartridge/shell models. Rifle rounds `ap`/`tracer`/`subsonic` are close cousins. |
 | charm | 6 | 6/6 | 0 | No true charm model; 6 two-piece chains use distinct pairs. `brass-olive`/`medal`, `spent-case`/`shell` and `paracord`/`dogtag` are cousins. |
 | paint | 6 | 6/6 | 0 | No full-body finish model; 6 single SkinRail panels, one per part. Colour comes from the part id, not the model. |
+| bipod | 1 | 1/1 | 0 | No true bipod model; one composite of two mirrored `w_at_vertgrip_02` posts. |
+| bayonet | 1 | 1/1 | 0 | No true bayonet model; composite rail mount + side plate + suppressor tube blade. |
+| flashlight | 1 | 1/1 | 0 | Single rail torch model `w_at_flashlight_torch_02`; drives the wide beam and dot. |
+| grenade_launcher | 1 | 1/1 | 0 | No true launcher model; composite tube + rail mount + grip + 40 mm round. |
 
-Composite recipes (21 parts; the other 33 stay single-model rows):
+Composite recipes (24 parts; the other 34 stay single-model rows):
 
 | Part | Models | What the recipe tries to look like |
 | --- | ---: | --- |
@@ -1453,6 +1567,9 @@ Composite recipes (21 parts; the other 33 stay single-model rows):
 | `charm.dogtag` | 2 | Bottom-rail chain bar + bottom-rail plate |
 | `charm.medal` | 2 | Optic-riser ribbon bar + round muzzle cap as a disc |
 | `charm.shell` | 2 | Choke-tube ring + 12g shell |
+| `bipod.harris` | 2 | Two mirrored short vertical grips tilted outward |
+| `bayonet.blade` | 3 | Bottom-rail mount + side plate + suppressor tube blade |
+| `grenade_launcher.m203` | 4 | Suppressor tube + bottom-rail mount + vertical grip + 40 mm round |
 
 Every shipped recipe row (one row per recipe model; key is the 64-bit
 MurmurHash3_x64_128 low half of the model name; paint rows stay single-model
@@ -1551,30 +1668,45 @@ rows with no tint change):
 | `paint.desert` | `w_at_rail_bottom_01` | `0xBDC7B93724BCB29D` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `1.0` | `[1.0, 1.0, 1.0, 1.0]` | Single bottom-rail panel; close cousin of the other paint panels. |
 | `paint.night` | `w_at_rail_bottom_02` | `0xC8E8D89D2330BC63` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `1.0` | `[1.0, 1.0, 1.0, 1.0]` | Single long bottom-rail panel; close cousin of the other paint panels. |
 | `paint.rust` | `w_at_sg_rail_01` | `0xE3FE0FF7CC939E05` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `1.0` | `[1.0, 1.0, 1.0, 1.0]` | Single shotgun-rail panel; close cousin of the other paint panels. |
+| `bipod.harris` | `w_at_vertgrip_02` | `0xBFD9C13CD77036B2` | `[0.02, -0.045, 0.035]` | `[0.1305262, 0.0, 0.0, 0.9914449]` | `0.55` | `[0.2, 0.21, 0.22, 1.0]` | Left bipod post; mirrored pair with the right post. |
+| `bipod.harris` | `w_at_vertgrip_02` | `0xBFD9C13CD77036B2` | `[0.02, -0.045, -0.035]` | `[-0.1305262, 0.0, 0.0, 0.9914449]` | `0.55` | `[0.2, 0.21, 0.22, 1.0]` | Right bipod post; mirrored pair with the left post. |
+| `bayonet.blade` | `w_at_rail_bottom_01` | `0xBDC7B93724BCB29D` | `[0.0, -0.01, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.5` | `[0.2, 0.21, 0.22, 1.0]` | Bottom rail mount for the blade. |
+| `bayonet.blade` | `w_at_rail_side_02` | `0x40DE05266089B360` | `[0.015, -0.04, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.35` | `[0.24, 0.25, 0.26, 1.0]` | Side plate at the blade base. |
+| `bayonet.blade` | `w_at_sg_suppressor_01` | `0x85FCDA235B7BAEFC` | `[0.17, -0.04, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.6` | `[0.55, 0.58, 0.62, 1.0]` | Suppressor tube used as the blade. |
+| `flashlight.torch` | `w_at_flashlight_torch_02` | `0xF633C029D9D4BB89` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `1.0` | `[1.0, 1.0, 1.0, 1.0]` | Exact rail flashlight model; drives the wide beam and dot. |
+| `grenade_launcher.m203` | `w_at_sg_suppressor_01` | `0x85FCDA235B7BAEFC` | `[0.1, -0.03, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.85` | `[0.2, 0.21, 0.22, 1.0]` | Launcher tube. |
+| `grenade_launcher.m203` | `w_at_rail_bottom_01` | `0xBDC7B93724BCB29D` | `[0.04, -0.005, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.6` | `[0.16, 0.17, 0.18, 1.0]` | Bottom rail mount. |
+| `grenade_launcher.m203` | `w_at_vertgrip_02` | `0xBFD9C13CD77036B2` | `[0.03, -0.075, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.4` | `[0.13, 0.14, 0.15, 1.0]` | Fore grip under the tube. |
+| `grenade_launcher.m203` | `w_ammo_40mm_01` | `0x67EE03729E1C8801` | `[0.155, -0.095, 0.0]` | `[0.0, 0.0, 0.7071068, 0.7071068]` | `0.5` | `[0.42, 0.44, 0.3, 1.0]` | 40 mm round in the tube. |
 
-The model audit checked all 54 add-on models against the 49 downloaded Sketchfab
+The model audit checked all 58 add-on models against the 49 downloaded Sketchfab
 sources in `meta.json` / `CREDITS.md` (repo copy:
 [`docs/ASSET-CREDITS.md`](ASSET-CREDITS.md)). No LarpCity game file was read or
-changed and the game was not booted. Totals: 54 add-on parts with exactly one
-model; 48 third-party Sketchfab-derived GLBs and 6 paint code-shape GLBs
-shipped; 49 downloaded sources (47 shipped, 2 unused spare alternatives:
-`charm__dogtag-alt`, K. Piotrowski, CC0 and `stock__skeleton-alt`,
-HEAVY_PAYLOAD, CC-BY); 0 parts with no model, more than one model or an unused
-model; 16 multi-variant/multi-object source packs reduced to one chosen variant;
-33 single rows / 21 composite recipes / 91 recipe models; 63 distinct game
-models; 0 same-slot shared-key, identical key+offset or identical-recipe groups;
-14 intentional cross-slot shared-key groups. Every other downloaded source is
-shipped as exactly one part GLB, and no repo model is absent from `meta.json`.
-The audit table records each part's source, author, licence, shipped file size,
-triangles, chosen variant, runtime game model and status; the full source and
-licence list is in [ASSET-CREDITS.md](ASSET-CREDITS.md).
+changed and the game was not booted. Totals: 58 add-on parts with exactly one
+model; 50 third-party Sketchfab-derived GLBs (including two copies of existing
+derivatives) and 8 code-shape GLBs (6 paint plus `bayonet.blade` and
+`grenade_launcher.m203`) shipped; 49 downloaded sources (47 shipped, 2 unused
+spare alternatives: `charm__dogtag-alt`, K. Piotrowski, CC0 and
+`stock__skeleton-alt`, HEAVY_PAYLOAD, CC-BY); 0 parts with no model, more than
+one model or an unused model; 16 multi-variant/multi-object source packs
+reduced to one chosen variant; 34 single rows / 24 composite recipes / 101
+recipe models; 65 distinct game models; 0 same-slot shared-key, identical
+key+offset or identical-recipe groups; 16 intentional cross-slot shared-key
+groups. The 8 new slot GLBs are 6 copies of existing models plus 2 repo code
+shapes; the new copies reuse the existing credits, and the two code shapes are
+interim until the Sketchfab picks listed above are pulled. Every other
+downloaded source is shipped as exactly one part GLB, and no repo model is
+absent from `meta.json`. The audit table records each part's source, author,
+licence, shipped file size, triangles, chosen variant, runtime game model and
+status; the full source and licence list is in
+[ASSET-CREDITS.md](ASSET-CREDITS.md).
 
 Collision pass: before the fix there were 17 same-slot shared-key groups
 covering 32 parts (including 8 groups with an identical key and offset and 4
 exact duplicate recipe groups, 12 lookalike parts) and 13 cross-slot shared-key
 groups, of which 9 made a part look wrong (stocks built from magazine models,
 barrels from muzzle models, a stock from a bipod grip). All 17 same-slot and all
-9 wrong cross-slot groups were fixed. The 14 remaining cross-slot groups are
+9 wrong cross-slot groups were fixed. The 16 remaining cross-slot groups are
 listed above.
 
 Audit fixes: (1) multi-variant source packs now keep exactly one chosen
@@ -1585,18 +1717,18 @@ for `muzzle.compensator` (Coozy), `optic.scope8x` (SpatialNeglect),
 `optic.nightvision` (Dylusion), `charm.dogtag` (IU Indianapolis University
 Library), `magazine.belt` (David Falke) and `muzzle.brake` (TriQMakar) now match
 the download record, with the original Sketchfab author URL kept in `authorUrl`;
-(4) all 48 third-party GLBs are now centred on their attachment origin, rotated
+(4) all 50 third-party-derived GLBs are now centred on their attachment origin, rotated
 to their slot axis (X for muzzle/barrel/stock/optic/angled/bipod/flashlight/
 laser; Y for ammo/charm/magazine/vertical/sling) and scaled to a realistic slot
 size (for example 0.20 m suppressor, 0.41 m heavy barrel, 0.152 m Colt Python
 barrel, 0.045 m compensator, 0.057 m 5.56 cartridge, 0.06 m charm); (5) the
 offline viewer now reads `assets/models/*.glb` instead of old preview shapes and
-seats each model at its slot mounting face; (6) docs state that the 48 Sketchfab
-GLBs are offline-only (viewer, icons, audit) while the game spawns the keys in
+seats each model at its slot mounting face; (6) docs state that the 50
+Sketchfab-derived GLBs are offline-only (viewer, icons, audit) while the game spawns the keys in
 `config-attachment-models.toml`; (7) runtime game model keys collide in no slot
 and no wrong cross-slot reuse remains.
 
-Runtime reachability: every one of the 54 add-on parts has an explicit row in
+Runtime reachability: every one of the 58 add-on parts has an explicit row in
 `config-attachment-models.toml`; every recipe model name is in the 76-name
 `GAME_MODEL_NAMES` catalog and resolves to a non-zero 64-bit key. Native tests
 `every_shipped_part_resolves_to_a_renderable_game_model`,
@@ -1679,7 +1811,7 @@ by `tools/make-donor-part.ps1`:
 | `w_at_vertgrip_01` | `0xFD15F6D15481C907` |
 | `w_at_vertgrip_02` | `0xBFD9C13CD77036B2` |
 
-`python3 tools/model_audit.py check` validates all 62 GLBs (54 add-on + 8 stock
+`python3 tools/model_audit.py check` validates all 70 GLBs (58 add-on + 12 stock
 defaults), the catalogue/index mapping, the 49-source cross-check, chosen-variant
 metadata, bounds, centring, slot scale and orientation, every recipe row, and
 that no two parts in a slot share a model key at the same offset or have an
@@ -1834,7 +1966,7 @@ Already proven in Bolt-On: it spawns one or more `CObject`s per fitted part by
 edge; runtime tint is a no-op. The engine was checked for a path-based mesh
 loader and none was found: every spawned model is a cooked model resolved by a
 64-bit key (MurmurHash3_x64_128 low half of the model name). The GLBs draw only
-in the offline viewer, icons and audit. The initial fallback mapped 54 parts to
+in the offline viewer, icons and audit. The initial fallback mapped 58 parts to
 76 real stock attachment names, with composite recipes of 2 to 4 models; it
 works, but it is stock game shapes, not our GLBs.
 
@@ -1950,8 +2082,8 @@ path are not published in usable form **[unknown]**; our 47 GLBs are
 multi-mesh/high-detail, the failing case. Risk: GPU hang/hard crash, per-build
 offsets, high effort; not recommended now.
 
-Option 6: recipes of stock game models are already shipped and tested (54
-parts, 91 recipe models from 76 stock attachment names). Keep as the
+Option 6: recipes of stock game models are already shipped and tested (58
+parts, 101 recipe models from 76 stock attachment names). Keep as the
 always-working fallback for any part whose custom mesh fails or is not built.
 
 Related work that does not do custom meshes: `bbc-wardrobe` (`model_swap.rs`)
@@ -2028,12 +2160,17 @@ them. `when` limits an effect: `always`, `hip` (only when not aiming) or
 item makes at least one field worse than 100, so no part is a pure upgrade.
 Example: `recoil -12` and `recoil -14` give `-26`, so the final value is `74`.
 
-Ten slots per gun, one item in each: `muzzle`, `barrel`, `optic`,
-`underbarrel`, `laser`, `magazine`, `stock`, `ammo`, `charm`, `paint`. The
-`laser` slot is the dedicated rail/underbarrel laser unit; its fitted part
-spawns the visible in-game beam and dot described under [Laser](#laser). `charm`
-and `paint` are cosmetic and change no stat. There is no wear, no durability
-and no cleaning. Attachments are permanent once bought.
+Fourteen slots per gun, one item in each: `muzzle`, `barrel`, `optic`,
+`underbarrel`, `laser`, `magazine`, `stock`, `ammo`, `charm`, `paint`,
+`bipod`, `bayonet`, `flashlight`, `grenade_launcher`. The `laser` slot is the
+dedicated rail/underbarrel laser unit; its fitted part spawns the visible
+in-game beam and dot described under [Laser](#laser). The `flashlight` slot
+spawns the wider beam and dot described under
+[Bipod, bayonet, flashlight and launcher](#bipod-bayonet-flashlight-and-launcher);
+`bipod.harris` has a real accuracy-block effect plus modelled handling, while
+`bayonet.blade` and `grenade_launcher.m203` are model and modelled stats only.
+`charm` and `paint` are cosmetic and change no stat. There is no wear, no
+durability and no cleaning. Attachments are permanent once bought.
 
 ### Fit rules
 
@@ -2051,6 +2188,10 @@ Each gun has a family tag. The native plugin and editor use each gun's class fro
 | stock | no | yes | yes | yes | yes | no |
 | ammo | yes | yes | yes | yes | yes | yes |
 | charm, paint | yes | yes | yes | yes | yes | yes |
+| bipod | no | yes | yes | yes | yes | no |
+| bayonet | no | yes | yes | yes | no | yes |
+| flashlight | yes | yes | yes | yes | yes | yes |
+| grenade_launcher | no | yes | yes | no | no | yes |
 
 Two more rules on top of the family rules:
 
@@ -2126,6 +2267,14 @@ have no effect. Conditional fields use the `when` key. `—` means no tag.
 | `paint.desert` | Desert tan | 250 | paint | no change | — |
 | `paint.night` | Night blue | 300 | paint | no change | — |
 | `paint.rust` | Rust patch | 180 | paint | no change | — |
+| `bipod.none` | No bipod | 0 | bipod | no change | — |
+| `bipod.harris` | Harris bipod | 400 | bipod | recoil -4; spread -8; ads +8; move -5 | — |
+| `bayonet.none` | No bayonet | 0 | bayonet | no change | — |
+| `bayonet.blade` | Bayonet blade | 150 | bayonet | recoil -2; ads +2; move -1 | — |
+| `flashlight.none` | No flashlight | 0 | flashlight | no change | — |
+| `flashlight.torch` | Rail flashlight | 150 | flashlight | move -2 | `light` |
+| `grenade_launcher.none` | No launcher | 0 | grenade_launcher | no change | — |
+| `grenade_launcher.m203` | M203 launcher | 700 | grenade_launcher | recoil -6; ads +8; move -5 | — |
 
 Tag effects:
 
@@ -2140,8 +2289,11 @@ Tag effects:
   Steiner DBLA-II Tactical Laser by Igor Pakov, CC-BY; in game the unit spawns
   the recipe `w_at_pi_flashlight_02`, `w_at_flashlight_mount_02` and
   `w_at_pi_railplate_01`. See [Laser](#laser) for limits.
-- `light` (`underbarrel.flashlight`): lights the area in front of the gun. It
-  changes `move -2` and no other stat.
+- `light` (`underbarrel.flashlight`, `flashlight.torch`): spawns a wide
+  visible beam and dot entity ahead of the gun through the same spawn/matrix
+  path as the laser; there is no dynamic light or tint. `flashlight.torch`
+  changes `move -2` and Handling -0.1 and no other stat; `underbarrel.flashlight`
+  changes `move -2` and Handling -0.1.
 - `swap` (`underbarrel.sling`): the next gun comes up faster.
 - `fold` (`stock.folding`): the gun fits in a bag.
 - `trace` (`ammo.tracer`): your shots show where they go.
@@ -2155,7 +2307,9 @@ Prices: a cheap part costs 25 to 150 and the strong ones hurt. `muzzle.flashhide
 30, `optic.reddot` 150, `underbarrel.laser` 200, `muzzle.compensator` 250,
 `barrel.short` 350, `underbarrel.bipod` 400, `muzzle.brake` 400,
 `magazine.extended` 450, `barrel.long` 900, `magazine.drum` 1,200,
-`muzzle.suppressor` 1,400, `optic.scope8x` 1,100, `optic.thermal` 2,200. The
+`muzzle.suppressor` 1,400, `optic.scope8x` 1,100, `optic.thermal` 2,200.
+The new slot parts cost `bayonet.blade` 150, `flashlight.torch` 150,
+`bipod.harris` 400 and `grenade_launcher.m203` 700. The
 shipped rifle build costs 3,900 (it was 4,400). Every part is bought on its own;
 there are no bundles and no locks.
 
@@ -2171,7 +2325,7 @@ catch ledge for magazines, latch for stocks). Surfaces use real material values
 and EEVEE with a three-light studio; no image texture files. The primitives have
 no image textures and no LODs and are not proof of fit on a real gun; the game
 spawns the game model keys from `config-attachment-models.toml`. The shipped
-high-detail models are the 54 add-on GLBs in `assets/models/`, credited in
+high-detail models are the 58 add-on GLBs in `assets/models/`, credited in
 [ASSET-CREDITS.md](ASSET-CREDITS.md).
 
 ### Worked example
@@ -2257,7 +2411,7 @@ The 3D editor's own saved builds and share code are described under
 ## Offline editor and load times
 
 `tools/bolt-on-gui/bolt-on-3d.html` is the attachment screen. It shows a
-stand-in rifle in the middle with a plus sign on each of the ten mounts. Click a
+stand-in rifle in the middle with a plus sign on each of the fourteen mounts. Click a
 plus sign, pick a part and the part appears on the gun. Drag to turn the gun;
 scroll or use the zoom buttons to change the view. Keyboard and mouse both work.
 The file is one page with CSS, scripts, catalogue, part models, three rifles and
@@ -2275,7 +2429,7 @@ game asset: a short carbine, a standard rifle and a long marksman rifle. Each
 has a stock, a pistol grip, a magazine well, a handguard with a top rail, a
 barrel, a muzzle thread and a receiver with an ejection port. The three files and
 their mount table are 298,227 bytes together. `index.json` gives the mount offset
-and rotation for all ten slots on each rifle; a small gun switch picks which
+and rotation for all fourteen slots on each rifle; a small gun switch picks which
 rifle is shown and the parts re-seat when it changes.
 
 The parts on the rifle are the real `.glb` models from `assets/models/`, placed
@@ -2313,42 +2467,43 @@ In the editor:
   and **Reset finishes** cover the whole build. A finish changes no stat, price
   or fit rule. The export carries `[finishes]` so a build reads back the same;
   the mod ignores that table.
-- **Pictures.** Each of the 59 item rows has a small picture beside its name and
+- **Pictures.** Each of the 70 item rows has a small picture beside its name and
   the picked part shows its picture in the left panel with name, price and slot.
   `tools/bolt-on-models/build_icons.js` reads every `.glb` with the same parser
   and draws a 96 px three-quarter view, 3× oversampled and box-filtered, into one
-  sheet with its own PNG writer: `assets/models/icons/parts.png`, 111,972 bytes,
+  sheet with its own PNG writer: `assets/models/icons/parts.png`, 133,494 bytes,
   with `assets/models/icons/index.json` giving each part's rectangle. Icons have
   straight alpha and no background. The page carries the sheet once as one data
   URI in `#icon-data`; each picture is a CSS `background-position` into it, so
-  the set costs one copy of about 80 KB instead of 59 separate images. The
+  the set costs one copy of about 130 KB instead of 70 separate images. The
   bytes are the same on every run.
 - **Compare.** Hover or focus a part and the sheet shows a new column, "if
   fitted": the value that part would give and the gain or loss beside the current
   value. The part list shows up to four changes per row. `BoltOnLogic.compare`
   plans the loadout with the part fitted and subtracts the plan without it, so it
   cannot drift from the mod. `node test-logic.js` checks this for every fitting
-  part on four loadouts: 192 cases.
+  part on four loadouts: 224 cases.
 - **Tablet and small windows.** Above 1200 px the screen is the desktop one. At
   1200 px and below the parts move into a slide-over sheet: a **Parts** button
   opens it, the gun dims behind it and a tap outside closes it, so nothing needs
   a hover. Slot tabs wrap to two rows, saved builds and finish controls stack,
   and every button is at least 40 px tall. The gun stays centred and the page
   does not scroll sideways at 1024 or 768 px wide. Both pages share the CSS.
-- **Version and pages.** `bolt-on-editor.html` is 306,188 bytes and
-  `guide.html` 405,217 bytes when measured with the sound block still present.
-  The current `bolt-on-3d.html` was 661,949 bytes after the sound block went;
-  see the load section below.
+- **Version and pages.** `bolt-on-editor.html` is 336,580 bytes and
+  `guide.html` 441,088 bytes; `bolt-on-3d.html` is 950,655 bytes. All three are
+  one file with no sound block; see the load section below.
 
 ### Share code
 
-A build goes out as one short text code (`share.js`): about 51 characters for an
-empty build and 71 for a build with all nine mounts filled, including the name.
-The code adds about 17 KB to each page. There is no lookup table: a part is one
-number, its place in the catalogue, and a version number in the code makes a
-page with a different catalogue refuse a code from another version. A pasted
-build fits its parts to the gun family; a saved build keeps its gun. A share
-code does not carry the gun yet.
+A build goes out as one short text code (`share.js`): about 52 characters for an
+empty build and 96 for a build with all fourteen mounts filled, including the
+name. The code starts with `B2`; an older `B1` code or a code from a page with a
+different catalogue is refused with one sentence. The code adds about 17 KB to
+each page. There is no lookup table: a part is one number, its place in the
+catalogue, and a version number in the code makes a page with a different
+catalogue refuse a code from another version. A pasted build fits its parts to
+the gun family; a saved build keeps its gun. A share code does not carry the gun
+yet.
 
 ### Load times
 
@@ -2511,12 +2666,12 @@ with 17 switches, opens the editor (from the tab or F1), shows the held gun from
 the real gun box, fits parts with the runtime's model binding and writes
 `config.toml` on stage/remove, falls back to Mod Settings controls if the window
 fails, and reads `settings.ini` `[keys]` with `bolt-on-keys.ini` fallback. It
-plans with the same 62 items, 10 slots, fit rules and conflicts as the editor,
+plans with the same 70 items, 14 slots, fit rules and conflicts as the editor,
 loads one base shot/reload and builds variants with Rust filters, checks game
 function bytes and places verified detours with branch relocation and frozen
 threads. In game it resolves every add-on part to game model keys in
 `config-attachment-models.toml` and fits those boxes flush to the real gun box.
-The 48 Sketchfab GLBs and six paint code shapes in `assets/models/<id>.glb` are
+The 50 Sketchfab-derived GLBs and eight code shapes in `assets/models/<id>.glb` are
 offline-only for viewer, icons and
 [Attachment models and recipes](#attachment-models-and-recipes); they are not
 spawned/drawn in game. Code shapes are only fallback for a missing/invalid
@@ -2531,13 +2686,13 @@ spawn/follow/free. The HTML loadout editor works on its own without the game.
 
 Not yet done:
 1. **Attachment slot and weapon stat offsets:** BBC-mods verifies some
-   `CWeaponInfo` fields (flags and Weapon Wheel tags) but not the ten slots or
+   `CWeaponInfo` fields (flags and Weapon Wheel tags) but not the fourteen slots or
    twelve stat fields. Bolt-On does not guess; it logs
    `weapon read has no valid slots or stats; weapon write skipped` and leaves
    the game untouched. Equipped hash chain: `CPedWeaponManager` at `ped + 0x10B8`,
    selected hash at `manager + 0x368`, player ped global at base `+0x0AB5_6E38`,
-   `CWeaponInfo = FindWeaponSpec(hash) + 0x10`. Needed: ten slots in order
-   muzzle/barrel/optic/underbarrel/laser/magazine/stock/ammo/charm/paint (UTF-8
+   `CWeaponInfo = FindWeaponSpec(hash) + 0x10`. Needed: fourteen slots in order
+   muzzle/barrel/optic/underbarrel/laser/magazine/stock/ammo/charm/paint/bipod/bayonet/flashlight/grenade_launcher (UTF-8
    item id, max 31 bytes, empty for stock); twelve normalised fields in order
    damage/rate/recoil/spread/range/ads/reload/noise/capacity/move/zoom/pen
    (stock 100 for 0-9, 1.0 for zoom/pen); magazine capacity in rounds; restore
@@ -2568,6 +2723,14 @@ Not yet done:
    input-edge fallback are untested in the real game.
 5. **Cosmetic parts have no stat effect:** `charm.*` and `paint.*` change no
    stat; they bind a game geometry key and spawn/fit like other parts.
+6. **New slot limits:** `flashlight.torch` spawns a visible beam and dot entity
+   through the verified object spawn/matrix path, but there is no dynamic light
+   or tint call. `bipod.harris` has a real accuracy-block change plus modelled
+   handling; there is no verified prone/bracing hook. `bayonet.blade` has no
+   verified melee reach or damage offset, and `grenade_launcher.m203` has no
+   verified safe extra fire-mode path, so both are model plus modelled stats
+   only. `bayonet.blade` and `grenade_launcher.m203` use interim repo code shapes
+   until the Sketchfab picks listed above are pulled.
 
 **Build and test with PowerShell:** from repo root on Windows:
 

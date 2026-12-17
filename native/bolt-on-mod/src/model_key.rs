@@ -121,7 +121,10 @@ pub const ATTACHMENT_KEYWORDS: &[&str] = &[
     "paint",
     "skin",
     "bipod",
+    "bayonet",
     "laser",
+    "flashlight",
+    "launcher",
     "charm",
     "sling",
     "light",
@@ -497,6 +500,11 @@ pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     // Laser: dedicated rail laser unit uses its own table row; this fallback
     // borrows the second pistol light body.
     ("laser.dbla", "w_at_pi_flashlight_02"),
+    // Dedicated bipod, bayonet, flashlight and grenade launcher fallbacks.
+    ("bipod.harris", "w_at_vertgrip_02"),
+    ("bayonet.blade", "w_at_sg_suppressor_01"),
+    ("flashlight.torch", "w_at_flashlight_torch_02"),
+    ("grenade_launcher.m203", "w_at_sg_suppressor_01"),
     // Magazines: direct game models.
     ("magazine.extended", "w_at_ar_mag_01a"),
     ("magazine.drum", "w_at_ar_mag_02a"),
@@ -657,9 +665,11 @@ fn part_aliases(part: &str) -> Vec<&'static str> {
         "micro" => vec!["micro", "dot"],
         "angled" => vec!["angledgrip", "angled", "grip"],
         "vertical" => vec!["vertgrip", "vertical", "vert", "grip"],
-        "bipod" => vec!["bipod"],
+        "bipod" | "harris" => vec!["bipod"],
         "laser" => vec!["laser"],
-        "flashlight" => vec!["flashlight", "torch", "light"],
+        "flashlight" | "torch" => vec!["flashlight", "torch", "light"],
+        "blade" => vec!["bayonet", "blade"],
+        "m203" => vec!["launcher", "grenade", "m203"],
         "sling" => vec!["sling"],
         "extended" | "drum" | "quickdraw" | "taped" | "belt" => vec!["magazine", "mag"],
         "long" | "short" | "heavy" | "match" | "light" => vec!["barrel"],
@@ -681,6 +691,10 @@ fn slot_aliases(slot: &str) -> Vec<&'static str> {
         "optic" => vec!["optic", "scope", "sight", "dot", "holo"],
         "underbarrel" => vec!["underbarrel"],
         "laser" => vec!["laser"],
+        "bipod" => vec!["bipod"],
+        "bayonet" => vec!["bayonet", "blade"],
+        "flashlight" => vec!["flashlight", "torch", "light"],
+        "grenade_launcher" => vec!["launcher", "grenade", "m203"],
         "magazine" => vec!["magazine", "mag"],
         "barrel" => vec!["barrel"],
         "stock" => vec!["stock"],
@@ -1507,8 +1521,8 @@ mod tests {
             .iter()
             .filter(|item| !crate::config::is_stock_item(item.id))
             .collect();
-        assert_eq!(non_stock.len(), 54);
-        assert_eq!(table.len(), 54, "the table must hold only the 54 part rows");
+        assert_eq!(non_stock.len(), 58);
+        assert_eq!(table.len(), 58, "the table must hold only the 58 part rows");
         for item in non_stock {
             let row = table
                 .get(item.id)

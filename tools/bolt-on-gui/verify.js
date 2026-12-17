@@ -42,8 +42,10 @@ for (const item of catalogue.items) {
   }
 }
 
-// Every mount keeps a usable set of parts; the dedicated laser slot has its
-// own laser and stock clear choice, so its minimum is two.
+// Every mount keeps a usable set of parts; the laser slot and the four newer
+// dedicated slots have their own part and stock clear choice, so their
+// minimum is two.
+const DEDICATED_SLOTS = new Set(["laser", "bipod", "bayonet", "flashlight", "grenade_launcher"]);
 const perSlot = new Map(catalogue.slots.map((slot) => [slot, 0]));
 for (const item of catalogue.items) {
   if (!perSlot.has(item.slot)) {
@@ -52,7 +54,7 @@ for (const item of catalogue.items) {
   perSlot.set(item.slot, (perSlot.get(item.slot) || 0) + 1);
 }
 for (const [slot, count] of perSlot) {
-  const minimum = slot === "laser" ? 2 : 6;
+  const minimum = DEDICATED_SLOTS.has(slot) ? 2 : 6;
   if (count < minimum) {
     problems.push(`${slot} has only ${count} parts, expected at least ${minimum}`);
   }
@@ -98,8 +100,8 @@ for (const slot of Object.keys(native.families)) {
     problems.push(`native catalogue has families for unknown slot ${slot}`);
   }
 }
-if (new Set(catalogue.slots).size !== 10) {
-  problems.push("slots are not ten unique names");
+if (new Set(catalogue.slots).size !== 14 || catalogue.slots.length !== 14) {
+  problems.push("slots are not fourteen unique names");
 }
 compare(
   "conflicts",

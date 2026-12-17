@@ -33,6 +33,7 @@ OUT = os.path.join(ROOT, "assets", "models", "guns")
 SLOTS = [
     "muzzle", "barrel", "optic", "underbarrel", "laser",
     "magazine", "stock", "ammo", "charm", "paint",
+    "bipod", "bayonet", "flashlight", "grenade_launcher",
 ]
 
 # Base colour in linear space, metallic, roughness.
@@ -715,13 +716,17 @@ def mounts(spec):
         "ammo": {"offset": [spec["mag_x"] + 0.052, -0.070, 0.0], "rotation": [0, 0, 0], "scale": scale},
         "charm": {"offset": charm, "rotation": [0, 0, 0], "scale": scale},
         "paint": {"offset": [0.0, 0.020, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "bipod": {"offset": [spec["under_x"] - 0.010, RAIL_BOTTOM, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "bayonet": {"offset": [spec["tip"] - 0.075, BORE - 0.030, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "flashlight": {"offset": [spec["under_x"] + 0.045, RAIL_BOTTOM, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "grenade_launcher": {"offset": [spec["under_x"] + 0.075, RAIL_BOTTOM, 0.0], "rotation": [0, 0, 0], "scale": scale},
     }
 
 
 # ---------------------------------------------------------------- glb writing
 
 
-def write_glb(path, parts, mount_nodes):
+def write_glb(path, parts, mount_nodes=None):
     blob = bytearray()
     views = []
     accessors = []
@@ -788,15 +793,16 @@ def write_glb(path, parts, mount_nodes):
 
     # The gun model owns one node per attachment slot. Position and scale come
     # from this node, so a fitted part touches the gun and does not float.
-    for slot in SLOTS:
-        mount = mount_nodes[slot]
-        nodes.append(
-            {
-                "name": "attach:" + slot,
-                "translation": [round(float(v), 6) for v in mount["offset"]],
-                "scale": [round(float(v), 6) for v in mount["scale"]],
-            }
-        )
+    if mount_nodes is not None:
+        for slot in SLOTS:
+            mount = mount_nodes[slot]
+            nodes.append(
+                {
+                    "name": "attach:" + slot,
+                    "translation": [round(float(v), 6) for v in mount["offset"]],
+                    "scale": [round(float(v), 6) for v in mount["scale"]],
+                }
+            )
 
     materials = []
     for name, color, metallic, roughness in MATERIALS:

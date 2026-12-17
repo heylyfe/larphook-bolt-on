@@ -689,7 +689,7 @@ mod tests {
     }
 
     #[test]
-    fn shipped_settings_has_no_part_effect_overrides_and_builtin_defaults_cover_42_parts() {
+    fn shipped_settings_has_no_part_effect_overrides_and_builtin_defaults_cover_46_parts() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.ini");
         let text = fs::read_to_string(&path).unwrap();
         let parsed = parse_settings(&text);
@@ -733,7 +733,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(listed, 42);
+        assert_eq!(listed, 46);
     }
 
     #[test]

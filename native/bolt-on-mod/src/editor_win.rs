@@ -1989,14 +1989,18 @@ mod windows_impl {
                 .selected_item_id(slot)
                 .map(crate::editor::pretty_item_name)
                 .unwrap_or("Stock");
+            let current_h = (rect.h - 22.0).clamp(12.0, 22.0);
             draw_text(
                 hdc,
                 current,
-                Rect::new(rect.x + 10.0, rect.y + 20.0, rect.w - 20.0, 22.0),
+                Rect::new(rect.x + 10.0, rect.y + 20.0, rect.w - 20.0, current_h),
                 fonts.body,
                 COLOR_TEXT,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
+            if rect.h < 46.0 {
+                continue;
+            }
             if !crate::config::family_allows(slot, &session.config.family) {
                 draw_text(
                     hdc,

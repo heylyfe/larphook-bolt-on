@@ -8,7 +8,7 @@
  *
  * Writes:
  *   tools/parts-viewer/out/index.html       one self-contained offline viewer
- *   docs/preview/parts-54.png               all 54 thumbnails
+ *   docs/preview/parts-58.png               all 58 thumbnails
  *   docs/preview/part-detail-barrel-long.png three views and fit readout
  *   docs/preview/fitted-gun-rifle.png       fitted loadout beside stock gun
  *
@@ -43,7 +43,7 @@ const CLIENT_PATH = path.join(HERE, "client.js");
 const FIT_PATH = path.join(HERE, "fit.js");
 const TUNING_PATH = path.join(HERE, "tuning.js");
 
-const SLOTS = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"];
+const SLOTS = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher"];
 
 const SLOT_COLORS = {
   muzzle: "#ff6b5e",
@@ -400,14 +400,14 @@ function parseRuntimeFitConstants() {
   const targetBlock = text.match(/pub fn slot_target_size\(slot: &str, gun_size: \[f32; 3\]\) -> \[f32; 3\] \{([\s\S]*?)\n\}/);
   if (!targetBlock) throw new Error("target-size table not found in shape.rs");
   const limits = {};
-  for (const match of limitsText.matchAll(/\("([a-z]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
+  for (const match of limitsText.matchAll(/\("([a-z_]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
     limits[match[1]] = [Number(match[2]), Number(match[3])];
   }
   const fallback = limitsText.match(/DEFAULT_SCALE_LIMITS:\s*\(f32,\s*f32\)\s*=\s*\(([-0-9.]+),\s*([-0-9.]+)\)/);
   if (!fallback) throw new Error("DEFAULT_SCALE_LIMITS not found in fit_limits.rs");
   limits.other = [Number(fallback[1]), Number(fallback[2])];
   const targets = {};
-  for (const match of targetBlock[1].matchAll(/"([a-z]+)"\s*=>\s*\[([^\]]+)\]/g)) {
+  for (const match of targetBlock[1].matchAll(/"([a-z_]+)"\s*=>\s*\[([^\]]+)\]/g)) {
     const values = match[2].split(",").map((part) => {
       const number = part.trim().match(/^([0-9.]+)\s*\*\s*(length|height|width)$/);
       if (!number) throw new Error(`bad slot_target_size arm: ${part}`);

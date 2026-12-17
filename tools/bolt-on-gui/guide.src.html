@@ -114,17 +114,17 @@ tbody tr:last-child td { border-bottom: 0; }
 <body>
 <main>
   <h1>Bolt-On: player guide</h1>
-  <p class="lead">Bolt-On adds gun parts to LarpCity: muzzle, barrel, sight, grip, magazine, stock, ammo, charm and paint. Every part has a price and changes the gun's numbers, or only its look.</p>
+  <p class="lead">Bolt-On adds gun parts to LarpCity: muzzle, barrel, sight, grip, magazine, stock, ammo, charm, paint, bipod, bayonet, flashlight and launcher. Every part has a price and changes the gun's numbers, or only its look.</p>
 
   <div class="notice">
     <p><b>Not in the game yet.</b> The loader reads the mod and writes the plan to its log, but the game has no draw hook and no audio hook. In the game you see and hear nothing. This guide and the attachment screen show what each part would change.</p>
   </div>
 
   <h2>Open the attachment screen</h2>
-  <p>Open <code>tools/bolt-on-gui/bolt-on-3d.html</code> in a browser. Double-click the file; it needs no server and no internet. The gun sits in the middle with a plus sign on each of the nine mounts. Click a plus sign, pick a part, and the part goes on the gun. Drag to turn the gun. Scroll, or use the plus and minus buttons, to zoom.</p>
+  <p>Open <code>tools/bolt-on-gui/bolt-on-3d.html</code> in a browser. Double-click the file; it needs no server and no internet. The gun sits in the middle with a plus sign on each of the fourteen mounts. Click a plus sign, pick a part, and the part goes on the gun. Drag to turn the gun. Scroll, or use the plus and minus buttons, to zoom.</p>
   <p><code>tools/bolt-on-gui/bolt-on-editor.html</code> is the plain version. It has no 3D view, so it opens on a machine without WebGL, and every part still fits from the list.</p>
 
-  <h2>The nine mounts</h2>
+  <h2>The fourteen mounts</h2>
   <p>A mount holds one part at a time. A mount left on its stock part changes nothing and costs nothing.</p>
   <!-- SLOTS:START -->
   <!-- SLOTS:END -->
@@ -138,9 +138,9 @@ tbody tr:last-child td { border-bottom: 0; }
   <p>To move a build to another browser, press <b>Copy build list</b>, then paste the text into the box on the other machine and press <b>Read in</b>. A broken or unknown text is refused with one line, and the saved list is left alone.</p>
 
   <h2>Share a build</h2>
-  <p>Press <b>Share build</b> under the saved list and the screen turns the build into one short code: the gun, the stance, the magazine, every part with its finish, and the sound picked by hand for the build, if any. The code does not carry the gun picked from the list yet: a pasted build fits its parts to the gun family. The code for a build with all nine mounts filled is about 71 characters. Press <b>Copy code</b>, or select the text in the box and copy it by hand when the clipboard is not allowed.</p>
+  <p>Press <b>Share build</b> under the saved list and the screen turns the build into one short code: the gun, the stance, the magazine, every part with its finish, and the sound picked by hand for the build, if any. The code does not carry the gun picked from the list yet: a pasted build fits its parts to the gun family. The code for a build with all fourteen mounts filled is about 96 characters. Press <b>Copy code</b>, or select the text in the box and copy it by hand when the clipboard is not allowed.</p>
   <p>The code is text and nothing else: send it in a chat or a note. Another player pastes it into <b>Load build from code</b> on their own machine and presses <b>Read code</b>. The screen shows the name, the parts, the price and the stats first, and the build loads only when they press <b>Load this build</b>. A code from an older version of the page, a damaged or cut-short code, or a code with a part this page does not have is refused with one sentence, and the current build stays as it was.</p>
-  <p class="note">The code holds no player name and no time. It starts with its version, <code>B1</code>, and carries a checksum, so a code that lost a character is refused instead of loading the wrong build.</p>
+  <p class="note">The code holds no player name and no time. It starts with its version, <code>B2</code>, and carries a checksum, so a code that lost a character is refused instead of loading the wrong build. An older <code>B1</code> code is refused as older.</p>
 
   <h2>Paints and finishes</h2>
   <p>A paint is a part on the paint mount. It has a price and it changes no number: it sets the colour of the gun in the 3D view.</p>

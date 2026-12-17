@@ -37,7 +37,7 @@ const GUN_PROXIES = path.join(HERE, "gun-proxies.json");
 const HTML = path.join(HERE, "out", "index.html");
 const PREVIEW = path.join(ROOT, "docs", "preview");
 
-const SLOTS = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"];
+const SLOTS = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher"];
 const results = [];
 const check = (name, ok, detail) => {
   results.push({ name, ok: Boolean(ok), detail: detail === undefined ? "" : String(detail) });
@@ -256,7 +256,7 @@ function parseRuntimeFitRules() {
   const text = read(SHAPE);
   const limitsText = read(FIT_LIMITS);
   const limits = {};
-  for (const match of limitsText.matchAll(/\("([a-z]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
+  for (const match of limitsText.matchAll(/\("([a-z_]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
     limits[match[1]] = [toNumber(match[2]), toNumber(match[3])];
   }
   const defaultLimit = limitsText.match(/DEFAULT_SCALE_LIMITS:\s*\(f32,\s*f32\)\s*=\s*\(([^,]+),\s*([^)]+)\)/);
@@ -276,7 +276,7 @@ function parseRuntimeFitRules() {
     });
   };
   const targets = {};
-  for (const match of targetBody[1].matchAll(/"([a-z]+)"\s*=>\s*\[([^\]]+)\]/g)) {
+  for (const match of targetBody[1].matchAll(/"([a-z_]+)"\s*=>\s*\[([^\]]+)\]/g)) {
     targets[match[1]] = parseArm(match[2]);
   }
   const defaultTarget = targetBody[1].match(/_\s*=>\s*\[([^\]]+)\]/);
@@ -382,7 +382,7 @@ step("generated viewer exists and is self-contained", () => {
   const match = htmlText.match(/<script type="application\/json" id="viewer-data">([\s\S]*?)<\/script>/);
   assert.ok(match, "viewer-data block missing");
   viewer = JSON.parse(match[1]);
-  assert.ok(htmlText.includes("All 54 parts"), "parts page label missing");
+  assert.ok(htmlText.includes("All 58 parts"), "parts page label missing");
   assert.ok(htmlText.includes("Fitted gun"), "gun page label missing");
   assert.ok(htmlText.includes("Offline fit editor"), "fit editor label missing");
   assert.ok(htmlText.includes("Download config-attachment-models.toml"), "fit export button missing");
@@ -416,14 +416,14 @@ step("runtime sources parse", () => {
 
 /* ---------------------------------------------------------------- part ids and recipes */
 
-step("viewer has the same 54 part ids as config and catalogue", () => {
+step("viewer has the same 58 part ids as config and catalogue", () => {
   assert.ok(viewer, "viewer missing");
   const configIds = configRows.map((row) => row.id);
   const viewerIds = viewer.parts.map((part) => part.id);
-  assert.strictEqual(configIds.length, 54, `config has ${configIds.length} rows, expected 54`);
-  assert.strictEqual(viewerIds.length, 54, `viewer has ${viewerIds.length} parts, expected 54`);
+  assert.strictEqual(configIds.length, 58, `config has ${configIds.length} rows, expected 58`);
+  assert.strictEqual(viewerIds.length, 58, `viewer has ${viewerIds.length} parts, expected 58`);
   assert.deepStrictEqual(viewerIds, configIds, "part ids or order differ");
-  assert.strictEqual(new Set(viewerIds).size, 54, "duplicate part id in viewer");
+  assert.strictEqual(new Set(viewerIds).size, 58, "duplicate part id in viewer");
   const catalogue = JSON.parse(read(CATALOGUE));
   const byId = new Map(catalogue.items.map((item) => [item.id, item]));
   for (const id of configIds) {
@@ -440,7 +440,7 @@ step("viewer has the same 54 part ids as config and catalogue", () => {
   }
   const stockWithModels = catalogue.items.filter((item) => item.default && configIds.includes(item.id));
   assert.strictEqual(stockWithModels.length, 0, "stock rows must not be in the viewer fitted list");
-  return "54 ids equal config + catalogue non-stock parts";
+  return "58 ids equal config + catalogue non-stock parts";
 });
 
 step("viewer recipes equal config rows field for field", () => {
@@ -464,8 +464,8 @@ step("viewer recipes equal config rows field for field", () => {
       assert.ok(sameArray(actual.tint, expected.tint, 1e-7), `${row.id}[${index}]: tint differs`);
     });
   }
-  assert.strictEqual(totalModels, 91, `expected 91 recipe models, got ${totalModels}`);
-  assert.strictEqual(composites, 21, `expected 21 composite recipes, got ${composites}`);
+  assert.strictEqual(totalModels, 101, `expected 101 recipe models, got ${totalModels}`);
+  assert.strictEqual(composites, 24, `expected 24 composite recipes, got ${composites}`);
   assert.strictEqual(viewer.rules.maxRecipeModels, runtimeRules.maxRecipeModels, "MAX_RECIPE_MODELS differs from model_key.rs");
   return `${totalModels} recipe models in ${composites} composite recipes, cap ${runtimeRules.maxRecipeModels}`;
 });
@@ -488,7 +488,7 @@ step("every recipe model name is a runtime game model and has a matching key", (
       assert.ok(runtimeNames.has(spec.model), `${row.id}: config model ${spec.model} is not in GAME_MODEL_NAMES`);
     }
   }
-  assert.strictEqual(used.size, 63, `expected 63 distinct used game models, got ${used.size}`);
+  assert.strictEqual(used.size, 65, `expected 65 distinct used game models, got ${used.size}`);
   return used.size + " distinct game models, all in GAME_MODEL_NAMES with matching keys";
 });
 
@@ -571,7 +571,7 @@ step("viewer scale clamps and target factors equal shape.rs", () => {
   assert.ok(sameArray(limits.other, runtimeRules.limits.other, 1e-9), "fallback clamp differs from fit_limits.rs");
   assert.deepStrictEqual(Object.keys(limits).filter((key) => key !== "other").sort(), SLOTS.slice().sort(), "unexpected scale-limit slots");
   assert.deepStrictEqual(Object.keys(targets).sort(), SLOTS.slice().sort(), "unexpected target-factor slots");
-  return "10 per-slot clamp pairs plus fallback, and 10 target-size triples match fit_limits.rs and shape.rs";
+  return "14 per-slot clamp pairs plus fallback, and 14 target-size triples match fit_limits.rs and shape.rs";
 });
 
 step("viewer family boxes equal gun-proxies.json", () => {
@@ -716,7 +716,7 @@ step("gun registry copy matches assets/guns/guns.json", () => {
 
 step("preview PNGs are in docs/preview and carry the expected pages", () => {
   const expected = [
-    ["parts-54.png", 1198, 2056],
+    ["parts-58.png", 1198, 2190],
     ["part-detail-barrel-long.png", 1200, 900],
     ["fitted-gun-rifle.png", 1200, 860],
   ];
@@ -759,7 +759,7 @@ step("editor window screenshot and offline box fixture are present", () => {
     assert.ok(sameArray(actual.slice(3, 6), expected.worldMax, 1e-5), `${slot} ${item}: offline max drift`);
     checked += 1;
   }
-  assert.strictEqual(checked, 9, "offline fixture row count");
+  assert.strictEqual(checked, 13, "offline fixture row count");
   return `editor-window-1280x720.png 1280x720, ${checked} offline boxes match fit.js`;
 });
 

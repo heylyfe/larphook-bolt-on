@@ -18,7 +18,7 @@ let DEFAULT_LIMITS = null;
 
 function parseSharedLimits(text) {
   const limits = {};
-  for (const match of text.matchAll(/\("([a-z]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
+  for (const match of text.matchAll(/\("([a-z_]+)",\s*([-0-9.]+),\s*([-0-9.]+)\)/g)) {
     limits[match[1]] = [Number(match[2]), Number(match[3])];
   }
   const fallback = text.match(/DEFAULT_SCALE_LIMITS:\s*\(f32,\s*f32\)\s*=\s*\(([-0-9.]+),\s*([-0-9.]+)\)/);
@@ -158,7 +158,7 @@ function slotRotation(slot, part) {
   if (slot === "charm") {
     [srcX, srcY, srcZ] = [order[2], order[0], order[1]];
   } else if (
-    (slot === "underbarrel" || slot === "laser" || slot === "magazine") &&
+    (slot === "underbarrel" || slot === "bipod" || slot === "magazine") &&
     spans[1] >= Math.max(spans[0], spans[2])
   ) {
     const horizontal = spans[0] >= spans[2] ? 0 : 2;
@@ -215,6 +215,14 @@ function slotTargetSize(slot, gunSize) {
       return [0.20 * length, 0.28 * height, 0.85 * width];
     case "laser":
       return [0.16 * length, 0.24 * height, 0.75 * width];
+    case "bipod":
+      return [0.16 * length, 0.28 * height, 0.80 * width];
+    case "bayonet":
+      return [0.26 * length, 0.14 * height, 0.55 * width];
+    case "flashlight":
+      return [0.14 * length, 0.22 * height, 0.70 * width];
+    case "grenade_launcher":
+      return [0.24 * length, 0.30 * height, 0.85 * width];
     case "magazine":
       return [0.18 * length, 0.36 * height, 0.85 * width];
     case "ammo":
@@ -251,6 +259,14 @@ function fallbackAnchor(bounds, slot) {
       return [centre[0] + length * 0.12, bounds.min[1], centre[2]];
     case "laser":
       return [centre[0] + length * 0.07, bounds.min[1], centre[2]];
+    case "bipod":
+      return [centre[0] + length * 0.10, bounds.min[1], centre[2]];
+    case "bayonet":
+      return [centre[0] + length * 0.28, bounds.min[1], centre[2]];
+    case "flashlight":
+      return [centre[0] + length * 0.16, bounds.min[1], centre[2]];
+    case "grenade_launcher":
+      return [centre[0] + length * 0.20, bounds.min[1], centre[2]];
     case "magazine":
       return [centre[0], bounds.min[1], centre[2]];
     case "stock":
@@ -313,6 +329,13 @@ function computeFit(slot, gun, part) {
     case "magazine":
     case "ammo":
     case "charm":
+    case "bipod":
+    case "flashlight":
+    case "grenade_launcher":
+      origin[1] = -rotated.max[1] * scale[1];
+      break;
+    case "bayonet":
+      origin[0] = -rotated.min[0] * scale[0];
       origin[1] = -rotated.max[1] * scale[1];
       break;
     default:
@@ -514,8 +537,15 @@ function fitPartRecipe(slot, gun, pieces) {
     case "magazine":
     case "ammo":
     case "charm":
+    case "bipod":
+    case "flashlight":
+    case "grenade_launcher":
       flushAxis = 1;
       flushSign = -1;
+      break;
+    case "bayonet":
+      flushAxis = 0;
+      flushSign = 1;
       break;
     default:
       break;

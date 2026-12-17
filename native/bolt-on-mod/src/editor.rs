@@ -46,7 +46,7 @@ pub fn settings_status_line(mod_enabled: bool, gun_allowed: bool) -> String {
 pub const NO_BOX_NOTE: &str = "No model box yet: marker in slot place";
 pub const WINDOW_PREFERRED_WIDTH: i32 = 1200;
 pub const WINDOW_PREFERRED_HEIGHT: i32 = 680;
-pub const SLOT_LABELS: [&str; 10] = [
+pub const SLOT_LABELS: [&str; 14] = [
     "Muzzle",
     "Barrel",
     "Optic",
@@ -57,6 +57,10 @@ pub const SLOT_LABELS: [&str; 10] = [
     "Ammo",
     "Charm",
     "Paint",
+    "Bipod",
+    "Bayonet",
+    "Flashlight",
+    "Launcher",
 ];
 pub const STAT_LABELS: [&str; 12] = [
     "Damage",
@@ -1466,6 +1470,14 @@ pub fn pretty_item_name(id: &str) -> &'static str {
         "paint.desert" => "Desert tan",
         "paint.night" => "Night blue",
         "paint.rust" => "Rust patch",
+        "bipod.none" => "No bipod",
+        "bipod.harris" => "Harris bipod",
+        "bayonet.none" => "No bayonet",
+        "bayonet.blade" => "Bayonet blade",
+        "flashlight.none" => "No flashlight",
+        "flashlight.torch" => "Rail flashlight",
+        "grenade_launcher.none" => "No launcher",
+        "grenade_launcher.m203" => "M203 launcher",
         _ => "Part",
     }
 }
@@ -1965,27 +1977,35 @@ impl EditorLayout {
         }
         let content_bottom = hints.y - 6.0;
         let gap = 8.0f32;
-        let slot_w = ((width * 0.145).clamp(128.0, 184.0)).min((width * 0.28).max(80.0));
+        // Fourteen slots fit in two columns of up to seven cards, so every
+        // card keeps room for its label, current part and family note.
+        let slot_columns = 2usize;
+        let slot_count = SLOTS.len();
+        let slot_rows = slot_count.div_ceil(slot_columns);
+        let slot_w = ((width * 0.11).clamp(112.0, 140.0)).min((width * 0.28).max(80.0));
         let items_w = ((width * 0.20).clamp(176.0, 244.0)).min((width * 0.32).max(100.0));
         let slot_x = margin;
-        let items_x = slot_x + slot_w + gap;
+        let slot_column_gap = 4.0f32;
+        let slot_area_w = slot_w * slot_columns as f32 + slot_column_gap * (slot_columns as f32 - 1.0);
+        let items_x = slot_x + slot_area_w + gap;
         let preview_x = items_x + items_w + gap + 2.0;
         let preview_w = (width - margin - preview_x).max(120.0);
         let main_y = header.bottom() + gap;
         let main_h = (content_bottom - main_y).max(160.0);
 
         let slot_gap = 4.0f32;
-        let slot_count = SLOTS.len();
-        let slot_card_h = ((main_h - 4.0 - slot_gap * (slot_count as f32 - 1.0))
-            / slot_count as f32)
+        let slot_card_h = ((main_h - 4.0 - slot_gap * (slot_rows as f32 - 1.0))
+            / slot_rows as f32)
             .clamp(24.0, 66.0);
         let mut slot_cards = Vec::new();
         for index in 0..slot_count {
+            let column = index / slot_rows;
+            let row = index % slot_rows;
             slot_cards.push((
                 index,
                 Rect::new(
-                    slot_x,
-                    main_y + 2.0 + index as f32 * (slot_card_h + slot_gap),
+                    slot_x + column as f32 * (slot_w + slot_column_gap),
+                    main_y + 2.0 + row as f32 * (slot_card_h + slot_gap),
                     slot_w,
                     slot_card_h,
                 ),
@@ -2196,7 +2216,15 @@ mod tests {
             .all(|(_, rect)| rect.right() < layout.items_panel.x));
         assert!(layout.items_panel.right() < layout.preview.x);
         assert!(layout.preview.w > layout.items_panel.w * 2.0);
-        assert_eq!(layout.slot_cards.len(), 10);
+        assert_eq!(layout.slot_cards.len(), 14);
+        let mut column_x: Vec<f32> = layout
+            .slot_cards
+            .iter()
+            .map(|(_, rect)| rect.x)
+            .collect();
+        column_x.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        column_x.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        assert_eq!(column_x.len(), 2, "two columns for 14 slot cards");
         assert!(layout.hints.y > layout.preview.bottom());
         let slot = layout.slot_cards[0].1;
         assert_eq!(

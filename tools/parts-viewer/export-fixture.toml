@@ -60,6 +60,16 @@
 # the runtime as extra entities; docs/GUIDE.md#laser explains what is real.
 "laser.dbla" = [{ model = "w_at_pi_flashlight_02", offset = [0.02, -0.02, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.80, tint = [0.22, 0.23, 0.25, 1.0] }, { model = "w_at_flashlight_mount_02", offset = [0.0, -0.005, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.60, tint = [0.20, 0.21, 0.22, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.075, -0.02, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.25, tint = [0.75, 0.12, 0.10, 1.0] }]
 
+# Dedicated bipod: two mirrored grip posts tilted outward, same shape as the
+# underbarrel bipod. Dedicated flashlight: the second rail torch body sits on
+# its own mount, wider beam than the laser. Bayonet: rail clamp, guard and a
+# long forward blade built from a suppressor tube. Grenade launcher: launcher
+# tube, rail clamp, fore grip and one 40 mm round under the tube.
+"bipod.harris" = [{ model = "w_at_vertgrip_02", offset = [0.02, -0.045, 0.035], rotation = [0.1305262, 0.0, 0.0, 0.9914449], scale = 0.55, tint = [0.20, 0.21, 0.22, 1.0] }, { model = "w_at_vertgrip_02", offset = [0.02, -0.045, -0.035], rotation = [-0.1305262, 0.0, 0.0, 0.9914449], scale = 0.55, tint = [0.20, 0.21, 0.22, 1.0] }]
+"bayonet.blade" = [{ model = "w_at_rail_bottom_01", offset = [0.0, -0.010, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.50, tint = [0.20, 0.21, 0.22, 1.0] }, { model = "w_at_rail_side_02", offset = [0.015, -0.040, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.35, tint = [0.24, 0.25, 0.26, 1.0] }, { model = "w_at_sg_suppressor_01", offset = [0.170, -0.040, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.60, tint = [0.55, 0.58, 0.62, 1.0] }]
+"flashlight.torch" = "w_at_flashlight_torch_02"
+"grenade_launcher.m203" = [{ model = "w_at_sg_suppressor_01", offset = [0.100, -0.030, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.85, tint = [0.20, 0.21, 0.22, 1.0] }, { model = "w_at_rail_bottom_01", offset = [0.040, -0.005, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.60, tint = [0.16, 0.17, 0.18, 1.0] }, { model = "w_at_vertgrip_02", offset = [0.030, -0.075, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.40, tint = [0.13, 0.14, 0.15, 1.0] }, { model = "w_ammo_40mm_01", offset = [0.155, -0.095, 0.0], rotation = [0.0, 0.0, 0.7071068, 0.7071068], scale = 0.50, tint = [0.42, 0.44, 0.30, 1.0] }]
+
 "magazine.extended" = "w_at_ar_mag_01a"
 # Drum: one wide quad-stack body with two side stacks and a lower step. All
 # four pieces use the quad-stack model, so the drum owns its model key and the

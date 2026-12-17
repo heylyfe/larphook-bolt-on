@@ -21,7 +21,7 @@ fn exported_fit_fixture_parses_with_the_mod_loader() {
 
     let (table, warnings) = load_attachment_model_table(Some(&root));
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(table.len(), 54, "exported table lost or added rows");
+    assert_eq!(table.len(), 58, "exported table lost or added rows");
     for (part, raw) in &table {
         let specs = parse_recipe_row(raw).unwrap_or_else(|error| {
             panic!("exported row {part} did not parse: {error}");
@@ -54,7 +54,7 @@ fn auto_fit_export_parses_with_the_mod_loader() {
 
     let (table, warnings) = load_attachment_model_table(Some(&root));
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(table.len(), 54, "auto-fit table lost or added rows");
+    assert_eq!(table.len(), 58, "auto-fit table lost or added rows");
     for (part, raw) in &table {
         let specs = parse_recipe_row(raw)
             .unwrap_or_else(|error| panic!("auto-fit row {part} did not parse: {error}"));

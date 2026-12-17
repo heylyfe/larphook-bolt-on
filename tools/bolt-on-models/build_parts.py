@@ -1,4 +1,4 @@
-"""Build the twelve added attachment models for the attachment screen.
+"""Build the added code-shape attachment models for the attachment screen.
 
 Run:
   py -3 tools/bolt-on-models/build_parts.py
@@ -228,6 +228,48 @@ def paint_chip(material, blotches=()):
     return [chip]
 
 
+# --------------------------------------------------- dedicated slot shapes
+
+def bayonet_blade():
+    """Rail clamp, a cross guard and a long forward blade."""
+    clamp = part("clamp", "anodised")
+    G.box(clamp, -0.030, 0.035, -0.014, 0.000, -0.018, 0.018)
+    G.box(clamp, -0.022, 0.027, -0.020, -0.014, -0.014, 0.014)
+
+    guard = part("guard", "steel")
+    G.box(guard, 0.025, 0.045, -0.075, -0.010, -0.030, 0.030)
+
+    blade = part("blade", "steel")
+    G.box(blade, 0.045, 0.285, -0.058, -0.038, -0.004, 0.004)
+    G.box(blade, 0.285, 0.305, -0.054, -0.042, -0.003, 0.003)
+
+    fuller = part("fuller", "accent")
+    G.box(fuller, 0.055, 0.260, -0.051, -0.045, -0.0045, 0.0045)
+    return [clamp, guard, blade, fuller]
+
+
+def grenade_launcher_m203():
+    """Under-barrel launcher: tube, muzzle ring, rail clamp and fore grip."""
+    clamp = part("clamp", "anodised")
+    G.box(clamp, 0.025, 0.115, -0.014, 0.000, -0.018, 0.018)
+    G.box(clamp, 0.033, 0.107, -0.020, -0.014, -0.014, 0.014)
+
+    tube = part("tube", "anodised")
+    G.tube(tube, 0.000, 0.230, -0.038, 0.0, 0.026, 0.024, segments=12)
+
+    ring = part("ring", "steel")
+    G.tube(ring, 0.220, 0.238, -0.038, 0.0, 0.028, 0.028, segments=12)
+
+    grip = part("grip", "polymer")
+    G.box(grip, 0.020, 0.055, -0.115, -0.050, -0.015, 0.015)
+    G.box(grip, 0.018, 0.057, -0.082, -0.072, -0.017, 0.017)
+
+    guard = part("guard", "accent")
+    G.box(guard, 0.060, 0.100, -0.078, -0.072, -0.010, 0.010)
+    G.box(guard, 0.094, 0.100, -0.072, -0.056, -0.010, 0.010)
+    return [clamp, tube, ring, grip, guard]
+
+
 # -------------------------------------------------------------------- main
 
 MODELS = [
@@ -248,6 +290,8 @@ MODELS = [
     ("paint.rust", lambda: paint_chip("rust", [(-0.030, -0.012, -0.003, 0.004),
                                                (0.000, 0.014, -0.004, 0.002),
                                                (0.020, 0.034, -0.002, 0.005)])),
+    ("bayonet.blade", bayonet_blade),
+    ("grenade_launcher.m203", grenade_launcher_m203),
 ]
 
 

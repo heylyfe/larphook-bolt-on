@@ -248,6 +248,38 @@
     {
       "id": "paint.rust",
       "file": "paint.rust.glb"
+    },
+    {
+      "id": "bipod.none",
+      "file": "bipod.none.glb"
+    },
+    {
+      "id": "bipod.harris",
+      "file": "bipod.harris.glb"
+    },
+    {
+      "id": "bayonet.none",
+      "file": "bayonet.none.glb"
+    },
+    {
+      "id": "bayonet.blade",
+      "file": "bayonet.blade.glb"
+    },
+    {
+      "id": "flashlight.none",
+      "file": "flashlight.none.glb"
+    },
+    {
+      "id": "flashlight.torch",
+      "file": "flashlight.torch.glb"
+    },
+    {
+      "id": "grenade_launcher.none",
+      "file": "grenade_launcher.none.glb"
+    },
+    {
+      "id": "grenade_launcher.m203",
+      "file": "grenade_launcher.m203.glb"
     }
   ]
 }

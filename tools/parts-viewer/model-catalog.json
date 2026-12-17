@@ -12,6 +12,16 @@
       ],
       "note": "12 gauge shell, standing up"
     },
+    "w_ammo_40mm_01": {
+      "source": "proxy",
+      "group": "Ammo",
+      "dims": [
+        0.040,
+        0.085,
+        0.040
+      ],
+      "note": "40 mm grenade round"
+    },
     "w_ammo_50cal_pistol_01": {
       "source": "proxy",
       "group": "Ammo",
@@ -211,6 +221,16 @@
         0.034
       ],
       "note": "rail flashlight body"
+    },
+    "w_at_flashlight_torch_02": {
+      "source": "proxy",
+      "group": "Light",
+      "dims": [
+        0.095,
+        0.038,
+        0.038
+      ],
+      "note": "second rail flashlight body"
     },
     "w_at_frontgrip_00": {
       "source": "proxy",

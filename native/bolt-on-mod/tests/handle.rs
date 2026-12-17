@@ -87,6 +87,10 @@ fn test_gun_model() -> GunModel {
         ("ammo", [-0.05, -0.062, 0.023]),
         ("charm", [-0.2, -0.062, 0.023]),
         ("paint", [0.0, 0.045, 0.0]),
+        ("bipod", [0.17, -0.062, 0.0]),
+        ("bayonet", [0.38, -0.062, 0.0]),
+        ("flashlight", [0.25, -0.062, 0.0]),
+        ("grenade_launcher", [0.28, -0.062, 0.0]),
     ] {
         nodes.insert(
             slot.to_string(),

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "tools/bolt-on-gui/catalogue.json",
-  "slots": ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"],
+  "slots": ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher"],
   "families": {
     "muzzle": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
     "barrel": ["smg", "rifle", "sniper", "lmg"],
@@ -12,7 +12,11 @@
     "stock": ["smg", "rifle", "sniper", "lmg"],
     "ammo": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
     "charm": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
-    "paint": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]
+    "paint": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
+    "bipod": ["smg", "rifle", "sniper", "lmg"],
+    "bayonet": ["smg", "rifle", "sniper", "shotgun"],
+    "flashlight": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
+    "grenade_launcher": ["smg", "rifle", "shotgun"]
   },
   "conflicts": [
     {"a": "barrel.short", "b": "underbarrel.bipod", "reason": "A short barrel leaves no room for a bipod."},
@@ -80,6 +84,14 @@
     {"id": "paint.ranger", "slot": "paint", "name": "Ranger green", "price": 100, "effect": {}, "tags": [], "default": false, "cosmetic": true, "desc": "Ranger green paint chip."},
     {"id": "paint.desert", "slot": "paint", "name": "Desert tan", "price": 250, "effect": {}, "tags": [], "default": false, "cosmetic": true, "desc": "Desert tan paint chip."},
     {"id": "paint.night", "slot": "paint", "name": "Night blue", "price": 300, "effect": {}, "tags": [], "default": false, "cosmetic": true, "desc": "Night blue paint chip."},
-    {"id": "paint.rust", "slot": "paint", "name": "Rust patch", "price": 180, "effect": {}, "tags": [], "default": false, "cosmetic": true, "desc": "Rust brown chip with blisters."}
+    {"id": "paint.rust", "slot": "paint", "name": "Rust patch", "price": 180, "effect": {}, "tags": [], "default": false, "cosmetic": true, "desc": "Rust brown chip with blisters."},
+    {"id": "bipod.none", "slot": "bipod", "name": "No bipod", "price": 0, "effect": {}, "tags": [], "default": true, "cosmetic": false, "desc": "No bipod fitted."},
+    {"id": "bipod.harris", "slot": "bipod", "name": "Harris bipod", "price": 400, "effect": {"recoil": -4, "spread": -8, "ads": 8, "move": -5}, "tags": [], "default": false, "cosmetic": false, "desc": "Folded legs under the barrel. Steadier and easier to hold; heavier, slower to aim."},
+    {"id": "bayonet.none", "slot": "bayonet", "name": "No bayonet", "price": 0, "effect": {}, "tags": [], "default": true, "cosmetic": false, "desc": "No bayonet fitted."},
+    {"id": "bayonet.blade", "slot": "bayonet", "name": "Bayonet blade", "price": 150, "effect": {"ads": 2, "move": -1, "recoil": -2}, "tags": [], "default": false, "cosmetic": false, "desc": "Fixed blade under the muzzle. A blade model and weight only; no melee change."},
+    {"id": "flashlight.none", "slot": "flashlight", "name": "No flashlight", "price": 0, "effect": {}, "tags": [], "default": true, "cosmetic": false, "desc": "No flashlight fitted."},
+    {"id": "flashlight.torch", "slot": "flashlight", "name": "Rail flashlight", "price": 150, "effect": {"move": -2}, "tags": ["light"], "default": false, "cosmetic": false, "desc": "Rail torch that casts a wide visible beam and dot ahead of the gun. No stat gain."},
+    {"id": "grenade_launcher.none", "slot": "grenade_launcher", "name": "No launcher", "price": 0, "effect": {}, "tags": [], "default": true, "cosmetic": false, "desc": "No under-barrel launcher fitted."},
+    {"id": "grenade_launcher.m203", "slot": "grenade_launcher", "name": "M203 launcher", "price": 700, "effect": {"ads": 8, "move": -5, "recoil": -6}, "tags": [], "default": false, "cosmetic": false, "desc": "Under-barrel launcher model. Heavy and slow to aim; no extra fire mode."}
   ]
 }

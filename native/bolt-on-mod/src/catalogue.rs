@@ -1,7 +1,7 @@
 // Generated from tools/bolt-on-gui/catalogue.json by tools/embed-native-catalogue.ps1.
 // Do not edit by hand: change catalogue.json, then run the generator.
 
-pub const SLOTS: [&str; 10] = [
+pub const SLOTS: [&str; 14] = [
     "muzzle",
     "barrel",
     "optic",
@@ -12,6 +12,10 @@ pub const SLOTS: [&str; 10] = [
     "ammo",
     "charm",
     "paint",
+    "bipod",
+    "bayonet",
+    "flashlight",
+    "grenade_launcher",
 ];
 
 pub struct Item {
@@ -84,12 +88,24 @@ pub const ITEMS: &[Item] = &[
     Item { id: "paint.desert", slot: "paint", price: 250, effect: &[] },
     Item { id: "paint.night", slot: "paint", price: 300, effect: &[] },
     Item { id: "paint.rust", slot: "paint", price: 180, effect: &[] },
+    Item { id: "bipod.none", slot: "bipod", price: 0, effect: &[] },
+    Item { id: "bipod.harris", slot: "bipod", price: 400, effect: &[("ads", 8.0), ("move", -5.0), ("recoil", -4.0), ("spread", -8.0)] },
+    Item { id: "bayonet.none", slot: "bayonet", price: 0, effect: &[] },
+    Item { id: "bayonet.blade", slot: "bayonet", price: 150, effect: &[("ads", 2.0), ("move", -1.0), ("recoil", -2.0)] },
+    Item { id: "flashlight.none", slot: "flashlight", price: 0, effect: &[] },
+    Item { id: "flashlight.torch", slot: "flashlight", price: 150, effect: &[("move", -2.0)] },
+    Item { id: "grenade_launcher.none", slot: "grenade_launcher", price: 0, effect: &[] },
+    Item { id: "grenade_launcher.m203", slot: "grenade_launcher", price: 700, effect: &[("ads", 8.0), ("move", -5.0), ("recoil", -6.0)] },
 ];
 
 pub const FAMILIES: &[(&str, &[&str])] = &[
     ("ammo", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("barrel", &["smg", "rifle", "sniper", "lmg"]),
+    ("bayonet", &["smg", "rifle", "sniper", "shotgun"]),
+    ("bipod", &["smg", "rifle", "sniper", "lmg"]),
     ("charm", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
+    ("flashlight", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
+    ("grenade_launcher", &["smg", "rifle", "shotgun"]),
     ("laser", &["smg", "rifle", "sniper", "lmg"]),
     ("magazine", &["pistol", "smg", "rifle", "sniper", "lmg"]),
     ("muzzle", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),

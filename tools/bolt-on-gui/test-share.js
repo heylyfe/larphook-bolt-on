@@ -2,7 +2,7 @@
  *
  *   node test-share.js
  *
- * The first half runs with no browser: every starter build and a full 10-slot
+ * The first half runs with no browser: every starter build and a full 14-slot
  * build go out as a code and come back as the same build, with config.toml
  * written the same both times; and each kind of bad code gets its own plain
  * sentence. The second half drives the page in a headless Chrome: the code box
@@ -133,10 +133,10 @@ starters.builds.forEach((build) => {
   });
 });
 
-// ---- A full 10-slot build, with finishes and a sound.
+// ---- A full 14-slot build, with finishes and a sound.
 const full = fullBuild();
 let fullCode = "";
-step("a full 10-slot build: the code loads the same build", () => {
+step("a full 14-slot build: the code loads the same build", () => {
   fullCode = roundTrip(full, "full build");
   assert.strictEqual(Object.keys(full.items).length, catalogue.slots.length, "not every mount is filled");
   return fullCode.length + " characters";
@@ -146,7 +146,7 @@ step("the full code is short", () => {
   return fullCode.length + " characters";
 });
 step("the code carries its version", () => {
-  assert.ok(/^B1\./.test(fullCode), "the code does not start with B1.");
+  assert.ok(/^B2\./.test(fullCode), "the code does not start with B2.");
   return fullCode.slice(0, 3);
 });
 step("the code carries no player name and no time", () => {
@@ -184,7 +184,7 @@ step("a code from an older version is refused", () => {
 });
 step("a code from a newer version is refused", () => {
   const body = fullCode.split(".").slice(2).join(".");
-  refusal("B2.abcde." + body, "newer");
+  refusal("B3.abcde." + body, "newer");
 });
 step("a code with a bad checksum is refused", () => {
   const spoilt = fullCode.slice(0, 3) + (fullCode[3] === "a" ? "b" : "a") + fullCode.slice(4);
@@ -464,7 +464,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    "share: " + results.length + " checks, a full 10-slot build is " + fullCode.length + " characters in a code"
+    "share: " + results.length + " checks, a full 14-slot build is " + fullCode.length + " characters in a code"
   );
 }
 

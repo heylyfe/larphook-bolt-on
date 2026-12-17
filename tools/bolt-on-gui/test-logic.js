@@ -184,7 +184,11 @@ const swaps = {
   "paint.ranger": "paint.worn",
   "paint.desert": "paint.worn",
   "paint.night": "paint.olive",
-  "paint.rust": "paint.olive"
+  "paint.rust": "paint.olive",
+  "bipod.harris": "bipod.none",
+  "bayonet.blade": "bayonet.none",
+  "flashlight.torch": "flashlight.none",
+  "grenade_launcher.m203": "grenade_launcher.none"
 };
 
 let swapsChecked = 0;
@@ -226,3 +230,28 @@ for (const id of Object.keys(swaps)) {
   swapsChecked += 1;
 }
 console.log("new parts: " + swapsChecked + " swaps against a neighbour in the slot");
+
+assert.deepStrictEqual(mod.itemChanges(mod.byId["bipod.harris"]), [
+  "recoil -4", "spread -8", "aim +8", "move -5", "price 400"
+]);
+assert.deepStrictEqual(mod.itemChanges(mod.byId["bayonet.blade"]), [
+  "recoil -2", "aim +2", "move -1", "price 150"
+]);
+assert.deepStrictEqual(mod.itemChanges(mod.byId["flashlight.torch"]), [
+  "move -2", "price 150"
+]);
+assert.deepStrictEqual(mod.itemChanges(mod.byId["grenade_launcher.m203"]), [
+  "recoil -6", "aim +8", "move -5", "price 700"
+]);
+const allNew = mod.plan({
+  family: "rifle",
+  stance: "aim",
+  rounds: null,
+  items: {
+    bipod: "bipod.harris",
+    bayonet: "bayonet.blade",
+    flashlight: "flashlight.torch",
+    grenade_launcher: "grenade_launcher.m203"
+  }
+});
+console.log("new slot items: bipod, bayonet, flashlight and launcher deltas pass");

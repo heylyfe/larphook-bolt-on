@@ -1,12 +1,12 @@
 /* A build as one short text code, for one player to send to another.
  *
  *   var share = require("./share.js");
- *   share.encode(build, ctx);   // "B1.xxxxx.1_2_1_k-..."
+ *   share.encode(build, ctx);   // "B2.xxxxx.1_2_1_k-..."
  *   share.decode(code, ctx);    // { ok: true, build } or { ok: false, error }
  *
  * The code is plain text, so it goes in a chat, a note or an email. It carries
  * a version number, a checksum over the whole thing, the gun, the stance, the
- * magazine size, one entry for each of the ten mounts (the part and its
+ * magazine size, one entry for each of the fourteen mounts (the part and its
  * finish), the sound picked for the build, and the build's name. It carries no
  * player name and no time.
  *
@@ -19,13 +19,13 @@
 (function (root) {
   "use strict";
 
-  var VERSION = 1;
+  var VERSION = 2;
   var MARK = "B";
   var CHECK = 5; // base36 digits of the 24-bit checksum
 
   var ERRORS = {
     empty: "The box is empty, so paste a build code first.",
-    junk: "That is not a build code: a code starts with B1 and has dots in it.",
+    junk: "That is not a build code: a code starts with B2 and has dots in it.",
     older: "This code is from an older version of the editor, so it cannot be read here.",
     newer: "This code is from a newer version of the editor, so it cannot be read here.",
     damaged: "This code is damaged or was cut short, so copy it again in full.",

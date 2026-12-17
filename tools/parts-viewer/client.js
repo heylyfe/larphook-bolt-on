@@ -453,7 +453,7 @@
       chips += '<button type="button" class="filter-chip" data-slot="' + esc(slot) + '" aria-pressed="' + (state.filterSlot === slot) + '" style="color:' + DATA.slotColors[slot] + '">' + esc(slot) + " " + (counts[slot] || 0) + "</button>";
     });
     app.innerHTML =
-      '<div class="page-head"><div><h2>All 54 parts</h2><p class="sub">One thumbnail per fitted part on a plain rifle proxy outline. Press a card for three views, the assembled loadout and the full fit readout.</p></div></div>' +
+      '<div class="page-head"><div><h2>All 58 parts</h2><p class="sub">One thumbnail per fitted part on a plain rifle proxy outline. Press a card for three views, the assembled loadout and the full fit readout.</p></div></div>' +
       '<p class="coverage-line" id="coverage-line"><strong>' + esc(coverageLine()) + '</strong> · each model row is marked real or proxy.</p>' +
       '<p class="note">Real boxes come from the in-game dump (<code>bolt-on-model-boxes.json</code>); proxy boxes are hand-sized estimates. Fit maths ports shape.rs line for line (float64 vs the game\'s float32); gun boxes are proxies, so readouts are indicative.</p>' +
       '<div class="filters" role="search"><input type="search" id="part-search" value="' + esc(state.query) + '" placeholder="Search part id, model, slot…" aria-label="Search parts">' + chips + "</div>" +

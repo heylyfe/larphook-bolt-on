@@ -151,6 +151,10 @@ fn test_gun_model() -> GunModel {
         ("ammo", [-0.05, -0.062, 0.023]),
         ("charm", [-0.2, -0.062, 0.023]),
         ("paint", [0.0, 0.045, 0.0]),
+        ("bipod", [0.17, -0.062, 0.0]),
+        ("bayonet", [0.38, -0.062, 0.0]),
+        ("flashlight", [0.25, -0.062, 0.0]),
+        ("grenade_launcher", [0.28, -0.062, 0.0]),
     ] {
         nodes.insert(
             slot.to_string(),
@@ -508,7 +512,7 @@ fn fresh_install_walk_with_stub_loader() {
         assert!(log.contains("guns: 59 of 59 matched"), "{log}");
         assert!(
             log.contains(
-                "attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback"
+                "attachment coverage: 58 of 58 parts have a game model; 0 use code shape fallback"
             ),
             "{log}"
         );
@@ -549,7 +553,7 @@ fn fresh_install_walk_with_stub_loader() {
         );
         assert!(log.contains("sound clips: 58 guns have a clip"), "{log}");
         println!(
-            "fresh install case 3 (shipped files, both drop paths): PASS; keys keybind file; guns 59 of 59; coverage 54 of 54; spawned {} part model(s); shot+reload clips played",
+            "fresh install case 3 (shipped files, both drop paths): PASS; keys keybind file; guns 59 of 59; coverage 58 of 58; spawned {} part model(s); shot+reload clips played",
             host.spawns.len()
         );
     }

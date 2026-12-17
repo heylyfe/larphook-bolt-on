@@ -607,7 +607,12 @@ function placementAxis(slot) {
     case "magazine":
     case "ammo":
     case "charm":
+    case "bipod":
+    case "flashlight":
+    case "grenade_launcher":
       return { axis: 1, sign: -1 };
+    case "bayonet":
+      return { axis: 0, sign: 1 };
     default:
       return { axis: 1, sign: 1 };
   }
@@ -698,7 +703,7 @@ function autoFitPart(part, family, data, fitApi, recipeInput) {
         const mid = (piece.rotated.min[place.axis] + piece.rotated.max[place.axis]) / 2;
         offset[place.axis] = (lowAxis + highAxis) / 2 - mid * scaleValue;
         for (let axis = 0; axis < 3; axis += 1) {
-          if (axis === place.axis) continue;
+          if (axis === place.axis || (slot === "bayonet" && axis === 1)) continue;
           offset[axis] =
             -((piece.rotated.min[axis] + piece.rotated.max[axis]) / 2) * scaleValue;
         }

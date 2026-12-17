@@ -208,6 +208,10 @@ fn test_gun_model() -> GunModel {
         ("ammo", [-0.05, -0.062, 0.023]),
         ("charm", [-0.2, -0.062, 0.023]),
         ("paint", [0.0, 0.045, 0.0]),
+        ("bipod", [0.17, -0.062, 0.0]),
+        ("bayonet", [0.38, -0.062, 0.0]),
+        ("flashlight", [0.25, -0.062, 0.0]),
+        ("grenade_launcher", [0.28, -0.062, 0.0]),
     ] {
         nodes.insert(
             slot.to_string(),
@@ -1386,6 +1390,10 @@ fn quick_cycle_steps_slots_in_order_and_wraps() {
         ("ammo", "ammo.ap", "Ammo: Armour piercing"),
         ("charm", "charm.brass-olive", "Charm: Brass olive"),
         ("paint", "paint.olive", "Paint: Olive paint"),
+        ("bipod", "bipod.harris", "Bipod: Harris bipod"),
+        ("bayonet", "bayonet.blade", "Bayonet: Bayonet blade"),
+        ("flashlight", "flashlight.torch", "Flashlight: Rail flashlight"),
+        ("grenade_launcher", "grenade_launcher.m203", "Launcher: M203 launcher"),
         ("muzzle", "muzzle.oilcan", "Muzzle: Oil-can suppressor"),
     ];
     for (index, (slot, item, toast)) in expected.iter().enumerate() {
@@ -1550,7 +1558,7 @@ fn quick_cycle_skips_family_misses_and_blocked_conflicts() {
     let mut items = BTreeMap::new();
     let mut cursor = 0;
     let mut seen = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..7 {
         let step = quick_cycle_step("pistol", &items, cursor).unwrap();
         seen.push(step.slot);
         items.insert(step.slot.to_string(), step.item.to_string());
@@ -1558,7 +1566,7 @@ fn quick_cycle_skips_family_misses_and_blocked_conflicts() {
     }
     assert_eq!(
         seen,
-        vec!["muzzle", "optic", "magazine", "ammo", "charm", "paint"]
+        vec!["muzzle", "optic", "magazine", "ammo", "charm", "paint", "flashlight"]
     );
     let wrap = quick_cycle_step("pistol", &items, cursor).unwrap();
     assert_eq!(wrap.slot, "muzzle");
@@ -1606,7 +1614,7 @@ fn stats_readout_logs_full_block_with_stock_fitted_and_diff() {
     );
     let expected = [
         "stats readout: Hillinger Heathen",
-        "build: Muzzle=Suppressor | Barrel=Long barrel | Optic=Scope 4x | Underbarrel=empty | Laser=empty | Magazine=empty | Stock=empty | Ammo=Hollow point | Charm=empty | Paint=empty",
+        "build: Muzzle=Suppressor | Barrel=Long barrel | Optic=Scope 4x | Underbarrel=empty | Laser=empty | Magazine=empty | Stock=empty | Ammo=Hollow point | Charm=empty | Paint=empty | Bipod=empty | Bayonet=empty | Flashlight=empty | Launcher=empty",
         "menu stats (0-10):",
         "  Damage: stock 5.00, fitted 5.70, diff +0.70",
         "  Accuracy: stock 6.20, fitted 7.00, diff +0.80",
@@ -2441,17 +2449,41 @@ fn shipped_config_parses_the_59_gun_list_once() {
         "ammo",
         "charm",
         "paint",
+        "bipod",
+        "bayonet",
+        "flashlight",
+        "grenade_launcher",
     ];
     let launcher_slots = ["muzzle", "underbarrel", "ammo", "charm", "paint"];
+    let shotgun_slots = [
+        "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo",
+        "charm", "paint", "bayonet", "flashlight", "grenade_launcher",
+    ];
+    let sniper_slots = [
+        "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo",
+        "charm", "paint", "bipod", "bayonet", "flashlight",
+    ];
+    let machine_gun_slots = [
+        "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo",
+        "charm", "paint", "bipod", "flashlight",
+    ];
+    let pistol_slots = [
+        "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo",
+        "charm", "paint", "flashlight",
+    ];
+    let revolver_slots = [
+        "muzzle", "barrel", "optic", "underbarrel", "laser", "stock", "ammo", "charm",
+        "paint", "flashlight",
+    ];
     for gun in &config.guns {
         match gun.class.as_str() {
             "launcher" => assert_eq!(gun.slots, launcher_slots, "{}", gun.name),
             "stun" => assert_eq!(gun.slots, ["charm", "paint"], "{}", gun.name),
-            "revolver" => assert!(
-                !gun.slots.iter().any(|slot| slot == "magazine"),
-                "{} must not take a magazine",
-                gun.name
-            ),
+            "revolver" => assert_eq!(gun.slots, revolver_slots, "{}", gun.name),
+            "pistol" => assert_eq!(gun.slots, pistol_slots, "{}", gun.name),
+            "shotgun" => assert_eq!(gun.slots, shotgun_slots, "{}", gun.name),
+            "sniper" => assert_eq!(gun.slots, sniper_slots, "{}", gun.name),
+            "machine-gun" => assert_eq!(gun.slots, machine_gun_slots, "{}", gun.name),
             _ => assert_eq!(gun.slots, all_slots, "{}", gun.name),
         }
     }
@@ -3582,7 +3614,7 @@ fn runtime_uses_game_models_even_when_part_glbs_are_present() {
     );
     assert!(
         log.contains(
-            "attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback"
+            "attachment coverage: 58 of 58 parts have a game model; 0 use code shape fallback"
         ),
         "{log}"
     );
@@ -3837,6 +3869,8 @@ fn glb_validation_and_model_paths() {
     for name in ["carbine", "rifle", "marksman"] {
         let path = root.join("assets/models/guns").join(format!("{name}.glb"));
         let nodes = attachment_nodes(&path).unwrap();
+        // Existing gun GLBs stay untouched, so they carry the 10 core attach
+        // nodes; the four new mounts are mapped offline in index.json.
         assert_eq!(nodes.len(), 10, "{name} attachment nodes");
         for slot in [
             "muzzle",
@@ -5519,7 +5553,7 @@ fn laser_partial_spawn_failure_counts_beam_once() {
 #[test]
 fn laser_slot_config_catalogue_and_stats_are_wired() {
     let slots: Vec<&str> = bolt_on_mod::catalogue::SLOTS.to_vec();
-    assert_eq!(slots.len(), 10);
+    assert_eq!(slots.len(), 14);
     assert_eq!(
         slots.iter().position(|slot| *slot == "laser"),
         Some(4),
@@ -6484,6 +6518,269 @@ fn gun_change_without_model_clears_stale_parts_and_laser() {
         active_objects(&host).is_empty(),
         "active: {:?}",
         active_objects(&host)
+    );
+    runtime.shutdown(&mut host);
+}
+
+fn beam_object_id(host: &FakeHost, label: &str) -> usize {
+    host.spawned_parts
+        .iter()
+        .rev()
+        .find(|entry| entry.0 == label)
+        .map(|entry| entry.2)
+        .unwrap_or_else(|| panic!("{label} spawned"))
+}
+
+#[test]
+fn new_slot_family_rules_and_item_refusals_follow_the_catalogue() {
+    let families = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
+    let rules: [(&str, &str, &[&str]); 4] = [
+        ("bipod", "bipod.harris", &["smg", "rifle", "sniper", "lmg"]),
+        ("bayonet", "bayonet.blade", &["smg", "rifle", "sniper", "shotgun"]),
+        (
+            "flashlight",
+            "flashlight.torch",
+            &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
+        ),
+        (
+            "grenade_launcher",
+            "grenade_launcher.m203",
+            &["smg", "rifle", "shotgun"],
+        ),
+    ];
+    for (slot, item, allowed) in rules {
+        for family in families {
+            let fits = allowed.contains(&family);
+            assert_eq!(
+                family_allows(slot, family),
+                fits,
+                "{slot} family rule for {family}"
+            );
+            let text = format!(
+                "family = \"{family}\"\nrounds = 30\n[items]\n{slot} = \"{item}\"\n"
+            );
+            assert_eq!(
+                parse_and_plan(&text).is_ok(),
+                fits,
+                "{item} on {family}"
+            );
+        }
+        for (other_slot, _other_item, _) in rules {
+            if other_slot == slot {
+                continue;
+            }
+            let text = format!(
+                "family = \"rifle\"\nrounds = 30\n[items]\n{other_slot} = \"{item}\"\n"
+            );
+            assert!(
+                parse_and_plan(&text).is_err(),
+                "{item} accepted in slot {other_slot}"
+            );
+        }
+    }
+}
+
+#[test]
+fn new_slot_stats_plan_write_restore_and_f10_readout() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("new-slot-stats");
+    make_package(temp.path());
+    let items = "bipod = \"bipod.harris\"\nbayonet = \"bayonet.blade\"\nflashlight = \"flashlight.torch\"\ngrenade_launcher = \"grenade_launcher.m203\"\n";
+    let text = format!("family = \"rifle\"\nrounds = 30\n[items]\n{items}");
+    fs::write(temp.path().join("config.toml"), &text).unwrap();
+    let base = parse_and_plan("family = \"rifle\"\nrounds = 30\n[items]\n").unwrap();
+    let loaded = parse_and_plan(&text).unwrap();
+    let index = |name: &str| {
+        bolt_on_mod::weapon::STAT_NAMES
+            .iter()
+            .position(|entry| *entry == name)
+            .unwrap()
+    };
+    let deltas = |name: &str| loaded.plan.stats[index(name)] - base.plan.stats[index(name)];
+    assert!((deltas("recoil") + 12.0).abs() < 0.001, "recoil delta");
+    assert!((deltas("spread") + 8.0).abs() < 0.001, "spread delta");
+    assert!((deltas("ads") - 18.0).abs() < 0.001, "aim delta");
+    assert!((deltas("move") + 13.0).abs() < 0.001, "move delta");
+    for name in ["damage", "rate", "range", "reload", "noise", "capacity"] {
+        assert!(deltas(name).abs() < 0.001, "{name} changed");
+    }
+    assert_eq!(loaded.plan.price - base.plan.price, 1400);
+
+    let stock = WeaponState::stock(7, 30);
+    let expected = build_write_state(&stock, &loaded.plan, &loaded.config.items);
+    assert_eq!(expected.slot_text(10), "bipod.harris");
+    assert_eq!(expected.slot_text(11), "bayonet.blade");
+    assert_eq!(expected.slot_text(12), "flashlight.torch");
+    assert_eq!(expected.slot_text(13), "grenade_launcher.m203");
+
+    let mut host = FakeHost::normal(stock);
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let written = host.writes.last().expect("stats written for new slots");
+    assert_eq!(written.slot_text(10), "bipod.harris");
+    assert_eq!(written.slot_text(11), "bayonet.blade");
+    assert_eq!(written.slot_text(12), "flashlight.torch");
+    assert_eq!(written.slot_text(13), "grenade_launcher.m203");
+    for stat in 0..10 {
+        assert!(
+            (written.stats[stat] - expected.stats[stat]).abs() < 0.001,
+            "stat {stat}: wrote {} expected {}",
+            written.stats[stat],
+            expected.stats[stat]
+        );
+    }
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let log = host.log_text();
+    assert!(
+        log.contains("Bipod=Harris bipod | Bayonet=Bayonet blade | Flashlight=Rail flashlight | Launcher=M203 launcher"),
+        "{log}"
+    );
+    runtime.shutdown(&mut host);
+    assert!(host.restores.contains(&7), "shutdown did not restore stock stats");
+}
+
+#[test]
+fn flashlight_torch_spawns_beam_and_dot_and_follows_aim_hit_and_movement() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("flashlight-follow");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nflashlight = \"flashlight.torch\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let beam = beam_object_id(&host, "flashlight_beam");
+    let dot = beam_object_id(&host, "flashlight_dot");
+    let listed: Vec<&(String, u64, usize, GunPose)> = host
+        .spawned_parts
+        .iter()
+        .filter(|entry| entry.0 == "flashlight_beam" || entry.0 == "flashlight_dot")
+        .collect();
+    assert_eq!(listed.len(), 2, "one flashlight beam and one dot");
+    let beam_spawn = listed.iter().find(|entry| entry.0 == "flashlight_beam").unwrap();
+    let dot_spawn = listed.iter().find(|entry| entry.0 == "flashlight_dot").unwrap();
+    assert_eq!(beam_spawn.1, model_key::model_key64("w_at_sr_suppressor_01"));
+    assert_eq!(dot_spawn.1, model_key::model_key64("w_at_pi_muzzle_03"));
+    // Gun origin 0.5, flashlight node 0.25, 0.04 m forward, fixed 14 m range.
+    assert!((dot_spawn.3.position[0] - 14.79).abs() < 1e-4, "{:?}", dot_spawn.3);
+    assert!((dot_spawn.3.position[1] + 0.062).abs() < 1e-4, "{:?}", dot_spawn.3);
+    assert!((beam_spawn.3.position[0] - 7.79).abs() < 1e-4, "{:?}", beam_spawn.3);
+    assert!(
+        beam_spawn.3.scale[1] > 1.0 && beam_spawn.3.scale[0] > 20.0,
+        "flashlight beam is wide and long: {:?}",
+        beam_spawn.3.scale
+    );
+    assert!(dot_spawn.3.scale[1] > 5.0, "flashlight dot is wide: {:?}", dot_spawn.3.scale);
+    assert!(
+        host.log_text().contains("flashlight: beam 0x"),
+        "{}",
+        host.log_text()
+    );
+
+    // A WorldProbe hit moves the dot and shortens the beam.
+    host.laser_hit = Some([6.0, -0.062, 0.0]);
+    host.time_ms += 60;
+    runtime.tick(&mut host);
+    let dot_pose = last_pose_for(&host, dot).expect("flashlight dot updated for hit");
+    assert!((dot_pose.position[0] - 6.0).abs() < 1e-4, "{dot_pose:?}");
+    let beam_pose = last_pose_for(&host, beam).expect("flashlight beam updated for hit");
+    assert!((beam_pose.position[0] - 3.395).abs() < 1e-4, "{beam_pose:?}");
+
+    // Moving and turning the gun moves the beam and dot with it.
+    host.laser_hit = None;
+    host.attach_pose = Some(test_gun_pose([1.0, 0.0, 0.0]));
+    host.time_ms += 60;
+    runtime.tick(&mut host);
+    let dot_pose = last_pose_for(&host, dot).expect("dot moved with gun");
+    assert!((dot_pose.position[0] - 15.29).abs() < 1e-4, "{dot_pose:?}");
+    let beam_pose = last_pose_for(&host, beam).expect("beam moved with gun");
+    assert!((beam_pose.position[0] - 8.29).abs() < 1e-4, "{beam_pose:?}");
+
+    runtime.shutdown(&mut host);
+    assert!(host.freed_parts.contains(&beam) && host.freed_parts.contains(&dot));
+}
+
+#[test]
+fn flashlight_and_laser_coexist_and_free_independently() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("flashlight-laser-coexist");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.dbla\"\nflashlight = \"flashlight.torch\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let laser_beam = beam_object_id(&host, "laser_beam");
+    let laser_dot = beam_object_id(&host, "laser_dot");
+    let flash_beam = beam_object_id(&host, "flashlight_beam");
+    let flash_dot = beam_object_id(&host, "flashlight_dot");
+    assert_ne!(flash_beam, laser_beam, "both beams spawned");
+    let log = host.log_text();
+    assert!(log.contains("laser: beam 0x") && log.contains("flashlight: beam 0x"), "{log}");
+
+    // Removing the laser on F3 keeps the flashlight beam and dot alive.
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nflashlight = \"flashlight.torch\"\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(host.freed_parts.contains(&laser_beam) && host.freed_parts.contains(&laser_dot));
+    assert!(
+        !host.freed_parts.contains(&flash_beam) && !host.freed_parts.contains(&flash_dot),
+        "laser removal freed the flashlight"
+    );
+    assert_eq!(
+        host.spawned_parts
+            .iter()
+            .filter(|entry| entry.0 == "flashlight_beam")
+            .count(),
+        1,
+        "flashlight was respawned instead of kept"
+    );
+
+    // F8 off frees the flashlight; F8 on brings it back.
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    assert!(host.freed_parts.contains(&flash_beam) && host.freed_parts.contains(&flash_dot));
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    let flash_beam = beam_object_id(&host, "flashlight_beam");
+    let flash_dot = beam_object_id(&host, "flashlight_dot");
+
+    // Removing the flashlight part on F3 frees its beam and dot.
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nflashlight = \"flashlight.none\"\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(host.freed_parts.contains(&flash_beam) && host.freed_parts.contains(&flash_dot));
+    let spawned_before = host.spawned_parts.len();
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert!(
+        !host.spawned_parts[spawned_before..]
+            .iter()
+            .any(|entry| entry.0.starts_with("flashlight_")),
+        "flashlight.none spawned a flashlight"
+    );
+    assert!(
+        !host.spawned_parts[spawned_before..]
+            .iter()
+            .any(|entry| entry.0.starts_with("laser_")),
+        "flashlight.none spawned a laser"
     );
     runtime.shutdown(&mut host);
 }

@@ -120,7 +120,7 @@ fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
     check(bolt_on_smoke_tick(4), "tick after editor");
 
     let count = bolt_on_smoke_part_count();
-    assert_eq!(count, 54);
+    assert_eq!(count, 58);
     for index in 0..count {
         check(bolt_on_smoke_select_part(index), "select part");
         check(bolt_on_smoke_tick(8), "tick after select");
@@ -166,7 +166,7 @@ fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
     assert!(log.contains("editor fallback: Saved "), "{log}");
     assert!(log.contains("editor fallback: Removed "), "{log}");
     assert!(
-        log.contains("summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors"),
+        log.contains("summary: 58 of 58 parts spawned, 101 of 101 recipe models spawned, 0 errors"),
         "{log}"
     );
     assert!(

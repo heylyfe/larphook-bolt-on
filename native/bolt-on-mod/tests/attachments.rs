@@ -101,6 +101,11 @@ fn test_gun_model(bounds: GunBounds) -> GunModel {
         ("underbarrel", [0.0, bounds.min[1], 0.0]),
         ("magazine", [0.0, bounds.min[1], 0.0]),
         ("stock", [bounds.min[0], 0.0, 0.0]),
+        ("laser", [bounds.max[0] - 0.06, bounds.min[1], 0.0]),
+        ("bipod", [bounds.min[0] + (bounds.max[0] - bounds.min[0]) * 0.45, bounds.min[1], 0.0]),
+        ("bayonet", [bounds.max[0] - 0.10, bounds.min[1], 0.0]),
+        ("flashlight", [bounds.min[0] + (bounds.max[0] - bounds.min[0]) * 0.55, bounds.min[1], 0.0]),
+        ("grenade_launcher", [bounds.min[0] + (bounds.max[0] - bounds.min[0]) * 0.65, bounds.min[1], 0.0]),
     ] {
         nodes.insert(
             slot.to_string(),
@@ -426,7 +431,7 @@ fn startup_logs_every_part_model_or_missing_part_once() {
         "{log}"
     );
     assert!(
-        log.contains("attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback"),
+        log.contains("attachment coverage: 58 of 58 parts have a game model; 0 use code shape fallback"),
         "{log}"
     );
     for (slot, item, model_name) in [
@@ -650,7 +655,7 @@ fn editing_one_table_line_changes_the_game_model_after_reload() {
     runtime.tick(&mut host);
     assert!(
         host.log_text()
-            .contains("reload: attachment models 54 line(s) from"),
+            .contains("reload: attachment models 58 line(s) from"),
         "{}",
         host.log_text()
     );

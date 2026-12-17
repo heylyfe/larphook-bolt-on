@@ -18,7 +18,8 @@
 # names, once each. Every gun takes the same parts per slot except the
 # physical drops: launchers drop optic, barrel, magazine and stock; the
 # stun gun takes charm and paint only; revolvers drop magazine because
-# there is no speed-loader entry.
+# there is no speed-loader entry. The dedicated bipod, bayonet, flashlight
+# and grenade_launcher slots follow the families above.
 #
 # Example below: a quiet, steady rifle. It should log
 #   config loadout rifle: damage 93  recoil 60  ...  price 3900
@@ -53,13 +54,13 @@ ammo = "ammo.subsonic"
 "optic.micro" = 1.1
 
 [gun_slots]
-pistol = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
-revolver = ["muzzle", "barrel", "optic", "underbarrel", "laser", "stock", "ammo", "charm", "paint"]
-smg = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
-assault-rifle = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
-shotgun = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
-sniper = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
-machine-gun = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
+pistol = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "flashlight"]
+revolver = ["muzzle", "barrel", "optic", "underbarrel", "laser", "stock", "ammo", "charm", "paint", "flashlight"]
+smg = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher"]
+assault-rifle = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher"]
+shotgun = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bayonet", "flashlight", "grenade_launcher"]
+sniper = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight"]
+machine-gun = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "flashlight"]
 launcher = ["muzzle", "underbarrel", "ammo", "charm", "paint"]
 stun = ["charm", "paint"]
 

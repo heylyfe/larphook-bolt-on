@@ -10,15 +10,16 @@
 
 ## What it does
 
-- **54 add-on parts across 10 slots:** muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo, charm and paint.
+- **58 add-on parts across 14 slots:** muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo, charm, paint, bipod, bayonet, flashlight and grenade_launcher.
 - **Real laser slot:** `laser.dbla` fits SMGs, rifles, snipers and LMGs and spawns a thin beam and dot entity that follow the gun and aim. See [docs/GUIDE.md](docs/GUIDE.md#laser) for what is real and the limits.
+- **New slots:** `flashlight.torch` spawns a wide visible beam and dot entity (same verified spawn/matrix path as the laser; no dynamic light). `bipod.harris` writes its accuracy change to the real accuracy block and models its handling. `bayonet.blade` and `grenade_launcher.m203` are model plus modelled stats only: there is no verified melee or extra fire-mode hook. See [docs/GUIDE.md](docs/GUIDE.md#bipod-bayonet-flashlight-and-launcher).
 - **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it. Core side-by-side compare (**C**) is always on: stock vs the current build, or any two of stock, current build and the last compared build, with real stat bars, per-stat changes, fitted models and fitted part names on both sides. Two optional extras are off by default and controlled by `settings.ini` `[extras]` (`photo_mode`, `loadout_card`, each `0` or `1`):
   - **Photo mode** (`photo_mode = 1`): press **P** (or click **Photo**) to hide every panel and show only the gun and fitted parts on a clean background. Drag or use the arrow keys to move the gun, use the mouse wheel or +/- to zoom, and press **B** to cycle plain dark, plain light and the editor backdrop. Press **Enter** or **S** to save a 1280×720 PNG to `<Larp>\screenshots\bolt-on\<gun-name>_<timestamp>.png`; the saved picture has no hint line, buttons or window frame. **Esc** or **P** returns to the normal editor unchanged.
   - **Loadout card** (`loadout_card = 1`): press **L** (or click **Loadout Card**) to save a 1280×720 loadout card PNG to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`; a second save in the same second gets a `-2` suffix. The card shows the gun side view, the gun name, every fitted part by slot and display name, and the changed stats. A stock gun exports a card that says it is stock. The card is read-only and does not change the loadout, `settings.ini` or the game.
-  - When an extra is off, its button, label and keys are hidden/do nothing and its drawing code does not run. F9, F10, compare, `[part_effects]`, the laser, optic zoom and stats always stay on.
+  - When an extra is off, its button, label and keys are hidden/do nothing and its drawing code does not run. F9, F10, compare, `[part_effects]`, the laser and flashlight beams, optic zoom and stats always stay on.
 - **Attachment models:** every add-on part maps to one or more game models in `config-attachment-models.toml`. The offline viewer shows the GLB models and lets you tune fit.
 - **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [sound-clips/SOUND-AUDIT.md](sound-clips/SOUND-AUDIT.md).
-- **F5 self-check:** walks all 54 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
+- **F5 self-check:** walks all 58 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
 - **Optional stream override:** off by default. It can show our cooked `.zdr` meshes instead of stock attachment models. See [docs/GUIDE.md](docs/GUIDE.md#stream-override-and-custom-mesh-options).
 - **Light overhead:** when the mod is off, each tick only checks F8 and the reload key. Hooks install only when needed, the sound list loads on first use, and weapon info is cached per held gun. Every 60 seconds `logs\bolt-on.log` gets a `tick timing:` line with the tick count, average time and worst time in microseconds.
 
@@ -146,11 +147,13 @@ editor_escape = Esc
   case-insensitively with surrounding spaces ignored; the last duplicate wins.
 - The per-gun attachment options are not listed in `settings.ini`. Which slots
   a gun can take comes from its family and the `[gun_slots]` class rows in
-  `config.toml`; the `laser` slot is in the pistol, revolver, smg,
-  assault-rifle, shotgun, sniper and machine-gun class rows, while the
-  catalogue fit rules enable it only for `smg`, `rifle`, `sniper` and `lmg`.
-  `settings.ini` only controls whether the gun is allowed at all.
-- `[part_effects]`: optional overrides for part effects. The 42 non-stock
+  `config.toml`. The `laser` slot fits `smg`, `rifle`, `sniper` and `lmg`; the
+  new slots fit `bipod` (smg, rifle, sniper, lmg), `bayonet` (smg, rifle,
+  sniper, shotgun), `flashlight` (all six families) and `grenade_launcher`
+  (smg, rifle, shotgun). Class rows add the slots each class can take, and the
+  family fit rules still apply on top. `settings.ini` only controls whether the
+  gun is allowed at all.
+- `[part_effects]`: optional overrides for part effects. The 46 non-stock
   parts with effects have built-in defaults in code; stock parts have no
   effects. The shipped file has an empty section with commented examples. Add
   `part_id = field=value` lines to override one field or add an effect, then
@@ -171,9 +174,10 @@ editor_escape = Esc
     with a warning in `logs\bolt-on.log`; bad values never zero a stat. Valid
     out-of-range numbers are clamped.
   - An old `settings.ini` with the full 42-line table still loads the same
-    effects and logs one short warning, not 42. F3 reloads edits; removing the
-    section returns to the built-in defaults. F8 and the editor keep the table
-    and its comments intact when saving.
+    effects and logs one short warning, not 42; the four new parts use their
+    built-in defaults. F3 reloads edits; removing the section returns to the
+    built-in defaults. F8 and the editor keep the table and its comments intact
+    when saving.
   - Example: make the suppressor give +2 Damage instead of -0.3, while keeping
     its other built-in values: `muzzle.suppressor = damage=2`.
   - Built-in defaults (same parts, fields and values as the old shipped table):
@@ -222,6 +226,10 @@ ammo.hollow = damage=0.7 accuracy=0 handling=-0.1 range=-0.6 plan_damage=14 plan
 ammo.tracer = damage=-0.1 accuracy=0.4 handling=0 range=0.2 plan_damage=-2 spread=-5 pen=1
 ammo.rubber = damage=-2.5 accuracy=0 handling=0.6 range=-0.5 plan_damage=-45 noise=-10 recoil=-10 pen=0
 ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 noise=-25 plan_range=-15 pen=1
+bipod.harris = damage=0 accuracy=0.8 handling=0.3 range=0 ads=8 move=-5 recoil=-4 spread=-8
+bayonet.blade = damage=0 accuracy=0 handling=-0.2 range=0 ads=2 move=-1 recoil=-2
+flashlight.torch = damage=0 accuracy=0 handling=-0.1 range=0 move=-2
+grenade_launcher.m203 = damage=0 accuracy=0 handling=-1.2 range=0 ads=8 move=-5 recoil=-6
 ```
 
 - `[keys]`: keybinds, one action per line, with the same action names as
@@ -256,8 +264,8 @@ whether the mod is on and whether the held gun is allowed.
   new state. Turning it off mid-game restores stock weapons, models, stats and
   sounds right away.
 - **F9** is the quick-test part cycle on the held gun. With the mod on and an
-  allowed gun held, each press moves to the next slot that has choices for that
-  gun, fits the next valid part in that slot, applies stats, model and sound at
+  allowed gun held, each press moves through all 14 slots to the next slot that
+  has choices for that gun, fits the next valid part in that slot, applies stats, model and sound at
   once, and shows a short on-screen line such as `Muzzle: Suppressor`. Slots
   run in the editor order and wrap back to the start. It uses the same fit
   rules as the editor (family and conflicts), so it does not cycle optic zoom
@@ -268,7 +276,7 @@ whether the mod is on and whether the held gun is allowed.
   allowed, F9 does nothing.
 - **F10** writes one compact stats block for the held gun to
   `logs\bolt-on.log` and shows `Stats: <gun> -> log` on screen. The block has
-  the gun name, the build (each slot with its fitted part name or `empty`),
+  the gun name, the build (all 14 slots with fitted part name or `empty`),
   Damage, Accuracy, Handling and Range out of 10 with stock, fitted and
   difference, hidden raw damage and minimum raw damage per shot with stock,
   fitted and difference, and the fitted optic zoom. It uses the same
@@ -293,7 +301,7 @@ whether the mod is on and whether the held gun is allowed.
 | F1 | Open the attachment editor |
 | F2 | Toggle attachments on/off |
 | F3 | Reload settings, keys, models and sounds |
-| F5 | Start or stop the 54-part self-check |
+| F5 | Start or stop the 58-part self-check |
 | F7 | Start or stop the model box dump |
 | F8 | Flip `mod_enabled` in `settings.ini` |
 | F9 | Quick-test parts on the held gun (no editor) |
@@ -305,7 +313,7 @@ Editor keys (active while the F1 panel is open; `P`, `L`, `B` and `Enter`/`S` ph
 | --- | --- |
 | Up / Down | Move between slots |
 | Left / Right | Move between parts in the slot |
-| 1 to 9 / 0 | Pick slots 0 to 8 / slot 9 (Paint) |
+| 1 to 9 / 0 | Pick slots 0 to 8 / slot 9 (Paint); use Up/Down or click for the four new slots |
 | Enter | Stage the highlighted part |
 | Backspace | Remove the part in the selected slot |
 | C | Open or close side-by-side compare |
@@ -343,7 +351,7 @@ Common fixes:
 
 ## Docs and credits
 
-- User guide, checks, stats, optics, laser, sounds and limits: [docs/GUIDE.md](docs/GUIDE.md).
+- User guide, checks, stats, optics, laser, new slots, sounds and limits: [docs/GUIDE.md](docs/GUIDE.md).
 - Open work and the dropped live reticle editor: [docs/ROADMAP.md](docs/ROADMAP.md).
 - Model recipes, fit and audit: [docs/GUIDE.md](docs/GUIDE.md#attachment-models-and-recipes).
 - Sounds: [docs/GUIDE.md](docs/GUIDE.md#sounds) and [sound-clips/SOUND-AUDIT.md](sound-clips/SOUND-AUDIT.md).

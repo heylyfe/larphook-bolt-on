@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! In-game self-check helpers: the 54-part walk list, log path, log writer and
+//! In-game self-check helpers: the 58-part walk list, log path, log writer and
 //! plain formatting for boxes, poses and attachment errors.
 
 use std::fs::{self, File, OpenOptions};
@@ -11,8 +11,8 @@ use crate::host::GunPose;
 use crate::shape::GunBounds;
 
 pub const SELFCHECK_LOG_FILE: &str = "bolt-on-selfcheck.log";
-/// Never walk more than the 54 shipped non-stock parts.
-pub const MAX_PARTS: usize = 54;
+/// Never walk more than the 58 shipped non-stock parts.
+pub const MAX_PARTS: usize = 58;
 /// A full run stops safely after this time.
 pub const MAX_TIME_MS: u64 = 120_000;
 /// Delay between self-check steps so the game keeps running.
@@ -24,7 +24,7 @@ pub struct PartSpec {
     pub id: &'static str,
 }
 
-/// All non-stock parts in catalogue order. There are 54 today.
+/// All non-stock parts in catalogue order. There are 58 today.
 pub fn parts() -> Vec<PartSpec> {
     crate::catalogue::ITEMS
         .iter()

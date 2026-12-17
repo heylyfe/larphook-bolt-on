@@ -103,6 +103,10 @@ const slots = [
   "ammo",
   "charm",
   "paint",
+  "bipod",
+  "bayonet",
+  "flashlight",
+  "grenade_launcher",
 ];
 const index = JSON.parse(fs.readFileSync(path.join(gunsDir, "index.json"), "utf8"));
 
@@ -111,7 +115,7 @@ assert.deepStrictEqual(
   ["carbine", "rifle", "marksman"],
   "the index lists carbine, rifle and marksman in that order"
 );
-assert.deepStrictEqual(index.slots, slots, "the index lists the ten slots");
+assert.deepStrictEqual(index.slots, slots, "the index lists the fourteen slots");
 
 let rifleBytes = fs.statSync(path.join(gunsDir, "index.json")).size;
 let rifleTriangles = 0;
@@ -167,7 +171,7 @@ for (const entry of index.rifles) {
   assert.ok(height > 0.18 && height < 0.45, `${entry.id}: ${height.toFixed(2)} m tall`);
   assert.ok(width > 0.02 && width < 0.12, `${entry.id}: ${width.toFixed(2)} m wide`);
 
-  // Nine slots, every one with a numbered offset and rotation on the gun.
+  // Fourteen slots, every one with a numbered offset and rotation on the gun.
   assert.deepStrictEqual(
     Object.keys(entry.mounts).sort(),
     slots.slice().sort(),
@@ -222,6 +226,18 @@ for (const entry of index.rifles) {
   assert.ok(
     entry.mounts.charm.offset[1] < -0.06,
     `${entry.id}: the charm does not hang below the receiver`
+  );
+  for (const slot of ["bipod", "flashlight", "grenade_launcher"]) {
+    assert.ok(
+      entry.mounts[slot].offset[1] < -0.02,
+      `${entry.id}: the ${slot} mount is not underneath`
+    );
+  }
+  assert.ok(
+    entry.mounts.bayonet.offset[0] > entry.mounts.underbarrel.offset[0] &&
+      entry.mounts.bayonet.offset[0] < entry.mounts.muzzle.offset[0] + 0.03 &&
+      entry.mounts.bayonet.offset[1] < 0,
+    `${entry.id}: the bayonet mount is not under the front of the barrel`
   );
 
   rifleTriangles += mesh.triangles;

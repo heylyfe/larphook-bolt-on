@@ -293,6 +293,11 @@ pub fn item_effect(id: &str) -> GameEffect {
         "underbarrel.sling" => e(0.0, 0.0, 0.6, 0.0),
         // Laser
         "laser.dbla" => e(0.0, 0.6, -0.1, 0.0),
+        // Dedicated bipod, bayonet, flashlight and grenade launcher slots
+        "bipod.harris" => e(0.0, 0.8, 0.3, 0.0),
+        "bayonet.blade" => e(0.0, 0.0, -0.2, 0.0),
+        "flashlight.torch" => e(0.0, 0.0, -0.1, 0.0),
+        "grenade_launcher.m203" => e(0.0, 0.0, -1.2, 0.0),
         // Magazine
         "magazine.extended" => e(0.0, 0.0, -0.2, 0.0),
         "magazine.drum" => e(0.0, -0.3, -1.5, 0.0),
@@ -511,6 +516,56 @@ mod tests {
         assert!(longer.handling < stock.handling);
         assert!(longer.raw_damage > stock.raw_damage);
         assert!(longer.raw_damage < 40.0);
+    }
+
+    #[test]
+    fn new_slot_items_have_builtin_menu_effects_and_defaults() {
+        let expected = [
+            ("bipod.harris", 0.0, 0.8, 0.3, 0.0),
+            ("bayonet.blade", 0.0, 0.0, -0.2, 0.0),
+            ("flashlight.torch", 0.0, 0.0, -0.1, 0.0),
+            ("grenade_launcher.m203", 0.0, 0.0, -1.2, 0.0),
+        ];
+        let defaults = PartEffects::default();
+        for (id, damage, accuracy, handling, range) in expected {
+            let effect = item_effect(id);
+            assert_eq!(
+                effect,
+                GameEffect {
+                    damage,
+                    accuracy,
+                    handling,
+                    range
+                },
+                "{id} builtin menu effect"
+            );
+            assert_eq!(defaults.menu_effect(id), effect, "{id} default menu effect");
+        }
+        for id in [
+            "bipod.none",
+            "bayonet.none",
+            "flashlight.none",
+            "grenade_launcher.none",
+        ] {
+            assert_eq!(item_effect(id), GameEffect::ZERO, "{id} stock item");
+        }
+        let items = BTreeMap::from([
+            ("bipod".to_string(), "bipod.harris".to_string()),
+            ("bayonet".to_string(), "bayonet.blade".to_string()),
+            (
+                "flashlight".to_string(),
+                "flashlight.torch".to_string(),
+            ),
+            (
+                "grenade_launcher".to_string(),
+                "grenade_launcher.m203".to_string(),
+            ),
+        ]);
+        let combined = effects_for_items(&items);
+        assert_eq!(combined.damage, 0.0);
+        assert!((combined.accuracy - 0.8).abs() < 1e-6);
+        assert!((combined.handling + 1.2).abs() < 1e-6);
+        assert_eq!(combined.range, 0.0);
     }
 
     #[test]

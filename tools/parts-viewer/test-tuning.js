@@ -34,18 +34,18 @@ function test(name, run) {
 
 test("fit editor reader and writer round-trip the shipped file without changes", () => {
   const parsed = tuning.parseModelsToml(shipped);
-  assert.strictEqual(parsed.rows.length, 54, "expected 54 rows");
+  assert.strictEqual(parsed.rows.length, 58, "expected 58 rows");
   assert.strictEqual(tuning.writeModelsToml(shipped, {}), shipped, "empty edit changed the file");
   const recipes = {};
   for (const row of parsed.rows) recipes[row.key] = row.recipe;
   assert.strictEqual(tuning.writeModelsToml(shipped, recipes), shipped, "same recipes changed the file");
-  return "54 rows round-trip byte for byte";
+  return "58 rows round-trip byte for byte";
 });
 
 test("editor clamps use the same per-slot limits as the mod", () => {
   const text = read(FIT_LIMITS);
   const limits = fit.parseSharedLimits(text);
-  const slots = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"];
+  const slots = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher"];
   for (const slot of slots) {
     assert.deepStrictEqual(fit.slotScaleLimits(slot), limits[slot], slot + ": fit.js differs from fit_limits.rs");
     const high = tuning.clampRecipe(slot, [{ model: "m", offset: [9, -9, 0], rotation: [0, 0, 0, 0], scale: 99, tint: [2, -1, 1, 1] }], limits)[0];
@@ -58,7 +58,7 @@ test("editor clamps use the same per-slot limits as the mod", () => {
   }
   const long = tuning.clampRecipe("muzzle", new Array(9).fill({ model: "m" }), limits);
   assert.strictEqual(long.length, tuning.MAX_RECIPE_MODELS, "recipe was not capped at the model limit");
-  return "10 slots clamp both ends, offsets, rotation and model cap";
+  return "14 slots clamp both ends, offsets, rotation and model cap";
 });
 
 test("overlap and distance warnings fire on known bad values", () => {
@@ -125,7 +125,7 @@ test("auto-fit puts known real boxes flush for every slot kind", () => {
   const catalog = Object.assign({}, viewer.modelCatalog, { w_auto_test_box: knownBox });
   const data = { families: viewer.families, rules: viewer.rules, modelCatalog: catalog };
   const gun = viewer.families.rifle;
-  const slots = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"];
+  const slots = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher"];
   for (const slot of slots) {
     const part = {
       id: slot + ".auto",
@@ -156,6 +156,12 @@ test("auto-fit puts known real boxes flush for every slot kind", () => {
       assert.ok(Math.abs(box.min[1] - anchor[1]) < tol, slot + ": bottom face not on top rail");
       assert.ok(box.max[1] > anchor[1] + tol, slot + ": does not sit above rail");
       assert.ok(Math.abs(centre[2] - anchor[2]) < tol, slot + ": not centred in width");
+    } else if (slot === "bayonet") {
+      assert.ok(Math.abs(box.min[0] - anchor[0]) < tol, slot + ": rear face not flush at slot point");
+      assert.ok(box.max[0] > anchor[0] + tol, slot + ": blade does not extend forward");
+      assert.ok(Math.abs(box.max[1] - anchor[1]) < tol, slot + ": top face not flush under gun");
+      assert.ok(box.min[1] < anchor[1] - tol, slot + ": does not extend down from fit point");
+      assert.ok(Math.abs(centre[2] - anchor[2]) < tol, slot + ": not centred in width");
     } else {
       assert.ok(Math.abs(box.max[1] - anchor[1]) < tol, slot + ": top face not flush under gun");
       assert.ok(box.min[1] < anchor[1] - tol, slot + ": does not extend down from fit point");
@@ -166,7 +172,7 @@ test("auto-fit puts known real boxes flush for every slot kind", () => {
     }
     assert.ok(!result.warnings.some((line) => /overlap/i.test(line)), slot + ": overlap warning");
   }
-  return "9 slot kinds touch the fit point with zero gap";
+  return "14 slot kinds touch the fit point with zero gap";
 });
 
 test("auto-fit lays a composite in a flush chain with no gaps or overlap", () => {
@@ -258,9 +264,9 @@ test("auto-fit all parts exports the whole tuned file and parses back", () => {
   const recipes = {};
   parsed.rows.forEach((row) => { recipes[row.key] = tuning.copyRecipe(row.recipe); });
   const batch = tuning.autoFitAll(viewer.parts, "rifle", recipes, viewer, fit);
-  assert.strictEqual(batch.rows.length, 54, "expected 54 table rows");
-  assert.strictEqual(batch.counts.total, 54, "expected 54 parts counted");
-  assert.strictEqual(batch.counts.real + batch.counts.proxy + batch.counts.mixed, 54);
+  assert.strictEqual(batch.rows.length, 58, "expected 58 table rows");
+  assert.strictEqual(batch.counts.total, 58, "expected 58 parts counted");
+  assert.strictEqual(batch.counts.real + batch.counts.proxy + batch.counts.mixed, 58);
   for (const row of batch.rows) {
     assert.ok(row.slot, row.id + ": no slot in table");
     assert.ok(["real", "proxy", "mixed"].includes(row.boxKind), row.id + ": bad box kind");
@@ -274,7 +280,7 @@ test("auto-fit all parts exports the whole tuned file and parses back", () => {
   }
   const exported = tuning.writeModelsToml(shipped, batch.recipes);
   const again = tuning.parseModelsToml(exported);
-  assert.strictEqual(again.rows.length, 54, "export lost rows");
+  assert.strictEqual(again.rows.length, 58, "export lost rows");
   for (const row of again.rows) {
     assert.ok(row.recipe.length >= 1 && row.recipe.length <= tuning.MAX_RECIPE_MODELS, row.key + ": bad model count");
     const slot = row.key.split(".")[0];
@@ -289,7 +295,7 @@ test("auto-fit all parts exports the whole tuned file and parses back", () => {
   }
   assert.ok(fs.existsSync(AUTO_FIXTURE), "missing auto-fit-fixture.toml; run node tools/parts-viewer/test-tuning.js --write-auto-fixture");
   assert.strictEqual(exported, read(AUTO_FIXTURE), "auto-fit fixture drift; run node tools/parts-viewer/test-tuning.js --write-auto-fixture");
-  return "54 rows export, parse back inside clamps, and equal auto-fit-fixture.toml";
+  return "58 rows export, parse back inside clamps, and equal auto-fit-fixture.toml";
 });
 
 function install(step) {

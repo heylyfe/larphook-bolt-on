@@ -47,10 +47,11 @@
         "stock",
         "ammo",
         "charm",
-        "paint"
+        "paint",
+        "flashlight"
       ],
       "deny": [],
-      "why": "All nine slots and all parts; no class-specific refusals.",
+      "why": "All slots except bipod, bayonet and grenade launcher; no class-specific part refusals.",
       "sound_fallback": {
         "bands": [
           0.4947,
@@ -87,10 +88,11 @@
         "stock",
         "ammo",
         "charm",
-        "paint"
+        "paint",
+        "flashlight"
       ],
       "deny": [],
-      "why": "No magazine slot: the catalogue has no speed-loader style entry, so revolvers take every other slot and part.",
+      "why": "No magazine slot (no speed-loader entry) and no bipod, bayonet or grenade launcher; every other slot and part.",
       "sound_fallback": {
         "bands": [
           0.0152,
@@ -125,10 +127,14 @@
         "stock",
         "ammo",
         "charm",
-        "paint"
+        "paint",
+        "bipod",
+        "bayonet",
+        "flashlight",
+        "grenade_launcher"
       ],
       "deny": [],
-      "why": "All nine slots and all parts; no class-specific refusals.",
+      "why": "All fourteen slots and all parts; no class-specific refusals.",
       "sound_fallback": {
         "bands": [
           0.2736,
@@ -166,10 +172,14 @@
         "stock",
         "ammo",
         "charm",
-        "paint"
+        "paint",
+        "bipod",
+        "bayonet",
+        "flashlight",
+        "grenade_launcher"
       ],
       "deny": [],
-      "why": "All nine slots and all parts.",
+      "why": "All fourteen slots and all parts; no class-specific refusals.",
       "sound_fallback": {
         "bands": [
           0.4785,
@@ -210,10 +220,13 @@
         "stock",
         "ammo",
         "charm",
-        "paint"
+        "paint",
+        "bayonet",
+        "flashlight",
+        "grenade_launcher"
       ],
       "deny": [],
-      "why": "All nine slots and all parts, including shotgun choke and suppressor.",
+      "why": "All slots except bipod: choke, suppressor, bayonet, flashlight and grenade launcher are allowed.",
       "sound_fallback": {
         "bands": [
           0.5411,
@@ -254,10 +267,13 @@
         "stock",
         "ammo",
         "charm",
-        "paint"
+        "paint",
+        "bipod",
+        "bayonet",
+        "flashlight"
       ],
       "deny": [],
-      "why": "All nine slots and all parts.",
+      "why": "All slots except grenade launcher: bipod, bayonet and flashlight are allowed.",
       "sound_fallback": {
         "bands": [
           0.5706,
@@ -292,10 +308,12 @@
         "stock",
         "ammo",
         "charm",
-        "paint"
+        "paint",
+        "bipod",
+        "flashlight"
       ],
       "deny": [],
-      "why": "All nine slots and all parts.",
+      "why": "All slots except bayonet and grenade launcher: bipod and flashlight are allowed.",
       "sound_fallback": {
         "bands": [
           0.423,

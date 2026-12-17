@@ -1,7 +1,7 @@
 /* Build the optional 3D editor: bolt-on-3d.html.
  *
  * It is index.html with the gun canvas, the rifle switch, the viewer, the
- * three rifles and all 59 part models in one file, so it opens from file://
+ * three rifles and all 70 part models in one file, so it opens from file://
  * with no server. The models and the mount table are inlined because a
  * browser refuses to fetch a local folder from file://.
  *
@@ -20,13 +20,13 @@ const read = (name) =>
 // keep both.
 const shrink = require("./pack.js");
 // The models go in as a smaller copy: no texture coordinates, positions in 16
-// bits, and a 10-cell LOD so all 63 models fit inside the page size budget.
+// bits, and a 10-cell LOD so all 70 part models fit inside the page size budget.
 // `models.js` says what that costs and why it cannot be seen. The files on disk
 // keep the full detail. `BOLT_ON_FULL=1` keeps the files as they are, for a
 // picture of the page beside a picture of the small one.
 const modelFile = require("./models.js");
 const keepFull = process.env.BOLT_ON_FULL === "1";
-const lodCells = 10;
+const lodCells = 9;
 // A model that is already tight can come out a few bytes bigger once its views
 // are split, so the smaller of the two goes in.
 const smaller = (bytes) => {
