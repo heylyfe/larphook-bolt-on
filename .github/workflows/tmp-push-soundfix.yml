@@ -14,6 +14,8 @@ jobs:
       - name: Fetch bundle and cherry-pick sound fix
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           url=$(curl -fsSL "https://tmpfiles.org/w0AbGWzIuLNN/soundfix.bin" | grep -oE 'https://tmpfiles.org/dl/[0-9]+\.[0-9a-f]+/w0AbGWzIuLNN/soundfix.bin' | head -1)
           test -n "$url"
           curl -fsSL "$url" -o /tmp/soundfix.bin
@@ -22,5 +24,5 @@ jobs:
           git bundle unbundle /tmp/soundfix.bin
           git cherry-pick 2800c762e29d4230c6620e825ff8f12e9d4ea9b4
           git rm .github/workflows/tmp-push-soundfix.yml
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Remove temporary push workflow"
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" push origin HEAD:main
+          git commit -m "Remove temporary push workflow"
+          git push origin HEAD:main
