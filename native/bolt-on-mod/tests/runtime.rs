@@ -5340,9 +5340,14 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
         .expect("F10 did not write a stats block");
     assert!(block.ends_with("reticle: none"), "{block}");
 
-    // Open fallback editor, turn photo mode on and open photo, then F3 reload
-    // turns extras off and closes photo cleanly.
+    // Open editor, turn photo mode on and open photo, then F3 reload turns
+    // extras off and closes photo cleanly. On Windows the live window may open
+    // instead of the fallback session, so close it and set up the fallback.
     press_key(&mut host, &mut runtime, DEFAULT_KEYS[0]);
+    bolt_on_mod::editor_win::close();
+    runtime.tick(&mut host);
+    let session = runtime.build_editor_session(&mut host).unwrap();
+    runtime.editor_fallback = Some(session);
     let fallback = runtime.editor_fallback.as_mut().expect("fallback editor session");
     assert!(!fallback.extras.photo_mode);
     assert!(!fallback.open_photo());
