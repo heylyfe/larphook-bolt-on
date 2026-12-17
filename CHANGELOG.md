@@ -3,8 +3,16 @@
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
 version here matches `native/bolt-on-mod/Cargo.toml`.
 
-## Unreleased
+## 1.4.1
 
+- Sound fix: the legacy `SideArmSounds` and `PistolReloads` folders are
+  ignored. Each gun and sound case now holds one clip, so a shot or reload
+  never cycles through a shared list of every gun sound. Held `EVENT_SHOT` and
+  `EVENT_RELOAD` bits play once until they clear, which stops bursts while the
+  event stays set. `tools/install-mod.ps1` no longer copies the legacy folders.
+  The Windows smoke test checks that one shot event plays exactly one clip with
+  the expected sound, and that a stock gun with no fitted part plays no mod
+  sound.
 - Four new attachment slots after the existing ten: `bipod`, `bayonet`,
   `flashlight` and `grenade_launcher` (14 slots, 70 items, 58 add-on parts).
   Same GTA rule: every family that supports a slot accepts the same parts.
@@ -12,15 +20,15 @@ version here matches `native/bolt-on-mod/Cargo.toml`.
   shotgun), flashlight (all six), grenade_launcher (smg, rifle, shotgun).
   Class rows updated for all 59 guns; launcher and stun keep their old slots.
 - New parts and effects: `flashlight.torch` (price 150, move -2, tag `light`,
-  Handling -0.1) spawns a real wide beam and dot entity with the verified
-  object spawn/matrix path and a `WorldProbe` raycast, and can coexist with the
-  laser; there is no dynamic light or tint. `bipod.harris` (price 400, recoil
-  -4, spread -8, ads +8, move -5, Accuracy +0.8, Handling +0.3) writes the
-  accuracy-block change and models handling; no verified bracing hook.
-  `bayonet.blade` (price 150, recoil -2, ads +2, move -1, Handling -0.2) and
-  `grenade_launcher.m203` (price 700, recoil -6, ads +8, move -5, Handling
-  -1.2) are model plus modelled stats only: no verified melee or extra
-  fire-mode path.
+  Handling -0.1) spawns a real wide beam and dot entity in game with the
+  verified object spawn/matrix path and a `WorldProbe` raycast; it can coexist
+  with the laser, and there is no dynamic light or tint. `bipod.harris` (price
+  400, recoil -4, spread -8, ads +8, move -5, Accuracy +0.8, Handling +0.3)
+  writes the real accuracy stat change and models its handling; there is no
+  verified bracing hook. `bayonet.blade` (price 150, recoil -2, ads +2, move
+  -1, Handling -0.2) and `grenade_launcher.m203` (price 700, recoil -6, ads +8,
+  move -5, Handling -1.2) are model plus modelled stats only: no verified melee
+  or extra fire-mode path.
   Built-in defaults cover 46 non-stock parts; `settings.ini` stays trimmed.
 - Editor and tools: F1 editor shows 14 slot cards in two columns of 7; existing
   10 cards keep working. 1-9/0 still picks slots 0-9; arrows/click select the
@@ -35,7 +43,7 @@ version here matches `native/bolt-on-mod/Cargo.toml`.
   parts and interim GPL-3.0-or-later procedural shapes for `bayonet.blade` and
   `grenade_launcher.m203`. Existing GLBs, WAVs, textures and stream files are
   untouched. New copies reuse the existing credits; Sketchfab picks are listed
-  in `docs/ASSET-CREDITS.md`. No version bump and no release.
+  in `docs/ASSET-CREDITS.md`.
 - Tests: new checks for the four slots' family/class fit, stat deltas, built-in
   defaults, config parse/save round trip, flashlight beam/dot spawn/follow/free
   and laser coexistence, editor 14-card layout and 58-part/101-model self-check,

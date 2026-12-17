@@ -25,7 +25,7 @@ function write(root, relative, data) {
 
 function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bolt-on-pack-test-"));
-  write(root, "native/bolt-on-mod/Cargo.toml", '[package]\nname = "bolt-on-mod"\nversion = "1.4.0"\n');
+  write(root, "native/bolt-on-mod/Cargo.toml", '[package]\nname = "bolt-on-mod"\nversion = "1.4.1"\n');
   for (const name of [
     "config.toml",
     "config-attachment-models.toml",

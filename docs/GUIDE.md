@@ -45,7 +45,7 @@ Bolt-On changes no game file. Close LarpCity before installing.
    any line is `FAIL`.
 5. Start LarpCity through BBC-mods (`bin\xinput1_4.dll`), not `larp.exe`.
    Check `C:\Larp\logs\bbc-mods.log` and `C:\Larp\logs\bolt-on.log` for:
-   - `Bolt-On plugin 1.4.0 starting as a BBC-mods plugin`, `Bolt-On plugin 1.4.0`
+   - `Bolt-On plugin 1.4.1 starting as a BBC-mods plugin`, `Bolt-On plugin 1.4.1`
      and `Bolt-On: hooks placed ...` (a scan failure logs its reason).
    - `settings.ini: mod enabled; only_listed=0; 59 of 59 guns allowed`
    - No `settings.ini: extras` line on a fresh install while both extras are `0`.
@@ -2448,7 +2448,7 @@ script and no external link. Its gallery pictures are taken by `shots.js` from
 the real screen in headless Chrome at `?build=<id>&shot=1` into `shots/guide/`.
 
 Every page carries the version and build day small and grey in a corner:
-`Bolt-On 1.4.0 · built 2026-12-17`. The version comes from
+`Bolt-On 1.4.1 · built 2026-12-17`. The version comes from
 `native/bolt-on-mod/Cargo.toml`, so a page cannot claim a version the plugin
 crate does not have; the day comes from `tools/bolt-on-gui/build-date.txt`,
 written by the build step.
