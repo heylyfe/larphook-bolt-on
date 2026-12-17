@@ -1,10 +1,25 @@
 # Changelog
 
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
-version here matches `mod.toml`.
+version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 
 ## 1.3.0
 
+- The legacy LarpHook package is labelled as such. `mod.toml` and `main.lua` now
+  say plainly that they are the old LarpHook `.larpmod` path and are not used by
+  the BBC-mods plugin. The README has a Packages section that names the BBC-mods
+  native Windows DLL plugin as the primary package.
+- The native plugin crate version in `native/bolt-on-mod/Cargo.toml` is now
+  `1.3.0`, the same as `mod.toml`; the startup log and self-check report
+  `1.3.0`. A test fails if `mod.toml`, the plugin crate, its lockfile and this
+  changelog drift apart.
+- The Windows CI job now runs the native plugin `cargo test` with Rust 1.98.1,
+  as the Linux job already did. The acceptance test fixtures use `1.3.0`.
+- Reticle choice (`reticle_choice = 1`) is documented as editor-only: it is
+  drawn in the F1 editor preview, compare, photo mode, loadout card and optic
+  slot card, and is not drawn over the live aimed view. `docs/ROADMAP.md` lists
+  what a safe live reticle needs. No new game hook is added because the game
+  has no verified draw, HUD, Present or DXGI hook.
 - A gun registry: `assets/guns/guns.json` lists the 63 named guns, each in one of
   ten classes (pistol, revolver, SMG, assault rifle, shotgun, sniper, machine
   gun, launcher, thrown, stun), with the slots the class takes and the parts it

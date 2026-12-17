@@ -55,7 +55,7 @@ Start LarpCity through BBC-mods (`bin\xinput1_4.dll`; do not start `larp.exe`
 directly). Open `C:\Larp\logs\bbc-mods.log` and `C:\Larp\logs\bolt-on.log`.
 Look for these lines:
 
-- `Bolt-On plugin 1.0.0 starting as a BBC-mods plugin` and
+- `Bolt-On plugin 1.3.0 starting as a BBC-mods plugin` and
   `Bolt-On: hooks placed ...` (hook counts depend on the game build; a scan
   failure logs a reason and the game keeps running).
 - `settings.ini: extras photo_mode=0 reticle_choice=0 loadout_card=0`

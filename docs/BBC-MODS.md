@@ -117,8 +117,9 @@ that set active, so the active set always survives a restart through
    selected, press **R** or click **Reticle** to cycle crosshair, dot, holo,
    chevron and ring. The choice is saved in `mods\BoltOn\settings.ini` under
    `[reticles]` and is drawn in the editor preview, compare, photo mode,
-   loadout card and optic slot card. It is not yet drawn over the live aimed
-   view.
+   loadout card and optic slot card. It is shown in those editor views only;
+   it is not drawn over the live aimed view. The game has no verified draw or
+   reticle hook, so no live overlay is added (see `docs/ROADMAP.md`).
 5. With `photo_mode = 1`, press **P** or click **Photo** for photo mode. Drag or use the arrow keys
    to move the gun, use the mouse wheel or **+/-** to zoom, and press **B** to
    cycle the plain dark, plain light and editor backdrop backgrounds. Press
@@ -165,8 +166,8 @@ Implementation notes:
   default. The editor writes the choice at once and keeps comments. F3 reloads
   edits; F8 off/on keeps the table and comments. The reticle is recorded in
   the log and F10 readout, and drawn only in Bolt-On's own editor views; the
-  live aimed view is unchanged because there is no verified reticle/render
-  hook.
+  live aimed view is unchanged because there is no verified reticle, HUD, draw
+  or render hook (see `docs/ROADMAP.md`).
 - Loadout card export reuses the photo mode offscreen renderer and writes one
   1280×720 PNG under `<Larp>\screenshots\bolt-on\` with the name
   `loadout-<gun-name>_<UTC timestamp>.png` (a second save in the same second

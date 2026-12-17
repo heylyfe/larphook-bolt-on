@@ -196,20 +196,25 @@ backgrounds and a dark colour on light backgrounds, plus a thin halo so it
 stays readable over the gun and optic colours. The style is plain and
 stock-like: no neon or animated shapes.
 
-**It is not drawn over the live aimed view.** The game has no verified reticle,
-sight-picture or render hook, so Bolt-On does not fake one and does not change
-the game's own sight picture. Optic zoom keeps working as before. A safe future
-path would be a verified render/Present hook or a game-native reticle
-texture/material swap; neither is added here.
+**It is shown in the editor views only and is not drawn over the live aimed
+view.** The game has no verified reticle, sight-picture, HUD, draw, Present or
+DXGI hook, so Bolt-On does not fake one and does not change the game's own
+sight picture. Optic zoom keeps working as before. A safe future path needs a
+verified render/Present/draw hook or a game-native reticle texture/material
+swap; neither is added here. `docs/ROADMAP.md` lists what is needed. The
+current reticle drawing code is proved by pure editor/photo PNG tests, an
+offscreen screenshot test and fake-host log tests only; no live in-game
+reticle has been tested.
 
 ## What cannot be done without more hooks
 
 - **Reticle / sight-picture texture or overlay.** There is no verified render,
-  Present or DXGI hook in BBC-mods or Bolt-On, and no separate reticle/lens
-  model. The per-optic reticle choice above is saved and drawn only in Bolt-On's
-owner editor views (preview, compare, photo mode, loadout card and optic slot card); it is
-  not drawn over the live aimed view. Drawing it there would need a render hook
-  or a game-native reticle texture/material swap. Bolt-On does not fake one.
+  HUD, draw, Present or DXGI hook in BBC-mods or Bolt-On, and no separate
+  reticle/lens model. The per-optic reticle choice above is saved and drawn
+  only in Bolt-On's own editor views (preview, compare, photo mode, loadout
+  card and optic slot card); it is not drawn over the live aimed view. Drawing
+  it there would need a verified render hook or a game-native reticle
+  texture/material swap. Bolt-On does not fake one. See `docs/ROADMAP.md`.
 - **Weapon aim cone, sensitivity or bullet direction.** The camera hook changes
   the rendered FOV only. The game's aim cone and look sensitivity still use
   its own values. Changing those would need a verified aim-state or weapon

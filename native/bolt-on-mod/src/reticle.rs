@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Per-optic reticle choice: parsing, defaults and shared drawing geometry.
 //!
-//! The game has no verified reticle or render hook, so the chosen reticle is
-//! drawn only in Bolt-On's own editor views (preview, compare, photo mode and
-//! the optic slot card) and recorded in the log and F10 readout. It is not
-//! drawn over the live aimed view.
+//! The game has no verified reticle, HUD or render hook, so the chosen reticle
+//! is drawn only in Bolt-On's own editor views (preview, compare, photo mode,
+//! loadout card and the optic slot card) and recorded in the log and F10
+//! readout. It is not drawn over the live aimed view; see docs/ROADMAP.md.
 
 use std::collections::BTreeMap;
 use std::ops::Deref;

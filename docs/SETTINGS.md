@@ -71,9 +71,10 @@ stand_in_model =
   - `photo_mode`: turns on the **Photo** button and **P** key, photo framing,
     **B** background cycle and **Enter**/**S** photo PNG save. When off, photo
     mode is hidden and not drawn, and its keys do nothing.
-  - `reticle_choice`: turns on the **Reticle** button and **R** key, and draws
-    and saves the per-optic choice in `[reticles]`. When off, the reticle is
-    not drawn or saved in the editor and F10 logs `reticle: none`.
+  - `reticle_choice`: turns on the **Reticle** button and **R** key, and shows
+    and saves the per-optic choice in `[reticles]` in the editor views only.
+    When off, the reticle is not drawn or saved in the editor and F10 logs
+    `reticle: none`.
   - `loadout_card`: turns on the **Loadout Card** button and **L** key, and
     lets the card PNG renderer run. When off, both do nothing and no card
     drawing code runs.
@@ -121,9 +122,11 @@ stand_in_model =
   and bad values are ignored with a warning in `logs\bolt-on.log`; a bad value
   falls back to that optic's default. The chosen reticle is drawn in the F1
   editor preview, side-by-side compare, photo mode, loadout card and optic
-  slot card, and is recorded in the log and the F10 readout. It is not yet drawn over the live
-  aimed view. F3 reloads edits; F8 and editor saves keep the table and its
-  comments intact. The reticle is only drawn and saved while
+  slot card, and is recorded in the log and the F10 readout. It is shown in
+  those editor views only; it is not drawn over the live aimed view. The game
+  has no verified draw or reticle hook, so no live overlay is added (see
+  [ROADMAP.md](ROADMAP.md)). F3 reloads edits; F8 and editor saves keep the
+  table and its comments intact. The reticle is only drawn and saved while
   `[extras] reticle_choice = 1`.
 - `[keys]`: every keybind, one action per line, with the same action names as
   `bolt-on-keys.ini`. This is the main place to edit keys: all global keys
