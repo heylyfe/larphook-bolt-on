@@ -559,6 +559,14 @@ fn place_stream_hook(
     HookOutcome::Installed
 }
 
+/// Record the stream override as off because the master switch is off at
+/// startup. No config read, hook scan or game memory access runs.
+pub fn disabled_for_mod_off() -> HookOutcome {
+    let plan = StreamPlan::default();
+    record_state(&plan, HookOutcome::Off);
+    HookOutcome::Off
+}
+
 /// Read `config.toml` from the Bolt-On data root, build the plan and try to
 /// install the hook. Called once at plugin start, before the title runs.
 pub fn install_for_root(
@@ -1298,6 +1306,7 @@ muzzle = "muzzle.suppressor"
         assert!(off.contains("file=absent"), "{off}");
         assert!(off.contains("will_use=stock model"), "{off}");
         assert!(off.contains("override off"), "{off}");
+        assert_eq!(disabled_for_mod_off(), HookOutcome::Off);
         let _ = std::fs::remove_dir_all(root);
     }
 }

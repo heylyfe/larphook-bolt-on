@@ -293,7 +293,11 @@ fn init_impl(base: usize, tls_index: u32) {
 
     // Optional stock-model stream override. Off by default; a missing pattern
     // or a failed patch logs one line and never stops the rest of the mod.
-    let stream_outcome = stream::install_for_root(&mut sdk, &image, base, root.as_deref());
+    let stream_outcome = if startup_settings.mod_enabled {
+        stream::install_for_root(&mut sdk, &image, base, root.as_deref())
+    } else {
+        stream::disabled_for_mod_off()
+    };
     let stream_line = format!(
         "stream override: {} (config [stream_overrides] in config.toml)",
         stream_outcome.tag()
