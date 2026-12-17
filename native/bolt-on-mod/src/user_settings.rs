@@ -207,6 +207,9 @@ pub fn parse_settings(text: &str) -> IniSettings {
                     settings.guns.insert(key.to_string(), on);
                 }
                 None => {
+                    settings
+                        .guns
+                        .retain(|existing, _| !existing.trim().eq_ignore_ascii_case(key));
                     settings.guns.insert(key.to_string(), true);
                     settings.warnings.push(format!(
                         "settings.ini: line {line_no}: bad value `{value}` for gun `{key}`; using on (1)"
@@ -436,6 +439,9 @@ fn replace_reticle(text: &str, optic_id: &str, value: &str) -> String {
                     insert_at = index + 1;
                 }
             }
+            if insert_at > 0 && lines[insert_at - 1].1.is_empty() {
+                lines[insert_at - 1].1 = newline;
+            }
             lines.insert(insert_at, (format!("{optic_id} = {value}"), newline));
         } else {
             if let Some((_, last_ending)) = lines.last_mut() {
@@ -496,7 +502,8 @@ fn replace_mod_enabled(text: &str, value: &str) -> String {
         out.push_str(ending);
     }
     if !replaced {
-        let prefix = format!("mod_enabled = {value}\n");
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let prefix = format!("mod_enabled = {value}{newline}");
         out.insert_str(bom.len(), &prefix);
     }
     out
@@ -797,6 +804,53 @@ mod tests {
         let crlf = "mod_enabled = 1\r\n[reticles]\r\noptic.reddot = dot\r\n";
         let updated_crlf = replace_reticle(crlf, "optic.reddot", "ring");
         assert!(updated_crlf.contains("optic.reddot = ring\r\n"), "{updated_crlf:?}");
+    }
+
+    #[test]
+    fn adding_reticle_without_trailing_newline_keeps_lines_separate() {
+        for text in [
+            "mod_enabled = 1\n[reticles]\noptic.reddot = dot",
+            "mod_enabled = 1\n[reticles]\noptic.reddot = dot ; inline",
+            "mod_enabled = 1\n[reticles]",
+            "mod_enabled = 1\n[reticles]\n; comment",
+        ] {
+            let added = replace_reticle(text, "optic.holo", "holo");
+            assert!(!added.contains("dotoptic"), "{added:?}");
+            let parsed = parse_settings(&added);
+            assert_eq!(
+                parsed.reticles.get("optic.holo"),
+                Some(&Reticle::Holo),
+                "{added:?}"
+            );
+            if text.contains("optic.reddot") {
+                assert_eq!(
+                    parsed.reticles.get("optic.reddot"),
+                    Some(&Reticle::Dot),
+                    "{added:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mod_enabled_insert_keeps_crlf() {
+        let text = "[guns]\r\nDuke 556 = 1\r\n";
+        let updated = replace_mod_enabled(text, "0");
+        assert!(updated.starts_with("mod_enabled = 0\r\n"), "{updated:?}");
+        let without_crlf = updated.replace("\r\n", "");
+        assert!(!without_crlf.contains('\n'), "{updated:?}");
+        assert!(parse_settings(&updated).guns.contains_key("Duke 556"));
+    }
+
+    #[test]
+    fn bad_duplicate_gun_value_removes_earlier_case_variant() {
+        let parsed = parse_settings("[guns]\nDuke 556 = 0\nduke 556 = nope\n");
+        assert!(parsed.gun_allowed("Duke 556"));
+        assert_eq!(parsed.guns.len(), 1);
+        assert!(parsed
+            .warnings
+            .iter()
+            .any(|line| line.contains("bad value")));
     }
 
     #[test]
