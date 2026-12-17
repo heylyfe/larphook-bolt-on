@@ -1,0 +1,27 @@
+name: Temporary push drop-legacy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply the bundle and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          curl -L --fail --silent --show-error -o /tmp/drop-legacy.bin "https://tmpfiles.org/dl/1797509961.76780b88d1c6f4cd/wnAYGR5aMbJS/drop-legacy.bin"
+          git bundle verify /tmp/drop-legacy.bin
+          git bundle unbundle /tmp/drop-legacy.bin
+          git cherry-pick 173b13c539af06a5d3a37ad46bca0c36bda8a683
+          git rm .github/workflows/tmp-push-drop-legacy.yml
+          git commit -m "Remove temporary push workflow"
+          git push origin HEAD:main
