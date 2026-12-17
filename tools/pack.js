@@ -41,7 +41,35 @@ const FIXED_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
 const MAX_PACKAGE_BYTES = 128 * 1000 * 1000;
 const FILE_EXTERNAL_ATTR = (0o100644 << 16) >>> 0;
 const DIR_EXTERNAL_ATTR = ((0o40755 << 16) | 0x10) >>> 0;
-const SKIP_NAMES = new Set(["__pycache__", ".DS_Store"]);
+const SKIP_NAMES = new Set(["__pycache__", ".ds_store", "thumbs.db"]);
+const SKIP_SUFFIXES = [
+  ".pyc",
+  ".pyo",
+  ".tmp",
+  ".temp",
+  ".bak",
+  ".orig",
+  ".swp",
+  ".swo",
+  ".blend1",
+  ".blend2",
+  ".larpmod"
+];
+
+function isSkippedName(name) {
+  const lower = name.toLowerCase();
+  if (SKIP_NAMES.has(lower)) {
+    return true;
+  }
+  if (lower.startsWith("~$") || lower.startsWith(".~") || lower.endsWith("~")) {
+    return true;
+  }
+  return SKIP_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+}
+
+function isSkippedPath(name) {
+  return name.split("/").some((segment) => isSkippedName(segment));
+}
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -170,14 +198,14 @@ function walk(entries, root, sourceRelative, packagePrefix) {
     throw new Error("missing folder: " + sourceRelative);
   }
   for (const entry of sortedEntries(directory)) {
-    if (SKIP_NAMES.has(entry.name) || entry.name.endsWith(".pyc")) {
+    if (isSkippedName(entry.name)) {
       continue;
     }
     const full = path.join(directory, entry.name);
     const packagePath = packagePrefix + "/" + entry.name;
     if (entry.isDirectory()) {
       walk(entries, root, sourceRelative + "/" + entry.name, packagePath);
-    } else if (entry.isFile() && !entry.name.toLowerCase().endsWith(".larpmod")) {
+    } else if (entry.isFile()) {
       addFile(entries, packagePath, full);
     }
   }
@@ -189,7 +217,7 @@ function collectTopFiles(entries, root, sourceRelative, packagePrefix, filter) {
     throw new Error("missing folder: " + sourceRelative);
   }
   for (const entry of sortedEntries(directory)) {
-    if (!entry.isFile() || SKIP_NAMES.has(entry.name)) {
+    if (!entry.isFile() || isSkippedName(entry.name)) {
       continue;
     }
     if (filter && !filter(entry.name)) {
@@ -436,6 +464,8 @@ module.exports = {
   FIXED_TIME,
   FIXED_DATE,
   MAX_PACKAGE_BYTES,
+  isSkippedName,
+  isSkippedPath,
   FILE_EXTERNAL_ATTR,
   DIR_EXTERNAL_ATTR,
   packageName,

@@ -20,6 +20,7 @@ const {
   FIXED_TIME,
   FIXED_DATE,
   MAX_PACKAGE_BYTES,
+  isSkippedPath,
   FILE_EXTERNAL_ATTR,
   DIR_EXTERNAL_ATTR,
   packageName,
@@ -224,6 +225,9 @@ function verify(file, root, explicitDll) {
     const unsafe = safeName(entry.name, entry.isDirectory);
     if (unsafe) {
       errors.push(unsafe);
+    }
+    if (isSkippedPath(entry.name)) {
+      errors.push("temporary or development file must not be shipped: " + entry.name);
     }
     const lower = entry.name.toLowerCase();
     if (seen.has(lower)) {
