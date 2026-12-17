@@ -195,7 +195,7 @@ function Test-ModelKeyText([string]$Text) {
     return $false
 }
 
-function Read-KeyBinds([string]$Path) {
+function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
     $keys = [ordered]@{
         open_editor = "F1"
         toggle = "F2"
@@ -221,55 +221,141 @@ function Read-KeyBinds([string]$Path) {
         editor_zoom_out = "-"
     }
     $mainActions = @("open_editor", "toggle", "reload", "selfcheck", "dump_boxes", "quick_cycle", "stats_readout")
+    $provided = @{}
     $warnings = @()
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+    $settingsFound = Test-Path -LiteralPath $SettingsPath -PathType Leaf
+    $fallbackFound = Test-Path -LiteralPath $FallbackPath -PathType Leaf
+    if (-not $settingsFound -and -not $fallbackFound) {
         return [pscustomobject]@{
             Valid = $false
-            Summary = "bolt-on-keys.ini not found; mod uses defaults (open_editor=F1, toggle=F2, reload=F3, selfcheck=F5, dump_boxes=F7, quick_cycle=F9, stats_readout=F10; editor keys use defaults)"
+            Summary = "settings.ini [keys] and bolt-on-keys.ini not found; mod uses defaults (open_editor=F1, toggle=F2, reload=F3, selfcheck=F5, dump_boxes=F7, quick_cycle=F9, stats_readout=F10; editor keys use defaults)"
         }
     }
-    try {
-        $lines = @(Get-Content -LiteralPath $Path -ErrorAction Stop)
-    } catch {
-        return [pscustomobject]@{
-            Valid = $false
-            Summary = "cannot read bolt-on-keys.ini ($($_.Exception.Message)); mod uses defaults"
-        }
-    }
-    $lineNo = 0
-    foreach ($raw in $lines) {
-        $lineNo += 1
-        $clean = (Strip-Comment $raw).Trim()
-        if (-not $clean) {
-            continue
-        }
-        $eq = $clean.IndexOf("=")
-        if ($eq -lt 1) {
-            $warnings += "line ${lineNo}: expected action = key"
-            continue
-        }
-        $action = $clean.Substring(0, $eq).Trim().ToLowerInvariant()
-        $value = $clean.Substring($eq + 1).Trim()
-        if ($action -eq "stand_in_model") {
-            if (-not (Test-ModelKeyText $value)) {
-                $warnings += "bad model key '$value' for stand_in_model; keeping the gun model key"
+    $sourceLabel = ""
+    if ($settingsFound) {
+        try {
+            $lines = @(Get-Content -LiteralPath $SettingsPath -ErrorAction Stop)
+        } catch {
+            return [pscustomobject]@{
+                Valid = $false
+                Summary = "cannot read settings.ini ($($_.Exception.Message)); mod uses defaults"
             }
-            continue
         }
-        if (-not $keys.Contains($action)) {
-            $warnings += "unknown action '$action'"
-            continue
+        $sourceLabel = "settings.ini [keys]"
+        $section = ""
+        $lineNo = 0
+        foreach ($raw in $lines) {
+            $lineNo += 1
+            $clean = (Strip-Comment $raw).Trim()
+            if (-not $clean) {
+                continue
+            }
+            if ($clean.StartsWith("[") -and $clean.EndsWith("]")) {
+                $section = $clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant()
+                continue
+            }
+            if ($section -ne "keys") {
+                continue
+            }
+            $eq = $clean.IndexOf("=")
+            if ($eq -lt 1) {
+                $warnings += "settings.ini [keys] line ${lineNo}: expected action = key"
+                continue
+            }
+            $action = $clean.Substring(0, $eq).Trim().ToLowerInvariant()
+            $value = $clean.Substring($eq + 1).Trim()
+            if ($action -eq "stand_in_model") {
+                $provided[$action] = $true
+                if (-not (Test-ModelKeyText $value)) {
+                    $warnings += "bad model key '$value' for stand_in_model; keeping the gun model key"
+                }
+                continue
+            }
+            if ($action -eq "mod_toggle") {
+                $provided[$action] = $true
+                $upperFixed = $value.Trim().ToUpperInvariant()
+                if (-not ($upperFixed -match '^F0*8$' -or $upperFixed -match '^0X0*77$')) {
+                    $warnings += "mod_toggle is fixed to F8; keeping F8"
+                }
+                continue
+            }
+            if (-not $keys.Contains($action)) {
+                $warnings += "unknown action '$action' in settings.ini [keys]"
+                continue
+            }
+            $provided[$action] = $true
+            $upperValue = $value.Trim().ToUpperInvariant()
+            if ($upperValue -match '^F0*8$' -or $upperValue -match '^0X0*77$') {
+                $warnings += "$action cannot use F8; keeping default $($keys[$action])"
+                continue
+            }
+            if (-not (Test-KeyName $value)) {
+                $warnings += "unknown key '$value' for $action; keeping default $($keys[$action])"
+                continue
+            }
+            $keys[$action] = $upperValue
         }
-        $upperValue = $value.Trim().ToUpperInvariant()
-        if ($upperValue -match '^F0*8$' -or $upperValue -match '^0X0*77$') {
-            $warnings += "$action cannot use F8; keeping default $($keys[$action])"
-            continue
+    }
+    if ($fallbackFound) {
+        try {
+            $lines = @(Get-Content -LiteralPath $FallbackPath -ErrorAction Stop)
+        } catch {
+            $warnings += "cannot read bolt-on-keys.ini ($($_.Exception.Message)); mod uses defaults for missing actions"
+            $lines = @()
         }
-        if (-not (Test-KeyName $value)) {
-            $warnings += "unknown key '$value' for $action; keeping default $($keys[$action])"
-            continue
+        $lineNo = 0
+        foreach ($raw in $lines) {
+            $lineNo += 1
+            $clean = (Strip-Comment $raw).Trim()
+            if (-not $clean -or ($clean.StartsWith("[") -and $clean.EndsWith("]"))) {
+                continue
+            }
+            $eq = $clean.IndexOf("=")
+            if ($eq -lt 1) {
+                if (-not $settingsFound) {
+                    $warnings += "line ${lineNo}: expected action = key"
+                }
+                continue
+            }
+            $action = $clean.Substring(0, $eq).Trim().ToLowerInvariant()
+            if ($provided.ContainsKey($action)) {
+                continue
+            }
+            $value = $clean.Substring($eq + 1).Trim()
+            if ($action -eq "stand_in_model") {
+                $provided[$action] = $true
+                if (-not (Test-ModelKeyText $value)) {
+                    $warnings += "bad model key '$value' for stand_in_model; keeping the gun model key"
+                }
+                continue
+            }
+            if ($action -eq "mod_toggle") {
+                $provided[$action] = $true
+                $upperFixed = $value.Trim().ToUpperInvariant()
+                if (-not ($upperFixed -match '^F0*8$' -or $upperFixed -match '^0X0*77$')) {
+                    $warnings += "mod_toggle is fixed to F8; keeping F8"
+                }
+                continue
+            }
+            if (-not $keys.Contains($action)) {
+                $warnings += "unknown action '$action'"
+                continue
+            }
+            $provided[$action] = $true
+            $upperValue = $value.Trim().ToUpperInvariant()
+            if ($upperValue -match '^F0*8$' -or $upperValue -match '^0X0*77$') {
+                $warnings += "$action cannot use F8; keeping default $($keys[$action])"
+                continue
+            }
+            if (-not (Test-KeyName $value)) {
+                $warnings += "unknown key '$value' for $action; keeping default $($keys[$action])"
+                continue
+            }
+            $keys[$action] = $upperValue
         }
-        $keys[$action] = $upperValue
+    }
+    if (-not $sourceLabel) {
+        $sourceLabel = "bolt-on-keys.ini"
     }
     for ($i = 0; $i -lt $mainActions.Count; $i += 1) {
         for ($j = $i + 1; $j -lt $mainActions.Count; $j += 1) {
@@ -278,7 +364,7 @@ function Read-KeyBinds([string]$Path) {
             }
         }
     }
-    $summary = "open_editor=$($keys["open_editor"]), toggle=$($keys["toggle"]), reload=$($keys["reload"]), selfcheck=$($keys["selfcheck"]), dump_boxes=$($keys["dump_boxes"]), quick_cycle=$($keys["quick_cycle"]), stats_readout=$($keys["stats_readout"])"
+    $summary = "open_editor=$($keys["open_editor"]), toggle=$($keys["toggle"]), reload=$($keys["reload"]), selfcheck=$($keys["selfcheck"]), dump_boxes=$($keys["dump_boxes"]), quick_cycle=$($keys["quick_cycle"]), stats_readout=$($keys["stats_readout"]) ($sourceLabel)"
     if ($warnings.Count -gt 0) {
         return [pscustomobject]@{
             Valid = $false
@@ -386,13 +472,14 @@ try {
         }
     }
 
+    $settingsPath = Join-Path $data "settings.ini"
     $keysPath = Join-Path $data "bolt-on-keys.ini"
-    $keyResult = Read-KeyBinds $keysPath
+    $keyResult = Read-KeyBinds $settingsPath $keysPath
     $keysOk = $keyResult.Valid
     if ($keysOk) {
         Add-Status "OK" "keys: $($keyResult.Summary)" ""
     } else {
-        Add-Status "WARN" "keys: $($keyResult.Summary)" "Fix or restore $keysPath with tools\install-mod.ps1 -Root `"$Root`" -Force; the mod keeps the default keys F1/F2/F3/F5/F7/F9/F10."
+        Add-Status "WARN" "keys: $($keyResult.Summary)" "Fix [keys] in $settingsPath (or the fallback $keysPath) with tools\install-mod.ps1 -Root `"$Root`" -Force; the mod keeps the default keys F1/F2/F3/F5/F7/F9/F10."
     }
 
     $modelsDir = Join-Path $data "assets\models"
@@ -508,7 +595,7 @@ try {
     if ($keysOk) {
         $keysFallback = @($logLines | Where-Object { $_ -match '(?i)^Bolt-On:\s*keybinds:.*(not found|cannot read|unknown|bad|both use key|no keybind)' })
         if ($keysFallback.Count -gt 0) {
-            Add-Status "WARN" "keys log: last start used fallback keys ($($keysFallback[$keysFallback.Count - 1]))" "Fix $keysPath, then press F3 in game or restart LarpCity."
+            Add-Status "WARN" "keys log: last start used fallback keys ($($keysFallback[$keysFallback.Count - 1]))" "Fix [keys] in $settingsPath or $keysPath, then press F3 in game or restart LarpCity."
         }
     }
 

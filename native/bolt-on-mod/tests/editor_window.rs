@@ -396,6 +396,7 @@ fn session_for_screenshot() -> EditorSession {
         table,
         part_bounds,
     );
+    session.extras = bolt_on_mod::user_settings::Extras::ALL_ON;
     session.select_slot(0);
     session
 }

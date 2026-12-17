@@ -203,6 +203,9 @@ pub fn save_loadout_card_at(
     session: &mut EditorSession,
     timestamp: &str,
 ) -> Result<PathBuf, String> {
+    if !session.extras.loadout_card {
+        return Err("loadout card is off in settings.ini [extras]".to_string());
+    }
     let result: Result<PathBuf, String> = (|| {
         let bytes = render_loadout_card_png(session)?;
         let dir = session
@@ -224,6 +227,9 @@ pub fn save_loadout_card_at(
 /// Render one 1280x720 loadout card PNG. The card is read-only and uses the
 /// photo mode side-view renderer for the gun, fitted parts and reticle.
 pub fn render_loadout_card_png(session: &EditorSession) -> Result<Vec<u8>, String> {
+    if !session.extras.loadout_card {
+        return Err("loadout card is off in settings.ini [extras]".to_string());
+    }
     let gun = session
         .gun
         .bounds

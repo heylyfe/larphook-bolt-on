@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! User-facing `settings.ini`: master switch, `only_listed` mode and the
-//! per-gun allow list. Missing files and bad values fall back to enabled and
+//! User-facing `settings.ini`: master switch, `only_listed` mode, the
+//! per-gun allow list, extra feature switches and the rest of the player
+//! settings. Missing files and bad values fall back to safe defaults and
 //! never stop the mod.
 
 use std::collections::BTreeMap;
@@ -43,10 +44,29 @@ pub fn reset() {
     GUN_ALLOWED.store(true, Ordering::Release);
 }
 
+/// Optional editor extras from `[extras]`. All default off so a fresh
+/// install has only the core features. Core compare, F9, F10, part effects,
+/// laser, optic zoom and stats are not gated by these switches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Extras {
+    pub photo_mode: bool,
+    pub reticle_choice: bool,
+    pub loadout_card: bool,
+}
+
+impl Extras {
+    pub const ALL_ON: Self = Self {
+        photo_mode: true,
+        reticle_choice: true,
+        loadout_card: true,
+    };
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct IniSettings {
     pub mod_enabled: bool,
     pub only_listed: bool,
+    pub extras: Extras,
     /// Gun names exactly as shown in `config.toml` and the player sees them.
     pub guns: BTreeMap<String, bool>,
     /// Tuned part effect values from `[part_effects]`; missing parts and fields
@@ -65,6 +85,7 @@ impl Default for IniSettings {
         Self {
             mod_enabled: true,
             only_listed: false,
+            extras: Extras::default(),
             guns: BTreeMap::new(),
             part_effects: PartEffects::default(),
             reticles: BTreeMap::new(),
@@ -216,6 +237,40 @@ pub fn parse_settings(text: &str) -> IniSettings {
                     ));
                 }
             },
+            // Keybinds are read by the runtime's keybind parser from [keys].
+            "keys" => {}
+            "extras" => {
+                let lower = key.to_ascii_lowercase();
+                let which = match lower.as_str() {
+                    "photo_mode" => Some(0u8),
+                    "reticle_choice" => Some(1u8),
+                    "loadout_card" => Some(2u8),
+                    _ => None,
+                };
+                let Some(which) = which else {
+                    settings.warnings.push(format!(
+                        "settings.ini: line {line_no}: unknown extra `{key}` in [extras]; ignored"
+                    ));
+                    continue;
+                };
+                match parse_value(value) {
+                    Some(on) => match which {
+                        0 => settings.extras.photo_mode = on,
+                        1 => settings.extras.reticle_choice = on,
+                        _ => settings.extras.loadout_card = on,
+                    },
+                    None => {
+                        match which {
+                            0 => settings.extras.photo_mode = false,
+                            1 => settings.extras.reticle_choice = false,
+                            _ => settings.extras.loadout_card = false,
+                        }
+                        settings.warnings.push(format!(
+                            "settings.ini: line {line_no}: bad value `{value}` for {lower}; using off (0)"
+                        ));
+                    }
+                }
+            }
             "part_effects" => {
                 let lower = key.to_ascii_lowercase();
                 let Some(item) = item_by_id(&lower) else {
@@ -851,6 +906,82 @@ mod tests {
             .warnings
             .iter()
             .any(|line| line.contains("bad value")));
+    }
+
+    #[test]
+    fn extras_default_off_missing_and_bad_values_fall_back_off() {
+        let old = parse_settings("mod_enabled = 1\nonly_listed = 0\n[guns]\nDuke 556 = 1\n");
+        assert_eq!(old.extras, Extras::default());
+        assert!(!old.extras.photo_mode && !old.extras.reticle_choice && !old.extras.loadout_card);
+        assert!(old.warnings.is_empty(), "{:?}", old.warnings);
+
+        let parsed = parse_settings(
+            "[extras]\n; comment\nphoto_mode = 1\nreticle_choice = 1\nloadout_card = 1\n",
+        );
+        assert_eq!(parsed.extras, Extras::ALL_ON);
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+
+        let bad = parse_settings(
+            "[extras]\nphoto_mode = maybe\nreticle_choice = 2\nloadout_card = yes\nbogus = 1\n",
+        );
+        assert_eq!(bad.extras, Extras::default());
+        let warnings = bad.warnings.join("\n");
+        assert!(warnings.contains("bad value `maybe` for photo_mode"), "{warnings}");
+        assert!(warnings.contains("using off (0)"), "{warnings}");
+        assert!(warnings.contains("bad value `2` for reticle_choice"), "{warnings}");
+        assert!(warnings.contains("bad value `yes` for loadout_card"), "{warnings}");
+        assert!(warnings.contains("unknown extra `bogus`"), "{warnings}");
+
+        // A later valid line wins, and one bad line does not turn off others.
+        let mixed = parse_settings(
+            "[extras]\nphoto_mode = 1\nloadout_card = 1\nreticle_choice = nope\nloadout_card = 0\n",
+        );
+        assert!(mixed.extras.photo_mode);
+        assert!(!mixed.extras.reticle_choice);
+        assert!(!mixed.extras.loadout_card);
+    }
+
+    #[test]
+    fn saves_keep_extras_keys_and_comments() {
+        let text = "; keep header\nmod_enabled = 1\n\n[extras]\n; keep extras comment\nphoto_mode = 1\nreticle_choice = 0\nloadout_card = 1\n\n[keys]\n; keep keys comment\nopen_editor = F1\ntoggle = G\nmod_toggle = F8\neditor_photo = P\n\n[reticles]\n; keep reticle comment\noptic.reddot = dot\n";
+        let updated = replace_mod_enabled(text, "0");
+        assert!(updated.contains("; keep extras comment"), "{updated}");
+        assert!(updated.contains("photo_mode = 1"), "{updated}");
+        assert!(updated.contains("reticle_choice = 0"), "{updated}");
+        assert!(updated.contains("loadout_card = 1"), "{updated}");
+        assert!(updated.contains("; keep keys comment"), "{updated}");
+        assert!(updated.contains("toggle = G"), "{updated}");
+        assert!(updated.contains("mod_toggle = F8"), "{updated}");
+        assert!(updated.contains("editor_photo = P"), "{updated}");
+        assert!(updated.contains("mod_enabled = 0"), "{updated}");
+
+        let reticle_updated = replace_reticle(&updated, "optic.reddot", "ring");
+        assert!(reticle_updated.contains("; keep extras comment"), "{reticle_updated}");
+        assert!(reticle_updated.contains("photo_mode = 1"), "{reticle_updated}");
+        assert!(reticle_updated.contains("; keep keys comment"), "{reticle_updated}");
+        assert!(reticle_updated.contains("toggle = G"), "{reticle_updated}");
+        assert!(reticle_updated.contains("optic.reddot = ring"), "{reticle_updated}");
+        let parsed = parse_settings(&reticle_updated);
+        assert!(parsed.extras.photo_mode);
+        assert!(parsed.extras.loadout_card);
+        assert!(!parsed.extras.reticle_choice);
+    }
+
+    #[test]
+    fn shipped_settings_has_extras_off_and_full_key_section() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.ini");
+        let text = fs::read_to_string(&path).unwrap();
+        let parsed = parse_settings(&text);
+        assert_eq!(parsed.extras, Extras::default());
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        let keys = crate::config::parse_keybinds_merged(&text, None);
+        assert!(keys.warnings.is_empty(), "{:?}", keys.warnings);
+        assert_eq!(keys.keys, crate::config::DEFAULT_KEYS);
+        assert_eq!(keys.editor, crate::config::EditorKeys::default());
+        assert!(text.contains("mod_toggle = F8"));
+        assert!(text.contains("editor_photo = P"));
+        assert!(text.contains("editor_card = L"));
+        assert!(text.contains("editor_reticle = R"));
     }
 
     #[test]

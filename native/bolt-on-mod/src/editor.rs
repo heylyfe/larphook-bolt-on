@@ -21,6 +21,7 @@ use crate::reticle::Reticle;
 use crate::photo::{PHOTO_PAN_STEP, PHOTO_ZOOM_STEP};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
 use crate::stats;
+use crate::user_settings::Extras;
 use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
@@ -263,6 +264,7 @@ pub struct EditorSession {
     pub mod_enabled: bool,
     pub gun_allowed: bool,
     pub only_listed: bool,
+    pub extras: Extras,
     pub compare_open: bool,
     pub compare_left: CompareSource,
     pub compare_right: CompareSource,
@@ -301,6 +303,7 @@ impl EditorSession {
             mod_enabled: true,
             gun_allowed: true,
             only_listed: false,
+            extras: Extras::default(),
             compare_open: false,
             compare_left: CompareSource::Stock,
             compare_right: CompareSource::Current,
@@ -312,6 +315,34 @@ impl EditorSession {
 
     pub fn status_line(&self) -> String {
         settings_status_line(self.mod_enabled, self.gun_allowed)
+    }
+
+    /// Apply `[extras]` switches live. Turning photo mode off closes photo mode
+    /// cleanly so the editor never stays in a half state.
+    pub fn apply_extras(&mut self, extras: Extras) {
+        self.extras = extras;
+        if !self.extras.photo_mode {
+            self.close_photo();
+        }
+    }
+
+    /// On-screen key hints with disabled extras left out.
+    pub fn key_hints(&self) -> String {
+        let mut text =
+            "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove"
+                .to_string();
+        if self.extras.reticle_choice {
+            text.push_str("  ·  R: reticle");
+        }
+        text.push_str("  ·  C: compare");
+        if self.extras.photo_mode {
+            text.push_str("  ·  P: photo");
+        }
+        if self.extras.loadout_card {
+            text.push_str("  ·  L: card");
+        }
+        text.push_str("  ·  Esc: close");
+        text
     }
 
     pub fn selected_slot(&self) -> &'static str {
@@ -426,6 +457,9 @@ impl EditorSession {
     }
 
     pub fn handle_key(&mut self, key: EditorKey) -> ActionOutcome {
+        if !self.extras.photo_mode && self.photo.open {
+            self.close_photo();
+        }
         if self.compare_open {
             return match key {
                 EditorKey::Compare | EditorKey::Escape => {
@@ -435,7 +469,7 @@ impl EditorSession {
                 _ => ActionOutcome::NoChange,
             };
         }
-        if self.photo.open {
+        if self.photo.open && self.extras.photo_mode {
             return match key {
                 EditorKey::Up => {
                     self.photo.pan_by(0.0, -PHOTO_PAN_STEP);
@@ -509,15 +543,24 @@ impl EditorSession {
                 ActionOutcome::NoChange
             }
             EditorKey::Photo => {
-                self.open_photo();
+                if self.extras.photo_mode {
+                    self.open_photo();
+                }
                 ActionOutcome::NoChange
             }
-            EditorKey::Reticle => match self.cycle_reticle() {
-                Ok(Some(_)) => ActionOutcome::Changed,
-                Ok(None) | Err(_) => ActionOutcome::NoChange,
-            },
+            EditorKey::Reticle => {
+                if !self.extras.reticle_choice {
+                    return ActionOutcome::NoChange;
+                }
+                match self.cycle_reticle() {
+                    Ok(Some(_)) => ActionOutcome::Changed,
+                    Ok(None) | Err(_) => ActionOutcome::NoChange,
+                }
+            }
             EditorKey::Card => {
-                let _ = self.save_loadout_card();
+                if self.extras.loadout_card {
+                    let _ = self.save_loadout_card();
+                }
                 ActionOutcome::NoChange
             }
             EditorKey::Save | EditorKey::Background | EditorKey::ZoomIn | EditorKey::ZoomOut => {
@@ -620,7 +663,7 @@ impl EditorSession {
     /// Open photo mode on the current build. Compare closes first so photo
     /// mode always starts from the normal editor view.
     pub fn open_photo(&mut self) -> bool {
-        if self.photo.open {
+        if !self.extras.photo_mode || self.photo.open {
             return false;
         }
         if self.compare_open {
@@ -656,10 +699,16 @@ impl EditorSession {
     }
 
     pub fn save_photo(&mut self) -> Result<PathBuf, String> {
+        if !self.extras.photo_mode {
+            return Err("photo mode is off in settings.ini [extras]".to_string());
+        }
         photo::save_photo(self)
     }
 
     pub fn save_loadout_card(&mut self) -> Result<PathBuf, String> {
+        if !self.extras.loadout_card {
+            return Err("loadout card is off in settings.ini [extras]".to_string());
+        }
         crate::card::save_loadout_card(self)
     }
 
@@ -689,6 +738,9 @@ impl EditorSession {
     /// Reticle for an item map: `None` when no optic is fitted or the optic is
     /// stock. A missing `[reticles]` entry uses the optic's built-in default.
     pub fn reticle_for_items(&self, items: &BTreeMap<String, String>) -> Option<Reticle> {
+        if !self.extras.reticle_choice {
+            return None;
+        }
         crate::reticle::resolve(items.get("optic").map(String::as_str), &self.reticles)
     }
 
@@ -697,6 +749,9 @@ impl EditorSession {
     }
 
     pub fn reticle_for_source(&self, source: CompareSource) -> Option<Reticle> {
+        if !self.extras.reticle_choice {
+            return None;
+        }
         let optic = self
             .compare_items_ref(source)?
             .get("optic")
@@ -708,6 +763,9 @@ impl EditorSession {
     /// `Ok(None)` when the optic slot is not selected or no add-on optic is
     /// fitted.
     pub fn cycle_reticle(&mut self) -> Result<Option<Reticle>, String> {
+        if !self.extras.reticle_choice {
+            return Ok(None);
+        }
         if self.selected_slot() != "optic" {
             return Ok(None);
         }
@@ -1002,15 +1060,24 @@ impl EditorSession {
                 ActionOutcome::NoChange
             }
             EditorAction::PhotoToggle => {
-                self.toggle_photo();
+                if self.extras.photo_mode {
+                    self.toggle_photo();
+                }
                 ActionOutcome::NoChange
             }
-            EditorAction::CycleReticle => match self.cycle_reticle() {
-                Ok(Some(_)) => ActionOutcome::Changed,
-                Ok(None) | Err(_) => ActionOutcome::NoChange,
-            },
+            EditorAction::CycleReticle => {
+                if !self.extras.reticle_choice {
+                    return ActionOutcome::NoChange;
+                }
+                match self.cycle_reticle() {
+                    Ok(Some(_)) => ActionOutcome::Changed,
+                    Ok(None) | Err(_) => ActionOutcome::NoChange,
+                }
+            }
             EditorAction::SaveLoadoutCard => {
-                let _ = self.save_loadout_card();
+                if self.extras.loadout_card {
+                    let _ = self.save_loadout_card();
+                }
                 ActionOutcome::NoChange
             }
             EditorAction::CompareSource(side, source) => {
@@ -1921,20 +1988,29 @@ impl EditorLayout {
             98.0,
             header.h - 10.0,
         );
-        let photo_toggle = Rect::new(
-            compare_toggle.x - 88.0,
-            header.y + 5.0,
-            82.0,
-            header.h - 10.0,
-        );
-        let card_button = Rect::new(
-            photo_toggle.x - 120.0,
-            header.y + 5.0,
-            114.0,
-            header.h - 10.0,
-        );
+        let empty_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let photo_toggle = if session.extras.photo_mode {
+            Rect::new(
+                compare_toggle.x - 88.0,
+                header.y + 5.0,
+                82.0,
+                header.h - 10.0,
+            )
+        } else {
+            empty_rect
+        };
+        let card_button = if session.extras.loadout_card {
+            Rect::new(
+                compare_toggle.x - 88.0 - 120.0,
+                header.y + 5.0,
+                114.0,
+                header.h - 10.0,
+            )
+        } else {
+            empty_rect
+        };
         let hints = Rect::new(margin, height - margin - 20.0, width - margin * 2.0, 20.0);
-        if session.photo.open {
+        if session.photo.open && session.extras.photo_mode {
             let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
             return Self {
                 width,
@@ -2065,10 +2141,10 @@ impl EditorLayout {
         if self.compare_toggle.contains(x, y) {
             return Some(EditorAction::CompareToggle);
         }
-        if self.photo_toggle.contains(x, y) {
+        if self.photo_toggle.w > 0.0 && self.photo_toggle.contains(x, y) {
             return Some(EditorAction::PhotoToggle);
         }
-        if self.card_button.contains(x, y) {
+        if self.card_button.w > 0.0 && self.card_button.contains(x, y) {
             return Some(EditorAction::SaveLoadoutCard);
         }
         if let Some(rect) = &self.reticle_button {

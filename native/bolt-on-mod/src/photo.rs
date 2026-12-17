@@ -259,6 +259,9 @@ pub fn save_photo(session: &mut EditorSession) -> Result<PathBuf, String> {
 }
 
 pub fn save_photo_at(session: &mut EditorSession, timestamp: &str) -> Result<PathBuf, String> {
+    if !session.extras.photo_mode {
+        return Err("photo mode is off in settings.ini [extras]".to_string());
+    }
     let result: Result<PathBuf, String> = (|| {
         let bytes = render_photo_png(session)?;
         let dir = session
@@ -279,6 +282,9 @@ pub fn save_photo_at(session: &mut EditorSession, timestamp: &str) -> Result<Pat
 
 /// Render the current build offscreen at 1280x720 with no UI or hint line.
 pub fn render_photo_png(session: &EditorSession) -> Result<Vec<u8>, String> {
+    if !session.extras.photo_mode {
+        return Err("photo mode is off in settings.ini [extras]".to_string());
+    }
     let gun = session
         .gun
         .bounds

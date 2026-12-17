@@ -32,8 +32,11 @@ pub fn pump() -> EditorPump {
 #[cfg(not(windows))]
 pub fn close() {}
 
+#[cfg(not(windows))]
+pub fn sync_extras(_extras: crate::user_settings::Extras) {}
+
 #[cfg(windows)]
-pub use windows_impl::{close, open, pump};
+pub use windows_impl::{close, open, pump, sync_extras};
 
 #[cfg(windows)]
 mod windows_impl {
@@ -41,7 +44,7 @@ mod windows_impl {
     use crate::editor::{
         ActionOutcome, ComparePanelLayout, CompareSide, CompareSource, CompareStatRow, EditorAction,
         EditorKey, EditorLayout, EditorSession, PreviewPart, PreviewProjection, Rect, ScreenRect,
-        WindowRect, COMPARE_KEY_HINTS, KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
+        WindowRect, COMPARE_KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
         WINDOW_PREFERRED_WIDTH,
     };
     use crate::photo::PHOTO_ZOOM_STEP;
@@ -578,6 +581,23 @@ mod windows_impl {
         Ok(())
     }
 
+    pub fn sync_extras(extras: crate::user_settings::Extras) {
+        let raw = ACTIVE.with(|cell| cell.get());
+        if raw.is_null() {
+            return;
+        }
+        // SAFETY: the pointer is the live Box created by `open`.
+        let editor = unsafe { &mut *raw };
+        if editor.session.extras != extras {
+            editor.session.apply_extras(extras);
+            editor.hover = None;
+            editor.layout = None;
+            if !editor.hwnd.is_null() {
+                unsafe { InvalidateRect(editor.hwnd, ptr::null(), 0) };
+            }
+        }
+    }
+
     pub fn close() {
         let raw = ACTIVE.with(|cell| cell.get());
         if raw.is_null() {
@@ -1102,7 +1122,7 @@ mod windows_impl {
     ) {
         let fonts = unsafe { cached_fonts() };
         let session = &editor.session;
-        if session.photo.open {
+        if session.photo.open && session.extras.photo_mode && layout.photo.is_some() {
             unsafe { paint_photo(hdc, editor, layout, &fonts) };
             return;
         }
@@ -1123,6 +1143,7 @@ mod windows_impl {
             );
 
             // Header: brand, gun name, model key, compare and close buttons.
+            // Optional extras only appear when their settings are on.
             draw_text(
                 hdc,
                 "BOLT-ON  /  ATTACHMENTS",
@@ -1146,57 +1167,70 @@ mod windows_impl {
                     crate::user_settings::gun_allowed()
                 )
             );
+            let controls_left = [
+                layout.card_button,
+                layout.photo_toggle,
+                layout.compare_toggle,
+            ]
+            .iter()
+            .filter(|rect| rect.w > 0.0)
+            .map(|rect| rect.x)
+            .fold(layout.close.x, f32::min);
             draw_text(
                 hdc,
                 &gun_line,
                 Rect::new(
                     layout.header.x + 250.0,
                     layout.header.y + 6.0,
-                    (layout.card_button.x - layout.header.x - 262.0).max(80.0),
+                    (controls_left - layout.header.x - 262.0).max(80.0),
                     30.0,
                 ),
                 fonts.body,
                 COLOR_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
-            let card_hover = editor.hover == Some(EditorAction::SaveLoadoutCard);
-            fill_round(
-                hdc,
-                layout.card_button,
-                if card_hover {
-                    COLOR_CARD_HOVER
-                } else {
-                    COLOR_CARD
-                },
-                4,
-            );
-            draw_text(
-                hdc,
-                "Loadout Card  L",
-                layout.card_button,
-                fonts.small,
-                COLOR_TEXT,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
-            let photo_hover = editor.hover == Some(EditorAction::PhotoToggle);
-            fill_round(
-                hdc,
-                layout.photo_toggle,
-                if photo_hover {
-                    COLOR_CARD_HOVER
-                } else {
-                    COLOR_CARD
-                },
-                4,
-            );
-            draw_text(
-                hdc,
-                "Photo  P",
-                layout.photo_toggle,
-                fonts.small,
-                COLOR_TEXT,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
+            if layout.card_button.w > 0.0 {
+                let card_hover = editor.hover == Some(EditorAction::SaveLoadoutCard);
+                fill_round(
+                    hdc,
+                    layout.card_button,
+                    if card_hover {
+                        COLOR_CARD_HOVER
+                    } else {
+                        COLOR_CARD
+                    },
+                    4,
+                );
+                draw_text(
+                    hdc,
+                    "Loadout Card  L",
+                    layout.card_button,
+                    fonts.small,
+                    COLOR_TEXT,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+            if layout.photo_toggle.w > 0.0 {
+                let photo_hover = editor.hover == Some(EditorAction::PhotoToggle);
+                fill_round(
+                    hdc,
+                    layout.photo_toggle,
+                    if photo_hover {
+                        COLOR_CARD_HOVER
+                    } else {
+                        COLOR_CARD
+                    },
+                    4,
+                );
+                draw_text(
+                    hdc,
+                    "Photo  P",
+                    layout.photo_toggle,
+                    fonts.small,
+                    COLOR_TEXT,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
             let compare_hover = editor.hover == Some(EditorAction::CompareToggle);
             fill_round(
                 hdc,
@@ -1283,7 +1317,7 @@ mod windows_impl {
                 fill_rect(hdc, layout.hints, COLOR_PANEL_DARK);
                 draw_text(
                     hdc,
-                    KEY_HINTS,
+                    &session.key_hints(),
                     layout.hints,
                     fonts.small,
                     COLOR_MUTED,

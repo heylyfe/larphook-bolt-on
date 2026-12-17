@@ -472,7 +472,15 @@ fn fresh_install_walk_with_stub_loader() {
         assert!(!ini.only_listed);
         assert_eq!(ini.guns.len(), 59);
         assert!(ini.guns.values().all(|allowed| *allowed));
+        assert_eq!(ini.extras, bolt_on_mod::user_settings::Extras::default());
         assert!(ini.warnings.is_empty(), "{:?}", ini.warnings);
+        let shipped_keys = bolt_on_mod::config::load_keybinds_from_settings(
+            Some(&settings_path),
+            Some(&data.join("bolt-on-keys.ini")),
+        );
+        assert!(shipped_keys.warnings.is_empty(), "{:?}", shipped_keys.warnings);
+        assert_eq!(shipped_keys.keys, bolt_on_mod::config::DEFAULT_KEYS);
+        assert!(shipped_keys.from_file);
         let gun_names = config.guns.iter().map(|gun| gun.name.clone()).collect();
 
         let mut host = StubLoader::default();
@@ -481,6 +489,10 @@ fn fresh_install_walk_with_stub_loader() {
         runtime.tick(&mut host);
         let log = host.log_text();
         assert!(log.contains("keys: keybind file"), "{log}");
+        assert!(
+            log.contains("settings.ini: extras photo_mode=0 reticle_choice=0 loadout_card=0"),
+            "{log}"
+        );
         assert!(log.contains("settings.ini: mod enabled"), "{log}");
         assert!(log.contains("loadout: family rifle"), "{log}");
         assert!(log.contains("guns: 59 of 59 matched"), "{log}");

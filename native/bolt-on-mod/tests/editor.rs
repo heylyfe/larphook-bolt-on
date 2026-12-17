@@ -148,14 +148,18 @@ fn make_session(
         source,
         None,
     );
-    EditorSession::new(
+    let mut session = EditorSession::new(
         config,
         Some(path),
         gun,
         model_key::game_model_catalog(),
         table(),
         part_bounds,
-    )
+    );
+    // Existing feature tests opt in to the optional extras explicitly;
+    // fresh sessions default all extras off.
+    session.extras = user_settings::Extras::ALL_ON;
+    session
 }
 
 #[test]
@@ -1385,6 +1389,160 @@ fn decode_stored_png(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
         rgb.extend_from_slice(&raw[y * stride + 1..(y + 1) * stride]);
     }
     (width, height, rgb)
+}
+
+#[test]
+fn extras_default_off_hide_controls_and_make_extra_keys_noops() {
+    let temp = TempDir::new("extras-off");
+    let settings_path = temp.path().join("settings.ini");
+    let settings = "; keep header\nmod_enabled = 1\n\n[extras]\n; keep extras comment\nphoto_mode = 0\nreticle_choice = 0\nloadout_card = 0\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n";
+    fs::write(&settings_path, settings).unwrap();
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n";
+    let mut part_bounds = BTreeMap::new();
+    part_bounds.insert(model_key64("w_at_optic_dot_01"), part_box());
+    let mut session = make_session(&temp, text, Some(test_gun_model()), part_bounds);
+    session.apply_extras(user_settings::Extras::default());
+    session.settings_path = Some(settings_path.clone());
+    session.screenshot_dir = Some(temp.path().join("shots"));
+    session.select_slot_name("optic");
+
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert_eq!(layout.photo_toggle, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert_eq!(layout.card_button, Rect::new(0.0, 0.0, 0.0, 0.0));
+    assert!(layout.reticle_button.is_none());
+    let hints = session.key_hints();
+    assert!(!hints.contains("P: photo"), "{hints}");
+    assert!(!hints.contains("L: card"), "{hints}");
+    assert!(!hints.contains("R: reticle"), "{hints}");
+    assert!(hints.contains("C: compare") && hints.contains("Esc: close"), "{hints}");
+    assert_eq!(layout.hit_test(layout.compare_toggle.x + 2.0, layout.compare_toggle.y + 2.0), Some(EditorAction::CompareToggle));
+
+    // Reticle is not resolved, drawn or saved while the extra is off.
+    session.reticles.insert("optic.reddot".to_string(), Reticle::Holo);
+    assert_eq!(session.current_reticle(), None);
+    assert_eq!(session.reticle_for_source(CompareSource::Current), None);
+    assert_eq!(session.cycle_reticle(), Ok(None));
+    assert_eq!(session.handle_key(EditorKey::Reticle), ActionOutcome::NoChange);
+    assert_eq!(session.handle_action(EditorAction::CycleReticle), ActionOutcome::NoChange);
+    assert_eq!(fs::read_to_string(&settings_path).unwrap(), settings);
+
+    // Photo, card and photo-only keys do nothing and write no files.
+    for key in [
+        EditorKey::Photo,
+        EditorKey::Card,
+        EditorKey::Background,
+        EditorKey::Save,
+    ] {
+        assert_eq!(session.handle_key(key), ActionOutcome::NoChange);
+    }
+    // Enter in the normal editor still stages the focused part (core editor
+    // behavior); it never saves a photo while photo mode is off.
+    let staged = session.handle_key(EditorKey::Enter);
+    assert!(matches!(staged, ActionOutcome::Changed | ActionOutcome::NoChange));
+    assert_eq!(session.handle_action(EditorAction::PhotoToggle), ActionOutcome::NoChange);
+    assert_eq!(session.handle_action(EditorAction::SaveLoadoutCard), ActionOutcome::NoChange);
+    assert!(!session.photo.open);
+    assert!(session.save_photo().is_err());
+    assert!(session.save_loadout_card().is_err());
+    assert!(photo::render_photo_png(&session).is_err());
+    assert!(photo::save_photo_at(&mut session, "20261217-024755").is_err());
+    assert!(card::render_loadout_card_png(&session).is_err());
+    assert!(card::save_loadout_card_at(&mut session, "20261217-024755").is_err());
+    assert!(!temp.path().join("shots").exists());
+
+    // Core compare still stays on.
+    assert_eq!(session.handle_key(EditorKey::Compare), ActionOutcome::NoChange);
+    assert!(session.compare_open);
+    assert_eq!(session.handle_key(EditorKey::Compare), ActionOutcome::NoChange);
+    assert!(!session.compare_open);
+}
+
+#[test]
+fn each_extra_toggles_independently_and_disabling_photo_closes_cleanly() {
+    let temp = TempDir::new("extras-each");
+    let settings_path = temp.path().join("settings.ini");
+    let settings = "; keep header\nmod_enabled = 1\n\n[extras]\n; keep extras comment\nphoto_mode = 0\nreticle_choice = 0\nloadout_card = 0\n\n[reticles]\n; keep reticle comment\noptic.reddot = dot\n";
+    fs::write(&settings_path, settings).unwrap();
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n";
+    let mut part_bounds = BTreeMap::new();
+    part_bounds.insert(model_key64("w_at_optic_dot_01"), part_box());
+    let mut session = make_session(&temp, text, Some(test_gun_model()), part_bounds);
+    session.settings_path = Some(settings_path.clone());
+    session.screenshot_dir = Some(temp.path().join("shots"));
+    session.select_slot_name("optic");
+
+    // Photo only: photo button and P/S work; card, L and reticle stay off.
+    session.apply_extras(user_settings::Extras {
+        photo_mode: true,
+        ..Default::default()
+    });
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(layout.photo_toggle.w > 0.0);
+    assert_eq!(layout.card_button.w, 0.0);
+    assert!(layout.reticle_button.is_none());
+    let hints = session.key_hints();
+    assert!(hints.contains("P: photo") && !hints.contains("L: card") && !hints.contains("R: reticle"));
+    assert_eq!(session.handle_key(EditorKey::Photo), ActionOutcome::NoChange);
+    assert!(session.photo.open);
+    assert_eq!(session.handle_key(EditorKey::Background), ActionOutcome::NoChange);
+    assert_eq!(session.photo.background, PhotoBackground::Light);
+    assert_eq!(session.handle_key(EditorKey::Save), ActionOutcome::NoChange);
+    assert_eq!(fs::read_dir(temp.path().join("shots")).unwrap().count(), 1);
+    assert_eq!(session.handle_key(EditorKey::Card), ActionOutcome::NoChange);
+    assert_eq!(session.current_reticle(), None);
+    assert_eq!(session.cycle_reticle(), Ok(None));
+    // Switching photo off while photo mode is open closes it without a half state.
+    session.apply_extras(user_settings::Extras::default());
+    assert!(!session.photo.open);
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(layout.photo.is_none());
+    assert_eq!(layout.photo_toggle.w, 0.0);
+    assert_eq!(session.handle_key(EditorKey::Photo), ActionOutcome::NoChange);
+    assert!(!session.photo.open);
+
+    // Reticle only: reticle button works and saves; photo and card stay off.
+    session.apply_extras(user_settings::Extras {
+        reticle_choice: true,
+        ..Default::default()
+    });
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(layout.reticle_button.is_some());
+    assert_eq!(layout.photo_toggle.w, 0.0);
+    assert_eq!(layout.card_button.w, 0.0);
+    assert_eq!(session.current_reticle(), Some(Reticle::Dot));
+    assert_eq!(session.cycle_reticle(), Ok(Some(Reticle::Holo)));
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep extras comment"), "{saved}");
+    assert!(saved.contains("photo_mode = 0"), "{saved}");
+    assert!(saved.contains("reticle_choice = 0"), "{saved}");
+    assert!(saved.contains("loadout_card = 0"), "{saved}");
+    assert!(saved.contains("optic.reddot = holo"), "{saved}");
+    assert_eq!(session.handle_key(EditorKey::Photo), ActionOutcome::NoChange);
+    assert!(!session.photo.open);
+    assert!(session.save_photo().is_err());
+    assert_eq!(session.handle_key(EditorKey::Card), ActionOutcome::NoChange);
+    assert!(session.save_loadout_card().is_err());
+
+    // Card only: card button and L work; photo and reticle stay off.
+    session.apply_extras(user_settings::Extras {
+        loadout_card: true,
+        ..Default::default()
+    });
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(layout.card_button.w > 0.0);
+    assert_eq!(layout.photo_toggle.w, 0.0);
+    assert!(layout.reticle_button.is_none());
+    assert_eq!(session.current_reticle(), None);
+    assert_eq!(session.handle_key(EditorKey::Card), ActionOutcome::NoChange);
+    let files: Vec<_> = fs::read_dir(temp.path().join("shots"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    assert!(files.iter().any(|name| name.starts_with("loadout-")), "{files:?}");
+    // Card renders with reticle off even if the session holds a reticle choice.
+    session.reticles.insert("optic.reddot".to_string(), Reticle::Ring);
+    let bytes = card::render_loadout_card_png(&session).unwrap();
+    assert!(bytes.len() > 10_000);
 }
 
 #[test]

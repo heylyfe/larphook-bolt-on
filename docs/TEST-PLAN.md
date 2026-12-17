@@ -30,7 +30,8 @@ game file. Close LarpCity before step 2.
    - `C:\Larp\bin\mods\BoltOn.dll`
    - `C:\Larp\mods\BoltOn\config.toml`
    - `C:\Larp\mods\BoltOn\config-attachment-models.toml`
-   - `C:\Larp\mods\BoltOn\bolt-on-keys.ini`
+   - `C:\Larp\mods\BoltOn\settings.ini` (`[keys]` holds keybinds, `[extras]` holds optional switches)
+   - `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (fallback only for actions missing from `[keys]`)
    - `C:\Larp\mods\BoltOn\assets\sounds\base\shot.wav` and `reload.wav`
    - clips in `C:\Larp\mods\BoltOn\assets\` (`*.wav`, `reloads\`, `attachment_sounds\`)
 
@@ -57,6 +58,7 @@ Look for these lines:
 - `Bolt-On plugin 1.0.0 starting as a BBC-mods plugin` and
   `Bolt-On: hooks placed ...` (hook counts depend on the game build; a scan
   failure logs a reason and the game keeps running).
+- `settings.ini: extras photo_mode=0 reticle_choice=0 loadout_card=0`
 - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stats_readout 0x79, ...)`
 - `loadout: family rifle ... items ...` with the shipped rifle build.
 - `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`
@@ -102,7 +104,10 @@ Hold a gun with no fitted parts, fire one shot and reload.
      the price box. See `docs/STATS.md` for part effects and the verified
      memory fields.
    - Bottom line: `Up/Down: slot · Left/Right: part · Enter: stage ·
-     Backspace: remove · C: compare · Esc: close`.
+     Backspace: remove · C: compare · Esc: close`. With `[extras]`
+     switches at `1`, it also lists `R: reticle`, `P: photo` or `L: card`.
+     These extras default to `0` (off), so a fresh install shows only core
+     controls until you turn one on in `settings.ini` and press F3.
    - If a part has no model box yet, a cross marker is drawn at its slot place
      and the panel says `No model box yet: marker in slot place`. That is a
      placeholder, not a real model box; get the real box with the model box
@@ -230,24 +235,26 @@ instead of dragging the sliders.
 | `F7` | Start or stop the model box dump (`logs\bolt-on-model-boxes.json`) |
 | `F9` | Quick-test parts on the held gun without the editor: each press fits the next valid part in the next slot, saves `config.toml`, and shows a short on-screen line |
 | `F10` | Write one stats block for the held gun to `logs\bolt-on.log` and show `Stats: <gun> -> log` |
-| `P` | Editor: open or close photo mode |
-| `R` | Editor Optic slot: cycle the fitted optic's reticle |
-| `L` | Editor: save the loadout card PNG |
-| `B` | Photo mode: cycle background |
-| `Enter` / `S` | Photo mode: save the photo PNG |
+| `P` | Editor (`photo_mode = 1`): open or close photo mode |
+| `R` | Editor Optic slot (`reticle_choice = 1`): cycle the fitted optic's reticle |
+| `L` | Editor (`loadout_card = 1`): save the loadout card PNG |
+| `B` | Photo mode: cycle background (only when `photo_mode = 1`) |
+| `Enter` / `S` | Photo mode: save the photo PNG (only when `photo_mode = 1`) |
 | `+` / `-`, wheel | Photo mode: zoom in or out |
 | `1` to `9`, `0` | Editor: pick slots 0 to 8, or slot 9 (Paint) |
 | Mod Settings > Bolt-On | Open editor, editor fallback (next slot, next part, stage, remove), self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
 
-Key names come from `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (defaults
-F1/F2/F3/F5/F7/F9/F10, plus every editor key default: stage Enter, remove
-Backspace, reticle R, compare C, photo P, card L, background B, save S, escape
-Esc, arrows, zoom +/-). If a key does nothing, check `bolt_on.keybinds` is on
-and `keys: keybind file` or `keys: defaults` in the log. **F9** is
-`quick_cycle` and **F10** is `stats_readout`; if the game overlay uses either
-key, rebind it. F9 and F10 do nothing when the mod is off, no gun is held, or
-the gun is not allowed by `settings.ini`. F10 logs a plain "not in the weapon
-database" line for a gun with no stock stats entry.
+Key names come from `C:\Larp\mods\BoltOn\settings.ini` `[keys]` (defaults
+F1/F2/F3/F5/F7/fixed F8/F9/F10, plus every editor key default: stage Enter,
+remove Backspace, reticle R, compare C, photo P, card L, background B, save S,
+escape Esc, arrows, zoom +/-). `C:\Larp\mods\BoltOn\bolt-on-keys.ini` is only a
+fallback and is read for actions missing from `[keys]`, so old installs keep
+working. If a key does nothing, check `bolt_on.keybinds` is on and
+`keys: keybind file` or `keys: defaults` in the log. **F9** is `quick_cycle`
+and **F10** is `stats_readout`; if the game overlay uses either key, rebind it.
+F9 and F10 do nothing when the mod is off, no gun is held, or the gun is not
+allowed by `settings.ini`. F10 logs a plain "not in the weapon database" line
+for a gun with no stock stats entry.
 
 ## 7. If it does not work, send this back
 

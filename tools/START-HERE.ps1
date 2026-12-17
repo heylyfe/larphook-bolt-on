@@ -235,7 +235,7 @@ try {
     Write-Output "4. Press F1 for the editor. Up/Down: slot; Left/Right: part; Enter: stage; Backspace: remove; Esc: close. Editor header shows Mod ON/OFF and whether the held gun is allowed."
     Write-Output "   Press F9 to quick-test parts on the held gun without the editor: each press fits the next part in the next slot and shows a short on-screen line."
     Write-Output "   Press F10 to write one stats block for the held gun to logs\bolt-on.log and show Stats: <gun> -> log."
-    Write-Output "   Settings file: mods\BoltOn\settings.ini. Edit mod_enabled, only_listed or [guns], then press F3 in game or restart. F8 flips mod_enabled and saves it."
+    Write-Output "   Settings file: mods\BoltOn\settings.ini. Edit mod_enabled, only_listed, [extras], [guns] or [keys], then press F3 in game or restart. F8 flips mod_enabled and saves it. Extra features photo_mode, reticle_choice and loadout_card default to 0 (off); set one to 1 to turn it on. [keys] holds every keybind; bolt-on-keys.ini is only a fallback for actions missing from [keys]."
     Write-Output "5. Choose Muzzle, choose Suppressor, press Enter, press Esc. Hold the rifle: the suppressor sits on the muzzle and the shot sound changes."
     Write-Output "6. Press F5 for the self-check, then open logs\bolt-on-selfcheck.log. The last line should say self-check: ok."
     Write-Output "7. Read docs\TEST-PLAN.md for the full plan. For later checks run tools\doctor.ps1 -Root `"$Root`"."

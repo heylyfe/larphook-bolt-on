@@ -212,26 +212,43 @@ try {
     }
 
     $keysTestPath = Join-Path $fake "mods\BoltOn\bolt-on-keys.ini"
+    $settingsTestPath = Join-Path $fake "mods\BoltOn\settings.ini"
     $keysBackup = [System.IO.File]::ReadAllText($keysTestPath)
+    $settingsBackup = [System.IO.File]::ReadAllText($settingsTestPath)
     try {
-        [System.IO.File]::WriteAllText($keysTestPath, $keysBackup + "`neditor_photo = Q`neditor_zoom_in = PLUS`neditor_zoom_out = MINUS`n")
+        $customSettings = $settingsBackup.Replace("editor_photo = P", "editor_photo = Q").Replace("editor_zoom_in = +", "editor_zoom_in = PLUS").Replace("editor_zoom_out = -", "editor_zoom_out = MINUS")
+        [System.IO.File]::WriteAllText($settingsTestPath, $customSettings)
         $docCustomKeys = Invoke-Child $doctor @("-Root", $fake)
-        Check "doctor accepts custom editor keys including PLUS and MINUS" (
+        Check "doctor accepts custom editor keys in settings.ini [keys] including PLUS and MINUS" (
             $docCustomKeys.Code -eq 0 -and
             $docCustomKeys.Text -match "OK keys: valid" -and
+            $docCustomKeys.Text -match "settings\.ini \[keys\]" -and
             $docCustomKeys.Text -notmatch "(?m)^(FAIL|WARN) keys:"
         ) ("exit " + $docCustomKeys.Code)
         if ($docCustomKeys.Code -ne 0) { Write-Output $docCustomKeys.Text }
 
-        [System.IO.File]::WriteAllText($keysTestPath, $keysBackup + "`neditor_photo = F8`n")
+        [System.IO.File]::WriteAllText($settingsTestPath, $customSettings.Replace("editor_photo = Q", "editor_photo = F8"))
         $docF8 = Invoke-Child $doctor @("-Root", $fake)
-        Check "doctor warns when an editor key uses fixed F8" (
+        Check "doctor warns when an editor key in settings.ini uses fixed F8" (
             $docF8.Code -eq 0 -and
             $docF8.Text -match "WARN keys: fallback: editor_photo cannot use F8"
         ) ("exit " + $docF8.Code)
         if ($docF8.Text -notmatch "WARN keys: fallback: editor_photo cannot use F8") { Write-Output $docF8.Text }
+
+        # Old install: no [keys] section in settings.ini, custom keys in bolt-on-keys.ini.
+        [System.IO.File]::WriteAllText($settingsTestPath, $settingsBackup.Replace("[keys]", "[notkeys]"))
+        [System.IO.File]::WriteAllText($keysTestPath, $keysBackup + "`neditor_photo = Q`neditor_zoom_in = PLUS`neditor_zoom_out = MINUS`n")
+        $docOldKeys = Invoke-Child $doctor @("-Root", $fake)
+        Check "doctor still accepts old bolt-on-keys.ini fallback when settings.ini has no [keys]" (
+            $docOldKeys.Code -eq 0 -and
+            $docOldKeys.Text -match "OK keys: valid" -and
+            $docOldKeys.Text -match "bolt-on-keys\.ini" -and
+            $docOldKeys.Text -notmatch "(?m)^(FAIL|WARN) keys:"
+        ) ("exit " + $docOldKeys.Code)
+        if ($docOldKeys.Code -ne 0) { Write-Output $docOldKeys.Text }
     } finally {
         [System.IO.File]::WriteAllText($keysTestPath, $keysBackup)
+        [System.IO.File]::WriteAllText($settingsTestPath, $settingsBackup)
     }
 
     $docRepo = Invoke-Child $doctor @("-Root", $repo)

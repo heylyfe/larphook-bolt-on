@@ -3,7 +3,7 @@
 //! the weapon state builder. The numbers and rules match `main.lua` and the
 //! editor catalogue.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::catalogue::{Item, CONFLICTS, FAMILIES, ITEMS, SLOTS};
@@ -197,10 +197,106 @@ fn strip_comment(line: &str) -> &str {
     line
 }
 
-/// Parse the plain keybind file. Unknown actions and bad keys are warnings;
-/// the default for that action stays in place.
+fn push_key_conflicts(out: &mut KeyBinds) {
+    for (i, name_i) in ACTION_NAMES.iter().enumerate() {
+        for (j, name_j) in ACTION_NAMES.iter().enumerate().skip(i + 1) {
+            if out.keys[i] == out.keys[j] {
+                out.warnings.push(format!(
+                    "keybinds: `{name_i}` and `{name_j}` both use key 0x{:02X}",
+                    out.keys[i]
+                ));
+            }
+        }
+    }
+}
+
+/// Apply one action assignment to `out` and remember that the action was set.
+/// F8 is fixed for mod on/off: `mod_toggle` must be F8, and no other action
+/// may use it.
+fn apply_keybind(
+    out: &mut KeyBinds,
+    provided: &mut BTreeSet<String>,
+    action: &str,
+    key_text: &str,
+    label: &str,
+) {
+    let action = action.trim().to_ascii_lowercase();
+    let key_text = key_text.trim();
+    if action == "stand_in_model" {
+        provided.insert(action);
+        if key_text.is_empty()
+            || key_text.eq_ignore_ascii_case("auto")
+            || key_text.eq_ignore_ascii_case("gun")
+        {
+            out.stand_in_model = None;
+        } else {
+            match parse_model_key(key_text) {
+                Some(key) if key != 0 => out.stand_in_model = Some(key),
+                _ => out.warnings.push(format!(
+                    "{label}: bad model key `{key_text}` for `stand_in_model`; keeping the gun model key"
+                )),
+            }
+        }
+        return;
+    }
+    if action == "mod_toggle" {
+        provided.insert(action);
+        match parse_vk(key_text) {
+            Some(0x77) => {}
+            Some(_) => out.warnings.push(format!(
+                "{label}: `mod_toggle` is fixed to F8 (0x77); keeping F8"
+            )),
+            None => out.warnings.push(format!(
+                "{label}: unknown key `{key_text}` for `mod_toggle`; keeping F8"
+            )),
+        }
+        return;
+    }
+    if action.starts_with("editor_") {
+        let Some(vk) = parse_vk(key_text) else {
+            out.warnings.push(format!(
+                "{label}: unknown key `{key_text}` for `{action}`; keeping default"
+            ));
+            return;
+        };
+        if vk == 0x77 {
+            out.warnings.push(format!(
+                "{label}: `{action}` cannot use F8 (0x77); keeping default"
+            ));
+            return;
+        }
+        if set_editor_key(&mut out.editor, &action, vk) {
+            provided.insert(action);
+        } else {
+            out.warnings
+                .push(format!("{label}: unknown action `{}`", action.trim()));
+        }
+        return;
+    }
+    let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) else {
+        out.warnings
+            .push(format!("{label}: unknown action `{}`", action.trim()));
+        return;
+    };
+    match parse_vk(key_text) {
+        Some(0x77) => out.warnings.push(format!(
+            "{label}: `{action}` cannot use F8 (0x77); keeping default"
+        )),
+        Some(vk) => {
+            out.keys[index] = vk;
+            provided.insert(action);
+        }
+        None => out.warnings.push(format!(
+            "{label}: unknown key `{key_text}` for `{action}`; keeping default"
+        )),
+    }
+}
+
+/// Parse the plain fallback keybind file. Unknown actions and bad keys are
+/// warnings; the default for that action stays in place.
 pub fn parse_keybinds(text: &str) -> KeyBinds {
     let mut out = KeyBinds::default();
+    let mut provided = BTreeSet::new();
     for (line_no, raw) in text.lines().enumerate() {
         let raw = if line_no == 0 {
             raw.strip_prefix('\u{feff}').unwrap_or(raw)
@@ -218,72 +314,223 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
             ));
             continue;
         };
-        let action = left.trim().to_ascii_lowercase();
-        if action == "stand_in_model" {
-            let key_text = right.trim();
-            if key_text.is_empty()
-                || key_text.eq_ignore_ascii_case("auto")
-                || key_text.eq_ignore_ascii_case("gun")
-            {
-                out.stand_in_model = None;
-            } else {
-                match parse_model_key(key_text) {
-                    Some(key) if key != 0 => out.stand_in_model = Some(key),
-                    _ => out.warnings.push(format!(
-                        "keybinds: bad model key `{key_text}` for `stand_in_model`; keeping the gun model key"
-                    )),
-                }
-            }
-            continue;
-        }
-        if action.starts_with("editor_") {
-            let key_name = right.trim();
-            let Some(vk) = parse_vk(key_name) else {
-                out.warnings.push(format!(
-                    "keybinds: unknown key `{key_name}` for `{action}`; keeping default"
-                ));
-                continue;
-            };
-            if vk == 0x77 {
-                out.warnings.push(format!(
-                    "keybinds: `{action}` cannot use F8 (0x77); keeping default"
-                ));
-                continue;
-            }
-            if !set_editor_key(&mut out.editor, &action, vk) {
-                out.warnings
-                    .push(format!("keybinds: unknown action `{}`", left.trim()));
-            }
-            continue;
-        }
-        let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) else {
-            out.warnings
-                .push(format!("keybinds: unknown action `{}`", left.trim()));
-            continue;
-        };
-        let key_name = right.trim();
-        match parse_vk(key_name) {
-            Some(0x77) => out.warnings.push(format!(
-                "keybinds: `{action}` cannot use F8 (0x77); keeping default"
-            )),
-            Some(vk) => out.keys[index] = vk,
-            None => out.warnings.push(format!(
-                "keybinds: unknown key `{key_name}` for `{action}`; keeping default"
-            )),
-        }
+        apply_keybind(&mut out, &mut provided, left, right, "keybinds");
     }
     out.from_file = true;
-    for i in 0..ACTION_COUNT {
-        for j in (i + 1)..ACTION_COUNT {
-            if out.keys[i] == out.keys[j] {
-                out.warnings.push(format!(
-                    "keybinds: `{}` and `{}` both use key 0x{:02X}",
-                    ACTION_NAMES[i], ACTION_NAMES[j], out.keys[i]
-                ));
+    push_key_conflicts(&mut out);
+    out
+}
+
+/// Parse the `[keys]` section from `settings.ini` text. Only lines inside
+/// `[keys]` are read here; other sections belong to the settings parser.
+fn parse_settings_keys(
+    text: &str,
+    out: &mut KeyBinds,
+    provided: &mut BTreeSet<String>,
+) {
+    let mut in_keys = false;
+    for (line_no, raw) in text.lines().enumerate() {
+        let raw = if line_no == 0 {
+            raw.strip_prefix('\u{feff}').unwrap_or(raw)
+        } else {
+            raw
+        };
+        let line = strip_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') && line.len() >= 2 {
+            in_keys = line[1..line.len() - 1].trim().eq_ignore_ascii_case("keys");
+            continue;
+        }
+        if !in_keys {
+            continue;
+        }
+        let Some((left, right)) = line.split_once('=') else {
+            out.warnings.push(format!(
+                "keybinds: settings.ini [keys] line {}: expected action = key",
+                line_no + 1
+            ));
+            continue;
+        };
+        apply_keybind(out, provided, left, right, "keybinds: settings.ini [keys]");
+    }
+}
+
+fn parse_fallback_keys(
+    text: &str,
+    out: &mut KeyBinds,
+    provided: &mut BTreeSet<String>,
+) {
+    // Parse into a temporary set so only actions missing from settings.ini
+    // are copied. Lines for actions already set in settings.ini are ignored.
+    let mut temp = KeyBinds::default();
+    let mut temp_provided = BTreeSet::new();
+    for (line_no, raw) in text.lines().enumerate() {
+        let raw = if line_no == 0 {
+            raw.strip_prefix('\u{feff}').unwrap_or(raw)
+        } else {
+            raw
+        };
+        let line = strip_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((left, right)) = line.split_once('=') else {
+            temp.warnings.push(format!(
+                "keybinds: fallback line {}: expected action = key",
+                line_no + 1
+            ));
+            continue;
+        };
+        let action = left.trim().to_ascii_lowercase();
+        if provided.contains(&action) || temp_provided.contains(&action) {
+            continue;
+        }
+        apply_keybind(&mut temp, &mut temp_provided, left, right, "keybinds");
+    }
+    for action in &temp_provided {
+        if provided.contains(action) {
+            continue;
+        }
+        if let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) {
+            out.keys[index] = temp.keys[index];
+            provided.insert(action.clone());
+        } else if action.starts_with("editor_") {
+            if let (Some(src), Some(dst)) = (
+                editor_key_for_name(&temp.editor, action),
+                editor_key_mut(&mut out.editor, action),
+            ) {
+                *dst = src;
             }
+            provided.insert(action.clone());
+        } else if action == "stand_in_model" {
+            out.stand_in_model = temp.stand_in_model;
+            provided.insert(action.clone());
+        } else if action == "mod_toggle" {
+            provided.insert(action.clone());
         }
     }
+    for warning in temp.warnings {
+        let duplicate = warning.contains("both use key");
+        if !duplicate {
+            out.warnings.push(warning);
+        }
+    }
+}
+
+fn editor_key_for_name(keys: &EditorKeys, action: &str) -> Option<u32> {
+    Some(match action {
+        "editor_up" => keys.up,
+        "editor_down" => keys.down,
+        "editor_left" => keys.left,
+        "editor_right" => keys.right,
+        "editor_stage" => keys.stage,
+        "editor_remove" => keys.remove,
+        "editor_reticle" => keys.reticle,
+        "editor_compare" => keys.compare,
+        "editor_photo" => keys.photo,
+        "editor_card" => keys.card,
+        "editor_background" => keys.background,
+        "editor_save" => keys.save,
+        "editor_escape" => keys.escape,
+        "editor_zoom_in" => keys.zoom_in,
+        "editor_zoom_out" => keys.zoom_out,
+        _ => return None,
+    })
+}
+
+fn editor_key_mut<'a>(keys: &'a mut EditorKeys, action: &str) -> Option<&'a mut u32> {
+    Some(match action {
+        "editor_up" => &mut keys.up,
+        "editor_down" => &mut keys.down,
+        "editor_left" => &mut keys.left,
+        "editor_right" => &mut keys.right,
+        "editor_stage" => &mut keys.stage,
+        "editor_remove" => &mut keys.remove,
+        "editor_reticle" => &mut keys.reticle,
+        "editor_compare" => &mut keys.compare,
+        "editor_photo" => &mut keys.photo,
+        "editor_card" => &mut keys.card,
+        "editor_background" => &mut keys.background,
+        "editor_save" => &mut keys.save,
+        "editor_escape" => &mut keys.escape,
+        "editor_zoom_in" => &mut keys.zoom_in,
+        "editor_zoom_out" => &mut keys.zoom_out,
+        _ => return None,
+    })
+}
+
+/// Parse `settings.ini` `[keys]` first, then read the fallback keybind text
+/// only for actions that are missing from `[keys]`. Final key conflicts are
+/// checked across the merged result.
+pub fn parse_keybinds_merged(settings_text: &str, fallback_text: Option<&str>) -> KeyBinds {
+    let mut out = KeyBinds::default();
+    let mut provided = BTreeSet::new();
+    parse_settings_keys(settings_text, &mut out, &mut provided);
+    if let Some(fallback_text) = fallback_text {
+        parse_fallback_keys(fallback_text, &mut out, &mut provided);
+    }
+    out.from_file = true;
+    push_key_conflicts(&mut out);
     out
+}
+
+/// Load keybinds with `settings.ini` `[keys]` as the primary place and
+/// `fallback_path` (`bolt-on-keys.ini`) only for actions missing there.
+pub fn load_keybinds_from_settings(
+    settings_path: Option<&Path>,
+    fallback_path: Option<&Path>,
+) -> KeyBinds {
+    let settings_text = match settings_path {
+        Some(path) if path.is_file() => match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(error) => {
+                let mut out = KeyBinds::default();
+                out.warnings.push(format!(
+                    "keybinds: cannot read {}: {error}",
+                    path.display()
+                ));
+                out
+                    .warnings
+                    .push("keybinds: using defaults".to_string());
+                return out;
+            }
+        },
+        _ => None,
+    };
+    let fallback_text = match fallback_path {
+        Some(path) if path.is_file() => match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(error) => {
+                let mut out = KeyBinds::default();
+                out.warnings.push(format!(
+                    "keybinds: cannot read {}: {error}",
+                    path.display()
+                ));
+                return out;
+            }
+        },
+        _ => None,
+    };
+    match (settings_text, fallback_text) {
+        (None, None) => {
+            let mut out = KeyBinds::default();
+            match fallback_path {
+                Some(path) => out.warnings.push(format!(
+                    "keybinds: file not found at {}; using defaults",
+                    path.display()
+                )),
+                None => out
+                    .warnings
+                    .push("keybinds: no keybind file; using defaults".to_string()),
+            }
+            out
+        }
+        (settings, fallback) => {
+            parse_keybinds_merged(settings.as_deref().unwrap_or(""), fallback.as_deref())
+        }
+    }
 }
 
 fn set_editor_key(keys: &mut EditorKeys, action: &str, vk: u32) -> bool {
@@ -308,6 +555,8 @@ fn set_editor_key(keys: &mut EditorKeys, action: &str, vk: u32) -> bool {
     true
 }
 
+/// Load only the fallback keybind file. Kept for old callers and tests;
+/// `load_keybinds_from_settings` is the runtime path.
 pub fn load_keybinds(path: Option<&Path>) -> KeyBinds {
     let Some(path) = path else {
         let mut out = KeyBinds::default();
@@ -1070,4 +1319,81 @@ pub fn save_items_to_config(path: &Path, items: &BTreeMap<String, String>) -> Re
     let rendered = render_config_items(&existing, items)?;
     std::fs::write(path, rendered)
         .map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod keybind_tests {
+    use super::*;
+
+    #[test]
+    fn settings_keys_override_and_fallback_fills_only_missing_actions() {
+        let settings = "mod_enabled = 1\n[keys]\n; comment\nopen_editor = G\nreload = F11\neditor_photo = Q\nmod_toggle = F8\n";
+        let fallback = "open_editor = F1\ntoggle = F2\nreload = F3\nselfcheck = F5\ndump_boxes = F7\nquick_cycle = F9\nstats_readout = F10\neditor_up = Up\neditor_photo = P\neditor_card = L\nstand_in_model = 0x1234\n";
+        let keys = parse_keybinds_merged(settings, Some(fallback));
+        assert!(keys.warnings.is_empty(), "{:?}", keys.warnings);
+        assert_eq!(keys.keys[ACTION_OPEN_EDITOR], b'G' as u32);
+        assert_eq!(keys.keys[ACTION_RELOAD], 0x7A);
+        assert_eq!(keys.keys[ACTION_TOGGLE], 0x71);
+        assert_eq!(keys.keys[ACTION_QUICK_CYCLE], 0x78);
+        assert_eq!(keys.editor.photo, b'Q' as u32);
+        assert_eq!(keys.editor.card, b'L' as u32);
+        assert_eq!(keys.stand_in_model, Some(0x1234));
+        assert!(keys.from_file);
+    }
+
+    #[test]
+    fn old_settings_without_keys_uses_fallback_file() {
+        let settings = "; old settings\nmod_enabled = 1\nonly_listed = 0\n[guns]\nDuke 556 = 1\n";
+        let fallback = "open_editor = F1\ntoggle = G\nreload = F3\neditor_photo = Q\n";
+        let keys = parse_keybinds_merged(settings, Some(fallback));
+        assert_eq!(keys.keys[ACTION_TOGGLE], b'G' as u32);
+        assert_eq!(keys.editor.photo, b'Q' as u32);
+        assert_eq!(keys.keys[ACTION_SELFCHECK], 0x74);
+    }
+
+    #[test]
+    fn fallback_override_of_settings_action_is_ignored() {
+        let settings = "[keys]\ntoggle = G\n";
+        let fallback = "toggle = F2\nreload = F12\n";
+        let keys = parse_keybinds_merged(settings, Some(fallback));
+        assert_eq!(keys.keys[ACTION_TOGGLE], b'G' as u32);
+        assert_eq!(keys.keys[ACTION_RELOAD], 0x7B);
+    }
+
+    #[test]
+    fn bad_settings_key_values_warn_and_keep_defaults_or_fallback() {
+        let settings = "[keys]\nopen_editor = NOPE\ntoggle = F8\nmod_toggle = F9\nunknown_action = F4\neditor_photo = F8\n";
+        let keys = parse_keybinds_merged(settings, None);
+        let warnings = keys.warnings.join("\n");
+        assert!(warnings.contains("unknown key `NOPE` for `open_editor`"), "{warnings}");
+        assert!(warnings.contains("`toggle` cannot use F8"), "{warnings}");
+        assert!(warnings.contains("`mod_toggle` is fixed to F8"), "{warnings}");
+        assert!(warnings.contains("unknown action `unknown_action`"), "{warnings}");
+        assert!(warnings.contains("`editor_photo` cannot use F8"), "{warnings}");
+        assert_eq!(keys.keys[ACTION_OPEN_EDITOR], 0x70);
+        assert_eq!(keys.keys[ACTION_TOGGLE], 0x71);
+        assert_eq!(keys.editor.photo, b'P' as u32);
+    }
+
+    #[test]
+    fn key_conflicts_are_checked_across_settings_and_fallback() {
+        let settings = "[keys]\nopen_editor = F1\nreload = F1\n";
+        let fallback = "quick_cycle = F10\nstats_readout = F10\n";
+        let keys = parse_keybinds_merged(settings, Some(fallback));
+        let warnings = keys.warnings.join("\n");
+        assert!(warnings.contains("`open_editor` and `reload` both use key 0x70"), "{warnings}");
+        assert!(
+            warnings.contains("`quick_cycle` and `stats_readout` both use key 0x79"),
+            "{warnings}"
+        );
+    }
+
+    #[test]
+    fn settings_keys_lines_outside_keys_section_are_ignored() {
+        let settings = "mod_enabled = 0\nonly_listed = 1\n[guns]\nDuke 556 = 0\n[keys]\nopen_editor = G\n[extras]\nphoto_mode = 1\n";
+        let keys = parse_keybinds_merged(settings, None);
+        assert!(keys.warnings.is_empty(), "{:?}", keys.warnings);
+        assert_eq!(keys.keys[ACTION_OPEN_EDITOR], b'G' as u32);
+        assert_eq!(keys.keys[ACTION_TOGGLE], 0x71);
+    }
 }

@@ -137,7 +137,7 @@ The attachment object path is now wired end to end:
 - The `Bolt-On` tab has a single fault switch,
   `bolt_on.spawn_parts` / **Spawn attachment objects**, which frees every
   spawned part when switched off.
-- `bolt-on-keys.ini` has `stand_in_model`, an optional 64-bit model key.
+- `settings.ini` `[keys]` (and fallback `bolt-on-keys.ini`) has `stand_in_model`, an optional 64-bit model key.
   Empty or `auto` uses the gun's own model key captured by
   `LookupModelByKey`. A real part key can be typed there without rebuilding.
 - `GameHost` checks each BBC-mods entry before using it: `GetCurWpnEnt`,

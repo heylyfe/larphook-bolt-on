@@ -22,7 +22,8 @@ missing.
 | Bolt-On plugin DLL | `<Larp>\bin\mods\BoltOn.dll` | Exports `bbc_mod_init`; scanned by BBC-mods from `bin\mods\*.dll` |
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
-| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; global defaults F1, F2, F3, F5, F7, F9, F10, editor key defaults, plus optional `stand_in_model` |
+| Keybinds | `<Larp>\mods\BoltOn\settings.ini` `[keys]` | Main keybinds; one action per line, global defaults F1, F2, F3, F5, F7, fixed F8, F9, F10, editor key defaults, plus optional `stand_in_model` |
+| Keybinds fallback | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Read only for actions missing from `settings.ini` `[keys]`, so old installs keep working |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback and variants |
 | Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 863 attachment variants (mono 16-bit PCM, content-optimized 22.05/32/44.1 kHz); indexed lazily by filename |
 | Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace generated shot / reload recipe fallbacks |
@@ -30,8 +31,8 @@ missing.
 | Mod settings | `<Larp>\mods.ini` | BBC-mods saves the Bolt-On switches here, including one switch per attachment set; the editor open switch is momentary |
 | Logs | `<Larp>\logs\bbc-mods.log` and `<Larp>\logs\bolt-on.log` | Plugin lines and a copy of the Bolt-On lines |
 
-`BOLT_ON_ROOT` overrides the data folder, `BOLT_ON_KEYS` overrides
-`bolt-on-keys.ini`, and `BOLT_ON_LOG` overrides the Bolt-On log path.
+`BOLT_ON_ROOT` overrides the data folder, `BOLT_ON_KEYS` overrides the
+fallback `bolt-on-keys.ini`, and `BOLT_ON_LOG` overrides the Bolt-On log path.
 
 ## Plugin entry
 
@@ -77,7 +78,7 @@ BBC-mods saves the state switches in `<Larp>\mods.ini` and applies them live.
 | `bolt_on.attachments` | switch | 1 | Apply attachment slots and weapon stats; off restores applied weapons |
 | `bolt_on.spawn_parts` | switch | 1 | Create one `CObject` per fitted part and follow the gun; the fault switch, off frees all parts |
 | `bolt_on.sounds` | switch | 1 | Play shot and reload WAVs |
-| `bolt_on.keybinds` | switch | 1 | Use `bolt-on-keys.ini` |
+| `bolt_on.keybinds` | switch | 1 | Use `settings.ini` `[keys]` (fallback `bolt-on-keys.ini`) |
 | `bolt_on.set_config` | switch | 1 | Active set: `config.toml` |
 | `bolt_on.set_stock` | switch | 0 | Active set: Stock |
 | `bolt_on.set_quiet` | switch | 0 | Active set: Quiet rifle |
@@ -108,18 +109,23 @@ that set active, so the active set always survives a restart through
    strip and price, and writes `mods\BoltOn\config.toml` at once. The plugin
    switches the active set to Config file and reloads the loadout, so the
    choice survives a restart. Stock parts are left out of the file, as in the
-   browser editor. With an add-on optic fitted, select the Optic slot and
-   press **R** or click **Reticle** to cycle crosshair, dot, holo, chevron and
-   ring. The choice is saved in `mods\BoltOn\settings.ini` under `[reticles]`
-   and is drawn in the editor preview, compare, photo mode, loadout card and
-   optic slot card. It is not yet drawn over the live aimed view.
-5. Press **P** or click **Photo** for photo mode. Drag or use the arrow keys
+   browser editor. Core side-by-side compare (**C**) stays on. Three editor
+   extras are off by default in `mods\BoltOn\settings.ini` under `[extras]`:
+   `photo_mode`, `reticle_choice` and `loadout_card`. Set one to `1` and press
+   **F3** to turn it on; when off, its button, label, drawing code and keys do
+   nothing. With `reticle_choice = 1`, an add-on optic fitted, the Optic slot
+   selected, press **R** or click **Reticle** to cycle crosshair, dot, holo,
+   chevron and ring. The choice is saved in `mods\BoltOn\settings.ini` under
+   `[reticles]` and is drawn in the editor preview, compare, photo mode,
+   loadout card and optic slot card. It is not yet drawn over the live aimed
+   view.
+5. With `photo_mode = 1`, press **P** or click **Photo** for photo mode. Drag or use the arrow keys
    to move the gun, use the mouse wheel or **+/-** to zoom, and press **B** to
    cycle the plain dark, plain light and editor backdrop backgrounds. Press
    **Enter** or **S** to save a 1280×720 PNG to
    `<Larp>\screenshots\bolt-on\<gun-name>_<timestamp>.png`. **Esc** or **P**
    returns to the normal editor unchanged.
-6. Press **L** or click **Loadout Card** to save a 1280×720 loadout card PNG
+6. With `loadout_card = 1`, press **L** or click **Loadout Card** to save a 1280×720 loadout card PNG
    to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`; a
    second save in the same second gets a `-2` suffix. The card shows the gun
    side view with the chosen reticle, the gun name, every fitted part by slot
@@ -176,7 +182,8 @@ Implementation notes:
   mode, not the live game renderer; if no gun model box is available, the
   editor shows an error and writes no file.
 
-Keybind file defaults:
+Keybind defaults (`settings.ini` `[keys]`; `bolt-on-keys.ini` is the fallback
+for actions missing there):
 
 ```ini
 open_editor = F1
@@ -184,6 +191,7 @@ toggle = F2
 reload = F3
 selfcheck = F5
 dump_boxes = F7
+mod_toggle = F8
 quick_cycle = F9
 stats_readout = F10
 # Attachment editor keys (active while the F1 panel is open)
@@ -207,12 +215,12 @@ stand_in_model =
 ```
 
 The global defaults avoid the BBC-mods keys used by First Person (F4) and
-Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`). F8 is fixed. Editor keys
-apply only while the F1 panel has focus; numbers 1 to 9 pick slots 0 to 8 and
-0 picks slot 9 (Paint).
+Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`). F8 (`mod_toggle`) is fixed;
+another value warns and keeps F8. Editor keys apply only while the F1 panel has
+focus; numbers 1 to 9 pick slots 0 to 8 and 0 picks slot 9 (Paint).
 `open_editor` opens the attachment editor and logs the current plan, `toggle`
 turns attachment application on or off, `reload` rereads `config.toml`,
-the active set, the keybind file and the sound files, `quick_cycle` steps
+the active set, `settings.ini` `[keys]` (with `bolt-on-keys.ini` fallback) and the sound files, `quick_cycle` steps
 the held gun through its valid parts one at a time without opening the editor,
 saving each choice to `config.toml` and showing a short on-screen line, and
 `stats_readout` writes one compact stats block for the held gun to

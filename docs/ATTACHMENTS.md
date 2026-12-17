@@ -9,7 +9,7 @@ model table is one plain file next to `config.toml`:
 ```
 
 Edit one line and press **F3** in game (or restart) to reload it. No rebuild is
-needed. `stand_in_model` in `bolt-on-keys.ini` is only the fallback model key
+needed. `stand_in_model` in `settings.ini` `[keys]` (or fallback `bolt-on-keys.ini`) is only the fallback model key
 for unmatched parts; it no longer chooses modeled parts.
 
 ## Startup log
@@ -75,7 +75,7 @@ nothing. The 54 non-stock parts are below.
 - It then uses the old code-shape fallback and logs which shape was used once:
   `attach: fallback <slot> uses code shape <kind> for <item>` (for example
   `attach: fallback charm uses code shape ring for charm.paracord`).
-- The fallback object uses `stand_in_model` from `bolt-on-keys.ini` when set,
+- The fallback object uses `stand_in_model` from `settings.ini` `[keys]` (or `bolt-on-keys.ini`) when set,
   otherwise the gun's own model key. It is still placed and followed; only the
   visual model is the fallback shape.
 - A missing model size logs `part <item>: no model size for <model>; using scale 1.0`

@@ -12,6 +12,12 @@ mod_enabled = 1
 ; Only allow guns listed below (1 = only the guns set to 1 can take attachments, 0 = every gun can, except the ones set to 0)
 only_listed = 0
 
+; Optional editor extras. All default off; 1 = on, 0 = off.
+[extras]
+photo_mode = 0
+reticle_choice = 0
+loadout_card = 0
+
 [guns]
 ; 1 = this gun can have attachments, 0 = this gun stays stock
 Kozlov KZ-59 = 1
@@ -24,6 +30,33 @@ muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damag
 ; one line per optic: optic_id = reticle
 optic.reddot = dot
 optic.holo = holo
+
+[keys]
+; every keybind, one action per line
+open_editor = F1
+toggle = F2
+reload = F3
+selfcheck = F5
+dump_boxes = F7
+mod_toggle = F8
+quick_cycle = F9
+stats_readout = F10
+editor_up = Up
+editor_down = Down
+editor_left = Left
+editor_right = Right
+editor_stage = Enter
+editor_remove = Backspace
+editor_reticle = R
+editor_compare = C
+editor_photo = P
+editor_card = L
+editor_background = B
+editor_save = S
+editor_escape = Esc
+editor_zoom_in = +
+editor_zoom_out = -
+stand_in_model =
 ```
 
 - `mod_enabled`: master switch. `0` turns the mod off: stock sounds, models,
@@ -31,6 +64,22 @@ optic.holo = holo
   `mod disabled by settings.ini`.
 - `only_listed`: `1` allows only guns set to `1` under `[guns]`; `0` allows
   every gun except ones set to `0`.
+- `[extras]`: optional editor extras. All three default to `0` (off), so a
+  fresh install has only the core features. Missing lines and bad values fall
+  back to off with a warning in `logs\bolt-on.log`. F3 reload picks up edits;
+  F8 and editor saves keep the section and its comments.
+  - `photo_mode`: turns on the **Photo** button and **P** key, photo framing,
+    **B** background cycle and **Enter**/**S** photo PNG save. When off, photo
+    mode is hidden and not drawn, and its keys do nothing.
+  - `reticle_choice`: turns on the **Reticle** button and **R** key, and draws
+    and saves the per-optic choice in `[reticles]`. When off, the reticle is
+    not drawn or saved in the editor and F10 logs `reticle: none`.
+  - `loadout_card`: turns on the **Loadout Card** button and **L** key, and
+    lets the card PNG renderer run. When off, both do nothing and no card
+    drawing code runs.
+  - Core features are always on and not gated by `[extras]`: side-by-side
+    compare (**C**), F9 quick cycle, F10 stats readout, `[part_effects]`, the
+    laser, optic zoom and stats.
 - `[guns]`: all 59 gun names from `config.toml`. `1` allows attachments, `0`
   keeps that gun stock.
 - The per-gun attachment options are not listed in `settings.ini`. Which slots
@@ -74,12 +123,24 @@ optic.holo = holo
   editor preview, side-by-side compare, photo mode, loadout card and optic
   slot card, and is recorded in the log and the F10 readout. It is not yet drawn over the live
   aimed view. F3 reloads edits; F8 and editor saves keep the table and its
-  comments intact.
+  comments intact. The reticle is only drawn and saved while
+  `[extras] reticle_choice = 1`.
+- `[keys]`: every keybind, one action per line, with the same action names as
+  `bolt-on-keys.ini`. This is the main place to edit keys: all global keys
+  (`open_editor`, `toggle`, `reload`, `selfcheck`, `dump_boxes`, `mod_toggle`,
+  `quick_cycle`, `stats_readout`) and all editor keys (`editor_up` through
+  `editor_zoom_out`). `mod_toggle` is fixed to F8; another value warns and
+  keeps F8. Unknown actions, unknown keys and keys that clash warn in the log
+  and keep the default. `bolt-on-keys.ini` is only a fallback: it is read for
+  actions missing from `[keys]`, so old installs that have no `[keys]` section
+  keep working. F3 reload picks up key edits. F8 and editor saves keep `[keys]`
+  and its comments intact. `stand_in_model` is also accepted in `[keys]` (or
+  the fallback file).
 
 ## Hotkeys and reload
 
 - **F8** flips `mod_enabled`, writes the new value back to `settings.ini`
-  (keeping comments, the `[part_effects]` table and the `[reticles]` table),
+  (keeping comments, `[extras]`, `[part_effects]`, `[reticles]` and `[keys]`),
   and logs the new state. Turning it off mid-game restores stock weapons,
   models, stats and sounds right away.
 - **F9** is the quick-test part cycle on the held gun. With the mod on and an
@@ -94,8 +155,8 @@ optic.holo = holo
   switch and per-gun allow list. If the mod is off, no gun is held, or the gun
   is not allowed, F9 does nothing.
 - **F3** reloads `settings.ini` (plus keys, models, sounds and `config.toml`)
-  so edits apply without a restart, including `[part_effects]` and `[reticles]`
-  edits. It restores every applied gun to stock before applying the reloaded
+  so edits apply without a restart, including `[extras]`, `[keys]`,
+  `[part_effects]` and `[reticles]` edits. It restores every applied gun to stock before applying the reloaded
   loadout, so stat changes never stack.
 - **F10** writes one compact stats block for the held gun to
   `logs\bolt-on.log` and shows `Stats: <gun> -> log` on screen. The block has
@@ -109,15 +170,19 @@ optic.holo = holo
   does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See [STATS.md](STATS.md).
 - **F9** default is `quick_cycle = F9` and **F10** default is
-  `stats_readout = F10` in `bolt-on-keys.ini`. Rebind either if the game
+  `stats_readout = F10` in `settings.ini` `[keys]`. Rebind either if the game
   overlay uses it; they are separate from the other global defaults (F1, F2,
-  F3, F5, F7, the fixed F8, and the BBC-mods F4/F6 keys). The same file also
-  lists every editor key with its default, active only while the F1 panel has
-  focus.
+  F3, F5, F7, the fixed F8, and the BBC-mods F4/F6 keys). `[keys]` also lists
+  every editor key with its default, active only while the F1 panel has
+  focus. `bolt-on-keys.ini` remains installed as the fallback for missing
+  actions.
+- **F10 reticle line** shows the chosen reticle only while
+  `[extras] reticle_choice = 1`; otherwise it logs `reticle: none`.
 
 Gun stat fields, part effects and the verified memory path are documented in
 [STATS.md](STATS.md).
 
-A missing file or a bad value falls back to enabled (all guns allowed) with a
+A missing file or a bad value falls back to the safe default (enabled and
+all guns allowed at top level; all extras off and all keys default) with a
 warning in `logs\bolt-on.log`; it never crashes. The attachment editor header
 shows whether the mod is on and whether the held gun is allowed.

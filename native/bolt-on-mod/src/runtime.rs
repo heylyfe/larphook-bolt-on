@@ -13,10 +13,11 @@ use crate::attach;
 use crate::boxdump;
 use crate::catalogue::SLOTS;
 use crate::config::{
-    build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
-    plan_for_items_with_effects, plan_with_effects, quick_cycle_step, save_items_to_config,
-    KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES, ACTION_OPEN_EDITOR,
-    ACTION_QUICK_CYCLE, ACTION_RELOAD, ACTION_SELFCHECK, ACTION_STATS_READOUT, ACTION_TOGGLE,
+    build_write_state, filter_for_family, items_text, load_keybinds_from_settings,
+    match_gun_names, plan_for_items_with_effects, plan_with_effects, quick_cycle_step,
+    save_items_to_config, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES,
+    ACTION_OPEN_EDITOR, ACTION_QUICK_CYCLE, ACTION_RELOAD, ACTION_SELFCHECK,
+    ACTION_STATS_READOUT, ACTION_TOGGLE,
 };
 use crate::editor::{pretty_item_name, pretty_slot, EditorGun, EditorSession, PreviewSource};
 use crate::editor_win;
@@ -632,10 +633,22 @@ impl Runtime {
             host.log(LogLevel::Info, "mod disabled by settings.ini");
         }
 
-        let keys = load_keybinds(keys_path.as_deref());
+        let settings_path = root
+            .as_ref()
+            .map(|root| root.join(user_settings::SETTINGS_FILE));
+        let keys = load_keybinds_from_settings(settings_path.as_deref(), keys_path.as_deref());
         for warning in &keys.warnings {
             host.log(LogLevel::Warn, warning);
         }
+        host.log(
+            LogLevel::Info,
+            &format!(
+                "settings.ini: extras photo_mode={} reticle_choice={} loadout_card={}",
+                u8::from(mod_settings.extras.photo_mode),
+                u8::from(mod_settings.extras.reticle_choice),
+                u8::from(mod_settings.extras.loadout_card)
+            ),
+        );
         host.log(
             LogLevel::Info,
             &format!(
@@ -920,6 +933,7 @@ impl Runtime {
             session.mod_enabled = self.mod_enabled;
             session.gun_allowed = self.gun_allowed;
             session.only_listed = self.mod_settings.only_listed;
+            session.apply_extras(self.mod_settings.extras);
             if session.part_effects != self.mod_settings.part_effects {
                 session.part_effects = self.mod_settings.part_effects.clone();
             }
@@ -988,6 +1002,9 @@ impl Runtime {
             self.reload_loadout(host, true);
         }
 
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            editor_win::sync_extras(self.mod_settings.extras)
+        }));
         let pump = match catch_unwind(AssertUnwindSafe(editor_win::pump)) {
             Ok(pump) => pump,
             Err(_) => {
@@ -1701,6 +1718,7 @@ impl Runtime {
         session.mod_enabled = self.mod_enabled;
         session.gun_allowed = list_allowed;
         session.only_listed = self.mod_settings.only_listed;
+        session.apply_extras(self.mod_settings.extras);
         session.part_effects = self.mod_settings.part_effects.clone();
         session.reticles = self.mod_settings.reticles.clone();
         session.settings_path = self
@@ -1913,7 +1931,7 @@ impl Runtime {
         } else {
             None
         };
-        let reticle = if optic_fitted {
+        let reticle = if optic_fitted && self.mod_settings.extras.reticle_choice {
             reticle::resolve(
                 items.get("optic").map(String::as_str),
                 &self.mod_settings.reticles,
@@ -2003,6 +2021,7 @@ impl Runtime {
             session.mod_enabled = enabled;
             session.gun_allowed = self.gun_allowed;
             session.only_listed = self.mod_settings.only_listed;
+            session.apply_extras(self.mod_settings.extras);
             session.part_effects = self.mod_settings.part_effects.clone();
             session.reticles = self.mod_settings.reticles.clone();
             session.settings_path = self
@@ -2066,6 +2085,15 @@ impl Runtime {
         self.mod_settings = loaded_settings;
         self.mod_enabled = self.mod_settings.mod_enabled;
         user_settings::set_mod_enabled(self.mod_enabled);
+        host.log(
+            LogLevel::Info,
+            &format!(
+                "settings.ini: extras photo_mode={} reticle_choice={} loadout_card={}",
+                u8::from(self.mod_settings.extras.photo_mode),
+                u8::from(self.mod_settings.extras.reticle_choice),
+                u8::from(self.mod_settings.extras.loadout_card)
+            ),
+        );
         if self.mod_enabled {
             host.log(
                 LogLevel::Info,
@@ -2086,7 +2114,11 @@ impl Runtime {
             self.sounds_loaded = false;
         }
         self.gun_identity_seen = None;
-        self.keys = load_keybinds(self.keys_path.as_deref());
+        let settings_path = self
+            .root
+            .as_ref()
+            .map(|root| root.join(user_settings::SETTINGS_FILE));
+        self.keys = load_keybinds_from_settings(settings_path.as_deref(), self.keys_path.as_deref());
         for warning in &self.keys.warnings {
             host.log(LogLevel::Warn, warning);
         }
@@ -2117,6 +2149,7 @@ impl Runtime {
                         session.mod_enabled = self.mod_enabled;
                         session.gun_allowed = self.gun_allowed;
                         session.only_listed = self.mod_settings.only_listed;
+                        session.apply_extras(self.mod_settings.extras);
                         session.part_effects = self.mod_settings.part_effects.clone();
                         session.reticles = self.mod_settings.reticles.clone();
                         session.settings_path = self
@@ -2210,6 +2243,7 @@ impl Runtime {
             host.log(LogLevel::Warn, warning);
         }
         self.mod_settings.reticles = parsed.reticles;
+        self.mod_settings.extras = parsed.extras;
     }
 
     fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
@@ -2257,6 +2291,7 @@ impl Runtime {
         self.gun_identity_seen = None;
         if let Some(session) = self.editor_fallback.as_mut() {
             session.config = loaded.config.clone();
+            session.apply_extras(self.mod_settings.extras);
             session.part_effects = self.mod_settings.part_effects.clone();
             session.reticles = self.mod_settings.reticles.clone();
             session.settings_path = self

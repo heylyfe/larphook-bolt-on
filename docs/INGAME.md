@@ -38,16 +38,20 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   no model box yet, a marker is drawn at its slot place and the panel says so.
   Keys: **Up/Down** moves the slot, **Left/Right** moves the part, **Enter**
   stages the highlighted part, **Backspace** removes the part in the chosen
-  slot, **R** cycles the reticle when the Optic slot has an add-on optic
-  fitted, **C** opens or closes the compare view, **P** opens photo mode,
-  **L** saves a loadout card, and **Esc** closes compare first and then the
-  panel. Mouse clicks still work.
+  slot, **C** opens or closes the compare view, and **Esc** closes compare
+  first and then the panel. Three optional extras default off in
+  `settings.ini` `[extras]` and can be turned on with `1` plus F3:
+  `photo_mode` adds **P** and the **Photo** button, `reticle_choice` adds
+  **R** and the **Reticle** button, and `loadout_card` adds **L** and the
+  **Loadout Card** button. When an extra is off its button and label are
+  hidden, its keys do nothing and its drawing code does not run. Mouse clicks
+  still work.
   Every stage or remove writes
   `mods\BoltOn\config.toml` and makes the config set active, so it survives a
-  restart. The reticle choice is written to `mods\BoltOn\settings.ini` under
-  `[reticles]` and is drawn in the editor preview, side-by-side compare, photo
-  mode, loadout card and optic slot card; it is not yet drawn over the live
-  aimed view. The
+  restart. With `reticle_choice = 1`, the reticle choice is written to
+  `mods\BoltOn\settings.ini` under `[reticles]` and is drawn in the editor
+  preview, side-by-side compare, photo mode, loadout card and optic slot card;
+  it is not yet drawn over the live aimed view. The
   key line is shown at the bottom of the panel; the expected layout is in
   `docs\preview\editor-window-1280x720.png`.
 - **Side-by-side compare.** Press **C** or click **Compare** in the editor
@@ -66,7 +70,7 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   running; Mod Settings still works with the four editor fallback switches.
   The panel is a topmost Windows GDI window; if an exclusive-fullscreen mode
   hides it, use the game's borderless/windowed mode and open it again.
-- **Photo mode.** Press **P** or click **Photo** in the editor header. Every
+- **Photo mode** (`photo_mode = 1`, off by default). Press **P** or click **Photo** in the editor header. Every
   panel, button and label disappears and only the gun with its fitted parts
   stays, centred and large on a clean background. Drag with the mouse or use
   the arrow keys to move the gun left/right/up/down; use the mouse wheel or
@@ -82,7 +86,7 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   photo mode and in the saved PNG. **Esc** or **P** returns to the normal
   editor unchanged. The editor window has no touch input, so framing uses
   mouse drag and wheel (or the keys).
-- **Loadout card.** Press **L** or click **Loadout Card** in the editor
+- **Loadout card** (`loadout_card = 1`, off by default). Press **L** or click **Loadout Card** in the editor
   header. The editor renders one 1280×720 PNG for the current gun and writes
   it to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<UTC timestamp>.png`,
   for example `loadout-duke-556_20261217-024755.png`; a second save in the
@@ -127,25 +131,27 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   gun is not in the weapon database, it logs that plainly instead of guessing.
   F10 does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See `docs/STATS.md` for an example block.
-- **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
-  F1 (open the attachment editor and log the current plan and keys), F2
-  (toggle attachments on/off), F3 (reread the config, keybind file,
-  attachment model table and sounds), F5 (start or stop the self-check), F7
-  (start or stop the model box dump), F9 (quick-test part cycle on the held
-  gun, named `quick_cycle`) and F10 (write the held gun's stats block to the
-  log, named `stats_readout`). The same file lists every editor key with its
-  default (`editor_up`, `editor_down`, `editor_left`, `editor_right`,
-  `editor_stage`, `editor_remove`, `editor_reticle`, `editor_compare`,
-  `editor_photo`, `editor_card`, `editor_background`, `editor_save`,
-  `editor_escape`, `editor_zoom_in`, `editor_zoom_out`); editor keys apply only
-  while the F1 panel has focus. F8 is fixed.
+- **Keybinds in `settings.ini`.** `mods\BoltOn\settings.ini` `[keys]` is the
+  main keybind list and defaults to F1 (open the attachment editor and log the
+  current plan and keys), F2 (toggle attachments on/off), F3 (reread the
+  config, keys, attachment model table and sounds), F5 (start or stop the
+  self-check), F7 (start or stop the model box dump), fixed F8 (`mod_toggle`),
+  F9 (quick-test part cycle on the held gun, named `quick_cycle`) and F10
+  (write the held gun's stats block to the log, named `stats_readout`). The
+  same section lists every editor key with its default (`editor_up`,
+  `editor_down`, `editor_left`, `editor_right`, `editor_stage`,
+  `editor_remove`, `editor_reticle`, `editor_compare`, `editor_photo`,
+  `editor_card`, `editor_background`, `editor_save`, `editor_escape`,
+  `editor_zoom_in`, `editor_zoom_out`); editor keys apply only while the F1
+  panel has focus. `mods\BoltOn\bolt-on-keys.ini` stays as a fallback and is
+  read only for actions missing from `[keys]`, so old installs keep working.
   `stand_in_model` is one optional 64-bit fallback model key for parts with no
   game model; leave it empty to use the gun's own model key. The part-to-game
   model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
   press F3, no rebuild. `docs/ATTACHMENTS.md` has the full table. The defaults
   global keys avoid the BBC-mods First Person (F4) and Custom Radio (F6,
   Home, End, PgUp, PgDn, `[`, `]`) keys. If the game overlay uses F9 or F10, rebind `quick_cycle` or
-  `stats_readout` in `bolt-on-keys.ini`.
+  `stats_readout` in `settings.ini` `[keys]`.
 - **Checked hooks, in order.** At startup the plugin checks the bytes for the
   weapon-stat writer, weapon spec lookup, shot event and model lookup hooks.
   It decodes complete instructions from each call site, relocates short and

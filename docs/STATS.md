@@ -201,7 +201,7 @@ from already modified memory. Stock values are restored exactly when:
 ## F10 stats readout to the log
 
 With the mod on and an allowed gun held, press **F10** (`stats_readout = F10`
-in `bolt-on-keys.ini`). One press writes one block to `logs\bolt-on.log` and
+in `settings.ini` `[keys]`, or fallback `bolt-on-keys.ini`). One press writes one block to `logs\bolt-on.log` and
 shows `Stats: <gun name> -> log` on screen. The four menu stats use the same
 `apply_effect` calculation as the editor stats panel. Stock values come from
 the weapon database (Hillinger Heathen, Kozlov KZ-59 and Duke 556). The build
