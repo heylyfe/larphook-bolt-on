@@ -21,7 +21,7 @@ One line per file in `docs/`.
 | [OPTICS.md](OPTICS.md) | Optic zoom through the camera FOV hook, per-optic values, research findings and limits. |
 | [PART-MODELS.md](PART-MODELS.md) | Model catalog groups, fit clamps, auto-fit rules and the offline fit editor. |
 | [README.md](README.md) | This index of the docs folder. |
-| [SETTINGS.md](SETTINGS.md) | `settings.ini`: master switch, `only_listed`, per-gun allow list, F8 toggle and F3 reload. |
+| [SETTINGS.md](SETTINGS.md) | `settings.ini`: master switch, `only_listed`, per-gun allow list, F8 toggle, F3 reload and F9 quick-test part cycle. |
 | [STATS.md](STATS.md) | Gun stats, verified memory fields, part effects and editor stat preview. |
 | [STREAM-OVERRIDE.md](STREAM-OVERRIDE.md) | How Bolt-On's optional stream override replaces a stock attachment model with our own mesh: VISE source findings, config keys and limits. |
 | [SOUND-AUDIT.md](SOUND-AUDIT.md) | Generated clip audit: 863/863 supported-slot coverage, format gate, stock-sound rules, loudness rule table and remaining base-clip gaps. |

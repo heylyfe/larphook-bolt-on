@@ -13,10 +13,11 @@ use crate::attach;
 use crate::boxdump;
 use crate::config::{
     build_write_state, filter_for_family, items_text, load_keybinds, match_gun_names,
-    plan_for_items_with_zoom, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES,
-    ACTION_OPEN_EDITOR, ACTION_RELOAD, ACTION_SELFCHECK, ACTION_TOGGLE,
+    plan_for_items_with_zoom, quick_cycle_step, save_items_to_config, KeyBinds, LoadedLoadout,
+    ACTION_COUNT, ACTION_DUMP_BOXES, ACTION_OPEN_EDITOR, ACTION_QUICK_CYCLE, ACTION_RELOAD,
+    ACTION_SELFCHECK, ACTION_TOGGLE,
 };
-use crate::editor::{EditorGun, EditorSession, PreviewSource};
+use crate::editor::{pretty_item_name, pretty_slot, EditorGun, EditorSession, PreviewSource};
 use crate::editor_win;
 use crate::glb::{self, GunModel};
 use crate::host::{
@@ -33,12 +34,13 @@ use crate::sound::{
     gun_name_for_id, match_gun_identity, reload_spec_for_items, shot_spec_for_items, SoundBank,
     GUN_CLIP_NAMES,
 };
+use crate::toast_win;
 use crate::user_settings::{self, IniSettings};
 use crate::weapon::{
     WeaponState, STAT_NAMES, WEAPON_EQUIPPED, WEAPON_STATS_VALID,
 };
 
-/// Fixed key for the master switch: F8. F1/F2/F3/F5/F7 are the keybind actions.
+/// Fixed key for the master switch: F8. F1/F2/F3/F5/F7/F9 are the keybind actions.
 const KEY_MOD_TOGGLE: u32 = 0x77;
 
 /// Visible laser beam and dot. The beam is a scaled, thin game-model entity
@@ -353,6 +355,8 @@ pub struct Runtime {
     objects_freed: usize,
     orphan_objects: Vec<usize>,
     key_prev: [bool; ACTION_COUNT],
+    quick_cycle_slot: usize,
+    quick_cycle_weapon: Option<u32>,
     selfcheck: Option<SelfCheckRun>,
     box_dump: Option<BoxDumpRun>,
     /// Session kept for the Mod Settings fallback controls when the window
@@ -614,7 +618,7 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, selfcheck 0x{:02X}, dump_boxes 0x{:02X}, stand_in_model {})",
+                "keys: {} (open_editor 0x{:02X}, toggle 0x{:02X}, reload 0x{:02X}, selfcheck 0x{:02X}, dump_boxes 0x{:02X}, quick_cycle 0x{:02X}, stand_in_model {})",
                 if keys.from_file {
                     "keybind file"
                 } else {
@@ -625,6 +629,7 @@ impl Runtime {
                 keys.keys[ACTION_RELOAD],
                 keys.keys[ACTION_SELFCHECK],
                 keys.keys[ACTION_DUMP_BOXES],
+                keys.keys[ACTION_QUICK_CYCLE],
                 keys.stand_in_model
                     .map(|key| format!("0x{key:016X}"))
                     .unwrap_or_else(|| "gun".to_string())
@@ -802,6 +807,8 @@ impl Runtime {
             stats_warned: false,
             optic_warned: false,
             key_prev: [false; ACTION_COUNT],
+            quick_cycle_slot: 0,
+            quick_cycle_weapon: None,
             selfcheck: None,
             box_dump: None,
             editor_fallback: None,
@@ -966,6 +973,7 @@ impl Runtime {
         if pump.closed {
             host.log(LogLevel::Info, "editor: panel closed");
         }
+        let _ = catch_unwind(AssertUnwindSafe(toast_win::pump));
 
         if host.has_event_hook() {
             let events = host.poll_events();
@@ -1127,6 +1135,7 @@ impl Runtime {
     /// shutdown. Every recipe model is tracked under its part and freed here.
     pub fn shutdown(&mut self, host: &mut dyn Host) {
         let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+        let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
         host.optic_zoom(1.0);
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
         for weapon_id in applied_ids {
@@ -1222,6 +1231,9 @@ impl Runtime {
         }
         if pressed[ACTION_RELOAD] {
             self.reload(host);
+        }
+        if pressed[ACTION_QUICK_CYCLE] {
+            self.quick_cycle(host);
         }
     }
 
@@ -1703,6 +1715,78 @@ impl Runtime {
         }
     }
 
+    /// F9 quick-test cycle: fit the next catalogue part on the held gun,
+    /// save `config.toml` the same way the editor does, and apply stats, model
+    /// and sound at once. It does nothing when the mod is off, no gun is held,
+    /// the gun is not allowed, or the part list has no fit for this family.
+    fn quick_cycle(&mut self, host: &mut dyn Host) {
+        if !self.mod_enabled {
+            return;
+        }
+        self.resolve_gun(host);
+        if !self.effects_active() {
+            return;
+        }
+        let Some(root) = self.root.clone() else {
+            host.log(
+                LogLevel::Warn,
+                "quick cycle: asset root not found; no change",
+            );
+            return;
+        };
+        let weapon_id = match host.weapon_read() {
+            Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => {
+                state.weapon_id
+            }
+            _ => return,
+        };
+        if self.quick_cycle_weapon != Some(weapon_id) {
+            self.quick_cycle_weapon = Some(weapon_id);
+            self.quick_cycle_slot = 0;
+        }
+        let loaded = match sets::load_set(0, Some(&root)) {
+            Ok(loaded) => loaded,
+            Err(why) => {
+                host.log(
+                    LogLevel::Error,
+                    &format!("quick cycle: config.toml: {why}; no change"),
+                );
+                return;
+            }
+        };
+        let family = host
+            .weapon_family()
+            .unwrap_or_else(|| loaded.config.family.clone());
+        let Some(step) = quick_cycle_step(&family, &loaded.config.items, self.quick_cycle_slot)
+        else {
+            host.log(LogLevel::Info, "quick cycle: no parts fit this gun");
+            return;
+        };
+        let mut candidate = loaded.config.items.clone();
+        candidate.insert(step.slot.to_string(), step.item.to_string());
+        let path = root.join("config.toml");
+        if let Err(why) = save_items_to_config(&path, &candidate) {
+            host.log(LogLevel::Warn, &format!("quick cycle: {why}; no change"));
+            return;
+        }
+        if self.set_index != 0 {
+            settings::set_set_index(0);
+            self.set_index = 0;
+        }
+        let line = format!(
+            "{}: {}",
+            pretty_slot(step.slot),
+            pretty_item_name(step.item)
+        );
+        host.log(
+            LogLevel::Info,
+            &format!("quick cycle: {line} (saved config.toml)"),
+        );
+        host.show_toast(&line);
+        self.quick_cycle_slot = step.next_slot;
+        self.reload_loadout(host, false);
+    }
+
     fn toggle_mod_enabled(&mut self, host: &mut dyn Host) {
         let enabled = !self.mod_enabled;
         self.mod_enabled = enabled;
@@ -1733,6 +1817,8 @@ impl Runtime {
         if enabled {
             host.log(LogLevel::Info, &format!("mod enabled by F8; {saved}"));
             self.gun_identity_seen = None;
+            self.quick_cycle_slot = 0;
+            self.quick_cycle_weapon = None;
             self.sound_dirty = true;
             self.needs_apply = true;
             self.ensure_hooks(host);
@@ -1745,6 +1831,7 @@ impl Runtime {
         } else {
             let restored = self.restore_stock(host, "F8");
             let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+            let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
             host.log(
                 LogLevel::Info,
                 &format!("mod disabled by F8; {saved}; restored stock ({restored} weapon(s))"),
@@ -1810,6 +1897,7 @@ impl Runtime {
             self.sounds = None;
             self.sounds_loaded = false;
             let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+            let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
         }
         self.gun_identity_seen = None;
         self.keys = load_keybinds(self.keys_path.as_deref());
@@ -1819,14 +1907,17 @@ impl Runtime {
         host.log(
             LogLevel::Info,
             &format!(
-                "reload: keys open_editor=0x{:02X} toggle=0x{:02X} reload=0x{:02X} selfcheck=0x{:02X} dump_boxes=0x{:02X}",
+                "reload: keys open_editor=0x{:02X} toggle=0x{:02X} reload=0x{:02X} selfcheck=0x{:02X} dump_boxes=0x{:02X} quick_cycle=0x{:02X}",
                 self.keys.keys[0],
                 self.keys.keys[1],
                 self.keys.keys[2],
                 self.keys.keys[ACTION_SELFCHECK],
-                self.keys.keys[ACTION_DUMP_BOXES]
+                self.keys.keys[ACTION_DUMP_BOXES],
+                self.keys.keys[ACTION_QUICK_CYCLE]
             ),
         );
+        self.quick_cycle_slot = 0;
+        self.quick_cycle_weapon = None;
         if !self.mod_enabled {
             // Keep the parsed loadout fresh while off so a later F8 enable uses
             // edits made to config.toml during the off period.

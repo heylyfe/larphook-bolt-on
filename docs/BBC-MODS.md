@@ -22,7 +22,7 @@ missing.
 | Bolt-On plugin DLL | `<Larp>\bin\mods\BoltOn.dll` | Exports `bbc_mod_init`; scanned by BBC-mods from `bin\mods\*.dll` |
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
-| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, F5, F7, plus optional `stand_in_model` |
+| Keybinds | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Plain text keybinds; defaults F1, F2, F3, F5, F7, F9, plus optional `stand_in_model` |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback and variants |
 | Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 863 attachment variants (mono 16-bit PCM, content-optimized 22.05/32/44.1 kHz); indexed lazily by filename |
 | Optional extra sounds | `<Larp>\mods\BoltOn\SideArmSounds\` and `<Larp>\mods\BoltOn\PistolReloads\` | Valid WAVs replace generated shot / reload recipe fallbacks |
@@ -138,15 +138,19 @@ toggle = F2
 reload = F3
 selfcheck = F5
 dump_boxes = F7
+quick_cycle = F9
 # empty or auto = the gun's own model key
 stand_in_model =
 ```
 
-These do not clash with the game's controls or the BBC-mods defaults used by
+These do not clash with F1 to F8 or the BBC-mods defaults used by
 First Person (F4) and Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`).
 `open_editor` opens the attachment editor and logs the current plan, `toggle`
-turns attachment application on or off, and `reload` rereads `config.toml`,
-the active set, the keybind file and the sound files.
+turns attachment application on or off, `reload` rereads `config.toml`,
+the active set, the keybind file and the sound files, and `quick_cycle` steps
+the held gun through its valid parts one at a time without opening the editor,
+saving each choice to `config.toml` and showing a short on-screen line. If the
+game overlay uses F9, rebind `quick_cycle`.
 
 ## Hooks and the scan
 

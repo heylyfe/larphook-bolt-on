@@ -86,6 +86,9 @@ pub enum AttachError {
 
 pub trait Host {
     fn log(&mut self, level: LogLevel, message: &str);
+    /// Show a short on-screen line, such as the F9 quick-test pick. Fake hosts
+    /// keep the default no-op; the real host draws a transient toast.
+    fn show_toast(&mut self, _text: &str) {}
     fn has_weapon_hook(&self) -> bool;
     fn has_sound_hook(&self) -> bool;
     fn has_model_hook(&self) -> bool;

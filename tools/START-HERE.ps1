@@ -233,6 +233,7 @@ try {
     Write-Output "2. Hold a rifle. Open Pause menu > Mod Settings > Bolt-On."
     Write-Output "3. Turn on Stock, fire one shot and reload. You should hear the normal game sound with no extra part."
     Write-Output "4. Press F1 for the editor. Up/Down: slot; Left/Right: part; Enter: stage; Backspace: remove; Esc: close. Editor header shows Mod ON/OFF and whether the held gun is allowed."
+    Write-Output "   Press F9 to quick-test parts on the held gun without the editor: each press fits the next part in the next slot and shows a short on-screen line."
     Write-Output "   Settings file: mods\BoltOn\settings.ini. Edit mod_enabled, only_listed or [guns], then press F3 in game or restart. F8 flips mod_enabled and saves it."
     Write-Output "5. Choose Muzzle, choose Suppressor, press Enter, press Esc. Hold the rifle: the suppressor sits on the muzzle and the shot sound changes."
     Write-Output "6. Press F5 for the self-check, then open logs\bolt-on-selfcheck.log. The last line should say self-check: ok."

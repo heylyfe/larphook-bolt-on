@@ -36,9 +36,23 @@ Kozlov KZ-59 = 1
 - **F8** flips `mod_enabled`, writes the new value back to `settings.ini`, and
   logs the new state. Turning it off mid-game restores stock weapons, models,
   stats and sounds right away.
+- **F9** is the quick-test part cycle on the held gun. With the mod on and an
+  allowed gun held, each press moves to the next slot that has choices for that
+  gun, fits the next valid part in that slot, applies stats, model and sound at
+  once, and shows a short on-screen line such as `Muzzle: Suppressor`. Slots
+  run in the editor order and wrap back to the start. It uses the same fit
+  rules as the editor (family and conflicts), so it does not cycle optic zoom
+  on its own; the normal optic zoom for the fitted optic applies.
+- **F9 saves to `config.toml`**, the same file the editor writes, so the choice
+  survives a restart and **F3** reloads it. `settings.ini` stays the master
+  switch and per-gun allow list. If the mod is off, no gun is held, or the gun
+  is not allowed, F9 does nothing.
 - **F3** reloads `settings.ini` (plus keys, models, sounds and `config.toml`)
   so edits apply without a restart. It restores every applied gun to stock
   before applying the reloaded loadout, so stat changes never stack.
+- **F9** default is `quick_cycle = F9` in `bolt-on-keys.ini`. Rebind it if
+  the game overlay uses F9; it is separate from F1 to F8 and the BBC-mods
+  defaults (F4, F6).
 
 Gun stat fields, part effects and the verified memory path are documented in
 [STATS.md](STATS.md).

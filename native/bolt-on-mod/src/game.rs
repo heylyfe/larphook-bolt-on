@@ -490,6 +490,10 @@ impl Host for GameHost {
         crate::append_log(message);
     }
 
+    fn show_toast(&mut self, text: &str) {
+        crate::toast_win::show(text);
+    }
+
     fn has_weapon_hook(&self) -> bool {
         self.weapon_functions_verified
     }

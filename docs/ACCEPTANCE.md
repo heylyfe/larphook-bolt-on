@@ -40,13 +40,20 @@ gun.
    **Stock** set. Resume, fire one shot and reload with **R**. You should hear
    the normal game shot and reload, with no extra part on the gun. Turn the
    **Config file** set back on before the next step.
-6. **Run the self-check.** Hold the gun and press **F5** once. Wait for the
+6. **Quick-test parts without the editor.** With the mod on and an allowed
+   gun held, press **F9** several times. Each press should fit the next valid
+   part in the next slot for that gun, save `config.toml`, change stats, model
+   and sound at once, and show a short on-screen line such as
+   `Muzzle: Suppressor`. After the last slot it should wrap to the first. Press
+   **F3** to confirm the saved choice reloads, and **F8** twice to confirm off
+   restores stock and on applies the saved part again.
+7. **Run the self-check.** Hold the gun and press **F5** once. Wait for the
    self-check to finish; it walks all 54 parts and can take up to two minutes.
    Do not press F5 again or close the game while it runs. It safely restores
    your loadout at the end.
-7. **Run the model box dump.** Press **F7** once. Wait for the dump to finish.
+8. **Run the model box dump.** Press **F7** once. Wait for the dump to finish.
    Do not press F7 a second time; that stops it early.
-8. **Close LarpCity normally** so the log files are complete.
+9. **Close LarpCity normally** so the log files are complete.
 
 ## Keys at a glance
 
@@ -64,6 +71,7 @@ gun.
 | `R` | Reload the gun |
 | `F5` | Run the 54-part self-check (wait for it to finish) |
 | `F7` | Run the model box dump once (wait for it to finish) |
+| `F9` | Quick-test parts on the held gun without the editor; each press fits the next valid part and shows a short on-screen line |
 | `F3` | Reload `config.toml` and keybinds after a hand edit |
 
 ## Run the report

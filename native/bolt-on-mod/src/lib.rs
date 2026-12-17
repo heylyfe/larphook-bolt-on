@@ -46,6 +46,7 @@ pub mod smoke;
 pub mod sound;
 pub mod stats;
 pub mod stream;
+pub mod toast_win;
 pub mod user_settings;
 pub mod weapon;
 

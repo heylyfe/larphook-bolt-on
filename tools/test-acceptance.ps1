@@ -58,7 +58,7 @@ try {
         "Bolt-On: Bolt-On plugin 1.0.0 starting as a BBC-mods plugin (base=0x140000000, tls_index=0)",
         "Bolt-On: hooks placed 4/4, scan failures 0, features weapon=true events=true model=true; game keeps running",
         "Bolt-On: Bolt-On plugin 1.0.0 (BBC-mods tab Bolt-On, GPL-3.0-or-later; credit BBC-mods)",
-        "Bolt-On: keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, stand_in_model 0x0)",
+        "Bolt-On: keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stand_in_model 0x0)",
         "Bolt-On: loadout: family rifle  damage 93  recoil 60  rounds 30  price 3900  items magazine=magazine.standard, muzzle=muzzle.suppressor",
         "Bolt-On: sound clip: matched Duke 556 -> duke-556",
         "Bolt-On: model swap: weapon 123 fitted 1 game model(s) and 0 code shape fallback(s) to a 0.500 x 0.150 x 0.060 gun box",

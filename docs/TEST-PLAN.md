@@ -57,7 +57,7 @@ Look for these lines:
 - `Bolt-On plugin 1.0.0 starting as a BBC-mods plugin` and
   `Bolt-On: hooks placed ...` (hook counts depend on the game build; a scan
   failure logs a reason and the game keeps running).
-- `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, ...)`
+- `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, ...)`
 - `loadout: family rifle ... items ...` with the shipped rifle build.
 - `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`
 - `sounds: 1 base shot + 16 generated variants, 5 magazine reload variants, ... clips: 54 shot, 53 reload, 863 attachment variants`
@@ -228,11 +228,14 @@ instead of dragging the sliders.
 | `F3` | Reload `config.toml`, the keybind file, the model table and the sounds |
 | `F5` | Start or stop the 54-part self-check |
 | `F7` | Start or stop the model box dump (`logs\bolt-on-model-boxes.json`) |
+| `F9` | Quick-test parts on the held gun without the editor: each press fits the next valid part in the next slot, saves `config.toml`, and shows a short on-screen line |
 | Mod Settings > Bolt-On | Open editor, editor fallback (next slot, next part, stage, remove), self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
 
 Key names come from `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (defaults
-F1/F2/F3/F5/F7). If a key does nothing, check `bolt_on.keybinds` is on and
-`keys: keybind file` or `keys: defaults` in the log.
+F1/F2/F3/F5/F7/F9). If a key does nothing, check `bolt_on.keybinds` is on and
+`keys: keybind file` or `keys: defaults` in the log. **F9** is `quick_cycle`;
+if the game overlay uses F9, rebind it. F9 does nothing when the mod is off,
+no gun is held, or the gun is not allowed by `settings.ini`.
 
 ## 7. If it does not work, send this back
 

@@ -66,7 +66,8 @@ works on its own without the game.
   and the browser editor. Every compatible gun family accepts the same parts
   per slot in the tests.
 - **Keybinds.** `mods\BoltOn\bolt-on-keys.ini` defaults to F1 (open editor
-  and log plan), F2 (toggle), F3 (reread) and F5 (self-check start/stop), and has
+  and log plan), F2 (toggle), F3 (reread), F5 (self-check start/stop), F7
+  (model box dump) and F9 (quick-test part cycle without the editor), and has
   optional `stand_in_model`.
   Win32 `GetAsyncKeyState` reads the keys.
 - **Checked detours, in order.** `WeaponStatWriter` on `SetCurrentPedWeapon`,

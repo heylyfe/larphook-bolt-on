@@ -50,7 +50,7 @@ use bolt_on_mod::audio::{WavCache, WAV_CACHE_BUDGET_BYTES};
 use bolt_on_mod::config::{
     build_write_state, family_allows, filter_for_family, is_stock_item, item_by_id, load_keybinds,
     parse_and_plan, parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items,
-    render_config_items, DEFAULT_KEYS,
+    quick_cycle_step, render_config_items, DEFAULT_KEYS,
 };
 use bolt_on_mod::detour::DetourPlan;
 use bolt_on_mod::editor::PreviewSource;
@@ -229,6 +229,7 @@ struct FakeHost {
     equipped: Option<WeaponState>,
     family: Option<String>,
     logs: Vec<(LogLevel, String)>,
+    toasts: Vec<String>,
     writes: Vec<WeaponState>,
     restores: Vec<u32>,
     emulate_memory: bool,
@@ -327,6 +328,10 @@ impl FakeHost {
 impl Host for FakeHost {
     fn log(&mut self, level: LogLevel, message: &str) {
         self.logs.push((level, message.to_string()));
+    }
+
+    fn show_toast(&mut self, text: &str) {
+        self.toasts.push(text.to_string());
     }
 
     fn has_weapon_hook(&self) -> bool {
@@ -535,6 +540,13 @@ impl Host for FakeHost {
 
 fn runtime_for(root: &Path, host: &mut FakeHost) -> bolt_on_mod::runtime::Runtime {
     make_runtime(Some(root.to_path_buf()), None, host)
+}
+
+fn press_key(host: &mut FakeHost, runtime: &mut bolt_on_mod::runtime::Runtime, vk: u32) {
+    host.set_key(vk, true);
+    runtime.tick(host);
+    host.set_key(vk, false);
+    runtime.tick(host);
 }
 
 #[test]
@@ -1083,7 +1095,7 @@ fn fake_image_branch_and_incomplete_instruction_are_handled() {
 
 #[test]
 fn keybind_defaults_and_parsing() {
-    assert_eq!(DEFAULT_KEYS, [0x70, 0x71, 0x72, 0x74, 0x76]); // F1, F2, F3, F5, F7
+    assert_eq!(DEFAULT_KEYS, [0x70, 0x71, 0x72, 0x74, 0x76, 0x78]); // F1, F2, F3, F5, F7, F9
     let defaults = parse_keybinds("");
     assert_eq!(defaults.keys, DEFAULT_KEYS);
     assert!(defaults.warnings.is_empty());
@@ -1121,7 +1133,6 @@ fn keybind_defaults_and_parsing() {
         "4",
         "F4",
         "F6",
-        "F9",
         "F10",
         "HOME",
         "END",
@@ -1164,11 +1175,250 @@ fn keybind_defaults_and_parsing() {
     assert_eq!(f8.keys[1], DEFAULT_KEYS[1]);
     assert!(f8.warnings.iter().any(|w| w.contains("F8")));
 
+    // F9 is the quick-test cycle and does not clash with F1 to F8.
+    assert_eq!(parse_vk("F9"), Some(0x78));
+    assert!(DEFAULT_KEYS.iter().all(|vk| *vk != 0x77));
+    for i in 0..DEFAULT_KEYS.len() {
+        for j in (i + 1)..DEFAULT_KEYS.len() {
+            assert_ne!(DEFAULT_KEYS[i], DEFAULT_KEYS[j], "default keys must not clash");
+        }
+    }
+    let quick = parse_keybinds("quick_cycle = F10\n");
+    assert_eq!(quick.keys[5], 0x79);
+    let shipped_keys = load_keybinds(Some(&repo_root().join("bolt-on-keys.ini")));
+    assert_eq!(shipped_keys.keys[5], 0x78);
+    let quick_clash = parse_keybinds("quick_cycle = F1\n");
+    assert!(quick_clash
+        .warnings
+        .iter()
+        .any(|w| w.contains("both use key")));
+
     let clash = parse_keybinds("open_editor = F1\ntoggle = F1\n");
     assert!(clash.warnings.iter().any(|w| w.contains("both use key")));
     assert_eq!(parse_vk("f12"), Some(0x7B));
     assert_eq!(parse_vk("space"), Some(0x20));
     assert_eq!(parse_vk("nope"), None);
+}
+
+#[test]
+fn quick_cycle_steps_slots_in_order_and_wraps() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("quick-cycle-order");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let f9 = DEFAULT_KEYS[5];
+    let expected = [
+        ("muzzle", "muzzle.suppressor", "Muzzle: Suppressor"),
+        ("barrel", "barrel.long", "Barrel: Long barrel"),
+        ("optic", "optic.reddot", "Optic: Red dot"),
+        (
+            "underbarrel",
+            "underbarrel.angled",
+            "Underbarrel: Angled grip",
+        ),
+        ("laser", "laser.dbla", "Laser: DBLA laser"),
+        (
+            "magazine",
+            "magazine.extended",
+            "Magazine: Extended magazine",
+        ),
+        ("stock", "stock.heavy", "Stock: Heavy stock"),
+        ("ammo", "ammo.ap", "Ammo: Armour piercing"),
+        ("charm", "charm.brass-olive", "Charm: Brass olive"),
+        ("paint", "paint.olive", "Paint: Olive paint"),
+        ("muzzle", "muzzle.oilcan", "Muzzle: Oil-can suppressor"),
+    ];
+    for (index, (slot, item, toast)) in expected.iter().enumerate() {
+        let writes_before = host.writes.len();
+        let models_before = host.models.len();
+        press_key(&mut host, &mut runtime, f9);
+        assert!(
+            host.writes.len() > writes_before,
+            "press {index} did not write stats"
+        );
+        assert!(
+            host.models.len() > models_before,
+            "press {index} did not swap the model"
+        );
+        let slot_index = bolt_on_mod::config::slot_index(slot).unwrap();
+        assert_eq!(
+            host.writes.last().unwrap().slot_text(slot_index),
+            *item,
+            "press {index} slot {slot}"
+        );
+        assert_eq!(
+            host.toasts.last().map(String::as_str),
+            Some(*toast),
+            "press {index} on-screen line"
+        );
+        if *slot == "optic" {
+            assert_eq!(host.optic_zooms.last().copied(), Some(1.2));
+        }
+        let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+        assert!(
+            saved.contains(&format!("{slot} = \"{item}\"")),
+            "press {index} did not save {slot}: {saved}"
+        );
+    }
+}
+
+#[test]
+fn quick_cycle_applies_stats_model_sound_and_survives_reload_and_f8() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("quick-cycle-apply");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[5]);
+    let write = host.writes.last().expect("F9 did not write");
+    assert_eq!(write.slot_text(0), "muzzle.suppressor");
+    assert!((write.stats[0] - 92.0).abs() < 0.001, "damage stat");
+    let model = &host.models.last().expect("F9 did not swap model").1;
+    assert!(model
+        .placements
+        .iter()
+        .any(|part| part.slot == "muzzle" && part.item == "muzzle.suppressor"));
+
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    let shot = host
+        .sounds
+        .iter()
+        .rev()
+        .find(|(_, channel, _)| *channel == SoundChannel::Shot)
+        .expect("F9 did not update the shot sound");
+    assert!(
+        shot.0.ends_with("generated/suppressed.wav"),
+        "shot sound: {:?}",
+        shot.0
+    );
+
+    // F3 reload reads the saved config.toml choice.
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert_eq!(
+        host.writes.last().unwrap().slot_text(0),
+        "muzzle.suppressor"
+    );
+    assert!(host.log_text().contains("reload:"), "{}", host.log_text());
+
+    // F8 off still restores stock and the stock optic zoom.
+    let restores_before = host.restores.len();
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(host.restores.len() > restores_before);
+    assert_eq!(host.restores.last().copied(), Some(7));
+    assert_eq!(host.optic_zooms.last().copied(), Some(1.0));
+    assert!(fs::read_to_string(temp.path().join("config.toml"))
+        .unwrap()
+        .contains("muzzle = \"muzzle.suppressor\""));
+    press_key(&mut host, &mut runtime, 0x77);
+    assert_eq!(
+        host.writes.last().unwrap().slot_text(0),
+        "muzzle.suppressor"
+    );
+}
+
+#[test]
+fn quick_cycle_is_noop_when_off_no_gun_or_not_allowed() {
+    let _guard = lock_settings();
+    let stock = "family = \"rifle\"\nrounds = 30\n[items]\n";
+
+    let temp = TempRoot::new("quick-cycle-off");
+    make_package(temp.path());
+    fs::write(temp.path().join("config.toml"), stock).unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 0\nonly_listed = 0\n\n[guns]\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[5]);
+    assert_eq!(
+        fs::read_to_string(temp.path().join("config.toml")).unwrap(),
+        stock
+    );
+    assert!(host.toasts.is_empty());
+    assert!(host.writes.is_empty());
+
+    let temp = TempRoot::new("quick-cycle-no-gun");
+    make_package(temp.path());
+    fs::write(temp.path().join("config.toml"), stock).unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.equipped = None;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[5]);
+    assert_eq!(
+        fs::read_to_string(temp.path().join("config.toml")).unwrap(),
+        stock
+    );
+    assert!(host.toasts.is_empty());
+
+    let temp = TempRoot::new("quick-cycle-not-allowed");
+    make_package(temp.path());
+    fs::write(temp.path().join("config.toml"), stock).unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 1\n\n[guns]\nSome Other Gun = 1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(!runtime.gun_allowed);
+    let writes_before = host.writes.len();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[5]);
+    assert_eq!(
+        fs::read_to_string(temp.path().join("config.toml")).unwrap(),
+        stock
+    );
+    assert!(host.toasts.is_empty());
+    assert_eq!(host.writes.len(), writes_before);
+}
+
+#[test]
+fn quick_cycle_skips_family_misses_and_blocked_conflicts() {
+    let mut items = BTreeMap::new();
+    let mut cursor = 0;
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        let step = quick_cycle_step("pistol", &items, cursor).unwrap();
+        seen.push(step.slot);
+        items.insert(step.slot.to_string(), step.item.to_string());
+        cursor = step.next_slot;
+    }
+    assert_eq!(
+        seen,
+        vec!["muzzle", "optic", "magazine", "ammo", "charm", "paint"]
+    );
+    let wrap = quick_cycle_step("pistol", &items, cursor).unwrap();
+    assert_eq!(wrap.slot, "muzzle");
+    assert_eq!(wrap.item, "muzzle.oilcan");
+
+    let mut rifle = BTreeMap::new();
+    rifle.insert("barrel".to_string(), "barrel.short".to_string());
+    let step = quick_cycle_step("rifle", &rifle, 3).unwrap();
+    assert_eq!(step.slot, "underbarrel");
+    assert_eq!(step.item, "underbarrel.angled");
+    rifle.insert("underbarrel".to_string(), "underbarrel.angled".to_string());
+    let step = quick_cycle_step("rifle", &rifle, 3).unwrap();
+    assert_eq!(step.item, "underbarrel.vertical");
 }
 
 #[test]
@@ -3029,7 +3279,7 @@ fn keybind_file_is_read_from_plain_text() {
     .unwrap();
     let keys = load_keybinds(Some(&path));
     assert!(keys.from_file);
-    assert_eq!(keys.keys, [0x70, b'G' as u32, 0x72, 0x74, 0x76]);
+    assert_eq!(keys.keys, [0x70, b'G' as u32, 0x72, 0x74, 0x76, 0x78]);
     let missing = load_keybinds(Some(&temp.path().join("none.ini")));
     assert_eq!(missing.keys, DEFAULT_KEYS);
     assert!(!missing.from_file);

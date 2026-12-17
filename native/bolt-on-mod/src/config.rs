@@ -17,15 +17,23 @@ pub const ACTION_TOGGLE: usize = 1;
 pub const ACTION_RELOAD: usize = 2;
 pub const ACTION_SELFCHECK: usize = 3;
 pub const ACTION_DUMP_BOXES: usize = 4;
-pub const ACTION_COUNT: usize = 5;
-pub const ACTION_NAMES: [&str; ACTION_COUNT] =
-    ["open_editor", "toggle", "reload", "selfcheck", "dump_boxes"];
+pub const ACTION_QUICK_CYCLE: usize = 5;
+pub const ACTION_COUNT: usize = 6;
+pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
+    "open_editor",
+    "toggle",
+    "reload",
+    "selfcheck",
+    "dump_boxes",
+    "quick_cycle",
+];
 
-/// F1, F2, F3, F5 and F7. The game uses F9/F10 for its overlay and settings
-/// menu. BBC-mods mods use F4 (First Person) and F6 (Custom Radio play/pause).
-/// Letters, digits, arrows and F are game controls. These defaults do not
-/// clash with those.
-pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72, 0x74, 0x76];
+/// F1, F2, F3, F5, F7 and F9. F8 is fixed for mod on/off. BBC-mods mods use
+/// F4 (First Person) and F6 (Custom Radio play/pause). F9 is the quick-test
+/// part cycle; if the game overlay uses F9, rebind `quick_cycle` in
+/// `bolt-on-keys.ini`. Letters, digits, arrows and F are game controls. These
+/// defaults do not clash with those.
+pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72, 0x74, 0x76, 0x78];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyBinds {
@@ -608,6 +616,84 @@ pub fn filter_for_family(
         }
     }
     (kept, skipped)
+}
+
+/// One F9 quick-test step: the slot and part to fit next, plus the slot cursor
+/// for the following press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuickCycleStep {
+    pub slot: &'static str,
+    pub item: &'static str,
+    pub next_slot: usize,
+}
+
+fn item_conflicts_with(id: &str, items: &BTreeMap<String, String>) -> bool {
+    for (a, b) in CONFLICTS {
+        let other = if id == *a {
+            *b
+        } else if id == *b {
+            *a
+        } else {
+            continue;
+        };
+        let other_slot = item_by_id(other).map(|item| item.slot).unwrap_or("");
+        if items
+            .get(other_slot)
+            .is_some_and(|current| current == other)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Non-stock parts for one slot that fit the gun family and do not conflict
+/// with the rest of the loadout. The order is the catalogue order.
+pub fn quick_cycle_options(
+    slot: &str,
+    family: &str,
+    items: &BTreeMap<String, String>,
+) -> Vec<&'static Item> {
+    if !family_allows(slot, family) {
+        return Vec::new();
+    }
+    ITEMS
+        .iter()
+        .filter(|item| {
+            item.slot == slot && !is_stock_item(item.id) && !item_conflicts_with(item.id, items)
+        })
+        .collect()
+}
+
+/// Advance the quick-test cycle one press. It starts at `cursor` (a `SLOTS`
+/// index), skips slots with no valid part for this gun, fits the next option
+/// after the current one in that slot, and returns the next slot cursor.
+pub fn quick_cycle_step(
+    family: &str,
+    items: &BTreeMap<String, String>,
+    cursor: usize,
+) -> Option<QuickCycleStep> {
+    let start = cursor % SLOTS.len();
+    for offset in 0..SLOTS.len() {
+        let slot_index = (start + offset) % SLOTS.len();
+        let slot = SLOTS[slot_index];
+        let options = quick_cycle_options(slot, family, items);
+        if options.is_empty() {
+            continue;
+        }
+        let current = items.get(slot).map(String::as_str);
+        let next_index = match current.and_then(|id| options.iter().position(|item| item.id == id))
+        {
+            Some(index) => (index + 1) % options.len(),
+            None => 0,
+        };
+        return Some(QuickCycleStep {
+            slot,
+            item: options[next_index].id,
+            next_slot: (slot_index + 1) % SLOTS.len(),
+        });
+    }
+    None
 }
 
 /// Plan the stats in the same order and with the same rules as `main.lua`.
