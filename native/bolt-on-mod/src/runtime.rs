@@ -999,6 +999,7 @@ impl Runtime {
                 self.set_index = 0;
             }
             host.log(LogLevel::Info, &format!("editor: {changed}"));
+            self.reload_editor_reticles(host);
             self.reload_loadout(host, false);
         }
         if let Some(message) = pump.message {
@@ -1940,6 +1941,9 @@ impl Runtime {
     }
 
     fn toggle_mod_enabled(&mut self, host: &mut dyn Host) {
+        if let Some(mut run) = self.selfcheck.take() {
+            self.finish_selfcheck(host, &mut run, Some("F8 mod toggle".to_string()));
+        }
         let enabled = !self.mod_enabled;
         self.mod_enabled = enabled;
         self.mod_settings.mod_enabled = enabled;
@@ -2029,6 +2033,8 @@ impl Runtime {
     }
 
     fn reload(&mut self, host: &mut dyn Host) {
+        let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+        let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
         let loaded_settings = user_settings::load_settings(self.root.as_deref());
         for warning in &loaded_settings.warnings {
             host.log(LogLevel::Warn, warning);
@@ -2072,8 +2078,6 @@ impl Runtime {
             self.prepared_sounds = None;
             self.sounds = None;
             self.sounds_loaded = false;
-            let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
-            let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
         }
         self.gun_identity_seen = None;
         self.keys = load_keybinds(self.keys_path.as_deref());
@@ -2176,6 +2180,32 @@ impl Runtime {
         self.reload_loadout(host, false);
     }
 
+    /// Refresh only the reticle table after the editor writes `settings.ini`,
+    /// so F10 and a reopened editor see the new choice without a full F3
+    /// reload. Other settings stay untouched.
+    pub fn reload_editor_reticles(&mut self, host: &mut dyn Host) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let path = root.join(user_settings::SETTINGS_FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => {
+                host.log(
+                    LogLevel::Warn,
+                    &format!("settings.ini: cannot read {}: {error}", path.display()),
+                );
+                return;
+            }
+        };
+        let parsed = user_settings::parse_settings(&text);
+        for warning in &parsed.warnings {
+            host.log(LogLevel::Warn, warning);
+        }
+        self.mod_settings.reticles = parsed.reticles;
+    }
+
     fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
         // Parse the new config first: a broken file must leave the live
         // loadout and its written weapon state untouched.
@@ -2195,8 +2225,13 @@ impl Runtime {
         if let Ok(plan) = plan_with_effects(&loaded.config, &self.mod_settings.part_effects) {
             loaded.plan = plan;
         }
-        // F3 / set reload: put every applied gun back to stock first, then
-        // apply the reloaded loadout from a clean baseline.
+        // F3 / set reload: free spawned parts and put every applied gun back
+        // to stock first, then apply the reloaded loadout from a clean
+        // baseline. A transient weapon read error must not leave old objects
+        // in the world.
+        self.free_all_parts(host);
+        self.swapped = None;
+        self.parts_dirty = false;
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
         for weapon_id in applied_ids {
             self.restore_weapon(host, weapon_id);
@@ -3121,7 +3156,11 @@ impl Runtime {
                 self.next_laser_ms = host.now_ms().saturating_add(LASER_RETRY_MS);
                 return;
             }
-            Ok(object) => object,
+            Ok(object) => {
+                self.live_objects += 1;
+                self.objects_spawned += 1;
+                object
+            }
             Err(error) => {
                 self.note_attach_error(host, "laser_beam", error);
                 self.next_laser_ms = host.now_ms().saturating_add(LASER_RETRY_MS);
@@ -3155,8 +3194,8 @@ impl Runtime {
                 return;
             }
         };
-        self.live_objects += 2;
-        self.objects_spawned += 2;
+        self.live_objects += 1;
+        self.objects_spawned += 1;
         self.laser = Some(LaserFx {
             beam,
             dot,

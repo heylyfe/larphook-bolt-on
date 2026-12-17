@@ -5055,6 +5055,125 @@ fn last_pose_for(host: &FakeHost, object: usize) -> Option<GunPose> {
 }
 
 #[test]
+fn f3_reload_frees_parts_when_weapon_read_fails() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("reload-read-error");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let spawned = active_objects(&host);
+    assert!(!spawned.is_empty(), "no part spawned before reload");
+    host.read_error = Some(5);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    for object in &spawned {
+        assert!(
+            host.freed_parts.contains(object),
+            "old part {object} not freed on reload with read error"
+        );
+    }
+    assert!(
+        active_objects(&host).is_empty(),
+        "parts remain active after reload with read error: {:?}",
+        active_objects(&host)
+    );
+}
+
+#[test]
+fn editor_reticle_save_refreshes_runtime_without_f3() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("reticle-editor-refresh");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n",
+    )
+    .unwrap();
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\nHillinger Heathen = 1\n\n[reticles]\noptic.reddot = holo\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
+    host.gun_name = Some("Hillinger Heathen".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let mut session = runtime.build_editor_session(&mut host).unwrap();
+    session.select_slot_name("optic");
+    assert_eq!(
+        session.cycle_reticle(),
+        Ok(Some(bolt_on_mod::reticle::Reticle::Chevron))
+    );
+    // The editor wrote settings.ini; the runtime refresh is what pump.changed
+    // calls before reloading the loadout.
+    runtime.reload_editor_reticles(&mut host);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 did not write a stats block");
+    assert!(block.contains("reticle: chevron"), "{block}");
+    let reopened = runtime.build_editor_session(&mut host).unwrap();
+    assert_eq!(
+        reopened.reticles.get("optic.reddot"),
+        Some(&bolt_on_mod::reticle::Reticle::Chevron)
+    );
+}
+
+#[test]
+fn laser_partial_spawn_failure_counts_beam_once() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("laser-partial-spawn");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.fail_spawn_key = Some(model_key::model_key64("w_at_pi_muzzle_03"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let beam = host
+        .spawned_parts
+        .iter()
+        .find(|entry| entry.0 == "laser_beam")
+        .map(|entry| entry.2)
+        .expect("laser beam spawned before dot failure");
+    assert!(
+        host.freed_parts.contains(&beam),
+        "beam was not freed after dot failure"
+    );
+    runtime.shutdown(&mut host);
+    let line = host
+        .logs
+        .iter()
+        .rev()
+        .map(|(_, message)| message.as_str())
+        .find(|message| message.starts_with("objects: spawned "))
+        .expect("shutdown object count line");
+    let numbers: Vec<usize> = line
+        .split(|ch: char| !ch.is_ascii_digit())
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    assert_eq!(numbers.len(), 3, "{line}");
+    assert_eq!(
+        numbers[0], numbers[1],
+        "spawned and freed counts differ after partial laser spawn: {line}"
+    );
+    assert_eq!(numbers[2], 0, "live objects at shutdown: {line}");
+}
+
+#[test]
 fn laser_slot_config_catalogue_and_stats_are_wired() {
     let slots: Vec<&str> = bolt_on_mod::catalogue::SLOTS.to_vec();
     assert_eq!(slots.len(), 10);

@@ -672,6 +672,60 @@ fn selfcheck_guard_stop_switch_and_stock_restore() {
 }
 
 #[test]
+fn selfcheck_f8_toggle_cancels_run_and_frees_objects() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f8-stop");
+    make_package(temp.path(), LOADOUT_CONFIG);
+    let mut host = FakeHost::normal(temp.path());
+    let mut runtime = make_runtime(Some(temp.path().to_path_buf()), None, &mut host);
+    runtime.tick(&mut host);
+    settings::request_selfcheck();
+    runtime.tick(&mut host);
+    for _ in 0..6 {
+        host.now_ms += 250;
+        runtime.tick(&mut host);
+    }
+    let before = read_log(temp.path());
+    assert!(!before.contains("test objects left:"), "{before}");
+
+    host.keys.insert(0x77, true);
+    runtime.tick(&mut host);
+    host.keys.insert(0x77, false);
+    runtime.tick(&mut host);
+    let stopped = read_log(temp.path());
+    assert!(
+        stopped.contains("self-check ended early: F8 mod toggle"),
+        "{stopped}"
+    );
+    assert!(
+        stopped.contains("summary: stopped (F8 mod toggle):"),
+        "{stopped}"
+    );
+    assert!(
+        stopped.contains("test objects left: 0; loadout restored: yes"),
+        "{stopped}"
+    );
+    assert!(
+        host.spawned
+            .iter()
+            .all(|(_, _, object, _)| host.freed.contains(object)),
+        "active objects remain after F8 stopped self-check"
+    );
+    assert!(host.log_text().contains("mod disabled by F8"));
+
+    // Turning the mod back on must not resume the cancelled self-check.
+    host.keys.insert(0x77, true);
+    runtime.tick(&mut host);
+    host.keys.insert(0x77, false);
+    runtime.tick(&mut host);
+    for _ in 0..4 {
+        host.now_ms += 250;
+        runtime.tick(&mut host);
+    }
+    assert_eq!(read_log(temp.path()), stopped);
+}
+
+#[test]
 fn selfcheck_time_cap_ends_safely() {
     let _guard = lock_settings();
     let temp = TempRoot::new("timecap");
