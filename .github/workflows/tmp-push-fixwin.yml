@@ -16,7 +16,7 @@ jobs:
           echo "2c94d4ea4e9d38c5ca58f994fbf71aa3800e7f1b05f96597722ee88822471fd6  /tmp/fixwin.bin" | sha256sum -c -
           git fetch /tmp/fixwin.bin refs/heads/fix-win-load:refs/heads/fix-win-load
           git checkout main
-          git merge --ff-only fix-win-load
+          git cherry-pick 0f8b499ca88c0fc8811efd8822c75f13c4184a1d
           git rm .github/workflows/tmp-push-fixwin.yml
           git -c user.name="Lyfe" -c user.email="355038656+heylyfe@users.noreply.github.com" commit -m "Remove temporary push workflow"
           git push origin main
