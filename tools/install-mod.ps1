@@ -4,7 +4,9 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root "C:\Larp"
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\install-mod.ps1 -Root "C:\Larp" -Force
 #
-# Layout installed (BBC-mods must already be in <Larp>\bin):
+# Layout installed:
+#   <Larp>\bin\xinput1_4.dll            BBC-mods loader, installed from the bundled
+#   <Larp>\bin\bbc_mods.dll              v0.7.46 zip only when the loader is missing
 #   <Larp>\bin\mods\BoltOn.dll          plugin DLL (bbc_mod_init export)
 #   <Larp>\mods\BoltOn\config.toml      active loadout (set 0 "Config file")
 #   <Larp>\mods\BoltOn\config-attachment-models.toml  part -> game model table
@@ -27,6 +29,9 @@
 #
 # It does not change any game file. The launcher root is the folder that holds
 # bin\larp.exe; BBC-mods puts xinput1_4.dll and bbc_mods.dll in <Larp>\bin.
+# If the BBC-mods loader is missing, the bundled v0.7.46 zip is unpacked into the
+# root, skipping every file that already exists. An existing or newer loader is
+# never overwritten unless the caller passes -ReplaceBbcMods.
 
 param(
     [Alias("GamePath")]
@@ -36,7 +41,8 @@ param(
     [string]$Settings,
     [string]$Config,
     [string]$AttachmentModels,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$ReplaceBbcMods
 )
 
 $ErrorActionPreference = "Stop"
@@ -86,6 +92,86 @@ function Copy-Tree([string]$Source, [string]$Destination, [bool]$Overwrite) {
     }
 }
 
+function Get-BbcModsZip([string]$Repo, [bool]$ReleaseLayout) {
+    $bbcZip = Join-Path $Repo "bbc-mods\bbc-mods-universal-0.7.46.zip"
+    if (-not (Test-Path -LiteralPath $bbcZip -PathType Leaf)) {
+        if ($ReleaseLayout) {
+            throw "release package is incomplete: missing bbc-mods\bbc-mods-universal-0.7.46.zip"
+        }
+        throw "BBC-mods bundle not found: $bbcZip"
+    }
+    $size = (Get-Item -LiteralPath $bbcZip).Length
+    if ($size -ne 35086559) {
+        throw "BBC-mods bundle has the wrong size: $size bytes (expected 35086559)"
+    }
+    $hash = (Get-FileHash -LiteralPath $bbcZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -ne "af398e7d2b2f3f896dd21905b2cd726e43c301fc416b56530e9797609bd23f10") {
+        throw "BBC-mods bundle checksum mismatch: $hash"
+    }
+    return $bbcZip
+}
+
+function Install-BbcMods([string]$BbcZip, [string]$Root, [bool]$ReplaceExisting) {
+    $loaderFiles = @("bin\xinput1_4.dll", "bin\bbc_mods.dll")
+    $present = @()
+    foreach ($relative in $loaderFiles) {
+        if (Test-Path -LiteralPath (Join-Path $Root $relative) -PathType Leaf) {
+            $present += $relative.ToLowerInvariant()
+        }
+    }
+    if ($present.Count -eq 2 -and -not $ReplaceExisting) {
+        Write-Output "kept existing BBC-mods loader in $Root (not overwritten)"
+        return
+    }
+    if ($present.Count -eq 1 -and -not $ReplaceExisting) {
+        $found = $present[0]
+        throw ("BBC-mods loader is incomplete ($found exists). Existing files were not overwritten. Add -ReplaceBbcMods to replace the loader with bundled v0.7.46, or install BBC-mods manually.")
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $rootFull = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\') + '\'
+    $written = 0
+    $kept = 0
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($BbcZip)
+    try {
+        foreach ($entry in $zip.Entries) {
+            if ([string]::IsNullOrEmpty($entry.Name)) {
+                continue
+            }
+            $relative = $entry.FullName.Replace('/', '\').TrimStart('\')
+            if (-not $relative) {
+                continue
+            }
+            $target = [System.IO.Path]::GetFullPath((Join-Path $Root $relative))
+            if (-not $target.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "refusing unsafe path in BBC-mods zip: $relative"
+            }
+            $isLoader = $loaderFiles -contains ($relative.ToLowerInvariant())
+            $exists = Test-Path -LiteralPath $target -PathType Leaf
+            if ($exists -and -not ($isLoader -and $ReplaceExisting)) {
+                $kept += 1
+                continue
+            }
+            $parent = Split-Path -Parent $target
+            if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
+                New-Item -ItemType Directory -Path $parent -Force | Out-Null
+            }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+            $written += 1
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    if ($written -eq 0) {
+        Write-Output "kept existing BBC-mods files in $Root (not overwritten)"
+        return
+    }
+    if ($present.Count -gt 0) {
+        Write-Output "replaced existing BBC-mods loader files with v0.7.46 in $Root"
+    }
+    Write-Output ("installed BBC-mods v0.7.46 loader and bundled files in " + $Root + " (" + $written + " written, " + $kept + " kept)")
+}
+
 try {
     $repo = Split-Path -Parent $PSScriptRoot
     $releaseDll = Join-Path $repo "bin\mods\BoltOn.dll"
@@ -113,6 +199,9 @@ try {
         }
         if (-not (Test-Path -LiteralPath (Join-Path $releaseData "assets") -PathType Container)) {
             throw "release package is incomplete: missing mods\BoltOn\assets"
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $repo "bbc-mods\bbc-mods-universal-0.7.46.zip") -PathType Leaf)) {
+            throw "release package is incomplete: missing bbc-mods\bbc-mods-universal-0.7.46.zip"
         }
     } elseif (-not $Dll) {
         $Dll = Join-Path $repo "dist\BoltOn.dll"
@@ -169,6 +258,8 @@ try {
         throw "config-attachment-models.toml not found: $AttachmentModels"
     }
 
+    $bbcZip = Get-BbcModsZip $repo $releaseLayout
+
     if (-not [System.IO.Path]::IsPathRooted($Root)) {
         $Root = Join-Path (Get-Location).ProviderPath $Root
     }
@@ -181,10 +272,7 @@ try {
     if (-not (Test-Path -LiteralPath $bin -PathType Container)) {
         throw "LarpCity bin folder not found: $bin"
     }
-    $bbcMods = Join-Path $bin "bbc_mods.dll"
-    if (-not (Test-Path -LiteralPath $bbcMods -PathType Leaf)) {
-        Write-Warning "BBC-mods not found at $bbcMods. Install BBC-mods first (bin\xinput1_4.dll and bin\bbc_mods.dll)."
-    }
+    Install-BbcMods $bbcZip $Root $ReplaceBbcMods.IsPresent
 
     $mods = Join-Path $bin "mods"
     if (-not (Test-Path -LiteralPath $mods)) {

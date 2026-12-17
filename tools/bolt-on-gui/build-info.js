@@ -51,7 +51,7 @@ function date(file = DATE_FILE) {
   return text;
 }
 
-/// "Bolt-On 1.3.0 · built 2026-12-16".
+/// "Bolt-On 1.4.0 · built 2026-12-17".
 function text(file = DATE_FILE, toml = TOML) {
   return "Bolt-On " + version(toml) + " \u00b7 built " + date(file);
 }

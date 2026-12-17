@@ -22,6 +22,7 @@ fn native_plugin_version_matches_lockfile_changelog_and_readme() {
     let plugin_manifest = fs::read_to_string(root().join("native/bolt-on-mod/Cargo.toml"))
         .expect("read native/bolt-on-mod/Cargo.toml");
     let plugin_version = table_version(&plugin_manifest, "package");
+    assert_eq!(plugin_version, "1.4.0");
 
     let lock_text =
         fs::read_to_string(root().join("native/bolt-on-mod/Cargo.lock")).expect("read Cargo.lock");
@@ -55,6 +56,22 @@ fn native_plugin_version_matches_lockfile_changelog_and_readme() {
     assert!(
         readme.contains("Bolt-On-v<version>-windows.zip") || readme.contains("Release package"),
         "README must describe the Windows release package"
+    );
+
+    for bundled in [
+        "bbc-mods/bbc-mods-universal-0.7.46.zip",
+        "bbc-mods/LICENSE",
+        "bbc-mods/NOTE.md",
+    ] {
+        assert!(
+            root().join(bundled).exists(),
+            "bundled BBC-mods file must exist: {bundled}"
+        );
+    }
+    let credits = fs::read_to_string(root().join("CREDITS.md")).expect("read CREDITS.md");
+    assert!(
+        credits.contains("bbc-mods-universal-0.7.46.zip"),
+        "CREDITS.md must mention the bundled BBC-mods zip"
     );
 }
 

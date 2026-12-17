@@ -30,10 +30,21 @@
   BBC-mods loads it through `<Larp>\bin\xinput1_4.dll` and
   `<Larp>\bin\bbc_mods.dll`. See
   [docs/GUIDE.md](docs/GUIDE.md#plugin-and-file-paths).
+- **Bundled BBC-mods loader:** the release zip includes the unmodified official
+  `bbc-mods/bbc-mods-universal-0.7.46.zip` (v0.7.46, GPL-3.0, 35,086,559
+  bytes, sha256
+  `af398e7d2b2f3f896dd21905b2cd726e43c301fc416b56530e9797609bd23f10`), its
+  licence text in `bbc-mods/LICENSE` and source note in `bbc-mods/NOTE.md`. The
+  same unmodified file is also a separate release asset named
+  `bbc-mods-universal-0.7.46.zip`. `tools/START-HERE.ps1` and
+  `tools/install-mod.ps1` unpack the loader into `<Larp>\bin` only when it is
+  missing, skip every existing file, and never overwrite an existing or newer
+  loader unless you pass `-ReplaceBbcMods`. They never edit game files.
 - **Release package:** `node tools/pack.js` builds
   `dist/Bolt-On-v<version>-windows.zip` from the plugin DLL, mod data, editor,
-  tools and docs. `node tools/verify-pack.js` checks its layout and bytes.
-  Build the DLL first with `tools/build-mod.ps1` or
+  tools, docs and `bbc-mods/`. `node tools/verify-pack.js` checks its layout,
+  bytes and the bundled BBC-mods zip size and sha256. Build the DLL first with
+  `tools/build-mod.ps1` or
   `cargo build --release --manifest-path native/bolt-on-mod/Cargo.toml`, or pass
   `--dll <path>` to `pack.js`. The release zip has the `bin/mods/BoltOn.dll`
   and `mods/BoltOn/` layout so its `tools\START-HERE.ps1` installs without a
@@ -41,13 +52,13 @@
 
 ## Install
 
-1. Install BBC-mods into your LarpCity folder first. Then run from the repo:
+1. Run from the repo (or extract the release zip and run its included `tools\START-HERE.ps1`):
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\START-HERE.ps1
    ```
 
-   It checks Rust and Node, builds `BoltOn.dll`, asks for the LarpCity folder (default `C:\Larp`), installs it and checks the files. Add `-Force` to replace an existing install. With the release zip, extract it and run the included `tools\START-HERE.ps1` instead; it uses the packaged DLL and data without building.
+   It checks Rust and Node (repo run only), builds `BoltOn.dll`, asks for the LarpCity folder (default `C:\Larp`), installs it and checks the files. If `bin\xinput1_4.dll` and `bin\bbc_mods.dll` are missing, it unpacks the bundled BBC-mods v0.7.46 loader and its bundled mods without overwriting any existing file. An existing or newer loader is kept; add `-ReplaceBbcMods` only when you want to replace it with the bundled v0.7.46. Add `-Force` to replace an existing Bolt-On install. With the release zip, the included `tools\START-HERE.ps1` uses the packaged DLL, data and BBC-mods zip without building.
 
 2. Start LarpCity through BBC-mods (`bin\xinput1_4.dll` and `bin\bbc_mods.dll`), not `larp.exe` directly.
 
@@ -326,7 +337,7 @@ The shipped `<Larp>\mods\BoltOn\settings.ini` `[keys]` lists only the core keys:
 
 Common fixes:
 
-- **No Mod Settings > Bolt-On tab:** BBC-mods is not loaded. Check `bin\xinput1_4.dll` and `bin\bbc_mods.dll`.
+- **No Mod Settings > Bolt-On tab:** BBC-mods is not loaded. Check `bin\xinput1_4.dll` and `bin\bbc_mods.dll`; `tools\START-HERE.ps1` installs the bundled v0.7.46 loader when both are missing. Existing loader files are kept unless you pass `-ReplaceBbcMods`.
 - **Wrong game path:** use the folder that holds `bin\larp.exe`, for example `C:\Larp`.
 - **DLL blocked:** Windows or antivirus may block `BoltOn.dll`. Unblock the file or allow it, then install again.
 
@@ -336,5 +347,5 @@ Common fixes:
 - Open work and the dropped live reticle editor: [docs/ROADMAP.md](docs/ROADMAP.md).
 - Model recipes, fit and audit: [docs/GUIDE.md](docs/GUIDE.md#attachment-models-and-recipes).
 - Sounds: [docs/GUIDE.md](docs/GUIDE.md#sounds) and [sound-clips/SOUND-AUDIT.md](sound-clips/SOUND-AUDIT.md).
-- **Credits:** BBC-mods by its authors. See [CREDITS.md](CREDITS.md) and the full attachment model sources and licences in [docs/ASSET-CREDITS.md](docs/ASSET-CREDITS.md).
+- **Credits:** BBC-mods by fxceless, including the bundled unmodified `bbc-mods/bbc-mods-universal-0.7.46.zip` (GPL-3.0). See [CREDITS.md](CREDITS.md), [bbc-mods/NOTE.md](bbc-mods/NOTE.md) and the full attachment model sources and licences in [docs/ASSET-CREDITS.md](docs/ASSET-CREDITS.md).
 - **Licence:** GPL-3.0-or-later. See [LICENSE](LICENSE). Bolt-On is not affiliated with LarpCity.

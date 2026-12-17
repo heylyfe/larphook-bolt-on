@@ -3,8 +3,39 @@
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
 version here matches `native/bolt-on-mod/Cargo.toml`.
 
-## 1.3.0
+## 1.4.0
 
+- Gun stat writes and restore: fitted non-optic parts change the real
+  accuracy block and raw damage per shot in memory; the editor previews the
+  changes, F9 quick cycle applies them, and F10 writes them to the log. F8
+  off/on, F3 reload, gun change and mod off restore every applied gun to stock
+  exactly. Raw damage stays clamped, early exits restore applied weapons, and
+  stat restore is covered by runtime tests.
+- Optics FOV zoom: a fitted optic narrows the aimed camera frame FOV by its
+  zoom value (1.1x to 8.0x, 6 degree floor, aimed range 5-42 degrees). Hip,
+  un-aimed and cutscene FOV above 42 degrees stay unchanged; stock returns on
+  un-aim, optic removal, F3 reload, F8 off and shutdown. Edit `[optic_zoom]`
+  in `config.toml`; the hook logs `camera=true` when placed.
+- Dedicated laser slot (`laser.dbla`): a tenth slot with an offline model and
+  a real in-game spawned beam and dot entity that follow the held gun and aim.
+  See `docs/GUIDE.md#laser` for the limits and the laser credit.
+- Side-by-side compare view in the F1 editor: press **C** to compare Stock
+  with Current build, or pick Stock, Current build and Last compared on either
+  side. Both sides show fitted models at one scale, fitted part names, the
+  four stat bars, raw damage and the change in the middle column.
+- **F9** quick-test part cycle: each press fits the next valid part in the
+  next slot for the held gun family and class, saves `config.toml`, applies
+  stats/model/sound and shows a short on-screen line. Slots run in editor order
+  and wrap.
+- **F10** stats readout: writes one block to `logs\bolt-on.log` (gun, build,
+  four menu stats with stock/fitted/diff, raw and minimum raw damage, optic
+  zoom) and shows `Stats: <gun> -> log`. Unknown guns log a plain line; mod
+  off, no gun or not allowed is a quiet no-op.
+- Optional `[extras]` off by default: **Photo mode** (`photo_mode = 1`, **P**)
+  hides panels, lets drag/arrow/wheel frame the gun, **B** cycles backgrounds
+  and **Enter**/**S** saves a 1280x720 PNG to `screenshots\bolt-on\`; **Loadout
+  card** (`loadout_card = 1`, **L**) saves a 1280x720 read-only card. Off extras
+  hide their buttons, labels and keys and do no work.
 - `[part_effects]` defaults now live in code for all 42 non-stock parts with
   effects. The shipped `settings.ini` has an empty section with commented
   examples; add `part_id = field=value` lines to override one field or add an
@@ -38,20 +69,39 @@ version here matches `native/bolt-on-mod/Cargo.toml`.
   from one key. Rejected `settings.ini` key lines stay authoritative and do
   not fall through to the fallback file. Turning `photo_mode` off releases an
   active photo drag with the window state cleared.
-- The native installer no longer copies the legacy `main.lua` or `mod.toml`
-  into the BBC-mods data folder. `tests/version.rs` now checks the exact legacy
-  labels in `mod.toml`, `main.lua` and the README, and checks that the native
-  install and build scripts never reference the legacy Lua files.
-- The legacy LarpHook package is labelled as such. `mod.toml` and `main.lua` now
-  say plainly that they are the old LarpHook `.larpmod` path and are not used by
-  the BBC-mods plugin. The README has a Packages section that names the BBC-mods
-  native Windows DLL plugin as the primary package.
-- The native plugin crate version in `native/bolt-on-mod/Cargo.toml` is now
-  `1.3.0`, the same as `mod.toml`; the startup log and self-check report
-  `1.3.0`. A test fails if `mod.toml`, the plugin crate, its lockfile and this
-  changelog drift apart.
-- The Windows CI job now runs the native plugin `cargo test` with Rust 1.98.1,
-  as the Linux job already did. The acceptance test fixtures use `1.3.0`.
+- The legacy LarpHook `.larpmod` path is gone from `main`: `main.lua`,
+  `mod.toml`, `tests/bolt_on.rs`, the old Lua sound tools and `install.ps1`,
+  `pack.ps1` and `pack.sh` are removed from main and kept only on branch `old`.
+  The README names the BBC-mods native Windows DLL plugin as the primary
+  package, and `tests/version.rs` checks the legacy paths stay gone.
+- The native plugin crate version is now `1.4.0`; the startup log, self-check
+  and acceptance tests report `1.4.0`. A test fails if the plugin crate, its
+  lockfile, this changelog heading or the bundled BBC-mods files drift apart.
+- Native plugin clippy now runs in both Linux and Windows CI with Rust 1.98.1,
+  and native plugin tests run in Windows CI. The release workflow builds and
+  verifies the package and attaches the BBC-mods zip as its own release asset.
+- Bundled BBC-mods loader: the unmodified official
+  `bbc-mods-universal-0.7.46.zip` (35,086,559 bytes, sha256
+  `af398e7d2b2f3f896dd21905b2cd726e43c301fc416b56530e9797609bd23f10`, GPL-3.0)
+  is included under `bbc-mods/` in the release zip with its GPL-3.0 licence
+  text and `NOTE.md` source link, and uploaded as a separate release asset with
+  the same bytes. `tools/install-mod.ps1` and `tools/START-HERE.ps1` unpack the
+  loader into `<Larp>\bin` only when it is missing, skip existing files, never
+  edit game files, and keep an existing or newer loader unless the user passes
+  `-ReplaceBbcMods`. `tools/verify-pack.js`, `tools/pack.js` and
+  `tools/test-pack.js` check the bundled zip size and sha256.
+- Bug hunt fixes: settings and keybind parsing reject malformed section
+  headers, duplicate action lines and clashing keys with warnings; settings.ini
+  save keeps comments and unknown keys; config rejects duplicate item slots,
+  non-finite numbers and BOMs; runtime reload, self-check lifecycle, sound
+  fallback, F8 off/on restore, hook safety, stream override start state,
+  quick-cycle family fit and editor input/minimise/drag handling are fixed;
+  log rotation and self-check output stay under the size cap; package tools
+  skip temporary files and reject them in `verify-pack.js`, and tool checks
+  report missing files and bad sections plainly.
+
+## 1.3.0
+
 - A gun registry: `assets/guns/guns.json` lists the 63 named guns, each in one of
   ten classes (pistol, revolver, SMG, assault rifle, shotgun, sniper, machine
   gun, launcher, thrown, stun), with the slots the class takes and the parts it

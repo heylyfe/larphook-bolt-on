@@ -8,8 +8,11 @@ Settings and the keybind list are in [README.md](../README.md).
 Use a stock LarpCity folder (`C:\Larp` here: the folder with `bin\larp.exe`).
 Bolt-On changes no game file. Close LarpCity before installing.
 
-1. Install BBC-mods first. Check that `C:\Larp\bin\xinput1_4.dll` and
-   `C:\Larp\bin\bbc_mods.dll` exist.
+1. Close LarpCity. You do not need to install BBC-mods first: if
+   `C:\Larp\bin\xinput1_4.dll` and `C:\Larp\bin\bbc_mods.dll` are missing,
+   the installer unpacks the bundled BBC-mods v0.7.46 loader and its bundled
+   mods without overwriting existing files. An existing or newer loader is kept;
+   add `-ReplaceBbcMods` only to replace it with the bundled v0.7.46.
 2. In the repo, with Rust and Node installed, run:
 
    ```powershell
@@ -18,9 +21,12 @@ Bolt-On changes no game file. Close LarpCity before installing.
 
    It checks PowerShell 5.1+, Rust and Node, builds the mod, asks for the
    LarpCity folder (press Enter for `C:\Larp`), installs it, checks the files,
-   and prints the test steps and log paths. Add `-Force` to replace old files.
+   and prints the test steps and log paths. Add `-Force` to replace old Bolt-On
+   files; add `-ReplaceBbcMods` only to replace an existing BBC-mods loader.
    On success the final line is `START-HERE: ok - Bolt-On is installed in C:\Larp`.
 3. Expected installed files:
+   - `C:\Larp\bin\xinput1_4.dll` and `C:\Larp\bin\bbc_mods.dll` (BBC-mods
+     loader; v0.7.46 from the bundle if it was missing)
    - `C:\Larp\bin\mods\BoltOn.dll`
    - `C:\Larp\mods\BoltOn\config.toml`
    - `C:\Larp\mods\BoltOn\config-attachment-models.toml`
@@ -39,7 +45,7 @@ Bolt-On changes no game file. Close LarpCity before installing.
    any line is `FAIL`.
 5. Start LarpCity through BBC-mods (`bin\xinput1_4.dll`), not `larp.exe`.
    Check `C:\Larp\logs\bbc-mods.log` and `C:\Larp\logs\bolt-on.log` for:
-   - `Bolt-On plugin 1.3.0 starting as a BBC-mods plugin`, `Bolt-On plugin 1.3.0`
+   - `Bolt-On plugin 1.4.0 starting as a BBC-mods plugin`, `Bolt-On plugin 1.4.0`
      and `Bolt-On: hooks placed ...` (a scan failure logs its reason).
    - `settings.ini: mod enabled; only_listed=0; 59 of 59 guns allowed`
    - No `settings.ini: extras` line on a fresh install while both extras are `0`.
@@ -161,6 +167,12 @@ still check:
 
 - Real LarpCity loads `BoltOn.dll` through BBC-mods at startup, the real
   `larp.exe` hook bytes at `+0x258E220` match this build, and hooks are placed.
+- **BBC-mods v0.7.46 bundle**: on a real game folder with no loader, run
+  `tools\START-HERE.ps1` or `tools\install-mod.ps1` and confirm
+  `bin\xinput1_4.dll` and `bin\bbc_mods.dll` are the official v0.7.46 files,
+  the bundled mods appear in Mod Settings beside Bolt-On with no clash, and
+  existing loader files stay untouched on a second install. Test
+  `-ReplaceBbcMods` separately only if you want to replace an existing loader.
 - RawStreamer accepts the donor `.zdr` model for the stream override; the game
   window opens, parts render on the held gun, the editor responds to keys, and
   F5/F7 finish in a live session.
@@ -206,11 +218,10 @@ still check:
 ## Install rehearsal and uninstall
 
 `tools/test-install.ps1` proves that a fresh install works on a machine that
-has never had the mod. It does not need LarpCity. It makes a fake game folder in
-the system temp path with a dummy `LarpCity.exe` and an empty `bin` folder. No
-real game file is read or written. CI runs it on Windows on every push;
-`tools/windows-smoke.ps1` also calls it, and the Windows CI job has its own step
-for it.
+has never had the mod. It does not need LarpCity. It makes fake game folders in
+the system temp path with dummy game files. No real game file is read or
+written. CI runs it on Windows on every push; `tools/windows-smoke.ps1` also
+calls it, and the Windows CI job has its own step for it.
 
 The rehearsal checks:
 
@@ -235,6 +246,14 @@ The rehearsal checks:
 6. `tools/acceptance.ps1` on a fake folder with no logs exits cleanly with
    UNKNOWN or FAIL lines and writes `logs\bolt-on-acceptance.txt` with one line
    for each of the 13 features.
+7. On a fake game folder with no BBC-mods loader, install unpacks the bundled
+   v0.7.46 zip (matching the official size and sha256), keeps existing game
+   files and custom mod files, and installs Bolt-On. A second install with a
+   newer sentinel loader keeps it; `-ReplaceBbcMods` replaces it with the
+   official v0.7.46 files; an incomplete loader is refused without the switch.
+8. On a fake game folder with the real v0.7.46 loader files and bundled mods
+   extracted from the official zip, install leaves the loader untouched, doctor
+   reports OK, and uninstall removes only Bolt-On and restores the folder.
 
 The fake folder has no game engine. It cannot prove the live items in
 [Real-PC checks](#real-pc-checks): real BBC-mods load, real hook bytes and hook
@@ -242,8 +261,9 @@ placement, RawStreamer accepting a `.zdr`, the live editor window and F5/F7, the
 four menu stat bars, live sound playback, or real file permissions, antivirus
 and SmartScreen behaviour.
 
-Commands on a real Windows PC (install BBC-mods first; replace `C:\Larp` with
-the folder that holds `bin\larp.exe`):
+Commands on a real Windows PC (the installer installs the bundled BBC-mods
+loader if it is missing; replace `C:\Larp` with the folder that holds
+`bin\larp.exe`):
 
 ```powershell
 # 1. Install the mod (or run tools\START-HERE.ps1 for build + install + checks)
@@ -277,16 +297,26 @@ without `-Force`, and touches only paths inside the folder passed to `-Root` or
 ## Plugin and file paths
 
 Bolt-On is a drop-in plugin for **BBC-mods** (<https://github.com/fxceless/bbc-mods>,
-GPL-3.0-or-later). BBC-mods is the universal loader for stock LarpCity v1.2.2
-through v1.3.x (NVIDIA and AMD). It installs `bin\xinput1_4.dll` and
-`bin\bbc_mods.dll`, never replaces `larp.exe`, and scans drop-in plugin DLLs.
+GPL-3.0-or-later). The release bundles the unmodified official v0.7.46
+archive (`bbc-mods/bbc-mods-universal-0.7.46.zip`, GPL-3.0, 35,086,559 bytes,
+sha256 `af398e7d2b2f3f896dd21905b2cd726e43c301fc416b56530e9797609bd23f10`) with
+`bbc-mods/LICENSE` and `bbc-mods/NOTE.md`. BBC-mods v0.7.46 is the universal
+loader for stock LarpCity v1.2.2 through v1.4+ (NVIDIA and AMD). It installs
+`bin\xinput1_4.dll` and `bin\bbc_mods.dll`, never replaces `larp.exe`, and
+scans drop-in plugin DLLs. v0.7.46 keeps the same SDK v1 ABI, `mods.ini`
+format and Mod Settings registration as the loader builds Bolt-On was tested
+with; our hook byte table still targets game build 1.0.2.1, so hook bytes must
+match that build.
 
 `<Larp>` is the folder that holds `bin\larp.exe` and `mods.ini`.
 
 | File or folder | Exact path | Purpose |
 | --- | --- | --- |
+| Bundled BBC-mods zip | `<Release>\bbc-mods\bbc-mods-universal-0.7.46.zip` | Unmodified official v0.7.46 archive; unpacked only when the loader is missing |
+| Bundled BBC-mods licence and note | `<Release>\bbc-mods\LICENSE`, `NOTE.md` | GPL-3.0 licence text and source link |
 | BBC-mods loader | `<Larp>\bin\xinput1_4.dll` | Forwards XInput and catches the title start |
 | BBC-mods SDK and Mod Settings | `<Larp>\bin\bbc_mods.dll` | `bbc_sdk_*` exports and pause-menu Mod Settings |
+| Bundled BBC-mods mods | `<Larp>\bin\mods\custom_radio.dll`, `chainsaw.dll`, `vi_body.dll`, `car_wardrobe.dll`, `lucia_emotes.dll` and data folders | Bundled with v0.7.46; no clash with `BoltOn.dll` or `mods\BoltOn\` |
 | Bolt-On plugin DLL | `<Larp>\bin\mods\BoltOn.dll` | Exports `bbc_mod_init`; scanned from `bin\mods\*.dll` |
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for set 0, "Config file" |
@@ -362,7 +392,8 @@ frame. The loadout card is read-only and logs
 ## Hooks and the scan
 
 The verified RVAs and entry bytes come from BBC-mods' build 1.0.2.1 table in
-`mods/chainsaw/src/rva.rs` (stock LarpCity v1.2.2–v1.3.x, NVIDIA and AMD).
+`mods/chainsaw/src/rva.rs` (stock LarpCity v1.2.2–v1.4+, NVIDIA and AMD;
+hook byte checks target build 1.0.2.1).
 They turn on in this order, one plain log line each:
 
 | Order | Hook | RVA | Checked bytes | What it does |
@@ -2261,7 +2292,7 @@ script and no external link. Its gallery pictures are taken by `shots.js` from
 the real screen in headless Chrome at `?build=<id>&shot=1` into `shots/guide/`.
 
 Every page carries the version and build day small and grey in a corner:
-`Bolt-On 1.3.0 · built 2026-12-16`. The version comes from
+`Bolt-On 1.4.0 · built 2026-12-17`. The version comes from
 `native/bolt-on-mod/Cargo.toml`, so a page cannot claim a version the plugin
 crate does not have; the day comes from `tools/bolt-on-gui/build-date.txt`,
 written by the build step.
@@ -2467,12 +2498,15 @@ The current checks are:
 CI runs the Linux checks and the full Windows PowerShell suite. The Windows
 job builds `BoltOn.dll`, runs the sound audit, builds and checks the release
 zip, and installs it into a temporary game folder with the packaged
-`tools\START-HERE.ps1`.
+`tools\START-HERE.ps1` with the bundled BBC-mods v0.7.46 zip, checks the
+installed loader and bundled mod files, and checks that the BBC-mods zip is the
+official size and sha256.
 
 ## What is still missing
 
 Checked on 15 December 2026. BBC-mods loads `BoltOn.dll` as a drop-in plugin on
-stock LarpCity v1.2.2–v1.3.x. The plugin registers the Bolt-On Mod Settings tab
+stock LarpCity v1.2.2–v1.4+ (hook byte checks target build 1.0.2.1). The plugin
+registers the Bolt-On Mod Settings tab
 with 17 switches, opens the editor (from the tab or F1), shows the held gun from
 the real gun box, fits parts with the runtime's model binding and writes
 `config.toml` on stage/remove, falls back to Mod Settings controls if the window
@@ -2562,7 +2596,7 @@ node tools/verify-pack.js --dll dist\BoltOn.dll dist
 ```
 
 `pack.js` reads the version from `native/bolt-on-mod/Cargo.toml`, writes
-`dist/BoltOn-v<version>-windows.zip`, and fails above 128,000,000 bytes.
+`dist/BoltOn-v<version>-windows.zip`, and fails above 160,000,000 bytes.
 `verify-pack.js` checks the layout, the DLL PE and export name, fixed
 timestamps, source bytes and the absence of legacy files.
 

@@ -69,7 +69,7 @@ CLIP_PEAK = 16384  # -6.02 dBFS, half scale
 CLIP_TRIM_RATIO = 0.1  # -20 dB below the clip's own peak
 CLIP_PAD_FRAMES = 88  # 2 ms leading pad
 CLIP_FADE_FRAMES = 220  # 5 ms trailing fade
-MAX_PACKAGE_BYTES = 128_000_000  # 128 MB hard release zip limit
+MAX_PACKAGE_BYTES = 160_000_000  # 160 MB hard release zip limit
 
 # Loudness rule for recorded attachment variants (K-weighted LUFS delta vs the
 # stock clip for the same gun). Suppressors and oil cans must be clearly quieter;

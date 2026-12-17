@@ -20,6 +20,9 @@ const {
   FIXED_TIME,
   FIXED_DATE,
   MAX_PACKAGE_BYTES,
+  BBC_MODS_ARCHIVE,
+  BBC_MODS_SIZE,
+  BBC_MODS_SHA256,
   isSkippedPath,
   FILE_EXTERNAL_ATTR,
   DIR_EXTERNAL_ATTR,
@@ -280,6 +283,9 @@ function verify(file, root, explicitDll) {
     "mods/BoltOn/assets/sounds/base/shot.wav",
     "mods/BoltOn/assets/sounds/base/reload.wav",
     "mods/BoltOn/assets/Duke 556.wav",
+    "bbc-mods/" + BBC_MODS_ARCHIVE,
+    "bbc-mods/LICENSE",
+    "bbc-mods/NOTE.md",
     "tools/START-HERE.ps1",
     "tools/install-mod.ps1",
     "docs/GUIDE.md",
@@ -305,6 +311,18 @@ function verify(file, root, explicitDll) {
   }
   if (!entries.some((entry) => entry.name.startsWith("mods/BoltOn/assets/attachment_sounds/"))) {
     errors.push("no recorded attachment variants in the package");
+  }
+  const bbc = entries.find((entry) => entry.name === "bbc-mods/" + BBC_MODS_ARCHIVE);
+  if (bbc) {
+    const hash = crypto.createHash("sha256").update(bbc.data).digest("hex");
+    if (bbc.data.length !== BBC_MODS_SIZE || hash !== BBC_MODS_SHA256) {
+      errors.push(
+        "bbc-mods zip is not the official release: size " +
+          bbc.data.length +
+          ", sha256 " +
+          hash
+      );
+    }
   }
   const dll = entries.find((entry) => entry.name === "bin/mods/BoltOn.dll");
   if (dll) {

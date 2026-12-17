@@ -34,6 +34,14 @@ Sound clips and filter recipes are credited in
 - **BBC-mods** by fxceless, GPL-3.0-or-later:
   <https://github.com/fxceless/bbc-mods>. Checked RVAs, entry bytes,
   `CBaseModelInfo` layout, `CObject` calls and the WorldProbe constants.
+  The release zip bundles the unmodified official loader archive
+  `bbc-mods/bbc-mods-universal-0.7.46.zip` (v0.7.46, 35,086,559 bytes, sha256
+  `af398e7d2b2f3f896dd21905b2cd726e43c301fc416b56530e9797609bd23f10`), with its
+  GPL-3.0 licence text in `bbc-mods/LICENSE` and source note in
+  `bbc-mods/NOTE.md`. The same file is uploaded as the separate release asset
+  `bbc-mods-universal-0.7.46.zip`. The bundled loader and its mods are not
+  modified by Bolt-On; `tools/install-mod.ps1` unpacks them without
+  overwriting existing files unless `-ReplaceBbcMods` is passed.
 - **RhaiHook** by itimoreo, GPL-3.0-or-later:
   <https://github.com/itimoreo/rhaihook>.
 - Rust dependencies are listed in `Cargo.lock`; Node tools use only Node's

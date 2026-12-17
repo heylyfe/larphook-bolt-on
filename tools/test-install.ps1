@@ -4,12 +4,14 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-install.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-install.ps1 -Dll dist-mod\BoltOn.dll
 #
-# Makes a fake game folder in a temp path (dummy LarpCity.exe and an empty bin
-# folder), installs with the real tools\install-mod.ps1, checks the installed
-# files, runs tools\doctor.ps1 (installed, missing DLL, missing mod folder,
-# and the real repo), tests tools\uninstall-mod.ps1, and runs
-# tools\acceptance.ps1 on a folder with no logs. It never starts LarpCity and
-# never touches a real game install.
+# Makes fake game folders in a temp path, installs with the real
+# tools\install-mod.ps1, checks the installed files, runs tools\doctor.ps1
+# (installed, missing DLL, missing mod folder, and the real repo), tests
+# tools\uninstall-mod.ps1, and runs tools\acceptance.ps1 on a folder with no
+# logs. It also checks the bundled BBC-mods v0.7.46 zip: a missing loader is
+# installed without overwriting existing files, an existing loader is kept,
+# and a fake game with the real loader files and bundled mods installs only
+# Bolt-On. It never starts LarpCity and never touches a real game install.
 
 param(
     [string]$Dll,
@@ -74,6 +76,10 @@ function Get-TreeSnapshot([string]$Root) {
         }
     }
     return ($items -join "`n")
+}
+
+function Get-Sha256Lower([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
 function Count-Wavs([string]$Path) {
@@ -153,7 +159,9 @@ try {
 
     # ---- 1. Install into the fake game folder --------------------------
     $installed = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll)
-    Check "install-mod.ps1 -GamePath exits 0 on fake folder" ($installed.Code -eq 0) ("exit " + $installed.Code)
+    Check "install-mod.ps1 -GamePath exits 0 on fake folder" (
+        $installed.Code -eq 0 -and $installed.Text -match "kept existing BBC-mods loader"
+    ) ("exit " + $installed.Code)
 
     $targetDll = Join-Path $fake "bin\mods\BoltOn.dll"
     Check "bin\mods\BoltOn.dll exists and is non-zero" (
@@ -412,6 +420,8 @@ try {
     $fake2BinMods = Join-Path $fake2 "bin\mods"
     New-Item -ItemType Directory -Path $fake2BinMods -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $fake2 "LarpCity.exe") -Value "fake game exe 2" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake2 "bin\bbc_mods.dll") -Value "sentinel-bbc" -NoNewline -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake2 "bin\xinput1_4.dll") -Value "sentinel-xinput" -NoNewline -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $fake2 "mods.ini") -Value @("bolt_on.sounds=1", "keep.me=yes") -Encoding ASCII
     $oldDll = Join-Path $fake2BinMods "BoltOn.dll"
     Set-Content -LiteralPath $oldDll -Value "old-dll" -NoNewline -Encoding ASCII
@@ -464,6 +474,120 @@ try {
         -not (Test-Path -LiteralPath $legacyDll) -and
         @(Get-ChildItem -LiteralPath $fake2 -Recurse -Force -Filter "*.bolt-on.bak" -ErrorAction SilentlyContinue).Count -eq 0
     )
+
+    # ---- 8. BBC-mods v0.7.46 bundle, loader install and real-loader rehearsal --
+    $bbcZip = Join-Path $repo "bbc-mods\bbc-mods-universal-0.7.46.zip"
+    $bbcZipOk = (Test-Path -LiteralPath $bbcZip -PathType Leaf) -and
+        ((Get-Item -LiteralPath $bbcZip).Length -eq 35086559) -and
+        ((Get-Sha256Lower $bbcZip) -eq "af398e7d2b2f3f896dd21905b2cd726e43c301fc416b56530e9797609bd23f10")
+    Check "bundled BBC-mods zip is the official v0.7.46 release" $bbcZipOk
+
+    $loaderGame = Join-Path $tempBase "loader game"
+    $loaderBin = Join-Path $loaderGame "bin"
+    New-Item -ItemType Directory -Path $loaderBin -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $loaderGame "LarpCity.exe") -Value "loader game exe" -Encoding ASCII
+    $loaderLarp = Join-Path $loaderBin "larp.exe"
+    Set-Content -LiteralPath $loaderLarp -Value "sentinel-larp" -NoNewline -Encoding ASCII
+    $loaderLarpHash = Get-Sha256Lower $loaderLarp
+    $customPackDir = Join-Path $loaderGame "mods\intimacy\packs\keep_me"
+    New-Item -ItemType Directory -Path $customPackDir -Force | Out-Null
+    $customPackFile = Join-Path $customPackDir "keep.txt"
+    Set-Content -LiteralPath $customPackFile -Value "keep this pack" -Encoding ASCII
+    $customPackHash = Get-Sha256Lower $customPackFile
+
+    $freshLoader = Invoke-Child $installer @("-GamePath", $loaderGame, "-Dll", $Dll)
+    $freshXinput = Join-Path $loaderBin "xinput1_4.dll"
+    $freshBbc = Join-Path $loaderBin "bbc_mods.dll"
+    $bundledMods = @("custom_radio.dll", "chainsaw.dll", "vi_body.dll", "car_wardrobe.dll", "lucia_emotes.dll")
+    $missingBundled = @($bundledMods | Where-Object { -not (Test-Path -LiteralPath (Join-Path $loaderBin ("mods\" + $_)) -PathType Leaf) })
+    Check "install-mod.ps1 installs bundled BBC-mods v0.7.46 loader when missing" (
+        $freshLoader.Code -eq 0 -and
+        $freshLoader.Text -match "installed BBC-mods v0\.7\.46 loader" -and
+        (Test-Path -LiteralPath $freshXinput -PathType Leaf) -and
+        (Test-Path -LiteralPath $freshBbc -PathType Leaf) -and
+        (Get-Sha256Lower $freshXinput) -eq "e04c5b7bf940aa6dcf6da78c2c9a6a3e6188ae7bce13f9c740bbcb6fb4b7a79f" -and
+        (Get-Sha256Lower $freshBbc) -eq "cc3ef7f8a3730de13a5991da78602ae4c013acce47b86e8f152d16ddc899e8c7" -and
+        $missingBundled.Count -eq 0 -and
+        (Test-Path -LiteralPath (Join-Path $loaderGame "mods\BoltOn\settings.ini") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $loaderGame "mods\body_studio") -PathType Container) -and
+        (Test-Path -LiteralPath (Join-Path $loaderGame "mods\lucia_emotes") -PathType Container)
+    ) ("exit " + $freshLoader.Code + ", missing bundled: " + ($missingBundled -join ", "))
+    if ($freshLoader.Code -ne 0) { Write-Output $freshLoader.Text }
+    Check "loader install keeps game exe, larp.exe and existing custom pack unchanged" (
+        ((Get-Sha256Lower $loaderLarp) -eq $loaderLarpHash) -and
+        ((Get-Sha256Lower $customPackFile) -eq $customPackHash)
+    )
+
+    $savedBbcHash = Get-Sha256Lower $freshBbc
+    Set-Content -LiteralPath $freshXinput -Value "newer-loader-sentinel" -NoNewline -Encoding ASCII
+    $newerHash = Get-Sha256Lower $freshXinput
+    $keepLoader = Invoke-Child $installer @("-GamePath", $loaderGame, "-Dll", $Dll, "-Force")
+    Check "install -Force keeps an existing loader and does not overwrite it" (
+        $keepLoader.Code -eq 0 -and
+        $keepLoader.Text -match "kept existing BBC-mods loader" -and
+        (Get-Sha256Lower $freshXinput) -eq $newerHash -and
+        (Get-Sha256Lower $freshBbc) -eq $savedBbcHash
+    ) ("exit " + $keepLoader.Code)
+    if ($keepLoader.Code -ne 0) { Write-Output $keepLoader.Text }
+
+    $replaceLoader = Invoke-Child $installer @("-GamePath", $loaderGame, "-Dll", $Dll, "-Force", "-ReplaceBbcMods")
+    Check "install -ReplaceBbcMods replaces the loader with bundled v0.7.46" (
+        $replaceLoader.Code -eq 0 -and
+        $replaceLoader.Text -match "replaced existing BBC-mods loader" -and
+        (Get-Sha256Lower $freshXinput) -eq "e04c5b7bf940aa6dcf6da78c2c9a6a3e6188ae7bce13f9c740bbcb6fb4b7a79f" -and
+        (Get-Sha256Lower $freshBbc) -eq $savedBbcHash -and
+        (Get-Sha256Lower $customPackFile) -eq $customPackHash
+    ) ("exit " + $replaceLoader.Code)
+    if ($replaceLoader.Code -ne 0) { Write-Output $replaceLoader.Text }
+
+    Remove-Item -LiteralPath $freshBbc -Force
+    $partial = Invoke-Child $installer @("-GamePath", $loaderGame, "-Dll", $Dll, "-Force")
+    Check "install refuses an incomplete loader without -ReplaceBbcMods" (
+        $partial.Code -ne 0 -and
+        $partial.Text -match "incomplete" -and
+        (Test-Path -LiteralPath $freshXinput -PathType Leaf) -and
+        -not (Test-Path -LiteralPath $freshBbc -PathType Leaf)
+    ) ("exit " + $partial.Code)
+    if ($partial.Code -ne 0) { Write-Output $partial.Text }
+
+    $realGame = Join-Path $tempBase "real bbc game"
+    New-Item -ItemType Directory -Path (Join-Path $realGame "bin") -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $realGame "bin\larp.exe") -Value "real-loader-game" -NoNewline -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $realGame "mods.ini") -Value @("custom_radio.on = 1", "keep.me = yes") -Encoding ASCII
+    if ($bbcZipOk) {
+        Expand-Archive -LiteralPath $bbcZip -DestinationPath $realGame -Force
+    }
+    $realBefore = Get-TreeSnapshot $realGame
+    $realInstall = Invoke-Child $installer @("-GamePath", $realGame, "-Dll", $Dll)
+    Check "install with real v0.7.46 loader and bundled mods keeps the loader" (
+        $realInstall.Code -eq 0 -and
+        $realInstall.Text -match "kept existing BBC-mods loader" -and
+        (Test-Path -LiteralPath (Join-Path $realGame "bin\mods\BoltOn.dll") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $realGame "mods\BoltOn\settings.ini") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $realGame "bin\mods\custom_radio.dll") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $realGame "mods\intimacy") -PathType Container)
+    ) ("exit " + $realInstall.Code)
+    if ($realInstall.Code -ne 0) { Write-Output $realInstall.Text }
+    $docReal = Invoke-Child $doctor @("-Root", $realGame)
+    Check "doctor reports OK with real v0.7.46 loader and bundled mods" (
+        $docReal.Code -eq 0 -and
+        $docReal.Text -match "OK BBC-mods:" -and
+        $docReal.Text -match "OK mod DLL:" -and
+        $docReal.Text -notmatch "(?m)^FAIL "
+    ) ("exit " + $docReal.Code)
+    if ($docReal.Code -ne 0) { Write-Output $docReal.Text }
+    $realUninstall = Invoke-Child $uninstaller @("-GamePath", $realGame, "-Force")
+    $realAfter = Get-TreeSnapshot $realGame
+    Check "uninstall with real v0.7.46 loader removes Bolt-On only and restores the folder" (
+        $realUninstall.Code -eq 0 -and
+        $realAfter -eq $realBefore -and
+        -not (Test-Path -LiteralPath (Join-Path $realGame "bin\mods\BoltOn.dll")) -and
+        -not (Test-Path -LiteralPath (Join-Path $realGame "mods\BoltOn")) -and
+        (Test-Path -LiteralPath (Join-Path $realGame "bin\mods\custom_radio.dll") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $realGame "bin\bbc_mods.dll") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $realGame "bin\xinput1_4.dll") -PathType Leaf)
+    ) ("exit " + $realUninstall.Code)
+    if ($realAfter -ne $realBefore) { Write-Output "real loader folder changed after uninstall" }
 } catch {
     $script:Failures += 1
     $message = "test-install.ps1: " + $_.Exception.Message

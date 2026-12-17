@@ -19,6 +19,8 @@
  *   mods/BoltOn/stream/
  *   tools/...
  *   docs/...
+ *   bbc-mods/bbc-mods-universal-0.7.46.zip (unmodified official release)
+ *   bbc-mods/LICENSE, bbc-mods/NOTE.md
  *   README.md, LICENSE, CHANGELOG.md, CREDITS.md, sound-clips/SOUND-AUDIT.md
  *
  * The DLL is looked for in dist/BoltOn.dll, dist-mod/BoltOn.dll,
@@ -38,7 +40,11 @@ const zlib = require("zlib");
 const ROOT = path.resolve(__dirname, "..");
 const FIXED_TIME = 0;
 const FIXED_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
-const MAX_PACKAGE_BYTES = 128 * 1000 * 1000;
+const MAX_PACKAGE_BYTES = 160 * 1000 * 1000;
+const BBC_MODS_VERSION = "0.7.46";
+const BBC_MODS_ARCHIVE = "bbc-mods-universal-0.7.46.zip";
+const BBC_MODS_SIZE = 35086559;
+const BBC_MODS_SHA256 = "af398e7d2b2f3f896dd21905b2cd726e43c301fc416b56530e9797609bd23f10";
 const FILE_EXTERNAL_ATTR = (0o100644 << 16) >>> 0;
 const DIR_EXTERNAL_ATTR = ((0o40755 << 16) | 0x10) >>> 0;
 const SKIP_NAMES = new Set(["__pycache__", ".ds_store", "thumbs.db"]);
@@ -245,6 +251,19 @@ function collectClipFolder(entries, root, sub, prefix) {
   );
 }
 
+function checkBbcModsArchive(file) {
+  const data = fs.readFileSync(file);
+  if (data.length !== BBC_MODS_SIZE) {
+    throw new Error(
+      "bbc-mods zip size is " + data.length + " bytes, expected " + BBC_MODS_SIZE
+    );
+  }
+  const hash = crypto.createHash("sha256").update(data).digest("hex");
+  if (hash !== BBC_MODS_SHA256) {
+    throw new Error("bbc-mods zip sha256 is " + hash + ", expected " + BBC_MODS_SHA256);
+  }
+}
+
 function collectEntries(root, dllPath) {
   root = path.resolve(root);
   if (!dllPath) {
@@ -283,6 +302,9 @@ function collectEntries(root, dllPath) {
   walk(entries, root, "tools", "tools");
   walk(entries, root, "docs", "docs");
   for (const name of [
+    "bbc-mods/" + BBC_MODS_ARCHIVE,
+    "bbc-mods/LICENSE",
+    "bbc-mods/NOTE.md",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
@@ -291,6 +313,7 @@ function collectEntries(root, dllPath) {
   ]) {
     addFile(entries, name, path.join(root, ...name.split("/")));
   }
+  checkBbcModsArchive(path.join(root, "bbc-mods", BBC_MODS_ARCHIVE));
 
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const seen = new Set();
@@ -464,6 +487,11 @@ module.exports = {
   FIXED_TIME,
   FIXED_DATE,
   MAX_PACKAGE_BYTES,
+  BBC_MODS_VERSION,
+  BBC_MODS_ARCHIVE,
+  BBC_MODS_SIZE,
+  BBC_MODS_SHA256,
+  checkBbcModsArchive,
   isSkippedName,
   isSkippedPath,
   FILE_EXTERNAL_ATTR,

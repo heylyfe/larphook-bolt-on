@@ -8,12 +8,16 @@
 # verifies the installed files; then prints the test steps and log paths.
 #
 # The installer writes only under the chosen root (bin\mods\BoltOn.dll and
-# mods\BoltOn\). It never changes a game file. The build writes only the
-# repo's normal dist\ and native\bolt-on-mod\target\ outputs.
+# mods\BoltOn\). When the BBC-mods loader is missing, it also unpacks the
+# bundled bbc-mods v0.7.46 zip without overwriting existing files. It never
+# changes a game file. Add -ReplaceBbcMods only when you want to replace an
+# existing loader with the bundled one. The build writes only the repo's
+# normal dist\ and native\bolt-on-mod\target\ outputs.
 
 param(
     [string]$Root,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$ReplaceBbcMods
 )
 
 $ErrorActionPreference = "Stop"
@@ -76,7 +80,8 @@ try {
             "mods\BoltOn\assets\sounds\base\reload.wav",
             "mods\BoltOn\assets\Duke 556.wav",
             "mods\BoltOn\assets\reloads\Duke 556.wav",
-            "mods\BoltOn\assets\attachment_sounds\Duke 556_suppressor.wav"
+            "mods\BoltOn\assets\attachment_sounds\Duke 556_suppressor.wav",
+            "bbc-mods\bbc-mods-universal-0.7.46.zip"
         )
         foreach ($relative in $releaseRequired) {
             if (-not (Test-Path -LiteralPath (Join-Path $repo $relative) -PathType Leaf)) {
@@ -175,6 +180,9 @@ try {
     if ($Force) {
         $installArgs += "-Force"
     }
+    if ($ReplaceBbcMods) {
+        $installArgs += "-ReplaceBbcMods"
+    }
     $install = Invoke-ChildScript $installScript $installArgs
     if ($install.Code -ne 0) {
         Stop-FirstRun ("mod install failed: " + (Get-OutputTail $install.Lines 8)) "Close LarpCity, check write access to the install root, then run START-HERE again. Add -Force to replace an existing install."
@@ -183,6 +191,8 @@ try {
 
     $required = @(
         "bin\mods\BoltOn.dll",
+        "bin\xinput1_4.dll",
+        "bin\bbc_mods.dll",
         "mods\BoltOn\config.toml",
         "mods\BoltOn\config-attachment-models.toml",
         "mods\BoltOn\bolt-on-keys.ini",
@@ -239,12 +249,6 @@ try {
         }
     }
     Write-Output ("OK checked installed files: " + $required.Count + " core files; " + $installedModels + " model files, " + $installedShots + " shot clips, " + $installedReloads + " reload clips, " + $installedAttach + " attachment clips, " + $installedBase + " base clips")
-
-    $bbcDll = Join-Path $bin "bbc_mods.dll"
-    $bbcXinput = Join-Path $bin "xinput1_4.dll"
-    if (-not ((Test-Path -LiteralPath $bbcDll -PathType Leaf) -and (Test-Path -LiteralPath $bbcXinput -PathType Leaf))) {
-        Write-Output ("WARN BBC-mods files are missing in " + $bin + " - install bbc_mods.dll and xinput1_4.dll before starting LarpCity.")
-    }
 
     Write-Output ""
     Write-Output "Next steps for Nate:"

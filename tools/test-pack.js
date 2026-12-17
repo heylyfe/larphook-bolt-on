@@ -9,7 +9,12 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { collectEntries, buildZip, isSkippedName } = require("./pack.js");
+const {
+  BBC_MODS_ARCHIVE,
+  collectEntries,
+  buildZip,
+  isSkippedName
+} = require("./pack.js");
 const { verify } = require("./verify-pack.js");
 
 function write(root, relative, data) {
@@ -20,7 +25,7 @@ function write(root, relative, data) {
 
 function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bolt-on-pack-test-"));
-  write(root, "native/bolt-on-mod/Cargo.toml", '[package]\nname = "bolt-on-mod"\nversion = "1.3.0"\n');
+  write(root, "native/bolt-on-mod/Cargo.toml", '[package]\nname = "bolt-on-mod"\nversion = "1.4.0"\n');
   for (const name of [
     "config.toml",
     "config-attachment-models.toml",
@@ -44,6 +49,11 @@ function makeRoot() {
   write(root, "CHANGELOG.md", "# changes\n");
   write(root, "CREDITS.md", "# credits\n");
   write(root, "sound-clips/SOUND-AUDIT.md", "# audit\n");
+  write(root, "bbc-mods/LICENSE", "# bbc licence\n");
+  write(root, "bbc-mods/NOTE.md", "# bbc note\n");
+  const bbcZip = path.join(__dirname, "..", "bbc-mods", BBC_MODS_ARCHIVE);
+  fs.mkdirSync(path.join(root, "bbc-mods"), { recursive: true });
+  fs.copyFileSync(bbcZip, path.join(root, "bbc-mods", BBC_MODS_ARCHIVE));
   const dll = Buffer.concat([Buffer.from("MZ"), Buffer.from("bbc_mod_init")]);
   write(root, "dist/BoltOn.dll", dll);
   return root;
@@ -172,9 +182,46 @@ function testVerifyRejectsTempEntry() {
   }
 }
 
+function testMissingBbcZipFailsClearly() {
+  const root = makeRoot();
+  try {
+    fs.rmSync(path.join(root, "bbc-mods", BBC_MODS_ARCHIVE));
+    assert.throws(
+      () => collectEntries(root, path.join(root, "dist", "BoltOn.dll")),
+      /missing package source file: .*bbc-mods-universal-0\.7\.46\.zip/
+    );
+  } finally {
+    cleanup(root);
+  }
+}
+
+function testVerifyRejectsTamperedBbcZip() {
+  const root = makeRoot();
+  try {
+    const dll = path.join(root, "dist", "BoltOn.dll");
+    const entries = collectEntries(root, dll);
+    const bbc = entries.find((entry) => entry.name === "bbc-mods/" + BBC_MODS_ARCHIVE);
+    const tampered = path.join(root, "dist", "tampered-bbc.zip");
+    const bytes = fs.readFileSync(bbc.source);
+    bytes[bytes.length - 1] ^= 0xff;
+    fs.writeFileSync(tampered, bytes);
+    bbc.source = tampered;
+    const zipPath = path.join(root, "dist", "tampered-package.zip");
+    fs.writeFileSync(zipPath, buildZip(entries));
+    assert.throws(
+      () => verify(zipPath, root, dll),
+      /bbc-mods zip is not the official/
+    );
+  } finally {
+    cleanup(root);
+  }
+}
+
 testSkipNames();
 testPackSkipsTempFiles();
 testMissingSourceFailsClearly();
 testVerifyMissingRequiredEntryFailsClearly();
 testVerifyRejectsTempEntry();
+testMissingBbcZipFailsClearly();
+testVerifyRejectsTamperedBbcZip();
 console.log("pack and verify-pack tests passed");

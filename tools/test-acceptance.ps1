@@ -55,9 +55,9 @@ try {
     $gameHash = (Get-FileHash -LiteralPath $gameFile -Algorithm SHA256).Hash
 
     $boltLog = @(
-        "Bolt-On: Bolt-On plugin 1.3.0 starting as a BBC-mods plugin (base=0x140000000, tls_index=0)",
+        "Bolt-On: Bolt-On plugin 1.4.0 starting as a BBC-mods plugin (base=0x140000000, tls_index=0)",
         "Bolt-On: hooks placed 4/4, scan failures 0, features weapon=true events=true model=true; game keeps running",
-        "Bolt-On: Bolt-On plugin 1.3.0 (BBC-mods tab Bolt-On, GPL-3.0-or-later; credit BBC-mods)",
+        "Bolt-On: Bolt-On plugin 1.4.0 (BBC-mods tab Bolt-On, GPL-3.0-or-later; credit BBC-mods)",
         "Bolt-On: keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stats_readout 0x79, stand_in_model 0x0)",
         "Bolt-On: loadout: family rifle  damage 93  recoil 60  rounds 30  price 3900  items magazine=magazine.standard, muzzle=muzzle.suppressor",
         "Bolt-On: sound clip: matched Duke 556 -> duke-556",
@@ -179,9 +179,9 @@ try {
     New-Item -ItemType Directory -Path $badLogs -Force | Out-Null
     [void]$tempItems.Add($badRoot)
     Set-Content -LiteralPath (Join-Path $badLogs "bolt-on.log") -Value @(
-        "Bolt-On: Bolt-On plugin 1.3.0 starting as a BBC-mods plugin (base=0x140000000, tls_index=0)",
+        "Bolt-On: Bolt-On plugin 1.4.0 starting as a BBC-mods plugin (base=0x140000000, tls_index=0)",
         "Bolt-On: hooks placed 3/4, scan failures 1, features weapon=false events=true model=false; game keeps running",
-        "Bolt-On: Bolt-On plugin 1.3.0 (BBC-mods tab Bolt-On, GPL-3.0-or-later; credit BBC-mods)",
+        "Bolt-On: Bolt-On plugin 1.4.0 (BBC-mods tab Bolt-On, GPL-3.0-or-later; credit BBC-mods)",
         "Bolt-On: shot sound suppressed (clip): C:\Larp\mods\BoltOn\assets\sound-clips\attachment_sounds\Duke 556_suppressor.wav",
         "Bolt-On: editor: open requested from Mod Settings",
         "Bolt-On: editor: window could not be created: test failure; mod keeps running; Mod Settings fallback controls are ready"
