@@ -85,7 +85,9 @@ try {
     }
     $notShipped = @(
         "mods\BoltOn\assets\models\guns\rifle.glb",
-        "mods\BoltOn\assets\sounds\shot.plain.1.wav"
+        "mods\BoltOn\assets\sounds\shot.plain.1.wav",
+        "mods\BoltOn\main.lua",
+        "mods\BoltOn\mod.toml"
     )
     foreach ($name in $notShipped) {
         if (Test-Path -LiteralPath (Join-Path $larp $name) -PathType Leaf) {

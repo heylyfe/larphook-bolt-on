@@ -66,7 +66,7 @@ Settings live in `<Larp>\mods\BoltOn\settings.ini`.
 - `[keys]`: every keybind, one action per line, with the same action names as `bolt-on-keys.ini` (global keys `open_editor`, `toggle`, `reload`, `selfcheck`, `dump_boxes`, `mod_toggle`, `quick_cycle`, `stats_readout`, plus `editor_up` through `editor_zoom_out` and optional `stand_in_model`). This is the main place to edit keys. `bolt-on-keys.ini` is only a fallback, read for actions missing from `[keys]`, so old installs keep working. F3 reload picks up edits; F8 and editor saves keep `[keys]` and comments.
 - **F8** flips `mod_enabled` and writes the new value back to `settings.ini`, keeping comments, `[extras]`, `[reticles]` and `[keys]`.
 - **F9** quick-tests parts on the held gun without opening the editor. Each press fits the next part in the next slot for that gun, saves it to `config.toml` the same way the editor does, applies stats, model and sound at once, and shows a short on-screen line such as `Muzzle: Suppressor`. It does nothing when the mod is off, no gun is held, or the gun is not allowed.
-- **F10** writes one stats block for the held gun to `logs\bolt-on.log` (gun name, each slot and fitted part, Damage/Accuracy/Handling/Range stock/fitted/diff, raw and minimum raw damage stock/fitted/diff, fitted optic zoom and chosen reticle) and shows `Stats: <gun> -> log`. It uses the same stat calculation as the editor stats panel. If the gun is not in the weapon database it logs that plainly. It does nothing when the mod is off, no gun is held, or the gun is not allowed.
+- **F10** writes one stats block for the held gun to `logs\bolt-on.log` (gun name, each slot and fitted part, Damage/Accuracy/Handling/Range stock/fitted/diff, raw and minimum raw damage stock/fitted/diff, fitted optic zoom, and the chosen reticle only while `[extras] reticle_choice = 1`) and shows `Stats: <gun> -> log`. It uses the same stat calculation as the editor stats panel. If the gun is not in the weapon database it logs that plainly. It does nothing when the mod is off, no gun is held, or the gun is not allowed.
 - **F3** reloads `settings.ini`, `config.toml`, keys, models and sounds.
 
 See [docs/SETTINGS.md](docs/SETTINGS.md).
@@ -84,7 +84,7 @@ See [docs/SETTINGS.md](docs/SETTINGS.md).
 | F9 | Quick-test parts on the held gun (no editor) |
 | F10 | Write the held gun's stats block to `logs\bolt-on.log` |
 
-Editor keys (active while the F1 panel is open):
+Editor keys (active while the F1 panel is open; `R`, `P`, `L`, `B` and `Enter`/`S` photo save only work when their `[extras]` switch is `1`):
 
 | Key | Action |
 | --- | --- |
@@ -102,7 +102,7 @@ Editor keys (active while the F1 panel is open):
 | + / - | Zoom in or out (photo mode) |
 | Esc | Close compare first, then the panel |
 
-Change F1, F2, F3, F5, F7, F9 and F10 (actions `open_editor`, `toggle`, `reload`, `selfcheck`, `dump_boxes`, `quick_cycle`, `stats_readout`) and the editor keys (`editor_up` through `editor_zoom_out`) in `<Larp>\mods\BoltOn\settings.ini` under `[keys]`, then press F3 or restart. F8 (`mod_toggle`) is fixed. `bolt-on-keys.ini` stays installed as a fallback and is read only for actions missing from `settings.ini` `[keys]`; the repo copy is [bolt-on-keys.ini](bolt-on-keys.ini). The defaults avoid the BBC-mods First Person (F4) and Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`) keys. F9 is `quick_cycle` and F10 is `stats_readout`; if the game overlay uses either key, rebind it in `[keys]`.
+Change F1, F2, F3, F5, F7, F9 and F10 (actions `open_editor`, `toggle`, `reload`, `selfcheck`, `dump_boxes`, `quick_cycle`, `stats_readout`) and the editor keys (`editor_up` through `editor_zoom_out`) in `<Larp>\mods\BoltOn\settings.ini` under `[keys]`, then press F3 or restart. F8 (`mod_toggle`) is fixed. Duplicate action lines warn and the later valid value wins; a key already used by another action warns and keeps its default. `bolt-on-keys.ini` stays installed as a fallback and is read only for actions missing from `settings.ini` `[keys]`; the repo copy is [bolt-on-keys.ini](bolt-on-keys.ini). The defaults avoid the BBC-mods First Person (F4) and Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`) keys. F9 is `quick_cycle` and F10 is `stats_readout`; if the game overlay uses either key, rebind it in `[keys]`.
 
 ## Troubleshooting
 

@@ -5,6 +5,20 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 
 ## 1.3.0
 
+- Optional `[extras]` stay quiet when off: a fresh install no longer logs an
+  extras line, the `[reticles]` log line only appears while `reticle_choice = 1`,
+  and the F10 stats block omits its reticle line while the extra is off.
+- `[keys]` and `bolt-on-keys.ini` fail safe on duplicate or clashing keys:
+  duplicate action lines and duplicate `[extras]` lines warn and the later
+  valid value wins; a key already used by another action (including F8, F1 or
+  another editor key) warns and keeps its default so two actions never fire
+  from one key. Rejected `settings.ini` key lines stay authoritative and do
+  not fall through to the fallback file. Turning `photo_mode` off releases an
+  active photo drag with the window state cleared.
+- The native installer no longer copies the legacy `main.lua` or `mod.toml`
+  into the BBC-mods data folder. `tests/version.rs` now checks the exact legacy
+  labels in `mod.toml`, `main.lua` and the README, and checks that the native
+  install and build scripts never reference the legacy Lua files.
 - The legacy LarpHook package is labelled as such. `mod.toml` and `main.lua` now
   say plainly that they are the old LarpHook `.larpmod` path and are not used by
   the BBC-mods plugin. The README has a Packages section that names the BBC-mods

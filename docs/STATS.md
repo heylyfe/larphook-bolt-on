@@ -209,7 +209,10 @@ line lists every slot in editor order with its fitted part name, or `empty`
 when no part is fitted; parts that do not fit the held gun's family are left
 out. `Min raw damage` uses the weapon's game baseline and the same raw-damage
 scaling as the stat write; `0.00` means the game exposes no separate minimum
-value. `optic zoom` shows the fitted optic's zoom value, or `none`.
+value. `optic zoom` shows the fitted optic's zoom value, or `none`. When
+`[extras] reticle_choice = 1`, the block also ends with `reticle: <choice>`
+(`reticle: none` when no add-on optic is fitted). With the extra off (the
+default), no reticle line is written.
 
 Example block for Hillinger Heathen with suppressor, long barrel, scope 4x and
 hollow point ammo:

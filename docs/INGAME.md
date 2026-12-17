@@ -54,7 +54,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   it is not drawn over the live aimed view (editor views only; the game has no
   verified draw or reticle hook, see `docs/ROADMAP.md`). The
   key line is shown at the bottom of the panel; the expected layout is in
-  `docs\preview\editor-window-1280x720.png`.
+  `docs\preview\editor-window-1280x720.png` (that preview has the optional
+  extras on so their buttons and hints are visible).
 - **Side-by-side compare.** Press **C** or click **Compare** in the editor
   header. The panel switches to two guns side by side: **Stock** on the left
   and **Current build** on the right by default. Each side has three source
@@ -126,8 +127,9 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `logs\bolt-on.log`: gun name, each slot and fitted part, Damage, Accuracy,
   Handling and Range out of 10 with stock, fitted and difference, raw and
   minimum raw damage per shot with stock, fitted and difference, fitted optic
-  zoom and the chosen reticle (`reticle: dot`, or `reticle: none` when no
-  add-on optic is fitted). A short line `Stats: <gun name> -> log` appears on
+  zoom and, only while `[extras] reticle_choice = 1`, the chosen reticle
+  (`reticle: dot`, or `reticle: none` when no add-on optic is fitted); with the
+  extra off no reticle line is written. A short line `Stats: <gun name> -> log` appears on
   screen. If the
   gun is not in the weapon database, it logs that plainly instead of guessing.
   F10 does nothing when the mod is off, no gun is held, or the gun is not
@@ -174,7 +176,7 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   path-based mesh loader; the high-detail GLBs are only for the offline
   browser viewer/icons and are never used as in-game fit bounds.
 - **Startup model coverage is logged part by part.** Every non-stock part in
-  the 60-part list is resolved once at startup and again after an F3 reload.
+  the 54-part list is resolved once at startup and again after an F3 reload.
   Every part logs one line
   `part model: <slot> <item> -> <first model> 0x<key> (<table|closest game geometry>)`;
   the summary is `attachment coverage: 54 of 54 parts have a game model; 0 use
@@ -266,7 +268,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   a single-model part, up to 6 for a recipe) with the checked BBC-mods `CObj*`
   calls using each row's game model key; every spawned object is tracked under
   its part. Only a part whose catalog/key is missing uses the gun's own
-  `LookupModelByKey` key or `stand_in_model` in `bolt-on-keys.ini`. Each object
+  `LookupModelByKey` key or `stand_in_model` in `settings.ini` `[keys]` (or
+  the fallback `bolt-on-keys.ini`). Each object
   is moved with `SetEntityMatrixFast` and freed with `QueueDestroyObject` when
   the part changes, the path is switched off, the mod shuts down or the gun is
   unequipped; a failed recipe spawn frees its earlier models immediately. The 16-byte

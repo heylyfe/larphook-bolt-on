@@ -164,10 +164,11 @@ Implementation notes:
 - Reticle choice is stored in `settings.ini` under `[reticles]`, one optic per
   line. Missing optics use their built-in default; bad values warn and use the
   default. The editor writes the choice at once and keeps comments. F3 reloads
-  edits; F8 off/on keeps the table and comments. The reticle is recorded in
-  the log and F10 readout, and drawn only in Bolt-On's own editor views; the
-  live aimed view is unchanged because there is no verified reticle, HUD, draw
-  or render hook (see `docs/ROADMAP.md`).
+  edits; F8 off/on keeps the table and comments. Only while `reticle_choice = 1`,
+  the reticle is recorded in the log and F10 readout and drawn only in Bolt-On's
+  own editor views; with the extra off, no reticle is drawn, saved, logged or
+  added to F10. The live aimed view is unchanged because there is no verified
+  reticle, HUD, draw or render hook (see `docs/ROADMAP.md`).
 - Loadout card export reuses the photo mode offscreen renderer and writes one
   1280×720 PNG under `<Larp>\screenshots\bolt-on\` with the name
   `loadout-<gun-name>_<UTC timestamp>.png` (a second save in the same second

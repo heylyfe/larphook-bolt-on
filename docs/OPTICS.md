@@ -178,9 +178,10 @@ In the F1 editor, select the Optic slot with an add-on optic fitted and press
 **R** or click **Reticle** to cycle the choice. The choice is written to
 `settings.ini` at once, keeping comments and other sections. **F3** reloads
 edits from `settings.ini`; **F8** off/on and editor saves keep the `[reticles]`
-table and its comments. The chosen reticle is recorded in the startup/reload
-log and in the **F10** stats readout (`reticle: dot`, or `reticle: none` when
-no add-on optic is fitted).
+table and its comments. Only while `[extras] reticle_choice = 1`, the chosen
+reticle is recorded in the startup/reload log and the **F10** stats readout
+(`reticle: dot`, or `reticle: none` when no add-on optic is fitted). With the
+extra off, no reticle is drawn, saved, logged or added to F10.
 
 Where the reticle is drawn:
 

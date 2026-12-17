@@ -238,14 +238,6 @@ try {
 
     if ($releaseLayout) {
         Copy-Tree (Join-Path $releaseData "assets") (Join-Path $data "assets") $Force.IsPresent
-        foreach ($extra in @("main.lua", "mod.toml")) {
-            $extraSource = Join-Path $releaseData $extra
-            $extraTarget = Join-Path $data $extra
-            if ((Test-Path -LiteralPath $extraSource -PathType Leaf) -and ($Force -or -not (Test-Path -LiteralPath $extraTarget))) {
-                Backup-Existing $extraTarget
-                Copy-Item -LiteralPath $extraSource -Destination $extraTarget -Force
-            }
-        }
         Write-Output "installed packaged data in $data"
     } else {
         $modelsSource = Join-Path $repo "assets\models"

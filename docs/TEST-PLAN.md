@@ -55,10 +55,12 @@ Start LarpCity through BBC-mods (`bin\xinput1_4.dll`; do not start `larp.exe`
 directly). Open `C:\Larp\logs\bbc-mods.log` and `C:\Larp\logs\bolt-on.log`.
 Look for these lines:
 
-- `Bolt-On plugin 1.3.0 starting as a BBC-mods plugin` and
-  `Bolt-On: hooks placed ...` (hook counts depend on the game build; a scan
+- `Bolt-On plugin 1.3.0 starting as a BBC-mods plugin`, `Bolt-On plugin 1.3.0`
+  and `Bolt-On: hooks placed ...` (hook counts depend on the game build; a scan
   failure logs a reason and the game keeps running).
-- `settings.ini: extras photo_mode=0 reticle_choice=0 loadout_card=0`
+- `settings.ini: mod enabled; only_listed=0; 59 of 59 guns allowed`
+- No `settings.ini: extras` or `settings.ini: reticles:` line appears on a
+  fresh install while all extras are `0` (the default).
 - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stats_readout 0x79, ...)`
 - `loadout: family rifle ... items ...` with the shipped rifle build.
 - `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`
@@ -116,7 +118,8 @@ Hold a gun with no fitted parts, fire one shot and reload.
    The offscreen test screenshot
    [docs\preview\editor-window-1280x720.png](preview/editor-window-1280x720.png)
    shows the expected 1280×720 layout, slot list, part list, keys, stats and a
-   fitted suppressor on the gun. The compare view screenshot
+   fitted suppressor on the gun. That preview has all three optional extras on
+   so their buttons and hints are visible; a fresh install hides them. The compare view screenshot
    [docs\preview\editor-compare-1280x720.png](preview/editor-compare-1280x720.png)
    shows Stock beside Current build with both guns, stat bars, changes and
    fitted part names.
@@ -230,7 +233,7 @@ instead of dragging the sliders.
 |---|---|
 | `F1` | Open the attachment editor and log the current plan and keys |
 | `F2` | Toggle attachments on/off |
-| `F3` | Reload `config.toml`, the keybind file, the model table and the sounds |
+| `F3` | Reload `settings.ini`, `config.toml`, keys, the model table and the sounds |
 | `F5` | Start or stop the 54-part self-check |
 | `F7` | Start or stop the model box dump (`logs\bolt-on-model-boxes.json`) |
 | `F9` | Quick-test parts on the held gun without the editor: each press fits the next valid part in the next slot, saves `config.toml`, and shows a short on-screen line |
@@ -243,6 +246,9 @@ instead of dragging the sliders.
 | `+` / `-`, wheel | Photo mode: zoom in or out |
 | `1` to `9`, `0` | Editor: pick slots 0 to 8, or slot 9 (Paint) |
 | Mod Settings > Bolt-On | Open editor, editor fallback (next slot, next part, stage, remove), self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
+
+The editor extra keys (`P`, `R`, `L`, `B`, `Enter`/`S` photo save) only do
+anything when their `[extras]` switch is `1`; all three extras default to `0`.
 
 Key names come from `C:\Larp\mods\BoltOn\settings.ini` `[keys]` (defaults
 F1/F2/F3/F5/F7/fixed F8/F9/F10, plus every editor key default: stage Enter,

@@ -193,6 +193,10 @@ try {
 
     $streamDir = Join-Path $fake "mods\BoltOn\stream"
     Check "mods\Bolt-On\stream\ exists" (Test-Path -LiteralPath $streamDir -PathType Container)
+    Check "legacy main.lua and mod.toml are not installed" (
+        (-not (Test-Path -LiteralPath (Join-Path $fake "mods\BoltOn\main.lua") -PathType Leaf)) -and
+        (-not (Test-Path -LiteralPath (Join-Path $fake "mods\BoltOn\mod.toml") -PathType Leaf))
+    )
 
     # ---- 2. Doctor on the fake folder and the real repo ----------------
     $docFake = Invoke-Child $doctor @("-Root", $fake)

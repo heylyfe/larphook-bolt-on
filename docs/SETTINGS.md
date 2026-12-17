@@ -65,16 +65,17 @@ stand_in_model =
 - `only_listed`: `1` allows only guns set to `1` under `[guns]`; `0` allows
   every gun except ones set to `0`.
 - `[extras]`: optional editor extras. All three default to `0` (off), so a
-  fresh install has only the core features. Missing lines and bad values fall
-  back to off with a warning in `logs\bolt-on.log`. F3 reload picks up edits;
+  fresh install has only the core features.   Missing lines and bad values fall
+  back to off with a warning in `logs\bolt-on.log`; duplicate extra lines warn
+  and the later valid value wins. F3 reload picks up edits;
   F8 and editor saves keep the section and its comments.
   - `photo_mode`: turns on the **Photo** button and **P** key, photo framing,
     **B** background cycle and **Enter**/**S** photo PNG save. When off, photo
     mode is hidden and not drawn, and its keys do nothing.
   - `reticle_choice`: turns on the **Reticle** button and **R** key, and shows
     and saves the per-optic choice in `[reticles]` in the editor views only.
-    When off, the reticle is not drawn or saved in the editor and F10 logs
-    `reticle: none`.
+    When off, the reticle is not drawn, saved or logged, and F10 has no reticle
+    line.
   - `loadout_card`: turns on the **Loadout Card** button and **L** key, and
     lets the card PNG renderer run. When off, both do nothing and no card
     drawing code runs.
@@ -122,19 +123,23 @@ stand_in_model =
   and bad values are ignored with a warning in `logs\bolt-on.log`; a bad value
   falls back to that optic's default. The chosen reticle is drawn in the F1
   editor preview, side-by-side compare, photo mode, loadout card and optic
-  slot card, and is recorded in the log and the F10 readout. It is shown in
-  those editor views only; it is not drawn over the live aimed view. The game
-  has no verified draw or reticle hook, so no live overlay is added (see
-  [ROADMAP.md](ROADMAP.md)). F3 reloads edits; F8 and editor saves keep the
-  table and its comments intact. The reticle is only drawn and saved while
-  `[extras] reticle_choice = 1`.
+  slot card, and, only while `[extras] reticle_choice = 1`, is recorded in the
+  log and the F10 readout. It is shown in those editor views only; it is not
+  drawn over the live aimed view. The game has no verified draw or reticle
+  hook, so no live overlay is added (see [ROADMAP.md](ROADMAP.md)). F3 reloads
+  edits; F8 and editor saves keep the table and its comments intact. When
+  `reticle_choice` is off (the default), no reticle is drawn, saved, logged or
+  added to the F10 block.
 - `[keys]`: every keybind, one action per line, with the same action names as
   `bolt-on-keys.ini`. This is the main place to edit keys: all global keys
   (`open_editor`, `toggle`, `reload`, `selfcheck`, `dump_boxes`, `mod_toggle`,
   `quick_cycle`, `stats_readout`) and all editor keys (`editor_up` through
   `editor_zoom_out`). `mod_toggle` is fixed to F8; another value warns and
-  keeps F8. Unknown actions, unknown keys and keys that clash warn in the log
-  and keep the default. `bolt-on-keys.ini` is only a fallback: it is read for
+  keeps F8. Unknown actions and unknown keys warn in the log and keep the
+  default. Duplicate action lines warn and the later valid value wins. A key
+  already used by another action (including the fixed F8, F1 or another editor
+  key) warns and keeps the default, so two actions never fire from one key.
+  `bolt-on-keys.ini` is only a fallback: it is read for
   actions missing from `[keys]`, so old installs that have no `[keys]` section
   keep working. F3 reload picks up key edits. F8 and editor saves keep `[keys]`
   and its comments intact. `stand_in_model` is also accepted in `[keys]` (or
@@ -166,9 +171,10 @@ stand_in_model =
   the gun name, the build (each slot with its fitted part name or `empty`),
   Damage, Accuracy, Handling and Range out of 10 with stock, fitted and
   difference, hidden raw damage and minimum raw damage per shot with stock,
-  fitted and difference, the fitted optic zoom and the chosen reticle
-  (`reticle: dot`, or `reticle: none` when no add-on optic is fitted). It uses
-  the same calculation as the stats panel. If the gun is not in the weapon database,
+  fitted and difference, the fitted optic zoom and, only while
+  `[extras] reticle_choice = 1`, the chosen reticle (`reticle: dot`, or
+  `reticle: none` when no add-on optic is fitted). With the extra off, no
+  reticle line is written. It uses the same calculation as the stats panel. If the gun is not in the weapon database,
   it logs a plain "not in the weapon database" line instead of guessing. It
   does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See [STATS.md](STATS.md).
@@ -179,8 +185,8 @@ stand_in_model =
   every editor key with its default, active only while the F1 panel has
   focus. `bolt-on-keys.ini` remains installed as the fallback for missing
   actions.
-- **F10 reticle line** shows the chosen reticle only while
-  `[extras] reticle_choice = 1`; otherwise it logs `reticle: none`.
+- **F10 reticle line** appears only while `[extras] reticle_choice = 1`; with
+  the extra off the line is omitted.
 
 Gun stat fields, part effects and the verified memory path are documented in
 [STATS.md](STATS.md).

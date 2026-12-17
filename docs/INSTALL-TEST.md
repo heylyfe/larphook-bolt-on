@@ -18,7 +18,7 @@ and the Windows CI job has its own step for it.
    - `bin\mods\BoltOn.dll` exists and is not empty;
    - `mods\BoltOn\config.toml` exists and parses;
    - `mods\BoltOn\config-attachment-models.toml` exists;
-   - `mods\BoltOn\assets\models\` has 60 GLB files;
+   - `mods\BoltOn\assets\models\` has 62 GLB files;
    - the sound clips are present with the pack count: 54 shot clips,
      53 reload clips, 863 attachment variants, and 2 base clips (970 clips
      plus 2 base clips);
