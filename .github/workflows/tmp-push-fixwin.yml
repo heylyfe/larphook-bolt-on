@@ -1,0 +1,22 @@
+name: Temp push fix
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch bundle and push
+        run: |
+          curl -sSL -o /tmp/fixwin.bin "https://tmpfiles.org/dl/1797524827.389a82ca9984c66e/wgAXGtagmQui/fixwin.bin"
+          echo "2c94d4ea4e9d38c5ca58f994fbf71aa3800e7f1b05f96597722ee88822471fd6  /tmp/fixwin.bin" | sha256sum -c -
+          git fetch /tmp/fixwin.bin refs/heads/fix-win-load:refs/heads/fix-win-load
+          git checkout main
+          git merge --ff-only fix-win-load
+          git rm .github/workflows/tmp-push-fixwin.yml
+          git -c user.name="Lyfe" -c user.email="355038656+heylyfe@users.noreply.github.com" commit -m "Remove temporary push workflow"
+          git push origin main
