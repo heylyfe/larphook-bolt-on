@@ -18,6 +18,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           curl -fsSL "https://tmpfiles.org/wrAk2wNYyrcD/laser-on-main.b64.txt" -o page.html
           url=$(grep -oE 'https://tmpfiles.org/dl/[0-9]+\.[0-9a-f]+/wrAk2wNYyrcD/laser-on-main.b64.txt' page.html | head -1)
           test -n "$url"
@@ -26,5 +28,5 @@ jobs:
           git fetch /tmp/laser.bundle fa15b0b2b0ecaeada47164529f69195b7c2eb047
           git cherry-pick FETCH_HEAD
           git rm .github/workflows/tmp-laser.yml
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --amend --no-edit
+          git commit --amend --no-edit
           git push origin HEAD:main
