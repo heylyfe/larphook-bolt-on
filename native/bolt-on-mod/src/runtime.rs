@@ -13,8 +13,8 @@ use crate::attach;
 use crate::boxdump;
 use crate::catalogue::SLOTS;
 use crate::config::{
-    build_write_state, filter_for_family, items_text, load_keybinds_from_settings,
-    match_gun_names, plan_for_items_with_effects, plan_with_effects, quick_cycle_step_for_families,
+    build_write_state, filter_for_family, filter_for_gun, items_text, load_keybinds_from_settings,
+    match_gun_names, plan_for_items_with_effects, plan_with_effects, quick_cycle_step_for_gun,
     save_items_to_config, KeyBinds, LoadedLoadout, ACTION_COUNT, ACTION_DUMP_BOXES,
     ACTION_OPEN_EDITOR, ACTION_QUICK_CYCLE, ACTION_RELOAD, ACTION_SELFCHECK,
     ACTION_STATS_READOUT, ACTION_TOGGLE,
@@ -360,6 +360,39 @@ impl LogLimiter {
     }
 }
 
+/// Resolved held gun used for fit checks in the editor and runtime. The same
+/// config `[guns]` class and `[gun_slots]` list that the game auto-match
+/// selects is kept here; a gun with no class falls back to its family.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HeldGunInfo {
+    name: String,
+    gun_id: Option<String>,
+    family: String,
+    class: Option<String>,
+    supported_slots: Option<Vec<String>>,
+}
+
+fn normalize_gun_lookup(name: &str) -> &str {
+    name.trim().trim_end_matches('*').trim()
+}
+
+/// Broad family used for fit fallback and stats when a `[guns]` class is
+/// known. Launcher and stun keep their class name as their family and rely on
+/// the exact `[gun_slots]` list for fit.
+fn family_for_gun_class(class: &str) -> Option<&'static str> {
+    match class.trim().to_ascii_lowercase().as_str() {
+        "pistol" | "revolver" => Some("pistol"),
+        "smg" => Some("smg"),
+        "assault-rifle" | "rifle" => Some("rifle"),
+        "sniper" => Some("sniper"),
+        "machine-gun" | "lmg" => Some("lmg"),
+        "shotgun" => Some("shotgun"),
+        "launcher" => Some("launcher"),
+        "stun" => Some("stun"),
+        _ => None,
+    }
+}
+
 pub struct Runtime {
     pub root: Option<PathBuf>,
     pub keys_path: Option<PathBuf>,
@@ -410,6 +443,15 @@ pub struct Runtime {
     attach_missing: BTreeSet<&'static str>,
     attach_warned: LogLimiter,
     resolved_gun_id: Option<String>,
+    /// Current held gun from the last weapon read; `None` when nothing is held.
+    held_gun: Option<HeldGunInfo>,
+    /// Last gun that was successfully resolved while held; the editor falls
+    /// back to this when no gun is held right now.
+    last_known_gun: Option<HeldGunInfo>,
+    /// Last held-gun snapshot pushed to an open editor or fallback session.
+    editor_gun_synced: Option<(Option<HeldGunInfo>, bool, bool)>,
+    /// Whether the click-through BOLT-ON ON badge is currently shown.
+    badge_visible: bool,
     gun_identity_seen: Option<(u32, Option<String>, Option<u64>)>,
     matrix_logged: bool,
     handle_pool_logged: bool,
@@ -667,10 +709,13 @@ fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) -> usi
     }
 }
 
-/// Log only extras that are on. A fresh install has all extras off, so it
-/// logs no extra line or extra name at all.
+/// Log only extras that are on. The badge is on by default; the optional
+/// editor extras default to off.
 fn log_enabled_extras(host: &mut dyn Host, extras: user_settings::Extras) {
     let mut names = Vec::new();
+    if extras.badge {
+        names.push("badge");
+    }
     if extras.photo_mode {
         names.push("photo_mode");
     }
@@ -903,6 +948,10 @@ impl Runtime {
             game_models,
             attachment_table,
             resolved_gun_id,
+            held_gun: None,
+            last_known_gun: None,
+            editor_gun_synced: None,
+            badge_visible: false,
             gun_identity_seen: None,
             active,
             needs_apply: active && mod_enabled,
@@ -1024,6 +1073,7 @@ impl Runtime {
         }
         if self.selfcheck.is_some() {
             self.tick_selfcheck(host);
+            self.sync_badge();
             return;
         }
         if settings::take_editor_request() {
@@ -1183,6 +1233,8 @@ impl Runtime {
             }
         }
 
+        self.sync_editor_gun(host);
+
         if self.effects_active() && self.needs_apply {
             self.apply_weapon(host);
         }
@@ -1202,6 +1254,7 @@ impl Runtime {
         } else {
             self.free_beams(host);
         }
+        self.sync_badge();
     }
 
     /// Ask the host for hooks only for the features that are on. The host
@@ -1308,7 +1361,8 @@ impl Runtime {
     /// shutdown. Every recipe model is tracked under its part and freed here.
     pub fn shutdown(&mut self, host: &mut dyn Host) {
         let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
-        let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
+        self.badge_visible = false;
+        let _ = catch_unwind(AssertUnwindSafe(toast_win::close_all));
         host.optic_zoom(1.0);
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
         for weapon_id in applied_ids {
@@ -1748,58 +1802,7 @@ impl Runtime {
             .ok_or_else(|| "asset root not found, so config.toml cannot be edited".to_string())?;
         let loaded = sets::load_set(0, Some(&root))?;
         let config_path = root.join("config.toml");
-        let family = loaded.config.family.clone();
-        let state = host.weapon_read().ok().flatten();
-        let weapon_id = state
-            .filter(|state| state.weapon_id != 0)
-            .map(|state| state.weapon_id)
-            .unwrap_or(0);
-        let host_gun_name = host.gun_name(weapon_id).filter(|name| !name.trim().is_empty());
-        let has_host_name = host_gun_name.is_some();
-        let gun_name = host_gun_name
-            .or_else(|| {
-                loaded.config.gun.as_deref().map(|id| {
-                    gun_name_for_id(id)
-                        .map(str::to_string)
-                        .unwrap_or_else(|| id.to_string())
-                })
-            })
-            .unwrap_or_else(|| "Held gun".to_string());
-        let model_key = host.gun_model_key(weapon_id);
-        let mut model: Option<GunModel> = None;
-        let mut source = PreviewSource::Missing;
-        let mut override_path = None;
-        if let Some(path) = glb::override_model_path(&root, &family) {
-            match glb::model_info(&path) {
-                Ok(info) => {
-                    model = Some(info);
-                    source = PreviewSource::OverrideGlb;
-                    override_path = Some(path);
-                }
-                Err(why) => host.log(
-                    LogLevel::Warn,
-                    &format!(
-                        "editor: {}: {why}; using the game gun box instead",
-                        path.display()
-                    ),
-                ),
-            }
-        }
-        if model.is_none() {
-            if let Some(game_model) = host.gun_model(weapon_id) {
-                if game_model.bounds.is_sane() {
-                    model = Some(game_model);
-                    source = PreviewSource::GameBounds;
-                } else {
-                    host.log(
-                        LogLevel::Warn,
-                        "editor: gun model box has zero, negative or invalid size; preview stays empty",
-                    );
-                }
-            }
-        }
-        let gun_display = gun_name.clone();
-        let gun = EditorGun::new(family, gun_name, model_key, model, source, override_path);
+        let gun = self.build_editor_gun(host, &loaded, &root);
         let mut part_bounds = BTreeMap::new();
         for item in crate::catalogue::ITEMS {
             if crate::config::is_stock_item(item.id) {
@@ -1824,6 +1827,8 @@ impl Runtime {
                 }
             }
         }
+        let gun_detected = gun.detected;
+        let gun_name = gun.name.clone();
         let mut session = EditorSession::new(
             loaded.config,
             Some(config_path),
@@ -1833,10 +1838,8 @@ impl Runtime {
             part_bounds,
         );
         session.keys = self.keys.editor.clone();
-        let list_allowed = if has_host_name {
-            // The editor runs on the real held gun; keep the window status line
-            // in sync without overwriting the runtime's resolved allow state.
-            let allowed = self.mod_settings.gun_allowed(&gun_display);
+        let list_allowed = if gun_detected {
+            let allowed = self.mod_settings.gun_allowed(&gun_name);
             user_settings::set_gun_allowed(allowed);
             allowed
         } else {
@@ -1855,11 +1858,295 @@ impl Runtime {
             .root
             .as_ref()
             .map(|root| root.join("screenshots").join("bolt-on"));
+        self.editor_gun_synced = Some(self.editor_gun_key());
         Ok(session)
     }
 
     fn effects_active(&self) -> bool {
         self.active && self.mod_enabled && self.gun_allowed
+    }
+
+    /// The badge shows only while the mod is on and effects are active, and
+    /// while the optional `[extras] badge` switch is on.
+    pub fn badge_wanted(&self) -> bool {
+        self.mod_settings.extras.badge && self.effects_active()
+    }
+
+    /// Current public badge state (also updated by the runtime sync paths).
+    pub fn badge_visible(&self) -> bool {
+        self.badge_visible
+    }
+
+    /// Update the visible badge only when its wanted state changes, so the
+    /// steady tick does no Win32 call and the badge never flickers.
+    fn sync_badge(&mut self) {
+        let wanted = self.badge_wanted();
+        if self.badge_visible == wanted {
+            return;
+        }
+        self.badge_visible = wanted;
+        let _ = catch_unwind(AssertUnwindSafe(|| toast_win::set_badge(wanted)));
+    }
+
+    fn held_gun_info_for(
+        &self,
+        loaded: &LoadedLoadout,
+        display: &str,
+        gun_id: Option<&str>,
+        host_family: Option<String>,
+    ) -> HeldGunInfo {
+        let wanted = normalize_gun_lookup(display);
+        let lookup_name = |name: &str| normalize_gun_lookup(name).eq_ignore_ascii_case(wanted);
+        let mut entry = if wanted.is_empty() {
+            None
+        } else {
+            loaded.config.guns.iter().find(|gun| lookup_name(&gun.name))
+        };
+        if entry.is_none() {
+            if let Some(id) = gun_id {
+                if let Some(id_name) = gun_name_for_id(id) {
+                    let wanted_id = normalize_gun_lookup(id_name);
+                    entry = loaded.config.guns.iter().find(|gun| {
+                        normalize_gun_lookup(&gun.name).eq_ignore_ascii_case(wanted_id)
+                    });
+                }
+            }
+        }
+        let class = entry.map(|gun| gun.class.clone());
+        let supported_slots = entry.map(|gun| gun.slots.clone());
+        let family = class
+            .as_deref()
+            .and_then(family_for_gun_class)
+            .map(str::to_string)
+            .or_else(|| host_family.filter(|family| !family.trim().is_empty()))
+            .unwrap_or_else(|| loaded.config.family.clone());
+        let name = if !display.trim().is_empty() {
+            display.trim().to_string()
+        } else if let Some(name) = gun_id.and_then(gun_name_for_id) {
+            name.to_string()
+        } else if let Some(id) = gun_id {
+            id.to_string()
+        } else {
+            "Held gun".to_string()
+        };
+        HeldGunInfo {
+            name,
+            gun_id: gun_id.map(str::to_string),
+            family,
+            class,
+            supported_slots,
+        }
+    }
+
+    fn current_or_last_gun(&self) -> Option<(&HeldGunInfo, bool)> {
+        if let Some(info) = self.held_gun.as_ref() {
+            Some((info, false))
+        } else {
+            self.last_known_gun.as_ref().map(|info| (info, true))
+        }
+    }
+
+    fn editor_gun_key(&self) -> (Option<HeldGunInfo>, bool, bool) {
+        match self.current_or_last_gun() {
+            Some((info, last_known)) => {
+                let allowed = self.mod_settings.gun_allowed(&info.name);
+                (Some(info.clone()), last_known, allowed)
+            }
+            None => (None, false, self.gun_allowed),
+        }
+    }
+
+    /// Fit a loadout item map for the current (or last-known) held gun. When
+    /// no gun is known, keep the old config-family filter so runtime behavior
+    /// stays safe.
+    fn held_fit_items(
+        &self,
+        loaded: &LoadedLoadout,
+        items: &BTreeMap<String, String>,
+    ) -> BTreeMap<String, String> {
+        if let Some((info, _)) = self.current_or_last_gun() {
+            if !self.mod_settings.gun_allowed(&info.name) {
+                return BTreeMap::new();
+            }
+            filter_for_gun(items, &info.family, info.supported_slots.as_deref()).0
+        } else {
+            filter_for_family(items, &loaded.config.family).0
+        }
+    }
+
+    /// Read the held gun without changing runtime state, for the editor when
+    /// the mod is off or no tick has resolved the gun yet.
+    fn inspect_held_gun_info(&self, host: &mut dyn Host, loaded: &LoadedLoadout) -> Option<HeldGunInfo> {
+        if !host.has_weapon_hook() {
+            return None;
+        }
+        let state = match host.weapon_read() {
+            Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
+            _ => return None,
+        };
+        let weapon_id = state.weapon_id;
+        if let Some(override_id) = loaded.config.gun.clone() {
+            let display = gun_name_for_id(&override_id)
+                .map(str::to_string)
+                .unwrap_or_else(|| override_id.clone());
+            let host_family = host.weapon_family();
+            return Some(self.held_gun_info_for(
+                loaded,
+                &display,
+                Some(override_id.as_str()),
+                host_family,
+            ));
+        }
+        let mut game_name = host.gun_name(weapon_id);
+        if game_name.is_none() {
+            if let Some(names) = host.gun_names() {
+                if names.len() == 1 && !names[0].trim().is_empty() {
+                    game_name = Some(names[0].clone());
+                }
+            }
+        }
+        let model_key = host.gun_model_key(weapon_id);
+        let host_family = host.weapon_family();
+        if let Some(gun_id) = match_gun_identity(
+            game_name.as_deref(),
+            model_key,
+            Some(weapon_id),
+            &loaded.config.gun_ids,
+        ) {
+            let display = game_name
+                .clone()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| {
+                    gun_name_for_id(&gun_id)
+                        .unwrap_or(gun_id.as_str())
+                        .to_string()
+                });
+            return Some(self.held_gun_info_for(
+                loaded,
+                &display,
+                Some(gun_id.as_str()),
+                host_family,
+            ));
+        }
+        let display = game_name
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| model_key.map(|key| format!("0x{key:016X}")))
+            .unwrap_or_else(|| format!("weapon {weapon_id}"));
+        host_family
+            .filter(|family| !family.trim().is_empty())
+            .map(|family| self.held_gun_info_for(loaded, &display, None, Some(family)))
+    }
+
+    fn build_editor_gun(
+        &self,
+        host: &mut dyn Host,
+        loaded: &LoadedLoadout,
+        root: &Path,
+    ) -> EditorGun {
+        let state = host.weapon_read().ok().flatten();
+        let weapon_id = state
+            .filter(|state| state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0)
+            .map(|state| state.weapon_id)
+            .unwrap_or(0);
+        let (info, last_known) = match self.current_or_last_gun() {
+            Some((info, last_known)) => (Some(info.clone()), last_known),
+            None => match self.inspect_held_gun_info(host, loaded) {
+                Some(info) => (Some(info), false),
+                None => (None, false),
+            },
+        };
+        let (name, family, class, supported_slots, detected) = match info {
+            Some(info) => (
+                info.name.clone(),
+                info.family.clone(),
+                info.class.clone(),
+                info.supported_slots.clone(),
+                true,
+            ),
+            None => (
+                "No gun detected".to_string(),
+                loaded.config.family.clone(),
+                None,
+                None,
+                false,
+            ),
+        };
+        let model_key = if weapon_id != 0 {
+            host.gun_model_key(weapon_id)
+        } else {
+            None
+        };
+        let mut model: Option<GunModel> = None;
+        let mut source = PreviewSource::Missing;
+        let mut override_path = None;
+        if detected {
+            if let Some(path) = glb::override_model_path(root, &family) {
+                match glb::model_info(&path) {
+                    Ok(info) => {
+                        model = Some(info);
+                        source = PreviewSource::OverrideGlb;
+                        override_path = Some(path);
+                    }
+                    Err(why) => host.log(
+                        LogLevel::Warn,
+                        &format!(
+                            "editor: {}: {why}; using the game gun box instead",
+                            path.display()
+                        ),
+                    ),
+                }
+            }
+        }
+        if model.is_none() && weapon_id != 0 {
+            if let Some(game_model) = host.gun_model(weapon_id) {
+                if game_model.bounds.is_sane() {
+                    model = Some(game_model);
+                    source = PreviewSource::GameBounds;
+                } else {
+                    host.log(
+                        LogLevel::Warn,
+                        "editor: gun model box has zero, negative or invalid size; preview stays empty",
+                    );
+                }
+            }
+        }
+        EditorGun::new(family, name, model_key, model, source, override_path)
+            .with_gun_class(class, supported_slots)
+            .with_detection(detected, last_known)
+    }
+
+    /// Push a held-gun change to an open editor or fallback session. Only
+    /// builds a new gun preview when the resolved gun or allow state changed.
+    fn sync_editor_gun(&mut self, host: &mut dyn Host) {
+        // No editor window or fallback session: do no per-tick work or allocations.
+        if self.editor_fallback.is_none() && !editor_win::is_open() {
+            return;
+        }
+        let key = self.editor_gun_key();
+        if self.editor_gun_synced.as_ref() == Some(&key) {
+            return;
+        }
+        if self.editor_fallback.is_none() && !editor_win::is_open() {
+            self.editor_gun_synced = Some(key);
+            return;
+        }
+        let Some(root) = self.root.clone() else {
+            self.editor_gun_synced = Some(key);
+            return;
+        };
+        let Some(loaded) = self.loadout.clone() else {
+            self.editor_gun_synced = Some(key);
+            return;
+        };
+        let (_, _, allowed) = key;
+        let gun = self.build_editor_gun(host, &loaded, &root);
+        if let Some(session) = self.editor_fallback.as_mut() {
+            session.apply_gun(gun.clone(), allowed);
+        }
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            editor_win::sync_gun(gun, allowed)
+        }));
+        self.editor_gun_synced = Some(self.editor_gun_key());
     }
 
     /// Free parts and restore every changed weapon, model and sound state.
@@ -2010,8 +2297,12 @@ impl Runtime {
                 return;
             }
         };
-        let host_family = host
-            .weapon_family()
+        let held = self.current_or_last_gun().map(|(info, _)| info.clone());
+        let host_family = held
+            .as_ref()
+            .map(|info| info.family.clone())
+            .filter(|family| crate::config::known_family(family))
+            .or_else(|| host.weapon_family())
             .unwrap_or_else(|| loaded.config.family.clone());
         let config_family = loaded.config.family.as_str();
         let families: Vec<&str> = if host_family == config_family {
@@ -2019,8 +2310,10 @@ impl Runtime {
         } else {
             vec![host_family.as_str(), config_family]
         };
-        let Some(step) = quick_cycle_step_for_families(
+        let supported_slots = held.as_ref().and_then(|info| info.supported_slots.as_deref());
+        let Some(step) = quick_cycle_step_for_gun(
             &families,
+            supported_slots,
             &loaded.config.items,
             self.quick_cycle_slot,
         ) else {
@@ -2083,10 +2376,7 @@ impl Runtime {
         let Some(loaded) = self.loadout.as_ref() else {
             return;
         };
-        let family = host
-            .weapon_family()
-            .unwrap_or_else(|| loaded.config.family.clone());
-        let (items, _) = filter_for_family(&loaded.config.items, &family);
+        let items = self.held_fit_items(loaded, &loaded.config.items);
         let Some(stock) = stats::stock_for_known_game(weapon_id, &gun_name) else {
             host.log(
                 LogLevel::Info,
@@ -2216,6 +2506,8 @@ impl Runtime {
                 .as_ref()
                 .map(|root| root.join(user_settings::SETTINGS_FILE));
         }
+        self.sync_editor_gun(host);
+        self.sync_badge();
     }
 
     fn toggle(&mut self, host: &mut dyn Host) {
@@ -2249,6 +2541,7 @@ impl Runtime {
                 self.apply_weapon(host);
             }
         }
+        self.sync_badge();
     }
 
     fn reload(&mut self, host: &mut dyn Host) {
@@ -2323,6 +2616,7 @@ impl Runtime {
             // Keep the parsed loadout fresh while off so a later F8 enable uses
             // edits made to config.toml during the off period.
             self.refresh_loadout_from_disk(host);
+            self.sync_badge();
             return;
         }
         self.ensure_hooks(host);
@@ -2376,6 +2670,7 @@ impl Runtime {
             }
         }
         self.reload_loadout(host, false);
+        self.sync_badge();
     }
 
     fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
@@ -2556,10 +2851,23 @@ impl Runtime {
         for old in other_ids {
             self.restore_weapon(host, old);
         }
-        let family = host
-            .weapon_family()
-            .unwrap_or_else(|| loaded.config.family.clone());
-        let (items, skipped) = filter_for_family(&loaded.config.items, &family);
+        let held = self.current_or_last_gun().map(|(info, _)| info.clone());
+        let family = held
+            .as_ref()
+            .map(|info| info.family.clone())
+            .unwrap_or_else(|| {
+                host.weapon_family()
+                    .unwrap_or_else(|| loaded.config.family.clone())
+            });
+        let (items, skipped) = match &held {
+            Some(info) if self.mod_settings.gun_allowed(&info.name) => filter_for_gun(
+                &loaded.config.items,
+                &info.family,
+                info.supported_slots.as_deref(),
+            ),
+            Some(_) => (BTreeMap::new(), vec!["gun turned off in settings.ini".to_string()]),
+            None => filter_for_family(&loaded.config.items, &family),
+        };
         if !skipped.is_empty() && self.family_warned.insert(family.clone()) {
             host.log(
                 LogLevel::Info,
@@ -3649,6 +3957,7 @@ impl Runtime {
             Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
             _ => {
                 self.resolved_gun_id = loaded.config.gun.clone();
+                self.held_gun = None;
                 return;
             }
         };
@@ -3657,6 +3966,15 @@ impl Runtime {
             let display = gun_name_for_id(&override_id)
                 .map(str::to_string)
                 .unwrap_or_else(|| override_id.clone());
+            let host_family = host.weapon_family();
+            let info = self.held_gun_info_for(
+                &loaded,
+                &display,
+                Some(override_id.as_str()),
+                host_family,
+            );
+            self.last_known_gun = Some(info.clone());
+            self.held_gun = Some(info);
             if self.resolved_gun_id.as_deref() != Some(override_id.as_str()) {
                 self.resolved_gun_id = Some(override_id);
                 self.sound_dirty = true;
@@ -3697,6 +4015,15 @@ impl Runtime {
                             .unwrap_or(gun_id.as_str())
                             .to_string()
                     });
+                let host_family = host.weapon_family();
+                let info = self.held_gun_info_for(
+                    &loaded,
+                    &display,
+                    Some(gun_id.as_str()),
+                    host_family,
+                );
+                self.last_known_gun = Some(info.clone());
+                self.held_gun = Some(info);
                 host.log(
                     LogLevel::Info,
                     &format!("sound clip: matched {display} -> {gun_id}"),
@@ -3716,6 +4043,14 @@ impl Runtime {
                     LogLevel::Info,
                     &format!("sound clip: no gun match for \"{display}\", using recipes"),
                 );
+                let host_family = host.weapon_family();
+                if let Some(family) = host_family.filter(|family| !family.trim().is_empty()) {
+                    let info = self.held_gun_info_for(&loaded, &display, None, Some(family));
+                    self.last_known_gun = Some(info.clone());
+                    self.held_gun = Some(info);
+                } else {
+                    self.held_gun = None;
+                }
                 self.update_gun_allowed(host, &display);
                 if self.resolved_gun_id.is_some() {
                     self.resolved_gun_id = None;
@@ -3744,10 +4079,7 @@ impl Runtime {
             self.prepared_sounds = None;
             return;
         };
-        let family = host
-            .weapon_family()
-            .unwrap_or_else(|| loaded.config.family.clone());
-        let (items, _) = filter_for_family(&loaded.config.items, &family);
+        let items = self.held_fit_items(&loaded, &loaded.config.items);
         if items.is_empty() {
             self.prepared_sounds = None;
             return;
@@ -3998,6 +4330,7 @@ impl Runtime {
             })
             .sum();
 
+        self.resolve_gun(host);
         let state = match host.weapon_read() {
             Ok(Some(state)) if state.flags & WEAPON_EQUIPPED != 0 && state.weapon_id != 0 => state,
             _ => {
@@ -4053,12 +4386,16 @@ impl Runtime {
             );
             return;
         };
-        let family = host.weapon_family().unwrap_or_else(|| {
-            self.loadout
-                .as_ref()
-                .map(|loaded| loaded.config.family.clone())
-                .unwrap_or_else(|| "rifle".to_string())
-        });
+        let family = self
+            .current_or_last_gun()
+            .map(|(info, _)| info.family.clone())
+            .or_else(|| host.weapon_family())
+            .unwrap_or_else(|| {
+                self.loadout
+                    .as_ref()
+                    .map(|loaded| loaded.config.family.clone())
+                    .unwrap_or_else(|| "rifle".to_string())
+            });
         let held = SelfCheckHeld {
             weapon_id,
             name: gun_name.clone(),
@@ -4078,7 +4415,7 @@ impl Runtime {
         let saved_items = saved
             .loadout
             .as_ref()
-            .map(|loaded| items_text(&loaded.config.items))
+            .map(|loaded| items_text(&self.held_fit_items(loaded, &loaded.config.items)))
             .unwrap_or_else(|| "none".to_string());
         let freed_normal: usize = self.parts.values().map(|part| part.objects.len()).sum();
         self.free_all_parts(host);
@@ -5259,10 +5596,7 @@ impl Runtime {
             .flatten()
             .map(|state| self.applied.contains(&state.weapon_id))
             .unwrap_or(false);
-        let family = host
-            .weapon_family()
-            .unwrap_or_else(|| loaded.config.family.clone());
-        let (fit_items, _) = filter_for_family(&loaded.config.items, &family);
+        let fit_items = self.held_fit_items(&loaded, &loaded.config.items);
         let loaded_items = items_text(&fit_items);
         let expect_parts = host.has_model_hook()
             && saved.spawn_parts_on

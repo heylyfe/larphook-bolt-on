@@ -501,7 +501,10 @@ fn fresh_install_walk_with_stub_loader() {
         let version_line = format!("Bolt-On plugin {}", env!("CARGO_PKG_VERSION"));
         assert!(log.contains(&version_line), "{log}");
         assert!(log.contains("keys: keybind file"), "{log}");
-        assert!(!log.contains("settings.ini: extras"), "{log}");
+        assert!(
+            log.contains("settings.ini: extras enabled: badge"),
+            "{log}"
+        );
         assert!(!log.contains("part effects tuned"), "{log}");
         for extra in ["photo_mode", "reticle_choice", "loadout_card", "reticle:"] {
             assert!(!log.contains(extra), "off extra string `{extra}` in fresh log: {log}");

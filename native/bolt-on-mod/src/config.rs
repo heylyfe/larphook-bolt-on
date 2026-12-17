@@ -764,6 +764,15 @@ pub fn family_allows(slot: &str, family: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// True when a gun family or an explicit `[gun_slots]` slot list supports the
+/// slot. Every gun that supports a slot accepts the same parts for that slot.
+pub fn slot_fits_gun(slot: &str, family: &str, supported_slots: Option<&[String]>) -> bool {
+    match supported_slots {
+        Some(slots) => slots.iter().any(|supported| supported == slot),
+        None => family_allows(slot, family),
+    }
+}
+
 pub fn known_family(family: &str) -> bool {
     FAMILIES
         .iter()
@@ -1060,6 +1069,17 @@ pub fn filter_for_family(
     items: &BTreeMap<String, String>,
     family: &str,
 ) -> (BTreeMap<String, String>, Vec<String>) {
+    filter_for_gun(items, family, None)
+}
+
+/// Keep only the fitted parts that fit one gun's family and optional exact
+/// `[gun_slots]` class slot list. Shared by the runtime, the editor and
+/// self-check so every path ignores the same non-fitting selections.
+pub fn filter_for_gun(
+    items: &BTreeMap<String, String>,
+    family: &str,
+    supported_slots: Option<&[String]>,
+) -> (BTreeMap<String, String>, Vec<String>) {
     let mut kept = BTreeMap::new();
     let mut skipped = Vec::new();
     for (slot, id) in items {
@@ -1067,11 +1087,12 @@ pub fn filter_for_family(
             && item_by_id(id)
                 .map(|item| item.slot == slot)
                 .unwrap_or(false)
-            && family_allows(slot, family);
+            && slot_fits_gun(slot, family, supported_slots);
         if allowed {
             kept.insert(slot.clone(), id.clone());
         } else {
-            skipped.push(format!("{slot}={id} (does not fit {family})"));
+            let name = if family.is_empty() { "this gun" } else { family };
+            skipped.push(format!("{slot}={id} (does not fit {name})"));
         }
     }
     for (a, b) in CONFLICTS {
@@ -1161,10 +1182,25 @@ pub fn quick_cycle_step_for_families(
     items: &BTreeMap<String, String>,
     cursor: usize,
 ) -> Option<QuickCycleStep> {
+    quick_cycle_step_for_gun(families, None, items, cursor)
+}
+
+/// Advance the quick-test cycle one press, also honouring an optional exact
+/// `[gun_slots]` class slot list when the held gun has one. Slots outside the
+/// list are skipped even when the broad family would allow them.
+pub fn quick_cycle_step_for_gun(
+    families: &[&str],
+    supported_slots: Option<&[String]>,
+    items: &BTreeMap<String, String>,
+    cursor: usize,
+) -> Option<QuickCycleStep> {
     let start = cursor % SLOTS.len();
     for offset in 0..SLOTS.len() {
         let slot_index = (start + offset) % SLOTS.len();
         let slot = SLOTS[slot_index];
+        if supported_slots.is_some_and(|slots| !slots.iter().any(|candidate| candidate == slot)) {
+            continue;
+        }
         let options = quick_cycle_options_for_families(slot, families, items);
         if options.is_empty() {
             continue;

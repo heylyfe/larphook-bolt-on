@@ -114,10 +114,11 @@ impl LoadoutCardData {
 /// Collect the card text and stat rows from the current editor session. This
 /// is read-only: it never writes files or changes the session.
 pub fn card_data(session: &EditorSession) -> LoadoutCardData {
+    let items = session.fitted_items();
     let parts: Vec<CardPart> = crate::catalogue::SLOTS
         .iter()
         .filter_map(|slot| {
-            let id = session.config.items.get(*slot)?;
+            let id = items.get(*slot)?;
             if config::is_stock_item(id) {
                 return None;
             }

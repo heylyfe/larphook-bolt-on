@@ -516,23 +516,48 @@ try {
     $settingsPath = Join-Path $data "settings.ini"
     $keysPath = Join-Path $data "bolt-on-keys.ini"
     $partEffectLines = 0
+    $extrasBadge = "on"
+    $extrasPhoto = "off"
+    $extrasCard = "off"
+    $extrasBad = @()
     if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
         $inPartEffects = $false
+        $inExtras = $false
+        $lineNo = 0
         foreach ($raw in (Get-Content -LiteralPath $settingsPath -ErrorAction SilentlyContinue)) {
+            $lineNo += 1
             $clean = (Strip-Comment $raw).Trim()
             if (-not $clean) {
                 continue
             }
             if ($clean.StartsWith("[")) {
                 if ($clean.EndsWith("]") -and $clean.Length -ge 2) {
-                    $inPartEffects = ($clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant() -eq "part_effects")
+                    $sectionName = $clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant()
+                    $inPartEffects = ($sectionName -eq "part_effects")
+                    $inExtras = ($sectionName -eq "extras")
                 } else {
                     $inPartEffects = $false
+                    $inExtras = $false
                 }
                 continue
             }
             if ($inPartEffects -and $clean.Contains("=")) {
                 $partEffectLines += 1
+            }
+            if ($inExtras -and $clean.Contains("=")) {
+                $eq = $clean.IndexOf("=")
+                $extraKey = $clean.Substring(0, $eq).Trim().ToLowerInvariant()
+                $extraValue = $clean.Substring($eq + 1).Trim()
+                if (@("badge", "photo_mode", "loadout_card") -contains $extraKey) {
+                    if ($extraValue -eq "1" -or $extraValue -eq "0") {
+                        $state = if ($extraValue -eq "1") { "on" } else { "off" }
+                        if ($extraKey -eq "badge") { $extrasBadge = $state }
+                        elseif ($extraKey -eq "photo_mode") { $extrasPhoto = $state }
+                        else { $extrasCard = $state }
+                    } else {
+                        $extrasBad += "line ${lineNo} bad value for $extraKey"
+                    }
+                }
             }
         }
     }
@@ -540,6 +565,11 @@ try {
         Add-Status "OK" "part effects: built-in defaults (no overrides in settings.ini)" ""
     } else {
         Add-Status "OK" "part effects: $partEffectLines override line(s) in settings.ini" ""
+    }
+    if ($extrasBad.Count -gt 0) {
+        Add-Status "WARN" "extras: badge=$extrasBadge, photo_mode=$extrasPhoto, loadout_card=$extrasCard ($($extrasBad -join '; '))" "Fix [extras] in $settingsPath (1 = on, 0 = off) or restore with tools\install-mod.ps1 -Root `"$Root`" -Force; missing badge defaults on, photo_mode and loadout_card default off."
+    } else {
+        Add-Status "OK" "extras: badge=$extrasBadge, photo_mode=$extrasPhoto, loadout_card=$extrasCard" ""
     }
     $keyResult = Read-KeyBinds $settingsPath $keysPath
     $keysOk = $keyResult.Valid

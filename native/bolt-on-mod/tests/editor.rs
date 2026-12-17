@@ -160,7 +160,7 @@ fn make_session(
         part_bounds,
     );
     // Existing feature tests opt in to the optional extras explicitly;
-    // fresh sessions default all extras off.
+    // fresh sessions default badge on and editor extras off.
     session.extras = user_settings::Extras::ALL_ON;
     session
 }
@@ -2210,4 +2210,193 @@ fn new_slot_items_pick_save_and_parse_round_trip() {
         parsed2.items.get("grenade_launcher").map(String::as_str),
         Some("grenade_launcher.m203")
     );
+}
+
+fn gun_fit_session(
+    temp: &TempDir,
+    text: &str,
+    family: &str,
+    class: Option<&str>,
+    slots: Option<Vec<&str>>,
+    detected: bool,
+    last_known: bool,
+) -> EditorSession {
+    let path = temp.path().join("config.toml");
+    fs::write(&path, text).unwrap();
+    let config = parse_config(text).unwrap();
+    let gun = EditorGun::new(
+        family,
+        "Test gun",
+        None,
+        Some(test_gun_model()),
+        PreviewSource::GameBounds,
+        None,
+    )
+    .with_gun_class(class.map(str::to_string), slots.map(|list| list.into_iter().map(str::to_string).collect()))
+    .with_detection(detected, last_known);
+    EditorSession::new(
+        config,
+        Some(path),
+        gun,
+        model_key::game_model_catalog(),
+        table(),
+        BTreeMap::new(),
+    )
+}
+
+#[test]
+fn gun_fit_rules_grey_reject_and_ignore_non_fitting_parts_per_family() {
+    let temp = TempDir::new("gun-fit-pistol");
+    let text = "family = \"pistol\"\nrounds = 15\n[items]\nmuzzle = \"muzzle.suppressor\"\n";
+    let path = temp.path().join("config.toml");
+    let mut pistol = gun_fit_session(&temp, text, "pistol", None, None, true, false);
+    // Simulate a saved selection made under another gun/class, now non-fitting.
+    let mut saved_items = pistol.config.items.clone();
+    saved_items.insert("barrel".to_string(), "barrel.long".to_string());
+    saved_items.insert("stock".to_string(), "stock.heavy".to_string());
+    pistol.config.items = saved_items;
+    assert!(pistol.gun_supports_slot("muzzle"));
+    assert!(pistol.gun_supports_slot("flashlight"));
+    assert!(!pistol.gun_supports_slot("barrel"));
+    assert!(!pistol.gun_supports_slot("stock"));
+    assert!(!pistol.gun_supports_slot("laser"));
+    assert!(!pistol.gun_supports_slot("bayonet"));
+    let reason = pistol.item_blocked("barrel.long").unwrap();
+    assert!(reason.contains("Does not fit pistol"), "{reason}");
+    assert!(pistol.item_blocked("muzzle.suppressor").is_none());
+
+    // Non-fitting items cannot be picked or staged and leave the file alone.
+    let before = fs::read_to_string(&path).unwrap();
+    let err = pistol.pick_item("barrel.long").unwrap_err();
+    assert!(err.contains("Does not fit pistol"), "{err}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert!(!pistol.item_selected("barrel.long"));
+    assert!(pistol.select_slot_name("barrel"));
+    assert!(!pistol.move_part(1), "all barrel items are non-fitting");
+    let stage_err = pistol.stage_focused().unwrap_err();
+    assert!(stage_err.contains("Does not fit pistol"), "{stage_err}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+    // Non-fitting saved selections are ignored by stats, compare, placements and preview.
+    assert_eq!(pistol.fitted_items().len(), 1);
+    assert_eq!(
+        pistol.fitted_items().get("muzzle").map(String::as_str),
+        Some("muzzle.suppressor")
+    );
+    assert!(!pistol
+        .compare_items(CompareSource::Current)
+        .contains_key("barrel"));
+    assert!(pistol.preview_parts().iter().all(|part| part.slot != "barrel" && part.slot != "stock"));
+    assert!(pistol.preview_parts().iter().any(|part| part.slot == "muzzle"));
+    assert!(pistol.placements().iter().all(|part| part.slot != "barrel" && part.slot != "stock"));
+    let card = card::card_data(&pistol);
+    assert!(card.parts.iter().all(|part| part.slot != "barrel" && part.slot != "stock"));
+    assert!(card.parts.iter().any(|part| part.slot == "muzzle"));
+    let current_stats = pistol.stat_values(None).0;
+    let blocked_preview = pistol.stat_values(Some("barrel.long"));
+    assert_eq!(blocked_preview.0, blocked_preview.1);
+    assert_eq!(blocked_preview.0, current_stats);
+    let clean = gun_fit_session(
+        &temp,
+        "family = \"pistol\"\nrounds = 15\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+        "pistol",
+        None,
+        None,
+        true,
+        false,
+    );
+    assert_eq!(pistol.plan(), clean.plan());
+    assert_eq!(pistol.compare_items(CompareSource::Current), clean.compare_items(CompareSource::Current));
+
+    // Revolver class uses its exact slot list even though the family is pistol.
+    let revolver = gun_fit_session(
+        &temp,
+        "family = \"pistol\"\nrounds = 12\n[items]\n",
+        "pistol",
+        Some("revolver"),
+        Some(vec!["muzzle", "optic", "laser", "ammo", "charm", "paint", "flashlight"]),
+        true,
+        false,
+    );
+    assert!(revolver.gun_supports_slot("muzzle"));
+    assert!(!revolver.gun_supports_slot("magazine"));
+    let revolver_reason = revolver.item_blocked("magazine.extended").unwrap();
+    assert!(revolver_reason.contains("Does not fit this gun (revolver)"), "{revolver_reason}");
+    assert!(revolver.item_blocked("muzzle.suppressor").is_none());
+
+    // Shotgun supports bayonet and launcher, rejects magazine/stock/barrel/bipod/laser.
+    let shotgun = gun_fit_session(
+        &temp,
+        "family = \"shotgun\"\nrounds = 6\n[items]\n",
+        "shotgun",
+        None,
+        None,
+        true,
+        false,
+    );
+    assert!(shotgun.gun_supports_slot("bayonet"));
+    assert!(shotgun.gun_supports_slot("grenade_launcher"));
+    assert!(!shotgun.gun_supports_slot("magazine"));
+    assert!(!shotgun.gun_supports_slot("stock"));
+    assert!(!shotgun.gun_supports_slot("barrel"));
+    assert!(!shotgun.gun_supports_slot("bipod"));
+    assert!(!shotgun.gun_supports_slot("laser"));
+    assert!(shotgun.item_blocked("bayonet.blade").is_none());
+    assert!(shotgun.item_blocked("magazine.extended").is_some());
+
+    // Launcher class keeps only its exact slots.
+    let launcher = gun_fit_session(
+        &temp,
+        "family = \"rifle\"\nrounds = 1\n[items]\n",
+        "rifle",
+        Some("launcher"),
+        Some(vec!["muzzle", "optic", "ammo", "charm", "paint", "flashlight"]),
+        true,
+        false,
+    );
+    assert!(launcher.gun_supports_slot("muzzle"));
+    assert!(!launcher.gun_supports_slot("bayonet"));
+    assert!(!launcher.gun_supports_slot("magazine"));
+    assert!(launcher
+        .item_blocked("bayonet.blade")
+        .unwrap()
+        .contains("Does not fit this gun (launcher)"));
+
+    // Last-known fallback and no-gun behavior, plus live gun refresh.
+    let mut unknown = gun_fit_session(
+        &temp,
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\n",
+        "rifle",
+        None,
+        None,
+        false,
+        false,
+    );
+    assert_eq!(unknown.gun_fit_label(), "No gun detected");
+    assert!(unknown
+        .item_blocked("muzzle.suppressor")
+        .unwrap()
+        .contains("No gun detected"));
+    assert!(unknown.fitted_items().is_empty());
+    assert!(unknown.compare_items(CompareSource::Current).is_empty());
+    let last = EditorGun::new(
+        "rifle",
+        "Last rifle",
+        None,
+        Some(test_gun_model()),
+        PreviewSource::GameBounds,
+        None,
+    )
+    .with_detection(true, true);
+    unknown.apply_gun(last.clone(), true);
+    assert!(unknown.gun.last_known);
+    assert!(unknown.item_blocked("barrel.long").is_none());
+    assert_eq!(unknown.fitted_items().len(), 2);
+    unknown.apply_gun(last, false);
+    assert!(unknown
+        .item_blocked("barrel.long")
+        .unwrap()
+        .contains("Gun turned off"));
+    assert!(unknown.fitted_items().is_empty());
+    assert!(unknown.plan().price == 0);
 }

@@ -48,7 +48,8 @@ Bolt-On changes no game file. Close LarpCity before installing.
    - `Bolt-On plugin 1.4.1 starting as a BBC-mods plugin`, `Bolt-On plugin 1.4.1`
      and `Bolt-On: hooks placed ...` (a scan failure logs its reason).
    - `settings.ini: mod enabled; only_listed=0; 59 of 59 guns allowed`
-   - No `settings.ini: extras` line on a fresh install while both extras are `0`.
+   - `settings.ini: extras enabled: badge` on a fresh install; `photo_mode` and
+     `loadout_card` are absent while off.
    - No `settings.ini: part effects tuned` line while `[part_effects]` has no
      active lines.
    - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stats_readout 0x79, ...)`
@@ -66,7 +67,11 @@ Bolt-On changes no game file. Close LarpCity before installing.
    opens over the game, about 1200×680 at 1280×720. The left side lists the 10
    slots; the chosen slot shows every part; the centre shows the held gun in
    side view from the real gun box, with Damage, Accuracy, Handling, Range and
-   raw damage below, plus a price box. The bottom line lists the keys. A part
+   raw damage below, plus a price box. The bottom line lists the keys. Parts
+   that do not fit the held gun's family/class slot list are dimmed, show a
+   short reason such as `Does not fit this gun`, and cannot be picked, staged
+   or saved; the list refreshes if the held gun changes while the editor is
+   open, falls back to the last-known gun, or says `No gun detected`. A part
    with no model box yet uses a marker and says `No model box yet: marker in
    slot place`. Previews: [editor window](preview/editor-window-1280x720.png)
    and [compare view](preview/editor-compare-1280x720.png) (both have the
@@ -194,10 +199,14 @@ still check:
 - **Settings `[keys]`**: edit a key in `settings.ini`, press F3, confirm it
   works and that F8 keeps comments; check an old install with only
   `bolt-on-keys.ini` still works.
-- **Optional extras**: set `photo_mode` and `loadout_card` to `1` one at a
-  time, confirm the matching button and label appear and work in the live F1
-  window, then set back to `0`, press F3 and confirm they disappear and keys do
-  nothing (including closing an open photo view cleanly).
+- **Optional extras**: `badge` defaults on; confirm the small click-through
+  `BOLT-ON ON` corner indicator is visible while the mod is on, takes no input
+  or focus, does not flicker or cover the gun/crosshair, and hides on F8 off.
+  Set `badge = 0`, press F3 and confirm it disappears; set it back to `1` and
+  confirm F8 saves keep it. Then set `photo_mode` and `loadout_card` to `1` one
+  at a time, confirm the matching button and label appear and work in the live
+  F1 window, then set back to `0`, press F3 and confirm they disappear and keys
+  do nothing (including closing an open photo view cleanly).
 - **Loadout card**: confirm the button and **L** in the live window, PNG path
   under `screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`, notice and
   log line, readable card at 1280×720 for a stock and fitted gun, and no
@@ -557,8 +566,17 @@ the test suite uses a fake game image and fake host.
   sides draw fitted models at one shared scale, list fitted part names and show
   Damage, Accuracy, Handling, Range out of 10 plus raw damage per shot and the
   change in the middle column. **C**, **Back** or **Esc** returns unchanged.
-  Preview: [compare](preview/editor-compare-1280x720.png). `preview/editor-window-1280x720.png`
+  Parts that do not fit the held gun are greyed out in the choice list with a
+  short reason and cannot be picked, staged or saved; non-fitting selections
+  are skipped by compare, F9, F10, stats and self-check. Preview:
+  [compare](preview/editor-compare-1280x720.png). `preview/editor-window-1280x720.png`
   is the offscreen test screenshot of the editor layout.
+- **On-screen badge** (`badge = 1`, on by default): a small, low-opacity,
+  click-through `BOLT-ON ON` popup in the top-right corner while the mod is
+  enabled and effects are active. It never takes focus or input, has no timer
+  and is only touched when its on/off state changes, so it does not flicker or
+  cost per-tick work. It hides on F8 off. Set `badge = 0` and press F3 to turn
+  it off; F8 and editor saves keep the setting.
 - **Photo mode** (`photo_mode = 1`, off by default): **P** or **Photo** hides
   panels and shows the gun on a clean background. Drag or arrows move it;
   mouse wheel or +/- zoom; **B** cycles plain dark, plain light and editor

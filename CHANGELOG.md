@@ -3,6 +3,22 @@
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
 version here matches `native/bolt-on-mod/Cargo.toml`.
 
+## Unreleased
+
+- F1 editor fit greying: the held gun is resolved from the runtime auto-match
+  (with last-known fallback or a plain `No gun detected` state). Parts whose
+  slot the gun's family/class does not support, and all parts when the gun is
+  off in `[guns]`, are dimmed and cannot be picked, staged or saved. The list
+  refreshes when the held gun changes while open; compare, F9 quick cycle,
+  stats preview, F10 and self-check ignore non-fitting selections. The GTA rule
+  stays: every gun that supports a slot accepts the same parts for that slot.
+- On-screen `BOLT-ON ON` badge under `[extras] badge = 1` (on by default): a
+  small, low-opacity, click-through top-right corner indicator while the mod
+  is enabled and effects are active; hidden on F8 off, F3 reload applies the
+  setting, and saves keep it. It has no timer and does no per-tick Win32 work
+  unless its state changes. Doctor, START-HERE, README and the guide document
+  the new switch and editor fit rules.
+
 ## 1.4.1
 
 - Sound fix: the legacy `SideArmSounds` and `PistolReloads` folders are

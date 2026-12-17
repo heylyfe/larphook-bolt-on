@@ -575,6 +575,7 @@ fn editor_session_matches_runtime_placements_and_held_gun_box() {
     )
     .unwrap();
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("rifle".to_string());
     let model = test_gun_model();
     host.gun_model = Some(model.clone());
     let key = model_key::model_key64("w_at_pi_suppressor_01");
@@ -645,6 +646,7 @@ fn editor_window_failure_keeps_mod_settings_and_fallback_choices_working() {
     )
     .unwrap();
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("rifle".to_string());
     host.gun_model = Some(test_gun_model());
     let key = model_key::model_key64("w_at_pi_suppressor_01");
     host.part_bounds.insert(
@@ -4411,6 +4413,7 @@ fn runtime_spawns_composite_recipe_models_and_editor_preview_matches() {
     let temp = TempRoot::new("recipe-preview");
     make_composite_package(temp.path());
     let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("rifle".to_string());
     seed_recipe_bounds(&mut host, temp.path());
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
@@ -5223,7 +5226,10 @@ fn f3_reload_ignores_lines_after_bad_section_header_and_logs() {
         active_objects(&host).is_empty(),
         "bad header turned the blocked gun on: {log}"
     );
-    assert!(!log.contains("settings.ini: extras enabled"), "{log}");
+    assert!(
+        !log.contains("settings.ini: extras enabled: badge, photo_mode"),
+        "{log}"
+    );
     assert!(runtime.mod_enabled, "bad header changed mod_enabled");
 }
 
@@ -5598,10 +5604,16 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     host.gun_name = Some("Hillinger Heathen".to_string());
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
-    assert!(!host.log_text().contains("settings.ini: extras"), "{}", host.log_text());
+    assert!(
+        host.log_text().contains("settings.ini: extras enabled: badge"),
+        "{}",
+        host.log_text()
+    );
+    assert!(!host.log_text().contains("photo_mode"), "{}", host.log_text());
 
-    // Default off: editor session has extras off and F10 readout has no reticle.
+    // Badge defaults on; editor extras default off and F10 readout has no reticle.
     let session = runtime.build_editor_session(&mut host).unwrap();
+    assert!(session.extras.badge);
     assert!(!session.extras.photo_mode && !session.extras.loadout_card);
     press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
     let block = host
@@ -5629,7 +5641,7 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     fs::write(&settings_path, on).unwrap();
     press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
     assert!(host.log_text().contains(
-        "settings.ini: extras enabled: photo_mode, loadout_card"
+        "settings.ini: extras enabled: badge, photo_mode, loadout_card"
     ));
     let reopened = runtime.build_editor_session(&mut host).unwrap();
     assert_eq!(reopened.extras, bolt_on_mod::user_settings::Extras::ALL_ON);
@@ -6943,5 +6955,122 @@ fn flashlight_and_laser_coexist_and_free_independently() {
             .any(|entry| entry.0.starts_with("laser_")),
         "flashlight.none spawned a laser"
     );
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn badge_shows_while_active_hides_on_f8_and_follows_badge_extra() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("badge-state");
+    make_package(temp.path());
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[extras]\nbadge = 1\nphoto_mode = 0\nloadout_card = 0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("rifle".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(runtime.mod_enabled && runtime.badge_visible(), "badge starts on");
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert!(runtime.badge_visible(), "badge stays steady without flicker");
+
+    // F8 off hides the badge and keeps badge = 1 in settings.ini; F8 on shows it.
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    assert!(!runtime.mod_enabled && !runtime.badge_visible());
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("badge = 1"), "{saved}");
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    assert!(runtime.mod_enabled && runtime.badge_visible());
+
+    // badge = 0 turns it off on F3 while the mod stays on; badge = 1 brings it back.
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[extras]\nbadge = 0\nphoto_mode = 0\nloadout_card = 0\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(runtime.mod_enabled);
+    assert!(!runtime.badge_visible(), "badge off setting hides badge");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[extras]\nbadge = 1\nphoto_mode = 0\nloadout_card = 0\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(runtime.badge_visible(), "badge on setting shows badge");
+
+    // F3 reload with mod_enabled = 0 also hides the badge; back on shows it.
+    fs::write(
+        &settings_path,
+        "mod_enabled = 0\nonly_listed = 0\n\n[extras]\nbadge = 1\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(!runtime.mod_enabled);
+    assert!(!runtime.badge_visible(), "badge hides when F3 disables the mod");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[extras]\nbadge = 1\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(runtime.mod_enabled && runtime.badge_visible());
+
+    // A gun turned off in [guns] turns effects off, so the badge hides too.
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 1\n\n[extras]\nbadge = 1\n\n[guns]\n0x123456789ABCDEF0 = 0\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    assert!(!runtime.gun_allowed);
+    assert!(!runtime.badge_visible(), "badge hides when effects are not active");
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn quick_cycle_skips_slots_outside_the_held_gun_class() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("quick-cycle-class-slots");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\n[gun_slots]\nassault-rifle = [\"muzzle\", \"optic\", \"laser\", \"magazine\", \"ammo\", \"charm\", \"paint\", \"flashlight\"]\n[guns]\n\"Duke 556\" = \"assault-rifle\"\n[gun_ids]\n\"Duke 556\" = \"duke-556\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.family = Some("rifle".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let f9 = DEFAULT_KEYS[5];
+    for _ in 0..8 {
+        press_key(&mut host, &mut runtime, f9);
+    }
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    let parsed = parse_config(&saved).unwrap();
+    let fitted: BTreeSet<&str> = parsed.items.keys().map(String::as_str).collect();
+    let expected: BTreeSet<&str> = [
+        "muzzle",
+        "optic",
+        "laser",
+        "magazine",
+        "ammo",
+        "charm",
+        "paint",
+        "flashlight",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(fitted, expected, "{saved}");
     runtime.shutdown(&mut host);
 }

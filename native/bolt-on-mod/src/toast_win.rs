@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tiny transient on-screen line for the F9 quick-test cycle. On Windows it is
-//! one small topmost, click-through GDI popup that hides itself after a short
-//! time. It never takes focus and is not a menu. Other platforms keep a no-op
-//! stub so the runtime and tests still build.
+//! Tiny on-screen overlays. The transient line is for the F9 quick-test cycle;
+//! the persistent badge is the small low-opacity "BOLT-ON ON" corner indicator
+//! while the mod is enabled and effects are active. On Windows both are
+//! topmost, click-through, no-activate GDI popups. The badge has no timer and
+//! only touches Win32 when its wanted on/off state changes, so it never takes
+//! focus, takes no input and does not flicker. Other platforms keep no-op
+//! stubs so the runtime and tests still build.
 
 #[cfg(not(windows))]
 pub fn show(_text: &str) {}
@@ -13,8 +16,14 @@ pub fn pump() {}
 #[cfg(not(windows))]
 pub fn close() {}
 
+#[cfg(not(windows))]
+pub fn close_all() {}
+
+#[cfg(not(windows))]
+pub fn set_badge(_visible: bool) {}
+
 #[cfg(windows)]
-pub use windows_impl::{close, pump, show};
+pub use windows_impl::{close, close_all, pump, set_badge, show};
 
 #[cfg(windows)]
 mod windows_impl {
@@ -31,19 +40,27 @@ mod windows_impl {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-        GetSystemMetrics, KillTimer, LoadCursorW, PeekMessageW, RegisterClassExW, SetTimer,
-        SetWindowPos, ShowWindow, TranslateMessage, HWND_TOPMOST, IDC_ARROW, MSG, PM_REMOVE,
-        SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_DESTROY, WM_ERASEBKGND,
-        WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-        WS_POPUP,
+        GetSystemMetrics, KillTimer, LoadCursorW, PeekMessageW, RegisterClassExW,
+        SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TranslateMessage,
+        HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN,
+        SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WM_TIMER,
+        WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     const TOAST_WIDTH: i32 = 480;
     const TOAST_HEIGHT: i32 = 44;
     const TOAST_MS: u32 = 1600;
     const TIMER_ID: usize = 1;
+
+    const BADGE_WIDTH: i32 = 120;
+    const BADGE_HEIGHT: i32 = 26;
+    const BADGE_MARGIN: i32 = 12;
+    /// Layered window alpha 0-255: about 59% opaque, readable but unobtrusive.
+    const BADGE_ALPHA: u8 = 150;
+
     const COLOR_BG: COLORREF = rgb(21, 23, 26);
-    const COLOR_TEXT: COLORREF = rgb(232, 236, 240);
+    const COLOR_BADGE_BG: COLORREF = rgb(21, 23, 26);
+    const COLOR_BADGE_TEXT: COLORREF = rgb(222, 232, 216);
     const DT_CENTER: u32 = 1;
     const DT_VCENTER: u32 = 4;
     const DT_SINGLELINE: u32 = 0x20;
@@ -56,6 +73,7 @@ mod windows_impl {
 
     thread_local! {
         static ACTIVE: Cell<*mut WinToast> = const { Cell::new(ptr::null_mut()) };
+        static BADGE: Cell<*mut WinBadge> = const { Cell::new(ptr::null_mut()) };
     }
 
     struct WinToast {
@@ -80,12 +98,58 @@ mod windows_impl {
         }
     }
 
+    struct WinBadge {
+        hwnd: HWND,
+        visible: bool,
+        closed: bool,
+        brush: *mut std::ffi::c_void,
+        font: *mut std::ffi::c_void,
+        wide: Vec<u16>,
+    }
+
+    impl Drop for WinBadge {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.brush.is_null() {
+                    DeleteObject(self.brush);
+                }
+                if !self.font.is_null() {
+                    DeleteObject(self.font);
+                }
+            }
+        }
+    }
+
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    fn class_name() -> Vec<u16> {
+    fn toast_class_name() -> Vec<u16> {
         wide("BoltOnQuickCycleToast")
+    }
+
+    fn badge_class_name() -> Vec<u16> {
+        wide("BoltOnOnBadge")
+    }
+
+    fn register_class(class: &[u16]) -> bool {
+        let instance = unsafe { GetModuleHandleW(ptr::null()) };
+        let wnd_class = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            style: 0,
+            lpfnWndProc: Some(wnd_proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: instance,
+            hIcon: ptr::null_mut(),
+            hCursor: unsafe { LoadCursorW(ptr::null_mut(), IDC_ARROW) },
+            hbrBackground: ptr::null_mut(),
+            lpszMenuName: ptr::null(),
+            lpszClassName: class.as_ptr(),
+            hIconSm: ptr::null_mut(),
+        };
+        let _ = unsafe { RegisterClassExW(&wnd_class) };
+        true
     }
 
     pub fn show(text: &str) {
@@ -98,24 +162,10 @@ mod windows_impl {
     fn show_inner(text: &str) {
         let raw = ACTIVE.with(|cell| cell.get());
         if raw.is_null() {
-            let class = class_name();
+            let class = toast_class_name();
+            register_class(&class);
             let title = wide("Bolt-On quick cycle");
             let instance = unsafe { GetModuleHandleW(ptr::null()) };
-            let wnd_class = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                style: 0,
-                lpfnWndProc: Some(wnd_proc),
-                cbClsExtra: 0,
-                cbWndExtra: 0,
-                hInstance: instance,
-                hIcon: ptr::null_mut(),
-                hCursor: unsafe { LoadCursorW(ptr::null_mut(), IDC_ARROW) },
-                hbrBackground: ptr::null_mut(),
-                lpszMenuName: ptr::null(),
-                lpszClassName: class.as_ptr(),
-                hIconSm: ptr::null_mut(),
-            };
-            let _ = unsafe { RegisterClassExW(&wnd_class) };
             let hwnd = unsafe {
                 CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
@@ -179,51 +229,160 @@ mod windows_impl {
         }
     }
 
-    pub fn pump() {
-        let raw = ACTIVE.with(|cell| cell.get());
+    /// Set the persistent corner badge visibility. Steady-state calls with the
+    /// same value return immediately without any Win32 call.
+    pub fn set_badge(visible: bool) {
+        let _ = catch_unwind(AssertUnwindSafe(|| set_badge_inner(visible)));
+    }
+
+    fn set_badge_inner(visible: bool) {
+        let mut raw = BADGE.with(|cell| cell.get());
         if raw.is_null() {
-            return;
-        }
-        let mut msg = MSG::default();
-        loop {
-            let has = unsafe { PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE) };
-            if has == 0 {
-                break;
+            if !visible {
+                return;
+            }
+            let class = badge_class_name();
+            register_class(&class);
+            let title = wide("Bolt-On ON");
+            let instance = unsafe { GetModuleHandleW(ptr::null()) };
+            let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
+            let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
+            let x = screen_w.saturating_sub(BADGE_WIDTH + BADGE_MARGIN).max(0);
+            let y = BADGE_MARGIN.max(0);
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
+                    class.as_ptr(),
+                    title.as_ptr(),
+                    WS_POPUP,
+                    x,
+                    y,
+                    BADGE_WIDTH,
+                    BADGE_HEIGHT,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    instance,
+                    ptr::null(),
+                )
+            };
+            if hwnd.is_null() {
+                return;
             }
             unsafe {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+                SetLayeredWindowAttributes(hwnd, 0, BADGE_ALPHA, LWA_ALPHA);
             }
+            let badge = Box::new(WinBadge {
+                hwnd,
+                visible: false,
+                closed: false,
+                brush: ptr::null_mut(),
+                font: ptr::null_mut(),
+                wide: Vec::new(),
+            });
+            raw = Box::into_raw(badge);
+            BADGE.with(|cell| cell.set(raw));
         }
-        let raw = ACTIVE.with(|cell| cell.get());
         if raw.is_null() {
             return;
         }
-        let closed = unsafe { (*raw).closed };
-        if closed {
+        // SAFETY: the pointer is the live Box created above on this worker
+        // thread and only freed by `pump` after WM_DESTROY.
+        let badge = unsafe { &mut *raw };
+        if badge.visible == visible {
+            return;
+        }
+        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
+        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
+        let x = screen_w.saturating_sub(BADGE_WIDTH + BADGE_MARGIN).max(0);
+        let y = BADGE_MARGIN.max(0);
+        unsafe {
+            if visible {
+                SetWindowPos(
+                    badge.hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    BADGE_WIDTH,
+                    BADGE_HEIGHT,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+                // 4 = SW_SHOWNOACTIVATE. The badge never takes focus.
+                ShowWindow(badge.hwnd, 4);
+                let _ = InvalidateRect(badge.hwnd, ptr::null(), 0);
+                let _ = UpdateWindow(badge.hwnd);
+            } else {
+                // 0 = SW_HIDE. Keep the window alive so re-showing is cheap.
+                ShowWindow(badge.hwnd, 0);
+            }
+        }
+        badge.visible = visible;
+    }
+
+    pub fn pump() {
+        let raw = ACTIVE.with(|cell| cell.get());
+        let badge_raw = BADGE.with(|cell| cell.get());
+        if !raw.is_null() || !badge_raw.is_null() {
+            let mut msg = MSG::default();
+            loop {
+                let has = unsafe { PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE) };
+                if has == 0 {
+                    break;
+                }
+                unsafe {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+        let raw = ACTIVE.with(|cell| cell.get());
+        if !raw.is_null() && unsafe { (*raw).closed } {
             ACTIVE.with(|cell| cell.set(ptr::null_mut()));
             // SAFETY: the pointer came from Box::into_raw on this worker thread.
             let boxed = unsafe { Box::from_raw(raw) };
             drop(boxed);
         }
+        let badge_raw = BADGE.with(|cell| cell.get());
+        if !badge_raw.is_null() && unsafe { (*badge_raw).closed } {
+            BADGE.with(|cell| cell.set(ptr::null_mut()));
+            // SAFETY: the pointer came from Box::into_raw on this worker thread.
+            let boxed = unsafe { Box::from_raw(badge_raw) };
+            drop(boxed);
+        }
     }
 
+    /// Close only the transient toast; the persistent badge stays alive so F3
+    /// reload or F8 off/on can hide and show it without recreating the window.
     pub fn close() {
         let raw = ACTIVE.with(|cell| cell.get());
-        if raw.is_null() {
-            return;
-        }
-        // SAFETY: the pointer is the live Box created by `show_inner`.
-        let hwnd = unsafe { (*raw).hwnd };
-        if !hwnd.is_null() {
-            unsafe {
-                DestroyWindow(hwnd);
+        if !raw.is_null() {
+            // SAFETY: the pointer is the live Box created by `show_inner`.
+            let hwnd = unsafe { (*raw).hwnd };
+            if !hwnd.is_null() {
+                unsafe {
+                    DestroyWindow(hwnd);
+                }
             }
         }
         pump();
     }
 
-    unsafe fn paint(toast: &mut WinToast) {
+    /// Destroy both overlay windows on runtime shutdown.
+    pub fn close_all() {
+        close();
+        let badge_raw = BADGE.with(|cell| cell.get());
+        if !badge_raw.is_null() {
+            // SAFETY: the pointer is the live Box created by `set_badge_inner`.
+            let hwnd = unsafe { (*badge_raw).hwnd };
+            if !hwnd.is_null() {
+                unsafe {
+                    DestroyWindow(hwnd);
+                }
+            }
+        }
+        pump();
+    }
+
+    unsafe fn paint_toast(toast: &mut WinToast) {
         let mut ps = PAINTSTRUCT::default();
         let hdc = unsafe { BeginPaint(toast.hwnd, &mut ps) };
         if hdc.is_null() {
@@ -258,7 +417,7 @@ mod windows_impl {
         let mut text_rc = rc;
         unsafe {
             SetBkMode(hdc, TRANSPARENT as i32);
-            SetTextColor(hdc, COLOR_TEXT);
+            SetTextColor(hdc, COLOR_BADGE_TEXT);
             DrawTextW(
                 hdc,
                 toast.wide.as_ptr(),
@@ -275,22 +434,87 @@ mod windows_impl {
         unsafe { EndPaint(toast.hwnd, &ps) };
     }
 
+    unsafe fn paint_badge(badge: &mut WinBadge) {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = unsafe { BeginPaint(badge.hwnd, &mut ps) };
+        if hdc.is_null() {
+            return;
+        }
+        let mut rc = RECT::default();
+        if unsafe { GetClientRect(badge.hwnd, &mut rc) } == 0 {
+            unsafe { EndPaint(badge.hwnd, &ps) };
+            return;
+        }
+        if badge.brush.is_null() {
+            badge.brush = unsafe { CreateSolidBrush(COLOR_BADGE_BG) };
+        }
+        if !badge.brush.is_null() {
+            unsafe {
+                FillRect(hdc, &rc, badge.brush);
+            }
+        }
+        const FACE: [u16; 9] = [83, 101, 103, 111, 101, 32, 85, 73, 0];
+        if badge.font.is_null() {
+            badge.font = unsafe {
+                CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, FACE.as_ptr())
+            };
+        }
+        let old_font = if badge.font.is_null() {
+            ptr::null_mut()
+        } else {
+            unsafe { SelectObject(hdc, badge.font) }
+        };
+        badge.wide.clear();
+        badge.wide.extend("BOLT-ON ON".encode_utf16());
+        let mut text_rc = rc;
+        unsafe {
+            SetBkMode(hdc, TRANSPARENT as i32);
+            SetTextColor(hdc, COLOR_BADGE_TEXT);
+            DrawTextW(
+                hdc,
+                badge.wide.as_ptr(),
+                badge.wide.len() as i32,
+                &mut text_rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+        }
+        if !old_font.is_null() {
+            unsafe {
+                SelectObject(hdc, old_font);
+            }
+        }
+        unsafe { EndPaint(badge.hwnd, &ps) };
+    }
+
     unsafe fn dispatch_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         match msg {
             WM_PAINT => {
                 let raw = ACTIVE.with(|cell| cell.get());
                 if !raw.is_null() {
                     let toast = unsafe { &mut *raw };
-                    unsafe { paint(toast) };
+                    if toast.hwnd == hwnd {
+                        unsafe { paint_toast(toast) };
+                        return 0;
+                    }
+                }
+                let badge_raw = BADGE.with(|cell| cell.get());
+                if !badge_raw.is_null() {
+                    let badge = unsafe { &mut *badge_raw };
+                    if badge.hwnd == hwnd {
+                        unsafe { paint_badge(badge) };
+                    }
                 }
                 0
             }
             WM_ERASEBKGND => 1,
             WM_TIMER => {
-                unsafe {
-                    let _ = KillTimer(hwnd, TIMER_ID);
-                    // 0 = SW_HIDE. The window stays alive for the next F9 press.
-                    ShowWindow(hwnd, 0);
+                let raw = ACTIVE.with(|cell| cell.get());
+                if !raw.is_null() && unsafe { (*raw).hwnd } == hwnd {
+                    unsafe {
+                        let _ = KillTimer(hwnd, TIMER_ID);
+                        // 0 = SW_HIDE. The window stays alive for the next F9 press.
+                        ShowWindow(hwnd, 0);
+                    }
                 }
                 0
             }
@@ -298,8 +522,19 @@ mod windows_impl {
                 let raw = ACTIVE.with(|cell| cell.get());
                 if !raw.is_null() {
                     let toast = unsafe { &mut *raw };
-                    toast.closed = true;
-                    toast.hwnd = ptr::null_mut();
+                    if toast.hwnd == hwnd {
+                        toast.closed = true;
+                        toast.hwnd = ptr::null_mut();
+                    }
+                }
+                let badge_raw = BADGE.with(|cell| cell.get());
+                if !badge_raw.is_null() {
+                    let badge = unsafe { &mut *badge_raw };
+                    if badge.hwnd == hwnd {
+                        badge.closed = true;
+                        badge.visible = false;
+                        badge.hwnd = ptr::null_mut();
+                    }
                 }
                 0
             }

@@ -13,10 +13,11 @@
 - **58 add-on parts across 14 slots:** muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo, charm, paint, bipod, bayonet, flashlight and grenade_launcher.
 - **Real laser slot:** `laser.dbla` fits SMGs, rifles, snipers and LMGs and spawns a thin beam and dot entity that follow the gun and aim. See [docs/GUIDE.md](docs/GUIDE.md#laser) for what is real and the limits.
 - **New slots:** `flashlight.torch` spawns a wide visible beam and dot entity (same verified spawn/matrix path as the laser; no dynamic light). `bipod.harris` writes its accuracy change to the real accuracy block and models its handling. `bayonet.blade` and `grenade_launcher.m203` are model plus modelled stats only: there is no verified melee or extra fire-mode hook. See [docs/GUIDE.md](docs/GUIDE.md#bipod-bayonet-flashlight-and-launcher).
-- **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it. Core side-by-side compare (**C**) is always on: stock vs the current build, or any two of stock, current build and the last compared build, with real stat bars, per-stat changes, fitted models and fitted part names on both sides. Two optional extras are off by default and controlled by `settings.ini` `[extras]` (`photo_mode`, `loadout_card`, each `0` or `1`):
+- **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it. Parts that do not fit the held gun's family/class slot list are dimmed and cannot be picked, staged or saved, with a short reason; the list refreshes when the held gun changes while the editor is open, and falls back to the last-known gun or says no gun detected. Core side-by-side compare (**C**) is always on: stock vs the current build, or any two of stock, current build and the last compared build, with real stat bars, per-stat changes, fitted models and fitted part names on both sides (non-fitting selections are skipped). Three optional extras are controlled by `settings.ini` `[extras]` (`badge`, `photo_mode`, `loadout_card`, each `0` or `1`); `badge` defaults on and the two editor extras default off:
+  - **On-screen badge** (`badge = 1`, on by default): a small, low-opacity, click-through **BOLT-ON ON** corner indicator in the top-right while the mod is on and effects are active. It takes no input, does not flicker or cover the gun or crosshair, and hides on F8 off. Set `badge = 0` and press F3 to turn it off; F8 and saves keep the setting.
   - **Photo mode** (`photo_mode = 1`): press **P** (or click **Photo**) to hide every panel and show only the gun and fitted parts on a clean background. Drag or use the arrow keys to move the gun, use the mouse wheel or +/- to zoom, and press **B** to cycle plain dark, plain light and the editor backdrop. Press **Enter** or **S** to save a 1280×720 PNG to `<Larp>\screenshots\bolt-on\<gun-name>_<timestamp>.png`; the saved picture has no hint line, buttons or window frame. **Esc** or **P** returns to the normal editor unchanged.
   - **Loadout card** (`loadout_card = 1`): press **L** (or click **Loadout Card**) to save a 1280×720 loadout card PNG to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`; a second save in the same second gets a `-2` suffix. The card shows the gun side view, the gun name, every fitted part by slot and display name, and the changed stats. A stock gun exports a card that says it is stock. The card is read-only and does not change the loadout, `settings.ini` or the game.
-  - When an extra is off, its button, label and keys are hidden/do nothing and its drawing code does not run. F9, F10, compare, `[part_effects]`, the laser and flashlight beams, optic zoom and stats always stay on.
+  - When an extra is off, its button, label, badge or keys are hidden/do nothing and its drawing code does not run. F9, F10, compare, `[part_effects]`, the laser and flashlight beams, optic zoom and stats always stay on.
 - **Attachment models:** every add-on part maps to one or more game models in `config-attachment-models.toml`. The offline viewer shows the GLB models and lets you tune fit.
 - **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [sound-clips/SOUND-AUDIT.md](sound-clips/SOUND-AUDIT.md).
 - **F5 self-check:** walks all 58 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
@@ -80,8 +81,10 @@ mod_enabled = 1
 ; 1 = only guns set to 1 in [guns] can take attachments; 0 = all guns except ones set to 0.
 only_listed = 0
 
-; Optional editor extras. All default off; core features stay on.
+; Optional extras. badge defaults on; photo_mode and loadout_card default off. Core features stay on.
 [extras]
+; Small click-through "BOLT-ON ON" corner badge while the mod is active.
+badge = 1
 ; Photo mode: P key and Photo button, B background, Enter/S save PNG.
 photo_mode = 0
 ; Loadout card: L key and Loadout Card button save a PNG.
@@ -124,12 +127,18 @@ editor_escape = Esc
   `mod disabled by settings.ini`.
 - `only_listed`: `1` allows only guns set to `1` under `[guns]`; `0` allows
   every gun except ones set to `0`.
-- `[extras]`: optional editor extras. Both default to `0` (off), so a fresh
-  install has only the core features. Missing lines and bad values fall back to
-  off with a warning in `logs\bolt-on.log`; duplicate extra lines warn and the
-  later valid value wins. F3 reload picks up edits; F8 and editor saves keep
-  the section and its comments. Old `reticle_choice = 1` lines warn once and
-  are ignored; guns use the normal game reticle.
+- `[extras]`: optional features. `badge` defaults to `1` (on); `photo_mode`
+  and `loadout_card` default to `0` (off). Missing lines keep those defaults;
+  bad `photo_mode`/`loadout_card` values fall back to off and a bad `badge`
+  value falls back to on, each with a warning in `logs\bolt-on.log`; duplicate
+  extra lines warn and the later valid value wins. F3 reload picks up edits;
+  F8 and editor saves keep the section and its comments. Old
+  `reticle_choice = 1` lines warn once and are ignored; guns use the normal
+  game reticle.
+  - `badge`: shows the small low-opacity, click-through **BOLT-ON ON**
+    indicator in the top-right corner while the mod is enabled and effects are
+    active. It takes no input, does not flicker or cover the gun/crosshair, and
+    hides on F8 off. Set `badge = 0` and press F3 to turn it off.
   - `photo_mode`: turns on the **Photo** button and **P** key, photo framing,
     **B** background cycle and **Enter**/**S** photo PNG save. When off, photo
     mode is hidden and not drawn, and its keys do nothing.
@@ -253,9 +262,9 @@ grenade_launcher.m203 = damage=0 accuracy=0 handling=-1.2 range=0 ads=8 move=-5 
   accepted in `[keys]` (or the fallback file).
 
 A missing file or a bad value falls back to the safe default (enabled and all
-guns allowed at top level; all extras off and all keys default) with a warning
-in `logs\bolt-on.log`; it never crashes. The attachment editor header shows
-whether the mod is on and whether the held gun is allowed.
+guns allowed at top level; badge on, editor extras off and all keys default)
+with a warning in `logs\bolt-on.log`; it never crashes. The attachment editor
+header shows whether the mod is on and whether the held gun is allowed.
 
 ### Hotkeys and reload
 

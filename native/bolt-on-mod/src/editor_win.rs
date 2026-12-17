@@ -8,7 +8,7 @@
 //! Non-Windows builds keep a stub so the pure editor state is still testable.
 
 #[cfg(not(windows))]
-use crate::editor::EditorSession;
+use crate::editor::{EditorGun, EditorSession};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditorPump {
@@ -35,15 +35,23 @@ pub fn close() {}
 #[cfg(not(windows))]
 pub fn sync_extras(_extras: crate::user_settings::Extras) {}
 
+#[cfg(not(windows))]
+pub fn sync_gun(_gun: EditorGun, _gun_allowed: bool) {}
+
+#[cfg(not(windows))]
+pub fn is_open() -> bool {
+    false
+}
+
 #[cfg(windows)]
-pub use windows_impl::{close, open, pump, sync_extras};
+pub use windows_impl::{close, is_open, open, pump, sync_extras, sync_gun};
 
 #[cfg(windows)]
 mod windows_impl {
     use super::*;
     use crate::editor::{
         ActionOutcome, ComparePanelLayout, CompareSide, CompareSource, CompareStatRow, EditorAction,
-        EditorKey, EditorLayout, EditorSession, PreviewPart, PreviewProjection, Rect, ScreenRect,
+        EditorGun, EditorKey, EditorLayout, EditorSession, PreviewPart, PreviewProjection, Rect, ScreenRect,
         WindowRect, COMPARE_KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
         WINDOW_PREFERRED_WIDTH,
     };
@@ -605,6 +613,29 @@ mod windows_impl {
         }
     }
 
+    pub fn is_open() -> bool {
+        !ACTIVE.with(|cell| cell.get()).is_null()
+    }
+
+    /// Push a held-gun change from the runtime while the panel stays open.
+    /// The slot, compare and photo state are kept; fit rules redraw at once.
+    pub fn sync_gun(gun: EditorGun, gun_allowed: bool) {
+        let raw = ACTIVE.with(|cell| cell.get());
+        if raw.is_null() {
+            return;
+        }
+        // SAFETY: the pointer is the live Box created by `open`.
+        let editor = unsafe { &mut *raw };
+        if editor.session.gun != gun || editor.session.gun_allowed != gun_allowed {
+            editor.session.apply_gun(gun, gun_allowed);
+            editor.hover = None;
+            editor.layout = None;
+            if !editor.hwnd.is_null() {
+                unsafe { InvalidateRect(editor.hwnd, ptr::null(), 0) };
+            }
+        }
+    }
+
     pub fn close() {
         let raw = ACTIVE.with(|cell| cell.get());
         if raw.is_null() {
@@ -1121,20 +1152,31 @@ mod windows_impl {
                 COLOR_ACCENT,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
+            let gun_name = if session.gun.detected {
+                if session.gun.last_known {
+                    format!("{} (last known)", session.gun.name)
+                } else {
+                    session.gun.name.clone()
+                }
+            } else {
+                "No gun detected".to_string()
+            };
+            let gun_family = if session.gun.detected {
+                session.gun.family.clone()
+            } else {
+                "waiting for a held gun".to_string()
+            };
             let gun_line = format!(
                 "{}  ·  {}  ·  {}{}  ·  {}",
-                session.gun.name,
-                session.gun.family,
+                gun_name,
+                gun_family,
                 session.gun.source.label(),
                 session
                     .gun
                     .model_key
                     .map(|key| format!("  ·  0x{key:016X}"))
                     .unwrap_or_default(),
-                crate::editor::settings_status_line(
-                    crate::user_settings::mod_enabled(),
-                    crate::user_settings::gun_allowed()
-                )
+                session.status_line()
             );
             let controls_left = [
                 layout.card_button,
@@ -1985,26 +2027,36 @@ mod windows_impl {
                 if selected { COLOR_ACCENT } else { COLOR_MUTED },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
-            let current = session
-                .selected_item_id(slot)
-                .map(crate::editor::pretty_item_name)
-                .unwrap_or("Stock");
+            let supported = session.gun_supports_slot(slot);
+            let current = if supported {
+                session
+                    .selected_item_id(slot)
+                    .map(crate::editor::pretty_item_name)
+                    .unwrap_or("Stock")
+            } else {
+                "Not fitted"
+            };
             let current_h = (rect.h - 22.0).clamp(12.0, 22.0);
             draw_text(
                 hdc,
                 current,
                 Rect::new(rect.x + 10.0, rect.y + 20.0, rect.w - 20.0, current_h),
                 fonts.body,
-                COLOR_TEXT,
+                if supported { COLOR_TEXT } else { COLOR_FAINT },
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
             if rect.h < 46.0 {
                 continue;
             }
-            if !crate::config::family_allows(slot, &session.config.family) {
+            if !supported {
+                let note = if session.gun.detected {
+                    format!("Not on {}", session.gun_fit_label())
+                } else {
+                    "No gun detected".to_string()
+                };
                 draw_text(
                     hdc,
-                    &format!("Not on {}", session.config.family),
+                    &note,
                     Rect::new(rect.x + 10.0, rect.y + 34.0, rect.w - 20.0, 12.0),
                     fonts.small,
                     COLOR_FAINT,
@@ -2176,10 +2228,14 @@ mod windows_impl {
             COLOR_ACCENT,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
-        let selected_name = session
-            .selected_item_id(slot)
-            .map(crate::editor::pretty_item_name)
-            .unwrap_or("Stock");
+        let selected_name = if session.gun.detected && session.gun_allowed && session.gun_supports_slot(slot) {
+            session
+                .selected_item_id(slot)
+                .map(crate::editor::pretty_item_name)
+                .unwrap_or("Stock")
+        } else {
+            "none"
+        };
         draw_text(
             hdc,
             &format!("Fitted: {selected_name}"),
@@ -2220,11 +2276,14 @@ mod windows_impl {
             let Some(item) = crate::config::item_by_id(id) else {
                 continue;
             };
-            let selected = session.item_selected(id);
-            let focused = session.item_focused(id);
-            let hovered = hover == Some(&EditorAction::PickItem(id.clone()));
             let blocked = session.item_blocked(id);
-            let bg = if selected {
+            let usable = blocked.is_none();
+            let selected = usable && session.item_selected(id);
+            let focused = usable && session.item_focused(id);
+            let hovered = usable && hover == Some(&EditorAction::PickItem(id.clone()));
+            let bg = if !usable {
+                COLOR_PANEL
+            } else if selected {
                 COLOR_CARD_SELECTED
             } else if focused || hovered {
                 COLOR_CARD_HOVER
@@ -2233,14 +2292,14 @@ mod windows_impl {
             };
             unsafe {
                 fill_round(hdc, *rect, bg, 4);
-                if focused {
+                if usable && focused {
                     stroke_rect(hdc, *rect, COLOR_ACCENT, 1);
                 } else if selected {
                     stroke_rect(hdc, *rect, COLOR_BORDER_SELECTED, 1);
                 }
             }
-            let text_color = if blocked.is_some() {
-                COLOR_FAINT
+            let text_color = if !usable {
+                COLOR_MUTED
             } else if selected || focused {
                 COLOR_TEXT
             } else {
@@ -2266,7 +2325,7 @@ mod windows_impl {
                 },
                 Rect::new(rect.right() - 62.0, rect.y + 4.0, 54.0, name_h),
                 fonts.small,
-                if blocked.is_some() {
+                if !usable {
                     COLOR_FAINT
                 } else {
                     COLOR_ACCENT

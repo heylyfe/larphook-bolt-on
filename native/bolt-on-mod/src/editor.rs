@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::catalogue::{Item, CONFLICTS, ITEMS, SLOTS};
-use crate::config::{self, family_allows, item_by_id, plan_with_effects, LoadoutConfig, Plan};
+use crate::config::{self, item_by_id, plan_with_effects, LoadoutConfig, Plan};
 use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
 use crate::photo;
@@ -114,6 +114,15 @@ pub struct EditorGun {
     pub nodes: BTreeMap<String, AttachmentNode>,
     pub source: PreviewSource,
     pub override_path: Option<PathBuf>,
+    /// Exact class id from `config.toml` `[guns]` when the held gun matched.
+    pub class: Option<String>,
+    /// Exact supported slot names from `[gun_slots]` when the gun matched.
+    /// `None` falls back to the broad family slot rule.
+    pub supported_slots: Option<Vec<String>>,
+    /// False only when no held gun and no last-known gun are available.
+    pub detected: bool,
+    /// True when this is the last-known gun fallback after no gun is held.
+    pub last_known: bool,
 }
 
 impl EditorGun {
@@ -137,7 +146,29 @@ impl EditorGun {
             nodes,
             source,
             override_path,
+            class: None,
+            supported_slots: None,
+            detected: true,
+            last_known: false,
         }
+    }
+
+    /// Attach the matched `[guns]` class and exact slot list.
+    pub fn with_gun_class(
+        mut self,
+        class: Option<String>,
+        supported_slots: Option<Vec<String>>,
+    ) -> Self {
+        self.class = class;
+        self.supported_slots = supported_slots;
+        self
+    }
+
+    /// Mark whether this is a live held gun, a last-known fallback, or no gun.
+    pub fn with_detection(mut self, detected: bool, last_known: bool) -> Self {
+        self.detected = detected;
+        self.last_known = last_known;
+        self
     }
 }
 
@@ -332,6 +363,57 @@ impl EditorSession {
         settings_status_line(self.mod_enabled, self.gun_allowed)
     }
 
+    /// Refresh the held gun while the editor stays open, keeping the current
+    /// slot and panel state. Fit rules and preview follow the new gun at once.
+    pub fn apply_gun(&mut self, gun: EditorGun, gun_allowed: bool) {
+        if self.gun == gun && self.gun_allowed == gun_allowed {
+            return;
+        }
+        self.gun = gun;
+        self.gun_allowed = gun_allowed;
+        let slot = self.selected_slot;
+        self.select_slot(slot);
+        if self.photo.open {
+            self.photo.reset_framing();
+        }
+    }
+
+    /// Whether the held gun (or last-known fallback) supports this slot.
+    pub fn gun_supports_slot(&self, slot: &str) -> bool {
+        if !self.gun.detected {
+            return false;
+        }
+        config::slot_fits_gun(slot, &self.gun.family, self.gun.supported_slots.as_deref())
+    }
+
+    /// Short gun label for fit messages.
+    pub fn gun_fit_label(&self) -> String {
+        if !self.gun.detected {
+            return "No gun detected".to_string();
+        }
+        if let Some(class) = self.gun.class.as_deref() {
+            return class.to_string();
+        }
+        if self.gun.family.trim().is_empty() {
+            "this gun".to_string()
+        } else {
+            self.gun.family.clone()
+        }
+    }
+
+    /// Keep only items that fit the held gun and pass the gun allow switch.
+    pub fn fit_items(&self, items: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        if !self.gun.detected || !self.gun_allowed {
+            return BTreeMap::new();
+        }
+        config::filter_for_gun(items, &self.gun.family, self.gun.supported_slots.as_deref()).0
+    }
+
+    /// Current build with every non-fitting selection ignored.
+    pub fn fitted_items(&self) -> BTreeMap<String, String> {
+        self.fit_items(&self.config.items)
+    }
+
     /// Apply `[extras]` switches live. Turning photo mode off closes photo mode
     /// cleanly so the editor never stays in a half state.
     pub fn apply_extras(&mut self, extras: Extras) {
@@ -424,13 +506,19 @@ impl EditorSession {
 
     pub fn move_part(&mut self, delta: i32) -> bool {
         let slot = self.selected_slot();
-        let count = ITEMS.iter().filter(|item| item.slot == slot).count();
-        if count == 0 {
+        let items: Vec<&'static Item> = ITEMS.iter().filter(|item| item.slot == slot).collect();
+        if items.is_empty() {
             return false;
         }
-        let next = (self.focused_index() as i32 + delta).rem_euclid(count as i32) as usize;
-        self.focused_part = next;
-        true
+        let mut next = self.focused_index();
+        for _ in 0..items.len() {
+            next = (next as i32 + delta).rem_euclid(items.len() as i32) as usize;
+            if self.item_blocked(items[next].id).is_none() {
+                self.focused_part = next;
+                return true;
+            }
+        }
+        false
     }
 
     /// Stage the part under the keyboard cursor, saving config.toml.
@@ -739,18 +827,16 @@ impl EditorSession {
 
     /// The item map for one compare source. Stock is empty (no parts);
     /// last compared falls back to the current build before the first close.
+    /// Non-fitting selections are skipped for the current held gun.
     pub fn compare_items(&self, source: CompareSource) -> BTreeMap<String, String> {
-        self.compare_items_ref(source).cloned().unwrap_or_default()
-    }
-
-    fn compare_items_ref(&self, source: CompareSource) -> Option<&BTreeMap<String, String>> {
-        match source {
+        let raw = match source {
             CompareSource::Stock => None,
             CompareSource::Current => Some(&self.config.items),
-            CompareSource::LastCompared => {
-                Some(self.last_compared.as_ref().unwrap_or(&self.config.items))
-            }
-        }
+            CompareSource::LastCompared => Some(
+                self.last_compared.as_ref().unwrap_or(&self.config.items),
+            ),
+        };
+        raw.map(|items| self.fit_items(items)).unwrap_or_default()
     }
 
     /// Real game-stat rows for both compare sides, in the same order and with
@@ -760,9 +846,8 @@ impl EditorSession {
         left: CompareSource,
         right: CompareSource,
     ) -> [CompareStatRow; 5] {
-        let empty = BTreeMap::new();
-        let left_stats = self.stats_for_items(self.compare_items_ref(left).unwrap_or(&empty));
-        let right_stats = self.stats_for_items(self.compare_items_ref(right).unwrap_or(&empty));
+        let left_stats = self.stats_for_items(&self.compare_items(left));
+        let right_stats = self.stats_for_items(&self.compare_items(right));
         [
             CompareStatRow::bar("Damage", left_stats.damage, right_stats.damage),
             CompareStatRow::bar("Accuracy", left_stats.accuracy, right_stats.accuracy),
@@ -779,11 +864,11 @@ impl EditorSession {
     /// Fitted part names per slot for one compare side. Stock slots read
     /// "Stock" so both sides show every slot in the same order.
     pub fn compare_slot_names(&self, source: CompareSource) -> Vec<(&'static str, String)> {
-        let items = self.compare_items_ref(source);
+        let items = self.compare_items(source);
         SLOTS
             .iter()
             .map(|slot| {
-                let name = match items.and_then(|items| items.get(*slot)) {
+                let name = match items.get(*slot) {
                     Some(id) if !config::is_stock_item(id) => pretty_item_name(id).to_string(),
                     _ => "Stock".to_string(),
                 };
@@ -801,8 +886,10 @@ impl EditorSession {
 
     pub fn selected_item_id(&self, slot: &str) -> Option<&str> {
         match self.config.items.get(slot) {
-            Some(id) => Some(id.as_str()),
-            None => default_item_id(slot),
+            Some(id) if self.gun.detected && self.gun_allowed && self.gun_supports_slot(slot) => {
+                Some(id.as_str())
+            }
+            _ => default_item_id(slot),
         }
     }
 
@@ -818,12 +905,23 @@ impl EditorSession {
         self.selected_item_id(item.slot) == Some(id)
     }
 
-    /// Why a part cannot be picked for this config family/loadout, if it
-    /// cannot. Stock parts and valid parts return `None`.
+    /// Why a part cannot be picked for the held gun and loadout, if it cannot.
+    /// Stock parts and valid parts return `None`.
     pub fn item_blocked(&self, id: &str) -> Option<String> {
         let item = item_by_id(id)?;
-        if !family_allows(item.slot, &self.config.family) {
-            return Some(format!("Does not fit {}", self.config.family));
+        if !self.gun.detected {
+            return Some("No gun detected".to_string());
+        }
+        if !self.gun_allowed {
+            return Some("Gun turned off in settings.ini".to_string());
+        }
+        if !self.gun_supports_slot(item.slot) {
+            let label = self.gun_fit_label();
+            return Some(if self.gun.class.is_some() {
+                format!("Does not fit this gun ({label})")
+            } else {
+                format!("Does not fit {label}")
+            });
         }
         for (a, b) in CONFLICTS {
             let other = if id == *a {
@@ -850,9 +948,12 @@ impl EditorSession {
         ITEMS.iter().filter(|item| item.slot == slot).collect()
     }
 
-    /// Current plan with `settings.ini` part tuning applied.
+    /// Current plan with `settings.ini` part tuning applied. Non-fitting
+    /// selections are ignored, so price, rounds and bars match what fits.
     pub fn plan(&self) -> Plan {
-        plan_with_effects(&self.config, &self.part_effects).unwrap_or(Plan {
+        let mut config = self.config.clone();
+        config.items = self.fitted_items();
+        plan_with_effects(&config, &self.part_effects).unwrap_or(Plan {
             stats: {
                 let mut stats = [100.0f32; 12];
                 stats[10] = 1.0;
@@ -879,12 +980,13 @@ impl EditorSession {
         ]
     }
 
-    /// Current fitted game stats and the preview after applying one part id.
+    /// Current fitted game stats and the preview after applying one fitting
+    /// part id. A blocked or non-fitting preview changes nothing.
     pub fn stat_values(&self, preview_item: Option<&str>) -> (crate::weapon::GameStats, crate::weapon::GameStats) {
         let current = self.stats_for_items(&self.config.items);
         let preview = match preview_item {
-            Some(id) => {
-                let mut items = self.config.items.clone();
+            Some(id) if self.item_blocked(id).is_none() => {
+                let mut items = self.fitted_items();
                 if let Some(item) = item_by_id(id) {
                     if config::is_stock_item(id) {
                         items.remove(item.slot);
@@ -894,16 +996,17 @@ impl EditorSession {
                 }
                 self.stats_for_items(&items)
             }
-            None => current,
+            _ => current,
         };
         (current, preview)
     }
 
     fn stats_for_items(&self, items: &BTreeMap<String, String>) -> crate::weapon::GameStats {
         let stock = stats::stock_for_name(&self.gun.name, &self.gun.family);
+        let fitted = self.fit_items(items);
         stats::apply_effect(
             stock,
-            stats::effects_for_items_with(items, &self.part_effects),
+            stats::effects_for_items_with(&fitted, &self.part_effects),
         )
     }
 
@@ -1033,12 +1136,14 @@ impl EditorSession {
         self.placements_for_items(&self.config.items)
     }
 
-    /// Fit an arbitrary item map with the same runtime model swap path.
+    /// Fit an arbitrary item map with the same runtime model swap path,
+    /// skipping selections that do not fit the held gun.
     pub fn placements_for_items(&self, items: &BTreeMap<String, String>) -> Vec<PartPlacement> {
         let Some(bounds) = self.gun.bounds.filter(|bounds| bounds.is_sane()) else {
             return Vec::new();
         };
-        let (mut placements, _) = shape::place_parts(&bounds, &self.gun.nodes, items);
+        let items = self.fit_items(items);
+        let (mut placements, _) = shape::place_parts(&bounds, &self.gun.nodes, &items);
         for placement in &mut placements {
             let resolved = model_key::resolve_attachment_recipe_choice(
                 &placement.slot,
@@ -1124,8 +1229,8 @@ impl EditorSession {
     }
 
     pub fn compare_preview_parts(&self, source: CompareSource) -> Vec<PreviewPart> {
-        let empty = BTreeMap::new();
-        self.preview_parts_for_items(self.compare_items_ref(source).unwrap_or(&empty))
+        let items = self.compare_items(source);
+        self.preview_parts_for_items(&items)
     }
 
     /// One plain line for parts that have no model box yet, so the window can

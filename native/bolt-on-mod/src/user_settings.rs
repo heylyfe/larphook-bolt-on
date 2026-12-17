@@ -43,17 +43,30 @@ pub fn reset() {
     GUN_ALLOWED.store(true, Ordering::Release);
 }
 
-/// Optional editor extras from `[extras]`. All default off so a fresh
-/// install has only the core features. Core compare, F9, F10, part effects,
-/// laser, optic zoom and stats are not gated by these switches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// Optional features from `[extras]`. `badge` defaults on (the small
+/// click-through BOLT-ON ON corner indicator); photo mode and loadout card
+/// default off. Core compare, F9, F10, part effects, laser, optic zoom and
+/// stats are not gated by these switches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Extras {
+    pub badge: bool,
     pub photo_mode: bool,
     pub loadout_card: bool,
 }
 
+impl Default for Extras {
+    fn default() -> Self {
+        Self {
+            badge: true,
+            photo_mode: false,
+            loadout_card: false,
+        }
+    }
+}
+
 impl Extras {
     pub const ALL_ON: Self = Self {
+        badge: true,
         photo_mode: true,
         loadout_card: true,
     };
@@ -175,7 +188,7 @@ pub fn parse_settings(text: &str) -> IniSettings {
     };
     let mut section = String::new();
     let mut section_valid = true;
-    let mut extras_seen = [false; 2];
+    let mut extras_seen = [false; 3];
     let mut reticle_choice_warned = false;
     let mut part_effects_default_warned = false;
     for (index, raw) in text.lines().enumerate() {
@@ -282,8 +295,9 @@ pub fn parse_settings(text: &str) -> IniSettings {
                     continue;
                 }
                 let which = match lower.as_str() {
-                    "photo_mode" => Some(0u8),
-                    "loadout_card" => Some(1u8),
+                    "badge" => Some(0u8),
+                    "photo_mode" => Some(1u8),
+                    "loadout_card" => Some(2u8),
                     _ => None,
                 };
                 let Some(which) = which else {
@@ -301,16 +315,21 @@ pub fn parse_settings(text: &str) -> IniSettings {
                 extras_seen[slot] = true;
                 match parse_value(value) {
                     Some(on) => match which {
-                        0 => settings.extras.photo_mode = on,
+                        0 => settings.extras.badge = on,
+                        1 => settings.extras.photo_mode = on,
                         _ => settings.extras.loadout_card = on,
                     },
                     None => {
+                        let default_on = which == 0;
                         match which {
-                            0 => settings.extras.photo_mode = false,
+                            0 => settings.extras.badge = true,
+                            1 => settings.extras.photo_mode = false,
                             _ => settings.extras.loadout_card = false,
                         }
                         settings.warnings.push(format!(
-                            "settings.ini: line {line_no}: bad value `{value}` for {lower}; using off (0)"
+                            "settings.ini: line {line_no}: bad value `{value}` for {lower}; using {} ({})",
+                            if default_on { "on" } else { "off" },
+                            if default_on { "1" } else { "0" }
                         ));
                     }
                 }
@@ -916,28 +935,49 @@ ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 n
     }
 
     #[test]
-    fn extras_default_off_missing_and_bad_values_fall_back_off() {
+    fn extras_badge_defaults_on_photo_and_card_default_off() {
         let old = parse_settings("mod_enabled = 1\nonly_listed = 0\n[guns]\nDuke 556 = 0\n");
         assert_eq!(old.extras, Extras::default());
+        assert!(old.extras.badge);
         assert!(!old.extras.photo_mode && !old.extras.loadout_card);
         assert!(old.warnings.is_empty(), "{:?}", old.warnings);
 
-        let parsed = parse_settings("[extras]\n; comment\nphoto_mode = 1\nloadout_card = 1\n");
+        let parsed = parse_settings(
+            "[extras]\n; comment\nbadge = 1\nphoto_mode = 1\nloadout_card = 1\n",
+        );
         assert_eq!(parsed.extras, Extras::ALL_ON);
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
 
-        let bad = parse_settings("[extras]\nphoto_mode = maybe\nloadout_card = yes\nbogus = 1\n");
+        let badge_off = parse_settings("[extras]\nbadge = 0\nphoto_mode = 1\nloadout_card = 1\n");
+        assert!(!badge_off.extras.badge);
+        assert!(badge_off.extras.photo_mode && badge_off.extras.loadout_card);
+
+        let bad = parse_settings(
+            "[extras]\nbadge = maybe\nphoto_mode = maybe\nloadout_card = yes\nbogus = 1\n",
+        );
         assert_eq!(bad.extras, Extras::default());
         let warnings = bad.warnings.join("\n");
+        assert!(warnings.contains("bad value `maybe` for badge"), "{warnings}");
+        assert!(warnings.contains("using on (1)"), "{warnings}");
         assert!(warnings.contains("bad value `maybe` for photo_mode"), "{warnings}");
-        assert!(warnings.contains("using off (0)"), "{warnings}");
         assert!(warnings.contains("bad value `yes` for loadout_card"), "{warnings}");
         assert!(warnings.contains("unknown extra `bogus`"), "{warnings}");
 
         // A later valid line wins, and one bad line does not turn off others.
-        let mixed = parse_settings("[extras]\nphoto_mode = 1\nloadout_card = 1\nloadout_card = 0\n");
+        let mixed = parse_settings(
+            "[extras]\nbadge = 0\nbadge = 1\nphoto_mode = 1\nloadout_card = 1\nloadout_card = 0\n",
+        );
+        assert!(mixed.extras.badge);
         assert!(mixed.extras.photo_mode);
         assert!(!mixed.extras.loadout_card);
+        assert!(
+            mixed
+                .warnings
+                .iter()
+                .any(|line| line.contains("duplicate extra `badge`")),
+            "{:?}",
+            mixed.warnings
+        );
         assert!(
             mixed
                 .warnings
@@ -947,7 +987,7 @@ ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 n
             mixed.warnings
         );
 
-        let crlf_bom = "\u{feff}; keep header\r\nmod_enabled = 1\r\n[extras]\r\nphoto_mode = 1\r\n";
+        let crlf_bom = "\u{feff}; keep header\r\nmod_enabled = 1\r\n[extras]\r\nbadge = 1\r\nphoto_mode = 1\r\n";
         assert!(parse_settings(crlf_bom).extras.photo_mode);
         let saved = replace_mod_enabled(crlf_bom, "0");
         assert!(saved.starts_with('\u{feff}'), "{saved:?}");
@@ -958,9 +998,10 @@ ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 n
 
     #[test]
     fn saves_keep_extras_keys_and_comments() {
-        let text = "; keep header\nmod_enabled = 1\n\n[extras]\n; keep extras comment\nphoto_mode = 1\nloadout_card = 1\n\n[keys]\n; keep keys comment\nopen_editor = F1\ntoggle = G\nmod_toggle = F8\neditor_photo = P\n";
+        let text = "; keep header\nmod_enabled = 1\n\n[extras]\n; keep extras comment\nbadge = 0\nphoto_mode = 1\nloadout_card = 1\n\n[keys]\n; keep keys comment\nopen_editor = F1\ntoggle = G\nmod_toggle = F8\neditor_photo = P\n";
         let updated = replace_mod_enabled(text, "0");
         assert!(updated.contains("; keep extras comment"), "{updated}");
+        assert!(updated.contains("badge = 0"), "{updated}");
         assert!(updated.contains("photo_mode = 1"), "{updated}");
         assert!(updated.contains("loadout_card = 1"), "{updated}");
         assert!(updated.contains("; keep keys comment"), "{updated}");
@@ -969,16 +1010,18 @@ ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 n
         assert!(updated.contains("editor_photo = P"), "{updated}");
         assert!(updated.contains("mod_enabled = 0"), "{updated}");
         let parsed = parse_settings(&updated);
+        assert!(!parsed.extras.badge);
         assert!(parsed.extras.photo_mode);
         assert!(parsed.extras.loadout_card);
     }
 
     #[test]
-    fn shipped_settings_has_extras_off_and_trimmed_key_section() {
+    fn shipped_settings_has_default_extras_and_trimmed_key_section() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.ini");
         let text = fs::read_to_string(&path).unwrap();
         let parsed = parse_settings(&text);
         assert_eq!(parsed.extras, Extras::default());
+        assert!(text.contains("badge = 1"), "shipped settings should show badge = 1");
         assert!(parsed.guns.is_empty(), "shipped [guns] should be empty");
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
         assert!(!text.contains("reticle_choice"), "shipped settings still has reticle_choice");
