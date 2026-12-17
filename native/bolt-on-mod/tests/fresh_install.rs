@@ -486,7 +486,7 @@ fn fresh_install_walk_with_stub_loader() {
         assert!(log.contains("guns: 59 of 59 matched"), "{log}");
         assert!(
             log.contains(
-                "attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"
+                "attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback"
             ),
             "{log}"
         );
@@ -527,7 +527,7 @@ fn fresh_install_walk_with_stub_loader() {
         );
         assert!(log.contains("sound clips: 58 guns have a clip"), "{log}");
         println!(
-            "fresh install case 3 (shipped files, both drop paths): PASS; keys keybind file; guns 59 of 59; coverage 53 of 53; spawned {} part model(s); shot+reload clips played",
+            "fresh install case 3 (shipped files, both drop paths): PASS; keys keybind file; guns 59 of 59; coverage 54 of 54; spawned {} part model(s); shot+reload clips played",
             host.spawns.len()
         );
     }

@@ -815,6 +815,19 @@ impl Host for GameHost {
         self.engine.gun_pose(ped, slot)
     }
 
+    fn gun_aim_pose(&mut self) -> Result<GunPose, AttachError> {
+        let ped = self.local_player_ped().ok_or(AttachError::Code(1))?;
+        self.engine.weapon_pose(ped)
+    }
+
+    fn laser_raycast(
+        &mut self,
+        start: [f32; 3],
+        end: [f32; 3],
+    ) -> Result<Option<[f32; 3]>, AttachError> {
+        self.engine.probe_ray(start, end)
+    }
+
     fn gun_name(&mut self, weapon_id: u32) -> Option<String> {
         gun_id_for_weapon_hash(weapon_id)
             .and_then(gun_name_for_id)

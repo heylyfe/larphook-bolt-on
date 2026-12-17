@@ -41,7 +41,7 @@ const SCRIPT = `
   check("the rifle on screen is the saved one", first.rifle === "rifle", first.rifle);
   check("the gun is drawn", first.triangles > 500, first.triangles + " triangles");
   check("the drawing line is gone", !document.getElementById("view-loading"));
-  check("nine mount rows", document.querySelectorAll("#slots .slot").length === 9);
+  check("ten mount rows", document.querySelectorAll("#slots .slot").length === 10);
   check(
     "the gun view is a canvas from this file",
     Boolean(document.getElementById("view-canvas")) && location.protocol === "file:",

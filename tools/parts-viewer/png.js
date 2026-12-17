@@ -410,7 +410,7 @@ function drawPartsPage(data) {
   const height = top + rows * (cardH + gap) + 68;
   const raster = new Raster(width, height, COLORS.bg);
   raster.text(left, 22, "BOLT-ON PARTS VIEWER", COLORS.text, 2);
-  raster.text(left, 48, "ALL 53 PARTS - ONE THUMBNAIL EACH ON A PLAIN RIFLE PROXY OUTLINE", COLORS.muted, 1);
+  raster.text(left, 48, "ALL 54 PARTS - ONE THUMBNAIL EACH ON A PLAIN RIFLE PROXY OUTLINE", COLORS.muted, 1);
   raster.text(left, 64, "COLOR BY SLOT - " + data.coverage.line.toUpperCase() + " - OFFLINE PREVIEW FROM THE MOD'S FIT DATA", COLORS.warn, 1);
   raster.text(left, 86, "PARTS: " + parts.length + "  SLOTS: " + data.slots.length + "  FAMILY: RIFLE PROXY  RENDERED WITH NODE PNG WRITER", COLORS.muted, 1);
 
@@ -603,7 +603,7 @@ function writePage(raster, file) {
 function buildPreviews(data, outDir) {
   fs.mkdirSync(outDir, { recursive: true });
   return [
-    writePage(drawPartsPage(data), path.join(outDir, "parts-53.png")),
+    writePage(drawPartsPage(data), path.join(outDir, "parts-54.png")),
     writePage(drawDetailPage(data), path.join(outDir, "part-detail-barrel-long.png")),
     writePage(drawGunPage(data), path.join(outDir, "fitted-gun-rifle.png")),
   ];

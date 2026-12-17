@@ -2,7 +2,7 @@
  *
  *   node test-share.js
  *
- * The first half runs with no browser: every starter build and a full 9-slot
+ * The first half runs with no browser: every starter build and a full 10-slot
  * build go out as a code and come back as the same build, with config.toml
  * written the same both times; and each kind of bad code gets its own plain
  * sentence. The second half drives the page in a headless Chrome: the code box
@@ -133,10 +133,10 @@ starters.builds.forEach((build) => {
   });
 });
 
-// ---- A full 9-slot build, with finishes and a sound.
+// ---- A full 10-slot build, with finishes and a sound.
 const full = fullBuild();
 let fullCode = "";
-step("a full 9-slot build: the code loads the same build", () => {
+step("a full 10-slot build: the code loads the same build", () => {
   fullCode = roundTrip(full, "full build");
   assert.strictEqual(Object.keys(full.items).length, catalogue.slots.length, "not every mount is filled");
   return fullCode.length + " characters";
@@ -464,7 +464,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    "share: " + results.length + " checks, a full 9-slot build is " + fullCode.length + " characters in a code"
+    "share: " + results.length + " checks, a full 10-slot build is " + fullCode.length + " characters in a code"
   );
 }
 

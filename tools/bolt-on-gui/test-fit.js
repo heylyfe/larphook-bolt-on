@@ -241,7 +241,7 @@ check(
   "every other gun takes every part in every slot",
   ordinary.length === 49 &&
     ordinary.every((gun) =>
-      allSlots.length === 9 &&
+      allSlots.length === 10 &&
         catalogue.items.every((item) => mod.fits(item.id, gun.id))
     ),
   ordinary.filter((gun) => !catalogue.items.every((item) => mod.fits(item.id, gun.id))).map((gun) => gun.id).join(" ")

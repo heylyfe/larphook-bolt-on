@@ -47,7 +47,7 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   The panel is a topmost Windows GDI window; if an exclusive-fullscreen mode
   hides it, use the game's borderless/windowed mode and open it again.
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
-  selected set), checks the same 9 slots, 60 parts, conflicts and gun families
+  selected set), checks the same 10 slots, 62 items, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts
   the same parts in each slot that the editor allows.
 - **Keybinds from a plain file.** `mods\BoltOn\bolt-on-keys.ini` defaults to
@@ -85,7 +85,7 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   the 60-part list is resolved once at startup and again after an F3 reload.
   Every part logs one line
   `part model: <slot> <item> -> <first model> 0x<key> (<table|closest game geometry>)`;
-  the summary is `attachment coverage: 53 of 53 parts have a game model; 0 use
+  the summary is `attachment coverage: 54 of 54 parts have a game model; 0 use
   code shape fallback`. All 88 shipped recipe models come from the 76-name
   catalog (61 distinct game models), in 20 composite recipes plus 33 single-model
   rows. Every part in a slot has its own model key set; there are no same-slot
@@ -122,23 +122,23 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
     still logs `part <name>: no game model (code shape <kind>)`.
 - **Self-check.** Hold the gun you want to test, open pause menu > Mod Settings
   > **Bolt-On**, and turn on **Run self-check** (or press **F5** with keybinds
-  on). The check walks all 53 non-stock parts one at a time on the held gun
+  on). The check walks all 54 non-stock parts one at a time on the held gun
   with a 200 ms delay between steps (about 12 seconds), writes one clear block
   per step to `<Larp>\logs\bolt-on-selfcheck.log`, and ends with
-  `summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors` or
+  `summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors` or
   the failures. The header lists the game build, mod version and held gun.
   Each part block records the slot, part id, resolved recipe rows, the box from
   `LookupModelByKey`, fit scale, rotation and position, and one line per recipe
   model: `recipe model <i>/<n>: PASS|FAIL name <model> key 0x<key> local offset
   [...] final world position [...]`, then one
-  `part <n>/53 <slot> <part>: PASS` or `FAIL: <reason>` line that includes the
+  `part <n>/54 <slot> <part>: PASS` or `FAIL: <reason>` line that includes the
   model name and the final scale after the per-slot clamp (for example
   `PASS model w_at_pi_suppressor_01 final scale [0.2500, 0.2500, 0.2500]`).
   The summary counts both parts and recipe models. It also checks a
   gun with no attachments spawns no extra objects, the held gun model is
   untouched, part coordinates follow a gun move and stay put after one shot,
   and the attached-gun sound call works without changing the stock sound path.
-  It has a 53-part cap, a 120-second cap and a second-run guard. Turn on **Stop
+  It has a 54-part cap, a 120-second cap and a second-run guard. Turn on **Stop
   self-check** or press **F5** again to stop it safely. The loadout is restored
   exactly at the end. **To report a problem, send back the whole
   `logs\bolt-on-selfcheck.log` file** (header, per-part lines and final
@@ -301,7 +301,7 @@ pieces still have no verified game data, and Bolt-On does not guess:
 - **Attachment slots and weapon stats in memory.** The editor, planner, set
   switches and fake-host read/write/restore path work, and the weapon hook
   places and logs the equipped weapon. But `CWeaponInfo` has no verified
-  offsets for the nine attachment slots or the twelve stat fields, so the
+  offsets for the ten attachment slots or the twelve stat fields, so the
   plugin logs `weapon read has no valid slots or stats; weapon write skipped`
   and changes no weapon memory on stock.
 - **Live gun entity inverse.** `GetCurWpnEnt` returns a 16-byte `EntityRef16`,
@@ -330,7 +330,7 @@ contract.
   keybinds, the `PlaySoundW` audio output and whether the input-edge fallback
   lines up with real shots and reloads.
 - The self-check's live game calls (`attach_pose` matrix readback, the game
-  executable version read and the 53-part spawn/free walk) are proved only
+  executable version read and the 54-part spawn/free walk) are proved only
   against the fake host here. Run **Run self-check** once in game and read
   `logs\bolt-on-selfcheck.log` for the live result.
 - The model box dump is proved only against a fake host here. Run **Dump model

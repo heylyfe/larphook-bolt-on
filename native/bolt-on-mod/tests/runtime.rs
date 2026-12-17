@@ -200,6 +200,7 @@ fn test_gun_model() -> GunModel {
         ("barrel", [0.42, 0.006, 0.0]),
         ("optic", [0.01, 0.0305, 0.0]),
         ("underbarrel", [0.22, -0.062, 0.0]),
+        ("laser", [0.34, -0.062, 0.0]),
         ("magazine", [0.0, -0.062, 0.0]),
         ("stock", [-0.15, 0.0, 0.0]),
         ("ammo", [-0.05, -0.062, 0.023]),
@@ -257,6 +258,8 @@ struct FakeHost {
     part_bounds: BTreeMap<u64, GunBounds>,
     attach_pose: Option<GunPose>,
     attach_missing: Option<&'static str>,
+    laser_hit: Option<[f32; 3]>,
+    laser_err: Option<AttachError>,
     fail_spawn_key: Option<u64>,
     fail_free: bool,
     spawned_parts: Vec<(String, u64, usize, GunPose)>,
@@ -270,6 +273,7 @@ struct FakeHost {
     key_queries: [u32; 16],
     key_query_count: usize,
     optic_zooms: Vec<f32>,
+    time_ms: u64,
 }
 
 fn test_gun_pose(position: [f32; 3]) -> GunPose {
@@ -456,6 +460,21 @@ impl Host for FakeHost {
 
     fn gun_pose(&mut self, slot: &str) -> Result<GunPose, AttachError> {
         self.pose_for_slot(slot)
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        self.time_ms
+    }
+
+    fn laser_raycast(
+        &mut self,
+        _start: [f32; 3],
+        _end: [f32; 3],
+    ) -> Result<Option<[f32; 3]>, AttachError> {
+        if let Some(error) = self.laser_err {
+            return Err(error);
+        }
+        Ok(self.laser_hit)
     }
 
     fn gun_name(&mut self, _weapon_id: u32) -> Option<String> {
@@ -1640,6 +1659,7 @@ fn shipped_config_parses_the_59_gun_list_once() {
         "barrel",
         "optic",
         "underbarrel",
+        "laser",
         "magazine",
         "stock",
         "ammo",
@@ -1755,7 +1775,7 @@ fn build_write_state_uses_the_baseline_without_compounding() {
     assert_eq!(write.slot_text(0), "muzzle.suppressor");
     assert_eq!(write.slot_text(1), "barrel.long");
     assert_eq!(write.slot_text(2), "optic.reddot");
-    assert_eq!(write.slot_text(8), "");
+    assert_eq!(write.slot_text(9), "");
     let again = build_write_state(&base, &loaded.plan, &loaded.config.items);
     assert_eq!(again.stats[0], write.stats[0]);
     assert_eq!(item_by_id("muzzle.suppressor").unwrap().slot, "muzzle");
@@ -2027,7 +2047,7 @@ fn runtime_family_fit_keeps_compatible_parts() {
     assert_eq!(write.slot_text(0), "muzzle.suppressor");
     assert_eq!(write.slot_text(2), "optic.reddot");
     assert_eq!(write.slot_text(1), "");
-    assert_eq!(write.slot_text(5), "");
+    assert_eq!(write.slot_text(6), "");
     let log = host.log_text();
     assert!(log.contains("fit: pistol skips"), "{log}");
     assert!(log.contains("barrel=barrel.long"), "{log}");
@@ -2786,7 +2806,7 @@ fn runtime_uses_game_models_even_when_part_glbs_are_present() {
     );
     assert!(
         log.contains(
-            "attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"
+            "attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback"
         ),
         "{log}"
     );
@@ -3038,12 +3058,13 @@ fn glb_validation_and_model_paths() {
     for name in ["carbine", "rifle", "marksman"] {
         let path = root.join("assets/models/guns").join(format!("{name}.glb"));
         let nodes = attachment_nodes(&path).unwrap();
-        assert_eq!(nodes.len(), 9, "{name} attachment nodes");
+        assert_eq!(nodes.len(), 10, "{name} attachment nodes");
         for slot in [
             "muzzle",
             "barrel",
             "optic",
             "underbarrel",
+            "laser",
             "magazine",
             "stock",
             "ammo",
@@ -4255,4 +4276,274 @@ fn runtime_game_stats_apply_restore_and_never_double_apply() {
     assert_eq!(last.raw_damage_min, first.raw_damage_min);
     assert_eq!(host.equipped.unwrap().accuracy_block, first.accuracy_block);
     assert_eq!(host.equipped.unwrap().raw_damage_min, first.raw_damage_min);
+}
+
+fn laser_object_ids(host: &FakeHost) -> (usize, usize) {
+    let beam = host
+        .spawned_parts
+        .iter()
+        .rev()
+        .find(|entry| entry.0 == "laser_beam")
+        .map(|entry| entry.2)
+        .expect("laser beam spawned");
+    let dot = host
+        .spawned_parts
+        .iter()
+        .rev()
+        .find(|entry| entry.0 == "laser_dot")
+        .map(|entry| entry.2)
+        .expect("laser dot spawned");
+    (beam, dot)
+}
+
+fn last_pose_for(host: &FakeHost, object: usize) -> Option<GunPose> {
+    host.updated_parts
+        .iter()
+        .rev()
+        .find(|entry| entry.0 == object)
+        .map(|entry| entry.1)
+}
+
+#[test]
+fn laser_slot_config_catalogue_and_stats_are_wired() {
+    let slots: Vec<&str> = bolt_on_mod::catalogue::SLOTS.to_vec();
+    assert_eq!(slots.len(), 10);
+    assert_eq!(
+        slots.iter().position(|slot| *slot == "laser"),
+        Some(4),
+        "laser slot sits after underbarrel"
+    );
+    let items: BTreeMap<&str, &bolt_on_mod::catalogue::Item> = bolt_on_mod::catalogue::ITEMS
+        .iter()
+        .map(|item| (item.id, item))
+        .collect();
+    let none = items.get("laser.none").expect("laser.none item");
+    assert_eq!(none.slot, "laser");
+    assert_eq!(none.price, 0);
+    let dbla = items.get("laser.dbla").expect("laser.dbla item");
+    assert_eq!(dbla.slot, "laser");
+    assert_eq!(dbla.price, 300);
+    assert!(dbla.effect.iter().any(|(key, value)| *key == "spread" && *value == -5.0));
+    assert!(dbla.effect.iter().any(|(key, value)| *key == "move" && *value == -1.0));
+    let effect = bolt_on_mod::stats::item_effect("laser.dbla");
+    assert_eq!(effect.damage, 0.0);
+    assert!((effect.accuracy - 0.6).abs() < 1e-6, "accuracy");
+    assert!((effect.handling + 0.1).abs() < 1e-6, "handling");
+    assert_eq!(effect.range, 0.0);
+
+    let text = fs::read_to_string(repo_root().join("config.toml")).unwrap();
+    let config = parse_config(&text).unwrap();
+    let duke = config
+        .guns
+        .iter()
+        .find(|gun| gun.name == "Duke 556")
+        .expect("Duke 556 in config.toml");
+    assert_eq!(
+        duke.slots.iter().position(|slot| slot == "laser"),
+        Some(4),
+        "assault-rifle config slots include laser after underbarrel"
+    );
+    let launcher = config
+        .guns
+        .iter()
+        .find(|gun| gun.class == "launcher")
+        .expect("a launcher in config.toml");
+    assert!(
+        !launcher.slots.iter().any(|slot| slot == "laser"),
+        "launchers keep their old slot list"
+    );
+
+    let (table, warnings) = model_key::load_attachment_model_table(Some(&repo_root()));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let row = table.get("laser.dbla").expect("laser.dbla model row");
+    let specs = model_key::parse_recipe_row(row).expect("laser.dbla recipe");
+    assert_eq!(specs.len(), 3);
+    let names: Vec<&str> = specs.iter().map(|spec| spec.model.as_str()).collect();
+    assert!(names.contains(&"w_at_pi_flashlight_02"));
+    assert!(names.contains(&"w_at_flashlight_mount_02"));
+    assert!(names.contains(&"w_at_pi_railplate_01"));
+
+    assert_eq!(bolt_on_mod::editor::SLOT_LABELS[4], "Laser");
+    assert_eq!(bolt_on_mod::editor::pretty_item_name("laser.dbla"), "DBLA laser");
+    assert_eq!(bolt_on_mod::editor::pretty_item_name("laser.none"), "No laser");
+    let target = shape::slot_target_size("laser", [1.0, 0.2, 0.07]);
+    assert!((target[0] - 0.16).abs() < 1e-6);
+    assert!((target[1] - 0.048).abs() < 1e-6);
+    assert!((target[2] - 0.0525).abs() < 1e-6);
+    assert!(bolt_on_mod::fit_limits::SLOT_SCALE_LIMITS
+        .iter()
+        .any(|(slot, low, high)| *slot == "laser" && *low == 0.25 && *high == 2.5));
+}
+
+#[test]
+fn laser_dbla_spawns_beam_and_dot_and_follows_aim_hit_and_movement() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("laser-follow");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+
+    let (beam, dot) = laser_object_ids(&host);
+    let spawned: Vec<&(String, u64, usize, GunPose)> = host
+        .spawned_parts
+        .iter()
+        .filter(|entry| entry.0 == "laser_beam" || entry.0 == "laser_dot")
+        .collect();
+    assert_eq!(spawned.len(), 2, "one beam and one dot model");
+    let beam_spawn = spawned.iter().find(|entry| entry.0 == "laser_beam").unwrap();
+    let dot_spawn = spawned.iter().find(|entry| entry.0 == "laser_dot").unwrap();
+    assert_eq!(beam_spawn.1, model_key::model_key64("w_at_sr_suppressor_01"));
+    assert_eq!(dot_spawn.1, model_key::model_key64("w_at_pi_muzzle_03"));
+    // Gun pose origin [0.5, 0, 0], laser node [0.34, -0.062, 0], 0.04 m
+    // forward offset, fallback 25 m: dot centre is 25.88 m along +X.
+    assert!((dot_spawn.3.position[0] - 25.88).abs() < 1e-4, "{:?}", dot_spawn.3);
+    assert!((dot_spawn.3.position[1] + 0.062).abs() < 1e-4, "{:?}", dot_spawn.3);
+    assert!((beam_spawn.3.position[0] - 13.38).abs() < 1e-4, "{:?}", beam_spawn.3);
+    assert!(beam_spawn.3.scale[0] > 100.0, "beam is long and thin: {:?}", beam_spawn.3.scale);
+    assert!(beam_spawn.3.scale[1] < 1.0 && beam_spawn.3.scale[2] < 1.0);
+    assert!(host.log_text().contains("laser: beam 0x"), "{}", host.log_text());
+
+    // A WorldProbe hit point moves the dot there and shortens the beam.
+    host.laser_hit = Some([7.88, -0.062, 0.0]);
+    host.time_ms += 60;
+    runtime.tick(&mut host);
+    let dot_pose = last_pose_for(&host, dot).expect("dot updated for hit");
+    assert!((dot_pose.position[0] - 7.88).abs() < 1e-4, "{dot_pose:?}");
+    let beam_pose = last_pose_for(&host, beam).expect("beam updated for hit");
+    assert!((beam_pose.position[0] - 4.38).abs() < 1e-4, "{beam_pose:?}");
+
+    // Moving the gun moves both objects while following the same world hit.
+    host.attach_pose = Some(test_gun_pose([1.0, 0.0, 0.0]));
+    host.time_ms += 60;
+    runtime.tick(&mut host);
+    let dot_pose = last_pose_for(&host, dot).expect("dot updated after gun move");
+    assert!((dot_pose.position[0] - 7.88).abs() < 1e-4, "{dot_pose:?}");
+    let beam_pose = last_pose_for(&host, beam).expect("beam updated after gun move");
+    assert!((beam_pose.position[0] - 4.63).abs() < 1e-4, "{beam_pose:?}");
+
+    // Turning the gun aim turns the beam and dot with it; no hit falls back
+    // to the fixed 25 m length.
+    host.laser_hit = None;
+    host.attach_pose = Some(GunPose {
+        right: [0.0, 1.0, 0.0],
+        forward: [-1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        position: [1.0, 0.0, 0.0],
+        scale: [1.0, 1.0, 1.0],
+    });
+    host.time_ms += 60;
+    runtime.tick(&mut host);
+    let dot_pose = last_pose_for(&host, dot).expect("dot updated after aim turn");
+    assert!((dot_pose.position[0] - 1.062).abs() < 1e-4, "{dot_pose:?}");
+    assert!((dot_pose.position[1] - 25.38).abs() < 1e-4, "{dot_pose:?}");
+    let beam_pose = last_pose_for(&host, beam).expect("beam updated after aim turn");
+    assert!((beam_pose.position[1] - 12.88).abs() < 1e-4, "{beam_pose:?}");
+
+    runtime.shutdown(&mut host);
+    assert!(host.freed_parts.contains(&beam) && host.freed_parts.contains(&dot));
+}
+
+#[test]
+fn laser_off_is_empty_and_laser_frees_on_f8_part_removal_gun_change_and_shutdown() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("laser-lifecycle");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let (beam, dot) = laser_object_ids(&host);
+
+    // F8 off removes the laser and spawns nothing while off.
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    assert!(host.freed_parts.contains(&beam), "F8 off did not free beam");
+    assert!(host.freed_parts.contains(&dot), "F8 off did not free dot");
+    let spawned_before = host.spawned_parts.len();
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(
+        host.spawned_parts.len(),
+        spawned_before,
+        "mod off tick spawned a laser object"
+    );
+
+    // F8 on brings it back.
+    host.set_key(0x77, true);
+    runtime.tick(&mut host);
+    host.set_key(0x77, false);
+    runtime.tick(&mut host);
+    let (beam, dot) = laser_object_ids(&host);
+    assert_ne!(beam, 0);
+    assert!(host
+        .spawned_parts
+        .iter()
+        .rev()
+        .take(4)
+        .any(|entry| entry.0 == "laser_beam"));
+
+    // Removing the laser part on F3 reload frees the beam and dot.
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.none\"\n",
+    )
+    .unwrap();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    assert!(host.freed_parts.contains(&beam), "removed laser kept beam");
+    assert!(host.freed_parts.contains(&dot), "removed laser kept dot");
+    let spawned_after_remove = host.spawned_parts.len();
+    runtime.tick(&mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.spawned_parts.len(), spawned_after_remove);
+    assert!(
+        !host.spawned_parts[spawned_after_remove..]
+            .iter()
+            .any(|entry| entry.0.starts_with("laser_")),
+        "laser.none spawned a laser"
+    );
+
+    // Gun change frees the old beam and dot and makes new ones for the new gun.
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nlaser = \"laser.dbla\"\n",
+    )
+    .unwrap();
+    host.set_key(DEFAULT_KEYS[2], true);
+    runtime.tick(&mut host);
+    host.set_key(DEFAULT_KEYS[2], false);
+    runtime.tick(&mut host);
+    let (old_beam, old_dot) = laser_object_ids(&host);
+    let spawned_before_change = host.spawned_parts.len();
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    assert!(host.freed_parts.contains(&old_beam), "gun change kept beam");
+    assert!(host.freed_parts.contains(&old_dot), "gun change kept dot");
+    let new_laser: Vec<&(String, u64, usize, GunPose)> = host.spawned_parts
+        [spawned_before_change..]
+        .iter()
+        .filter(|entry| entry.0 == "laser_beam" || entry.0 == "laser_dot")
+        .collect();
+    assert_eq!(new_laser.len(), 2, "gun change did not respawn beam and dot");
+    let (current_beam, current_dot) = laser_object_ids(&host);
+    assert_ne!(current_beam, old_beam);
+    assert_ne!(current_dot, old_dot);
+
+    runtime.shutdown(&mut host);
+    assert!(host.freed_parts.contains(&current_beam), "shutdown kept beam");
+    assert!(host.freed_parts.contains(&current_dot), "shutdown kept dot");
 }

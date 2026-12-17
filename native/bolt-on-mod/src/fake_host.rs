@@ -23,6 +23,7 @@ pub fn test_gun_model() -> GunModel {
         ("barrel", [0.42, 0.006, 0.0]),
         ("optic", [0.01, 0.0305, 0.0]),
         ("underbarrel", [0.22, -0.062, 0.0]),
+        ("laser", [0.34, -0.062, 0.0]),
         ("magazine", [0.0, -0.062, 0.0]),
         ("stock", [-0.15, 0.0, 0.0]),
         ("ammo", [-0.05, -0.062, 0.023]),
@@ -139,6 +140,10 @@ pub struct FakeHost {
     pub family: Option<String>,
     pub part_bounds: BTreeMap<u64, GunBounds>,
     pub attach_pose: Option<GunPose>,
+    /// Result returned by `laser_raycast`; `None` means no hit (fixed beam).
+    pub laser_hit: Option<[f32; 3]>,
+    /// Error returned by `laser_raycast`, for fallback tests.
+    pub laser_err: Option<AttachError>,
     pub spawn_fault: SpawnFault,
     pub noisy_slot: Option<String>,
     pub no_free: bool,
@@ -190,6 +195,8 @@ impl FakeHost {
             family: Some("rifle".to_string()),
             part_bounds: BTreeMap::new(),
             attach_pose: Some(test_pose([0.5, 0.0, 0.0])),
+            laser_hit: None,
+            laser_err: None,
             spawn_fault: SpawnFault::Healthy,
             noisy_slot: None,
             no_free: false,
@@ -504,6 +511,17 @@ impl Host for FakeHost {
         Ok(self
             .attach_pose
             .unwrap_or_else(|| test_pose([0.0, 0.0, 0.0])))
+    }
+
+    fn laser_raycast(
+        &mut self,
+        _start: [f32; 3],
+        _end: [f32; 3],
+    ) -> Result<Option<[f32; 3]>, AttachError> {
+        if let Some(error) = self.laser_err {
+            return Err(error);
+        }
+        Ok(self.laser_hit)
     }
 
     fn gun_name(&mut self, _weapon_id: u32) -> Option<String> {

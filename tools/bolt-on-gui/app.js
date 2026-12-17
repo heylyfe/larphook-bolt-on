@@ -816,7 +816,7 @@
     placeMounts();
   }
 
-  /// The nine mount buttons over the gun. They belong to the page, not to the
+  /// The ten mount buttons over the gun. They belong to the page, not to the
   /// view, so they are built with the rest of the first screen and stay
   /// clickable while the gun is still being drawn.
   function buildMounts() {

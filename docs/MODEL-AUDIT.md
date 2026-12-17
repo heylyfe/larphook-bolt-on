@@ -1,21 +1,21 @@
 # Bolt-On model audit
 
-Audit of all 53 add-on part models against the 49 downloaded Sketchfab sources in `meta.json` / `CREDITS.md` (repo copy: `docs/ASSET-CREDITS.md`). No LarpCity game file was read or changed and the game was not booted.
+Audit of all 54 add-on part models against the 49 downloaded Sketchfab sources in `meta.json` / `CREDITS.md` (repo copy: `docs/ASSET-CREDITS.md`). No LarpCity game file was read or changed and the game was not booted.
 
 ## Totals
 
 | Item | Count |
 | --- | ---: |
-| Add-on parts with exactly one model | 53 |
-| Third-party Sketchfab-derived GLBs shipped | 47 |
+| Add-on parts with exactly one model | 54 |
+| Third-party Sketchfab-derived GLBs shipped | 48 |
 | Paint code-shape GLBs shipped | 6 |
 | Downloaded Sketchfab sources | 49 |
 | Downloaded sources shipped | 47 |
 | Downloaded sources unused (spare alternatives) | 2 |
 | Parts with no model / more than one model / unused model | 0 |
 | Multi-variant/multi-object source packs reduced to one chosen variant | 16 |
-| Single-model rows / composite recipes / recipe models | 33 / 20 / 88 |
-| Distinct game models used by recipes | 61 |
+| Single-model rows / composite recipes / recipe models | 33 / 21 / 91 |
+| Distinct game models used by recipes | 63 |
 | Same-slot shared-key groups / identical key+offset groups / identical recipes | 0 / 0 / 0 |
 | Cross-slot shared-key groups (intentional hardware or charm ammo reuse) | 14 |
 
@@ -53,6 +53,7 @@ The two unused downloads are the spare alternatives recorded in `meta.json` / `C
 | `underbarrel.laser` | underbarrel | [Steiner DBLA-II Tactical Laser](https://sketchfab.com/models/709c964683e64c8ab70d861584edbbf7) | Igor Pakov | CC-BY | 534,188 | 8,019 | single | `w_at_pi_flashlight_01` (`0x6D6970233A9F59B6`) + `w_at_pi_railplate_01` (`0x80B85DB478F24734`); external GLB offline only | OK — oriented/scaled |
 | `underbarrel.flashlight` | underbarrel | [SureFire M600DF Game Ready Flashlight](https://sketchfab.com/models/c04c7a9b2f8346bd90c3938b0af8024a) | mbvisuals1 | CC-BY | 499,316 | 8,001 | single | `w_at_flashlight_torch_01` (`0xE4D6B17B0C7070F5`); external GLB offline only | OK — oriented/scaled |
 | `underbarrel.sling` | underbarrel | [Rifle Sling](https://sketchfab.com/models/0b8525082e4b42a098818c20b2898fb5) | SplitCatfish5854 | CC-BY | 99,736 | 1,254 | single | `w_at_ar_magpull_01` (`0x695D3BFE97784E32`); external GLB offline only | OK — oriented/scaled |
+| `laser.dbla` | laser | [Steiner DBLA-II Tactical Laser](https://sketchfab.com/models/709c964683e64c8ab70d861584edbbf7) | Igor Pakov | CC-BY | 534,188 | 8,019 | single | `w_at_pi_flashlight_02` (`0x8308DB53EE7F1570`) + `w_at_flashlight_mount_02` (`0x0375EBE17329FB24`) + `w_at_pi_railplate_01` (`0x80B85DB478F24734`); external GLB offline only | OK — oriented/scaled |
 | `magazine.extended` | magazine | [Gen3MagpulPmag](https://sketchfab.com/models/839e69990b794c66a9c0f4ab5fa86953) | ReferenceLibrary | CC-BY | 249,464 | 7,863 | single | `w_at_ar_mag_01a` (`0x53B519C645D811D7`); external GLB offline only | OK — oriented/scaled |
 | `magazine.drum` | magazine | [AK-47 Drum magazine](https://sketchfab.com/models/201b4435a16d400fb29a5cf717b3837d) | luisbcompany | CC-BY | 471,900 | 7,925 | single | `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`); external GLB offline only | OK — oriented/scaled |
 | `magazine.quickdraw` | magazine | [Magpul PMAG 30](https://sketchfab.com/models/d02cf12ae7ba49f2bda01058ee85c661) | Diamonddogkz | CC-BY | 195,608 | 1,998 | AR_Pmag_30 variant 1 (1 of 2 PMAGs) | `w_at_ar_mag_03a` (`0x4EF25649F81F5A9E`); external GLB offline only | OK — variant filtered |
@@ -83,7 +84,7 @@ The two unused downloads are the spare alternatives recorded in `meta.json` / `C
 
 ## Collision report and distinctness pass
 
-The collision report grouped all 53 parts by the game model keys their recipes spawn in each slot. **Before the fix** it found 17 same-slot shared-key groups covering 32 parts, including 8 groups with an identical model key and offset and 4 exact duplicate recipe groups (12 lookalike parts). It also found 13 cross-slot shared-key groups, of which 9 made a part look wrong (stocks built from magazine models, barrels built from muzzle models, and a stock built from a bipod grip). All 17 same-slot groups and all 9 wrong cross-slot groups were fixed.
+The collision report grouped all 54 parts by the game model keys their recipes spawn in each slot. **Before the fix** it found 17 same-slot shared-key groups covering 32 parts, including 8 groups with an identical model key and offset and 4 exact duplicate recipe groups (12 lookalike parts). It also found 13 cross-slot shared-key groups, of which 9 made a part look wrong (stocks built from magazine models, barrels built from muzzle models, and a stock built from a bipod grip). All 17 same-slot groups and all 9 wrong cross-slot groups were fixed.
 
 ### Same-slot shared-key groups found before the fix (17)
 
@@ -123,7 +124,7 @@ The collision report grouped all 53 parts by the game model keys their recipes s
 
 ### After the fix
 
-Same-slot shared-key groups: **0**; identical key+offset groups: **0**; identical recipes: **0**. Every one of the 53 parts has its own set of game model keys inside its slot. The fix uses alternatives from the 76 spawnable names in the 121-name catalogue (the 45 weapon root names are whole guns, not attachment models) and composites inside the existing per-slot scale clamps. The default loadout still spawns 12 recipe models (4 stock, 3 barrel, 1 each in the other five slots).
+Same-slot shared-key groups: **0**; identical key+offset groups: **0**; identical recipes: **0**. Every one of the 54 parts has its own set of game model keys inside its slot. The fix uses alternatives from the 76 spawnable names in the 121-name catalogue (the 45 weapon root names are whole guns, not attachment models) and composites inside the existing per-slot scale clamps. The default loadout still spawns 12 recipe models (4 stock, 3 barrel, 1 each in the other five slots).
 
 14 cross-slot shared-key groups remain; all are generic rail/hardware pieces or ammunition models used as tiny charm pendants at a different slot scale/mount, and none makes two parts in one slot look alike:
 
@@ -135,7 +136,7 @@ Same-slot shared-key groups: **0**; identical key+offset groups: **0**; identica
 | `w_at_optic_rail_01` | `barrel.match` (barrel), `stock.riser` (stock) | Barrel top rail and stock spine; generic rail strip. |
 | `w_at_optic_riser_02` | `charm.medal` (charm), `stock.skeleton` (stock) | Stock upper frame and tiny medal ribbon; generic riser block. |
 | `w_at_pi_muzzle_03` | `barrel.light` (barrel), `charm.medal` (charm) | Barrel light collar and tiny medal disc; round cap at different scale. |
-| `w_at_pi_railplate_01` | `barrel.short` (barrel), `stock.heavy` (stock), `underbarrel.laser` (underbarrel) | Barrel rail plate, stock butt plate and laser lens block; generic flat plate. |
+| `w_at_pi_railplate_01` | `barrel.short` (barrel), `laser.dbla` (laser), `stock.heavy` (stock), `underbarrel.laser` (underbarrel) | Barrel rail plate, stock butt plate and laser lens block; generic flat plate. |
 | `w_at_rail_bottom_01` | `barrel.heavy` (barrel), `charm.dogtag` (charm), `paint.desert` (paint), `stock.folding` (stock) | Barrel rail, stock butt, dog-tag plate and paint panel; generic rail strip. |
 | `w_at_rail_bottom_02` | `charm.dogtag` (charm), `paint.night` (paint), `stock.skeleton` (stock) | Stock lower frame, dog-tag chain and paint panel; generic rail strip. |
 | `w_at_rail_side_01` | `barrel.light` (barrel), `charm.paracord` (charm), `paint.worn` (paint), `stock.light` (stock) | Barrel rail, stock butt, charm cord tail and paint panel; generic side rail. |
@@ -223,15 +224,15 @@ Same-slot shared-key groups: **0**; identical key+offset groups: **0**; identica
 1. **Multi-variant and multi-object source packs shipped every variant or the whole scene.** `muzzle.suppressor` held all 11 suppressors; `ammo.hollow` 11 calibers; `ammo.tracer` 6 calibers × 2 copies; `ammo.rubber` 31 bullet/shell meshes; `ammo.subsonic` 3 copies of the 300 Blackout cartridge; `charm.shell` both slug and buckshot shells; `charm.paracord` 9 paracord tiles; `magazine.quickdraw` 2 PMAGs; `optic.scope8x` 2 scopes; `stock.light` 22 stock variants; `barrel.heavy` the whole Firearms Kit parts sheet; `barrel.match` the whole Colt Python revolver; `muzzle.compensator` the whole Colt M1911 pistol; `muzzle.brake` both the rifle and pistol brakes; `muzzle.choke` the whole low-poly Choke Shotgun scene; and `optic.reddot` the whole VZOR-4 scene with 3 sight copies, cables and chargers. Each file now contains exactly the one chosen variant listed in the table; the others were removed.
 2. **Wrong licence metadata.** `barrel.heavy.glb` said `CC-BY-4.0` while `meta.json` / `CREDITS.md` record the Firearms Kit as **CC0**. The GLB metadata now says CC0-1.0.
 3. **Author metadata did not match the download record.** `muzzle.compensator` (Coozy), `optic.scope8x` (SpatialNeglect), `optic.nightvision` (Dylusion), `charm.dogtag` (IU Indianapolis University Library), `magazine.belt` (David Falke) and `muzzle.brake` (TriQMakar) now carry the `meta.json` / `CREDITS.md` author names; the original Sketchfab author URL is kept in `authorUrl`.
-4. **Models were unit-normalised to 1 m with arbitrary axes.** All 47 third-party GLBs had a longest span of 1.0 m and mixed forward/up axes. Each is now centred on its attachment origin, rotated to its slot axis (X for muzzle/barrel/stock/optic/angled/bipod/flashlight/laser; Y for ammo/charm/magazine/vertical/sling) and scaled to a realistic size for its slot (for example 0.20 m suppressor, 0.41 m heavy barrel, 0.152 m Colt Python barrel, 0.045 m compensator, 0.057 m 5.56 cartridge, 0.06 m charm).
+4. **Models were unit-normalised to 1 m with arbitrary axes.** All 48 third-party GLBs had a longest span of 1.0 m and mixed forward/up axes. Each is now centred on its attachment origin, rotated to its slot axis (X for muzzle/barrel/stock/optic/angled/bipod/flashlight/laser; Y for ammo/charm/magazine/vertical/sling) and scaled to a realistic size for its slot (for example 0.20 m suppressor, 0.41 m heavy barrel, 0.152 m Colt Python barrel, 0.045 m compensator, 0.057 m 5.56 cartridge, 0.06 m charm).
 5. **Offline 3D viewer used old preview code shapes.** `tools/bolt-on-gui/build-3d.js` and `test-models.js` read `tools/bolt-on-models/preview/*.glb` instead of the shipped `assets/models/*.glb`. They now read `assets/models`, and the viewer seats each centred model at its slot mounting face. The built `bolt-on-3d.html` and `bolt-on-editor.html` were rebuilt.
-6. **Docs overstated in-game GLB use.** `docs/ASSET_GAPS.md`, `docs/PART-MODELS.md` and `docs/ASSET-CREDITS.md` now state plainly that the 47 Sketchfab GLBs are offline-only (viewer, icons, audit); the game spawns the game model keys in `config-attachment-models.toml` and the editor preview/self-check use those fitted game bounds.
+6. **Docs overstated in-game GLB use.** `docs/ASSET_GAPS.md`, `docs/PART-MODELS.md` and `docs/ASSET-CREDITS.md` now state plainly that the 48 Sketchfab GLBs are offline-only (viewer, icons, audit); the game spawns the game model keys in `config-attachment-models.toml` and the editor preview/self-check use those fitted game bounds.
 7. **Runtime game model keys collided.** Different parts in the same slot spawned the same model key (and some at the same offset), and stocks/barrels borrowed magazine/muzzle/bipod models across slots. The 17 same-slot shared-key groups and 9 wrong cross-slot groups are fixed; the table above lists all of them, the remaining intentional cross-slot hardware/ammo reuse, and every part's distinct key set and close cousins.
 
 ## Runtime reachability
 
-For every one of the 53 add-on parts, `config-attachment-models.toml` has an explicit row (33 single-model rows and 20 composite recipes, 88 recipe models total, 61 distinct game models). Every recipe model name is in the 76-name `GAME_MODEL_NAMES` catalog and resolves to a non-zero 64-bit key. The native tests `every_shipped_part_resolves_to_a_renderable_game_model`, `every_shipped_part_recipe_passes_the_clamps_on_every_compatible_family`, `editor_preview_uses_the_same_game_fitted_bounds_as_the_runtime`, `shipped_part_glbs_never_override_the_game_model_preview` and `no_two_parts_in_a_slot_share_a_model_key_and_offset` prove that the config resolves each part, the editor preview draws the fitted game model bounds, the self-check lists the game model name/key, and no two parts in one slot can have the same model key at the same offset or an identical recipe. The engine has no verified call to inject an arbitrary GLB mesh, so the external GLB is not spawned or drawn in game; the runtime spawns the game model keys listed per part in the table above.
+For every one of the 54 add-on parts, `config-attachment-models.toml` has an explicit row (33 single-model rows and 21 composite recipes, 91 recipe models total, 63 distinct game models). Every recipe model name is in the 76-name `GAME_MODEL_NAMES` catalog and resolves to a non-zero 64-bit key. The native tests `every_shipped_part_resolves_to_a_renderable_game_model`, `every_shipped_part_recipe_passes_the_clamps_on_every_compatible_family`, `editor_preview_uses_the_same_game_fitted_bounds_as_the_runtime`, `shipped_part_glbs_never_override_the_game_model_preview` and `no_two_parts_in_a_slot_share_a_model_key_and_offset` prove that the config resolves each part, the editor preview draws the fitted game model bounds, the self-check lists the game model name/key, and no two parts in one slot can have the same model key at the same offset or an identical recipe. The engine has no verified call to inject an arbitrary GLB mesh, so the external GLB is not spawned or drawn in game; the runtime spawns the game model keys listed per part in the table above.
 
 ## Verification
 
-`python3 tools/model_audit.py check` validates all 60 GLBs (53 add-on + 7 stock defaults), the catalogue/index mapping, the 49-source cross-check, chosen-variant metadata, bounds, centring, slot scale and orientation, every recipe row, and that no two parts in a slot share a model key at the same offset or have an identical recipe. The full test pass also runs root and native Rust suites, fmt, clippy, sound audit, pack, verify-pack and the pack-size limit.
+`python3 tools/model_audit.py check` validates all 62 GLBs (54 add-on + 8 stock defaults), the catalogue/index mapping, the 49-source cross-check, chosen-variant metadata, bounds, centring, slot scale and orientation, every recipe row, and that no two parts in a slot share a model key at the same offset or have an identical recipe. The full test pass also runs root and native Rust suites, fmt, clippy, sound audit, pack, verify-pack and the pack-size limit.

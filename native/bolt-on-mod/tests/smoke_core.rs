@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Drive the DLL smoke exports on the host platform without loading the DLL.
-//! This checks the shared fake host, 53-part walk, self-check and box dump
+//! This checks the shared fake host, 54-part walk, self-check and box dump
 //! sequence before the Windows stub host runs the same calls.
 
 use std::fs;
@@ -120,7 +120,7 @@ fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
     check(bolt_on_smoke_tick(4), "tick after editor");
 
     let count = bolt_on_smoke_part_count();
-    assert_eq!(count, 53);
+    assert_eq!(count, 54);
     for index in 0..count {
         check(bolt_on_smoke_select_part(index), "select part");
         check(bolt_on_smoke_tick(8), "tick after select");
@@ -166,7 +166,7 @@ fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
     assert!(log.contains("editor fallback: Saved "), "{log}");
     assert!(log.contains("editor fallback: Removed "), "{log}");
     assert!(
-        log.contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors"),
+        log.contains("summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors"),
         "{log}"
     );
     assert!(

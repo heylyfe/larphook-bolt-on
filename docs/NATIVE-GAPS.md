@@ -220,6 +220,15 @@ The shot event is already covered by BBC-mods' checked `InitWpnRef` hook
 native is needed for the current sound path. `FORCE_WEAPON_FIRE` is not in
 RhaiHook and is not used.
 
+### 5. Laser beam look and rest
+
+The dedicated `laser` slot spawns real entities for a thin beam and dot
+(`docs/LASER.md`). The spawn/follow/free path uses checked BBC-mods calls and
+the checked `WorldProbe` raycast. Still missing: a verified emissive/tint call
+or custom beam primitive, so the beam is a very thin plain game-model entity,
+not a red glowing line, and there is no light or decal. The `WorldProbe`
+constants and live rebuild on a weapon swap need a real-PC test.
+
 ## Credits
 
 - RhaiHook by itimoreo, GPL-3.0-or-later:

@@ -44,16 +44,16 @@ existing family rules where a class has a family.
 | --- | --- | --- | --- | --- | --- |
 | pistol | pistol | muzzle, optic, magazine, ammo, charm, paint | `magazine.belt`, `optic.scope8x` | carbine | No barrel, rail or stock (the pistol family rule). No belt box and no 8x scope on a handgun. |
 | revolver | pistol | optic, ammo, charm, paint | `optic.scope8x` | carbine | A cylinder, not a detachable magazine, so no magazine part. The cylinder gap vents gas, so no muzzle device. |
-| smg | smg | all nine | `magazine.belt`, `optic.scope8x` | carbine | Every slot. No belt box and no 8x scope on a short pistol-calibre gun. |
-| assault-rifle | rifle | all nine | nothing | rifle | Every slot and every part: the parts were designed on this class. |
+| smg | smg | all ten | `magazine.belt`, `optic.scope8x` | carbine | Every slot. No belt box and no 8x scope on a short pistol-calibre gun. |
+| assault-rifle | rifle | all ten | nothing | rifle | Every slot and every part: the parts were designed on this class. |
 | shotgun | shotgun | muzzle, optic, ammo, charm, paint | `muzzle.suppressor`, `muzzle.oilcan`, `optic.scope8x` | marksman | The shotgun family rule (no barrel, rail, magazine or stock part). No suppressor on a shot charge, no 8x scope. |
-| sniper | sniper | all nine | `magazine.drum`, `magazine.belt` | marksman | Every slot. No drum or belt box on a precision rifle. |
-| machine-gun | lmg | all nine | nothing | rifle | Every slot and every part. |
+| sniper | sniper | all ten | `magazine.drum`, `magazine.belt` | marksman | Every slot. No drum or belt box on a precision rifle. |
+| machine-gun | lmg | all ten | nothing | rifle | Every slot and every part. |
 | launcher | none | optic, charm, paint | nothing | marksman | A sight and cosmetics only: no muzzle device, barrel, rail, magazine, stock or cartridge ammo on a launcher. |
 | thrown | none | none | nothing | carbine | A grenade takes no parts. |
 | stun | none | charm, paint | nothing | carbine | Cosmetics only: no muzzle, barrel, optic, rail, magazine, stock or ammo on a stun gun. |
 
-"All nine" is muzzle, barrel, optic, underbarrel, magazine, stock, ammo, charm
+"All ten" is muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo, charm
 and paint. A class with a family can never take more than that family allows:
 the family's own rules (fit lists and conflicts) still apply on top, and
 `guns.js` refuses a registry where a class lists a slot its family does not

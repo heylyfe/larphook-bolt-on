@@ -160,7 +160,7 @@ async function main() {
       const label = size.width + "x" + size.height;
       check(label + ": nothing scrolls sideways", layout.pageWide <= layout.viewWide + 1, layout.pageWide + " of " + layout.viewWide);
       check(label + ": the gun is on screen", layout.canvas && layout.canvas.h >= 180, layout.canvas ? Math.round(layout.canvas.h) + " px tall" : "no canvas");
-      check(label + ": the nine mounts are reachable", layout.mountCount === 9 && layout.mountsOnScreen, layout.mountCount);
+      check(label + ": the ten mounts are reachable", layout.mountCount === 10 && layout.mountsOnScreen, layout.mountCount);
       check(label + ": the part list has a button", layout.partsToggle);
       check(label + ": the sheet fits", layout.sheetFits);
       check(label + ": the text is readable", layout.fontPx >= 14, layout.fontPx + " px");

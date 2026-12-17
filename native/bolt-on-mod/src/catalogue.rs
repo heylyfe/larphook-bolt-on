@@ -1,11 +1,12 @@
 // Generated from tools/bolt-on-gui/catalogue.json by tools/embed-native-catalogue.ps1.
 // Do not edit by hand: change catalogue.json, then run the generator.
 
-pub const SLOTS: [&str; 9] = [
+pub const SLOTS: [&str; 10] = [
     "muzzle",
     "barrel",
     "optic",
     "underbarrel",
+    "laser",
     "magazine",
     "stock",
     "ammo",
@@ -51,6 +52,8 @@ pub const ITEMS: &[Item] = &[
     Item { id: "underbarrel.laser", slot: "underbarrel", price: 200, effect: &[("move", -1.0)] },
     Item { id: "underbarrel.flashlight", slot: "underbarrel", price: 120, effect: &[("move", -2.0)] },
     Item { id: "underbarrel.sling", slot: "underbarrel", price: 60, effect: &[("ads", -6.0), ("move", 2.0), ("reload", 5.0)] },
+    Item { id: "laser.none", slot: "laser", price: 0, effect: &[] },
+    Item { id: "laser.dbla", slot: "laser", price: 300, effect: &[("move", -1.0), ("spread", -5.0)] },
     Item { id: "magazine.standard", slot: "magazine", price: 0, effect: &[] },
     Item { id: "magazine.extended", slot: "magazine", price: 380, effect: &[("capacity", 60.0), ("move", -2.0), ("reload", 12.0)] },
     Item { id: "magazine.drum", slot: "magazine", price: 1200, effect: &[("ads", 12.0), ("capacity", 150.0), ("move", -10.0), ("reload", 45.0)] },
@@ -87,6 +90,7 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
     ("ammo", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("barrel", &["smg", "rifle", "sniper", "lmg"]),
     ("charm", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
+    ("laser", &["smg", "rifle", "sniper", "lmg"]),
     ("magazine", &["pistol", "smg", "rifle", "sniper", "lmg"]),
     ("muzzle", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("optic", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),

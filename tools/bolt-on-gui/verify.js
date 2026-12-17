@@ -36,14 +36,16 @@ for (const item of catalogue.items) {
   }
 }
 
-// Every mount keeps at least six parts to choose from.
+// Every mount keeps a usable set of parts; the dedicated laser slot has its
+// own laser and stock clear choice, so its minimum is two.
 const perSlot = new Map(catalogue.slots.map((slot) => [slot, 0]));
 for (const item of catalogue.items) {
   perSlot.set(item.slot, (perSlot.get(item.slot) || 0) + 1);
 }
 for (const [slot, count] of perSlot) {
-  if (count < 6) {
-    problems.push(`${slot} has only ${count} parts, expected at least 6`);
+  const minimum = slot === "laser" ? 2 : 6;
+  if (count < minimum) {
+    problems.push(`${slot} has only ${count} parts, expected at least ${minimum}`);
   }
 }
 
@@ -74,8 +76,8 @@ for (const slot of catalogue.slots) {
     problems.push(`no family list for slot ${slot}`);
   }
 }
-if (new Set(catalogue.slots).size !== 9) {
-  problems.push("slots are not nine unique names");
+if (new Set(catalogue.slots).size !== 10) {
+  problems.push("slots are not ten unique names");
 }
 
 const embedded = readEmbeddedCatalogue(html);

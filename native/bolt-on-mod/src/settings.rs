@@ -415,7 +415,7 @@ pub fn register(api: &mut dyn PluginApi) {
         GROUP,
         KEY_RUN_SELFCHECK,
         "Run self-check",
-        "Walk all 53 non-stock parts on the held gun, write logs\\bolt-on-selfcheck.log, then restore your loadout. Press F5 to start or stop.",
+        "Walk all 54 non-stock parts on the held gun, write logs\\bolt-on-selfcheck.log, then restore your loadout. Press F5 to start or stop.",
         get_run_selfcheck,
         set_run_selfcheck_cb,
     );
@@ -447,7 +447,7 @@ pub fn register(api: &mut dyn PluginApi) {
         GROUP,
         KEY_EDITOR_NEXT_SLOT,
         "Editor fallback: next slot",
-        "Fallback editor without the window: move through all 9 slots (Muzzle, Barrel, Optic, Underbarrel, Magazine, Stock, Ammo, Charm, Paint). The chosen slot is logged in bolt-on.log.",
+        "Fallback editor without the window: move through all 10 slots (Muzzle, Barrel, Optic, Underbarrel, Laser, Magazine, Stock, Ammo, Charm, Paint). The chosen slot is logged in bolt-on.log.",
         get_editor_action,
         set_editor_next_slot_cb,
     );

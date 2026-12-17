@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Self-check tests without the game: the 53-part walk, failed parts that do
+//! Self-check tests without the game: the 54-part walk, failed parts that do
 //! not stop the run, summary counts, loadout restore, the stop switch, the
 //! second-run guard, the time cap and a stock gun with no attachments.
 
@@ -379,12 +379,12 @@ fn part_result_lines(log: &str) -> Vec<&str> {
 #[test]
 fn selfcheck_list_covers_all_53_non_stock_parts() {
     let parts = selfcheck::parts();
-    assert_eq!(parts.len(), 53);
-    assert_eq!(selfcheck::MAX_PARTS, 53);
+    assert_eq!(parts.len(), 54);
+    assert_eq!(selfcheck::MAX_PARTS, 54);
     let mut ids: Vec<&str> = parts.iter().map(|part| part.id).collect();
     ids.sort_unstable();
     ids.dedup();
-    assert_eq!(ids.len(), 53);
+    assert_eq!(ids.len(), 54);
     for part in &parts {
         assert!(!part.id.ends_with(".none"));
         assert!(!part.id.ends_with(".standard"));
@@ -464,7 +464,7 @@ fn selfcheck_walks_all_53_parts_and_restores_loadout() {
     assert!(log.contains("shot coordinate check:"), "{log}");
     assert!(log.contains("held gun model: untouched"), "{log}");
     assert!(
-        log.contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors"),
+        log.contains("summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors"),
         "{log}"
     );
     assert!(log.contains("failures: none"), "{log}");
@@ -474,7 +474,7 @@ fn selfcheck_walks_all_53_parts_and_restores_loadout() {
     );
 
     let part_lines = part_result_lines(&log);
-    assert_eq!(part_lines.len(), 53, "{log}");
+    assert_eq!(part_lines.len(), 54, "{log}");
     for part in selfcheck::parts() {
         let expected = format!("{} {}: PASS model ", part.slot, part.id);
         let matches: Vec<&&str> = part_lines
@@ -508,7 +508,7 @@ fn selfcheck_walks_all_53_parts_and_restores_loadout() {
     assert_eq!(host.writes[1], initial_write);
     assert_eq!(host.writes[1].slot_text(0), "muzzle.suppressor");
     assert_eq!(host.writes[1].slot_text(2), "optic.reddot");
-    assert_eq!(host.spawned.len(), initial_spawned + 1 + 88 + 2);
+    assert_eq!(host.spawned.len(), initial_spawned + 1 + 91 + 2);
     let restored: Vec<&(String, u64, usize, GunPose)> = host.spawned.iter().rev().take(2).collect();
     assert_eq!(restored[0].0, "optic");
     assert_eq!(restored[1].0, "muzzle");
@@ -523,7 +523,7 @@ fn selfcheck_walks_all_53_parts_and_restores_loadout() {
     assert!(host.restores.contains(&7));
     // Self-check detail blocks stay in their own file, not in bolt-on.log.
     assert!(!host.log_text().contains("summary: 53 of 53"));
-    assert!(!host.log_text().contains("part 1/53"));
+    assert!(!host.log_text().contains("part 1/54"));
 }
 
 #[test]
@@ -546,7 +546,7 @@ fn selfcheck_records_failed_part_and_continues() {
 
     let log = read_log(temp.path());
     assert!(
-        log.contains("summary: 51 of 53 parts spawned, 84 of 88 recipe models spawned, 2 errors"),
+        log.contains("summary: 52 of 54 parts spawned, 87 of 91 recipe models spawned, 2 errors"),
         "{log}"
     );
     assert!(
@@ -571,21 +571,21 @@ fn selfcheck_records_failed_part_and_continues() {
         "{log}"
     );
     assert!(
-        log.contains("part 7/53 barrel barrel.long: FAIL: spawn failed: code 42"),
+        log.contains("part 7/54 barrel barrel.long: FAIL: spawn failed: code 42"),
         "{log}"
     );
     assert!(
-        log.contains("part 20/53 optic optic.micro: FAIL: LookupModelByKey"),
+        log.contains("part 20/54 optic optic.micro: FAIL: LookupModelByKey"),
         "{log}"
     );
     let part_lines = part_result_lines(&log);
-    assert_eq!(part_lines.len(), 53, "{log}");
+    assert_eq!(part_lines.len(), 54, "{log}");
     assert_eq!(
         part_lines
             .iter()
             .filter(|line| line.contains(": PASS model "))
             .count(),
-        51
+        52
     );
     assert_eq!(
         part_lines
@@ -663,7 +663,7 @@ fn selfcheck_guard_stop_switch_and_stock_restore() {
         stopped.contains("test objects left: 0; loadout restored: yes"),
         "{stopped}"
     );
-    assert!(part_result_lines(&stopped).len() < 53, "{stopped}");
+    assert!(part_result_lines(&stopped).len() < 54, "{stopped}");
     assert_eq!(host.writes.len(), 2);
     assert_eq!(host.writes[1], initial_write);
     assert_eq!(host.poses.len(), 2, "only the restored normal parts remain");
@@ -691,7 +691,7 @@ fn selfcheck_time_cap_ends_safely() {
     );
     assert!(log.contains("- time cap 120000 ms reached"), "{log}");
     assert!(
-        log.contains("summary: stopped (time cap 120000 ms reached): 0 of 53 parts spawned, 0 of 88 recipe models spawned"),
+        log.contains("summary: stopped (time cap 120000 ms reached): 0 of 54 parts spawned, 0 of 91 recipe models spawned"),
         "{log}"
     );
     assert!(
@@ -722,7 +722,7 @@ fn selfcheck_stock_gun_has_no_extra_parts_and_keeps_stock_state() {
 
     let log = read_log(temp.path());
     assert!(
-        log.contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors"),
+        log.contains("summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors"),
         "{log}"
     );
     assert!(
@@ -731,8 +731,8 @@ fn selfcheck_stock_gun_has_no_extra_parts_and_keeps_stock_state() {
     );
     assert_eq!(
         host.spawned.len(),
-        89,
-        "only the basic probe and 88 walk recipe models were spawned"
+        92,
+        "only the basic probe and 91 walk recipe models were spawned"
     );
     assert!(
         host.poses.is_empty(),

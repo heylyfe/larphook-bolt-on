@@ -611,6 +611,26 @@
         0.038
       ],
       "note": "short vertical grip / bipod post"
+    },
+    "w_at_pi_flashlight_02": {
+      "source": "proxy",
+      "group": "Light",
+      "dims": [
+        0.1,
+        0.04,
+        0.04
+      ],
+      "note": "second pistol flashlight body / laser housing"
+    },
+    "w_at_flashlight_mount_02": {
+      "source": "proxy",
+      "group": "SkinRail",
+      "dims": [
+        0.08,
+        0.035,
+        0.04
+      ],
+      "note": "second rail light mount"
     }
   }
 }

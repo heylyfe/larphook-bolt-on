@@ -114,6 +114,14 @@
       "file": "underbarrel.laser.glb"
     },
     {
+      "id": "laser.none",
+      "file": "laser.none.glb"
+    },
+    {
+      "id": "laser.dbla",
+      "file": "laser.dbla.glb"
+    },
+    {
       "id": "underbarrel.flashlight",
       "file": "underbarrel.flashlight.glb"
     },

@@ -83,6 +83,8 @@ pub fn item_effect(id: &str) -> GameEffect {
         "underbarrel.laser" => e(0.0, 0.5, 0.0, 0.0),
         "underbarrel.flashlight" => e(0.0, 0.0, -0.1, 0.0),
         "underbarrel.sling" => e(0.0, 0.0, 0.6, 0.0),
+        // Laser
+        "laser.dbla" => e(0.0, 0.6, -0.1, 0.0),
         // Magazine
         "magazine.extended" => e(0.0, 0.0, -0.2, 0.0),
         "magazine.drum" => e(0.0, -0.3, -1.5, 0.0),

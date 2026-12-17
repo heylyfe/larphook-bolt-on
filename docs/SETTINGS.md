@@ -24,6 +24,12 @@ Kozlov KZ-59 = 1
   every gun except ones set to `0`.
 - `[guns]`: all 59 gun names from `config.toml`. `1` allows attachments, `0`
   keeps that gun stock.
+- The per-gun attachment options are not listed in `settings.ini`. Which slots
+  a gun can take comes from its family and the `[gun_slots]` class rows in
+  `config.toml`; the new `laser` slot is in the pistol, revolver, smg,
+  assault-rifle, shotgun, sniper and machine-gun class rows, while the
+  catalogue fit rules enable it only for `smg`, `rifle`, `sniper` and `lmg`.
+  `settings.ini` only controls whether the gun is allowed at all.
 
 ## Hotkeys and reload
 

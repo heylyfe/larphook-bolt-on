@@ -41,7 +41,7 @@ gun.
    the normal game shot and reload, with no extra part on the gun. Turn the
    **Config file** set back on before the next step.
 6. **Run the self-check.** Hold the gun and press **F5** once. Wait for the
-   self-check to finish; it walks all 53 parts and can take up to two minutes.
+   self-check to finish; it walks all 54 parts and can take up to two minutes.
    Do not press F5 again or close the game while it runs. It safely restores
    your loadout at the end.
 7. **Run the model box dump.** Press **F7** once. Wait for the dump to finish.
@@ -60,7 +60,7 @@ gun.
 | `Backspace` | Remove the fitted part in the chosen slot |
 | Left click | Fire one shot |
 | `R` | Reload the gun |
-| `F5` | Run the 53-part self-check (wait for it to finish) |
+| `F5` | Run the 54-part self-check (wait for it to finish) |
 | `F7` | Run the model box dump once (wait for it to finish) |
 | `F3` | Reload `config.toml` and keybinds after a hand edit |
 

@@ -13,7 +13,7 @@ shows the held gun large in side view from the real gun box, fits parts with
 the runtime's own model binding and writes `config.toml` on each stage or
 remove. It is keyboard-first and falls back to the Mod Settings controls when
 the window fails. It reads the plain keybind file, plans
-loadouts with the same 59 parts, 9 slots, fit rules and conflicts as the
+loadouts with the same 62 items, 10 slots, fit rules and conflicts as the
 editor, loads one base shot and one base reload and builds the attachment
 variants with Rust filters, checks game function bytes and places the verified
 detours with branch relocation and other threads frozen. In game it resolves
@@ -85,7 +85,7 @@ works on its own without the game.
   with a per-slot clamp, slot rotation, and the mount face kept flush. The
   reviewed catalogue and every recipe model row are in `docs/PART-MODELS.md`.
   The in-game editor draws every recipe model with the same local offsets and
-  fitted bounds. The 53 add-on models (47 Sketchfab GLBs and six paint code shapes) stay for
+  fitted bounds. The 54 add-on models (48 Sketchfab GLBs and six paint code shapes) stay for
   the offline browser viewer, icons and `docs/MODEL-AUDIT.md`; they are not
   spawned or drawn in game. On the real host there are no verified `attach:<slot>`
   nodes, so every part uses the box edge and logs it. An empty model-table row
@@ -116,7 +116,7 @@ works on its own without the game.
 ## What is missing (not yet)
 
 1. **Attachment slot and weapon stat offsets.** BBC-mods verifies some
-   `CWeaponInfo` fields (flags and Weapon Wheel tags) but not the nine
+   `CWeaponInfo` fields (flags and Weapon Wheel tags) but not the ten
    attachment slots or the twelve stat fields. Bolt-On does not guess offsets;
    it logs `weapon read has no valid slots or stats; weapon write skipped` and
    leaves the game untouched.

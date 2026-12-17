@@ -7,7 +7,7 @@ Usage:
   python3 tools/model_audit.py report   # write docs/MODEL-AUDIT.md
 
 The 49 downloaded Sketchfab sources are recorded in docs/ASSET-CREDITS.md.
-The 47 shipped third-party derivatives are rewritten in place; the six paint
+The 48 shipped third-party derivatives (two reuse the same source model) are rewritten in place; the six paint
 code shapes are centred and left as code shapes.  No game file is touched.
 """
 
@@ -193,6 +193,7 @@ TARGETS = {
     "underbarrel.bipod": (0, 0.140, "front", "identity"),
     "underbarrel.flashlight": (0, 0.110, "front", "identity"),
     "underbarrel.laser": (0, 0.090, "front", "z_to_x"),
+    "laser.dbla": (0, 0.090, "front", "z_to_x"),
     "underbarrel.sling": (1, 0.150, "hang", "z_to_y"),
     "underbarrel.vertical": (1, 0.100, "hang", "identity"),
 }
@@ -218,6 +219,7 @@ SLOT_LIMITS = {
     "barrel": (0.15, 0.60),
     "optic": (0.03, 0.45),
     "underbarrel": (0.04, 0.20),
+    "laser": (0.04, 0.20),
     "magazine": (0.08, 0.22),
     "stock": (0.12, 0.30),
     "ammo": (0.02, 0.09),
@@ -779,9 +781,20 @@ def license_short(text):
     return text
 
 
+CREDIT_ALIASES = {"laser.dbla": "underbarrel.laser"}
+
+
+def credit_rows(credits):
+    rows = {row["part_id"]: row for row in credits if not row["spare"]}
+    for part, source in CREDIT_ALIASES.items():
+        if source in rows:
+            rows[part] = rows[source]
+    return rows
+
+
 def fix_models():
     credits = parse_credits()
-    by_part = {row["part_id"]: row for row in credits if not row["spare"]}
+    by_part = credit_rows(credits)
     catalogue = json.loads(CATALOGUE.read_text(encoding="utf-8"))
     addons = [item for item in catalogue["items"] if not item.get("default")]
     fixed = 0
@@ -1093,6 +1106,7 @@ SLOT_NOTES = {
     "barrel": "No true barrel model; all 5 are three-piece tube + collar + rail composites. `barrel.long`/`barrel.match` are long-tube close cousins; `barrel.short`/`barrel.light` are compact close cousins; `barrel.heavy` is thicker.",
     "optic": "9 single optics. `optic.prism2x`/`optic.scope4x` are compact scope-tube cousins; `optic.thermal`/`optic.nightvision` are large scope-body cousins; `optic.canted`/`optic.micro` are small-dot cousins.",
     "underbarrel": "Grips, bipod, laser, flashlight and loop sling have distinct model sets. `underbarrel.bipod` is a mirrored pair of `w_at_vertgrip_02`; `underbarrel.sling` has no true sling model and uses the pull loop only.",
+    "laser": "Dedicated rail laser slot with one laser unit plus the stock clear choice. `laser.dbla` is a composite of a flashlight body, rail mount and rail plate; it shares only the plate with `underbarrel.laser` in another slot.",
     "magazine": "Six magazine models exist for 5 parts; each part has its own key set. `magazine.drum`/`magazine.belt` are stacked-composite cousins; `magazine.extended`/`magazine.taped` are single box-mag cousins.",
     "stock": "No true stock model; all 5 are composites of grip/rail/mount pieces. `stock.heavy`/`stock.light`/`stock.riser` are solid-stock cousins; `stock.folding`/`stock.skeleton` are open-frame cousins.",
     "ammo": "5 distinct cartridge/shell models. The rifle rounds `ammo.ap`/`ammo.tracer`/`ammo.subsonic` are close cousins; `ammo.hollow` is a pistol round and `ammo.rubber` a 12g shell.",
@@ -1125,6 +1139,7 @@ PART_ROLES = {
     "underbarrel.vertical": "Exact vertical foregrip.",
     "underbarrel.bipod": "Two mirrored short vertical grips tilted outward; close cousin of vertical grip.",
     "underbarrel.laser": "Pistol light body + red lens rail plate; generic lens/plate reuse only.",
+    "laser.dbla": "Dedicated rail laser unit: flashlight body + mount + red lens rail plate; drives the spawned beam and dot.",
     "underbarrel.flashlight": "Exact rail flashlight body; distinct from laser (no red lens piece).",
     "underbarrel.sling": "Single magazine pull loop as sling loop; no true sling model; loop reuse is intentional.",
     "magazine.extended": "Standard box magazine; distinct model.",
@@ -1192,6 +1207,7 @@ COMPOSITE_DESCRIPTIONS = {
     "stock.skeleton": "Optic-riser upper frame + bottom-rail lower frame + light-mount butt + light-mount front brace; aims for an open skeleton stock.",
     "underbarrel.bipod": "Two mirrored short vertical grips tilted outward at the mount; aims for two bipod legs.",
     "underbarrel.laser": "Pistol light body + small red-tinted rail-plate lens; aims for a laser module with a visible lens.",
+    "laser.dbla": "Flashlight body + rail mount + small red-tinted rail-plate lens; dedicated rail laser unit for the laser beam slot.",
     "magazine.drum": "Wide quad-stack magazine body + two side stacks + lower step, all from `w_at_ar_mag_02a`; aims for a wide stepped drum.",
     "magazine.belt": "Wide box magazine + two fanned lower slim-magazine blocks; aims for a stepped belt box.",
     "charm.brass-olive": "Shotgun-follower link + magazine-follower olive disc; aims for a small two-piece brass/olive charm.",
@@ -1307,7 +1323,7 @@ def check_models():
     credits = parse_credits()
     shipped_rows = [r for r in credits if not r["spare"]]
     spare_rows = [r for r in credits if r["spare"]]
-    by_part = {r["part_id"]: r for r in shipped_rows}
+    by_part = credit_rows(credits)
     catalogue = json.loads(CATALOGUE.read_text(encoding="utf-8"))
     index = json.loads((MODELS / "index.json").read_text(encoding="utf-8"))
     index_ids = [m["id"] for m in index["models"]]
@@ -1315,8 +1331,8 @@ def check_models():
     addons = [item for item in catalogue["items"] if not item.get("default")]
     addon_ids = [item["id"] for item in addons]
 
-    if len(addons) != 53:
-        problems.append(f"expected 53 add-on parts, found {len(addons)}")
+    if len(addons) != 54:
+        problems.append(f"expected 54 add-on parts, found {len(addons)}")
     if sorted(index_ids) != sorted(catalogue_ids):
         problems.append("assets/models/index.json ids do not match catalogue.json")
     disk_glbs = sorted(p.stem for p in MODELS.glob("*.glb"))
@@ -1331,14 +1347,14 @@ def check_models():
     if len(set(r["uid"] for r in shipped_rows)) != len(shipped_rows):
         problems.append("duplicate source UID among shipped parts")
     if set(by_part) != set(p for p in addon_ids if not p.startswith("paint.")):
-        problems.append("CREDITS shipped part ids do not match the 47 non-paint add-on parts")
+        problems.append("CREDITS shipped part ids do not match the 48 non-paint add-on parts")
 
     game_names = set(parse_game_model_names())
     if len(game_names) != 76:
         problems.append(f"expected 76 game model names, found {len(game_names)}")
     recipes = parse_config_recipes()
-    if len(recipes) != 53:
-        problems.append(f"config-attachment-models.toml has {len(recipes)} rows, expected 53")
+    if len(recipes) != 54:
+        problems.append(f"config-attachment-models.toml has {len(recipes)} rows, expected 54")
 
     # Check every shipped GLB.
     for part in addon_ids:
@@ -1420,8 +1436,8 @@ def check_models():
             print("  -", p)
         return 1
     print(
-        "model_audit: OK — 53 add-on parts (47 Sketchfab + 6 paint), "
-        "49 downloaded sources (47 shipped + 2 spare), 60 GLBs valid, "
+        "model_audit: OK — 54 add-on parts (48 Sketchfab + 6 paint, one shared source), "
+        "49 downloaded sources (47 shipped + 2 spare), 62 GLBs valid, "
         "all recipes resolve in the 76-name game catalog"
     )
     return 0
@@ -1434,7 +1450,7 @@ def check_models():
 
 def report_models():
     credits = parse_credits()
-    by_part = {r["part_id"]: r for r in credits if not r["spare"]}
+    by_part = credit_rows(credits)
     catalogue = json.loads(CATALOGUE.read_text(encoding="utf-8"))
     addons = [item for item in catalogue["items"] if not item.get("default")]
     specs_by_part = parse_config_recipe_specs()
@@ -1448,7 +1464,7 @@ def report_models():
     lines.append("# Bolt-On model audit")
     lines.append("")
     lines.append(
-        "Audit of all 53 add-on part models against the 49 downloaded Sketchfab "
+        "Audit of all 54 add-on part models against the 49 downloaded Sketchfab "
         "sources in `meta.json` / `CREDITS.md` (repo copy: `docs/ASSET-CREDITS.md`). "
         "No LarpCity game file was read or changed and the game was not booted."
     )
@@ -1457,8 +1473,8 @@ def report_models():
     lines.append("")
     lines.append("| Item | Count |")
     lines.append("| --- | ---: |")
-    lines.append("| Add-on parts with exactly one model | 53 |")
-    lines.append("| Third-party Sketchfab-derived GLBs shipped | 47 |")
+    lines.append("| Add-on parts with exactly one model | 54 |")
+    lines.append("| Third-party Sketchfab-derived GLBs shipped | 48 |")
     lines.append("| Paint code-shape GLBs shipped | 6 |")
     lines.append("| Downloaded Sketchfab sources | 49 |")
     lines.append("| Downloaded sources shipped | 47 |")
@@ -1551,7 +1567,7 @@ def report_models():
     lines.append("## Collision report and distinctness pass")
     lines.append("")
     lines.append(
-        "The collision report grouped all 53 parts by the game model keys their "
+        "The collision report grouped all 54 parts by the game model keys their "
         "recipes spawn in each slot. **Before the fix** it found 17 same-slot "
         "shared-key groups covering 32 parts, including 8 groups with an identical "
         "model key and offset and 4 exact duplicate recipe groups (12 lookalike "
@@ -1584,7 +1600,7 @@ def report_models():
     lines.append(
         f"Same-slot shared-key groups: **{len(analysis['same_key'])}**; identical "
         f"key+offset groups: **{len(analysis['same_key_offset'])}**; identical "
-        f"recipes: **{len(analysis['exact'])}**. Every one of the 53 parts has its "
+        f"recipes: **{len(analysis['exact'])}**. Every one of the 54 parts has its "
         "own set of game model keys inside its slot. The fix uses alternatives "
         "from the 76 spawnable names in the 121-name catalogue (the 45 weapon "
         "root names are whole guns, not attachment models) and composites inside "
@@ -1644,7 +1660,7 @@ def report_models():
         "the original Sketchfab author URL is kept in `authorUrl`."
     )
     lines.append(
-        "4. **Models were unit-normalised to 1 m with arbitrary axes.** All 47 "
+        "4. **Models were unit-normalised to 1 m with arbitrary axes.** All 48 "
         "third-party GLBs had a longest span of 1.0 m and mixed forward/up "
         "axes. Each is now centred on its attachment origin, rotated to its "
         "slot axis (X for muzzle/barrel/stock/optic/angled/bipod/flashlight/"
@@ -1664,7 +1680,7 @@ def report_models():
     lines.append(
         "6. **Docs overstated in-game GLB use.** `docs/ASSET_GAPS.md`, "
         "`docs/PART-MODELS.md` and `docs/ASSET-CREDITS.md` now state plainly "
-        "that the 47 Sketchfab GLBs are offline-only (viewer, icons, audit); "
+        "that the 48 Sketchfab GLBs are offline-only (viewer, icons, audit); "
         "the game spawns the game model keys in `config-attachment-models.toml` "
         "and the editor preview/self-check use those fitted game bounds."
     )
@@ -1681,7 +1697,7 @@ def report_models():
     lines.append("## Runtime reachability")
     lines.append("")
     lines.append(
-        f"For every one of the 53 add-on parts, `config-attachment-models.toml` "
+        f"For every one of the 54 add-on parts, `config-attachment-models.toml` "
         f"has an explicit row ({single} single-model rows and {composites} composite "
         f"recipes, {total_models} recipe models total, {len(used)} distinct game "
         "models). Every recipe model name is in the 76-name `GAME_MODEL_NAMES` "
@@ -1702,8 +1718,8 @@ def report_models():
     lines.append("## Verification")
     lines.append("")
     lines.append(
-        "`python3 tools/model_audit.py check` validates all 60 GLBs (53 add-on "
-        "+ 7 stock defaults), the catalogue/index mapping, the 49-source "
+        "`python3 tools/model_audit.py check` validates all 62 GLBs (54 add-on "
+        "+ 8 stock defaults), the catalogue/index mapping, the 49-source "
         "cross-check, chosen-variant metadata, bounds, centring, slot scale "
         "and orientation, every recipe row, and that no two parts in a slot "
         "share a model key at the same offset or have an identical recipe. "
@@ -1730,7 +1746,7 @@ def report_part_models():
     lines.append("## Offline model assets")
     lines.append("")
     lines.append(
-        "All 53 add-on parts have one model in `assets/models/<part id>.glb`: 47 "
+        "All 54 add-on parts have one model in `assets/models/<part id>.glb`: 48 "
         "third-party Sketchfab derivatives and 6 paint code shapes. Each third-party "
         "GLB is centred on its attachment origin, oriented to its slot axis and scaled "
         "to a realistic size for the slot; multi-variant source packs keep exactly one "
@@ -1862,7 +1878,7 @@ def report_part_models():
     )
     lines.append("")
     lines.append(
-        "**Auto-fit all parts** runs the same rule for all 53 parts on the chosen gun "
+        "**Auto-fit all parts** runs the same rule for all 54 parts on the chosen gun "
         "preview family and shows a table with the part, slot, real or proxy box, any "
         "clamp hit and any warning. **Download tuned config-attachment-models.toml** "
         "writes the whole table with every tuned recipe."
@@ -1910,7 +1926,7 @@ def report_part_models():
     lines.append("## Per-slot distinctness")
     lines.append("")
     lines.append(
-        f"All 53 parts use explicit game model keys. {composites} parts are composite "
+        f"All 54 parts use explicit game model keys. {composites} parts are composite "
         f"recipes and {single} are single-model rows; {total_models} recipe models use "
         f"{len(used)} distinct game models from the 76 spawnable names. After the "
         "collision pass every part in a slot has its own set of game model keys: there "
@@ -1924,7 +1940,7 @@ def report_part_models():
     lines.append("## Composite recipes and what they try to look like")
     lines.append("")
     lines.append(
-        f"{composites} of the 53 non-stock parts are composite recipes; the other "
+        f"{composites} of the 54 non-stock parts are composite recipes; the other "
         f"{single} stay single-model rows. All {total_models} recipe models come from "
         f"the 76-name catalog ({len(used)} distinct game models)."
     )
@@ -1944,6 +1960,7 @@ def report_part_models():
         "stock.skeleton",
         "underbarrel.bipod",
         "underbarrel.laser",
+        "laser.dbla",
         "magazine.drum",
         "magazine.belt",
         "charm.brass-olive",

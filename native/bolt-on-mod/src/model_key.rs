@@ -494,6 +494,9 @@ pub const GEOMETRY_FALLBACK_MODELS: &[(&str, &str)] = &[
     ("underbarrel.laser", "w_at_pi_flashlight_01"),
     ("underbarrel.flashlight", "w_at_flashlight_torch_01"),
     ("underbarrel.sling", "w_at_ar_magpull_01"),
+    // Laser: dedicated rail laser unit uses its own table row; this fallback
+    // borrows the second pistol light body.
+    ("laser.dbla", "w_at_pi_flashlight_02"),
     // Magazines: direct game models.
     ("magazine.extended", "w_at_ar_mag_01a"),
     ("magazine.drum", "w_at_ar_mag_02a"),
@@ -677,6 +680,7 @@ fn slot_aliases(slot: &str) -> Vec<&'static str> {
         "muzzle" => vec!["muzzle", "suppressor", "compensator", "brake", "hider"],
         "optic" => vec!["optic", "scope", "sight", "dot", "holo"],
         "underbarrel" => vec!["underbarrel"],
+        "laser" => vec!["laser"],
         "magazine" => vec!["magazine", "mag"],
         "barrel" => vec!["barrel"],
         "stock" => vec!["stock"],
@@ -1503,8 +1507,8 @@ mod tests {
             .iter()
             .filter(|item| !crate::config::is_stock_item(item.id))
             .collect();
-        assert_eq!(non_stock.len(), 53);
-        assert_eq!(table.len(), 53, "the table must hold only the 53 part rows");
+        assert_eq!(non_stock.len(), 54);
+        assert_eq!(table.len(), 54, "the table must hold only the 54 part rows");
         for item in non_stock {
             let row = table
                 .get(item.id)

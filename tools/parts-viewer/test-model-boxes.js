@@ -100,18 +100,18 @@ check("fit uses a real box when present and a proxy otherwise, with the same cla
 
 check("viewer coverage counts real and proxy rows and prints the line", () => {
   const catalog = {};
-  for (let index = 0; index < 61; index += 1) {
+  for (let index = 0; index < 63; index += 1) {
     catalog[`w_test_${index}`] = { source: index < 34 ? "real" : "proxy" };
   }
   const coverage = build.coverageFor(catalog);
-  assert.strictEqual(coverage.total, 61);
+  assert.strictEqual(coverage.total, 63);
   assert.strictEqual(coverage.real, 34);
-  assert.strictEqual(coverage.proxy, 27);
-  assert.strictEqual(coverage.line, "34 of 61 models have real boxes");
+  assert.strictEqual(coverage.proxy, 29);
+  assert.strictEqual(coverage.line, "34 of 63 models have real boxes");
   const data = build.buildData();
-  assert.strictEqual(data.coverage.total, 61);
-  assert.strictEqual(data.coverage.real + data.coverage.proxy, 61);
-  assert.strictEqual(data.coverage.line, `${data.coverage.real} of 61 models have real boxes`);
+  assert.strictEqual(data.coverage.total, 63);
+  assert.strictEqual(data.coverage.real + data.coverage.proxy, 63);
+  assert.strictEqual(data.coverage.line, `${data.coverage.real} of 63 models have real boxes`);
   const real = Object.values(data.modelCatalog).filter((entry) => entry.source === "real").length;
   assert.strictEqual(data.coverage.real, real);
   return data.coverage.line;

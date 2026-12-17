@@ -16,6 +16,21 @@ use crate::ref16::{self, Ref16Error, Ref16Layout};
 const NO_MODEL: u32 = 0x003F_FFFF;
 const DEFAULT_INTERIOR: u32 = 0xFFFC_FFFF;
 const RVA_STR_REQ_TAG: usize = 0x0AAE_B6EC;
+/// Verified 1.0.2.1 synchronous `WorldProbe` raycast (BBC-mods vi-body and
+/// Intimacy): constructor, probe accessor, segment setter, result setter and
+/// submit. Used only after every entry byte pattern checks out.
+const RVA_WORLD_PROBE_CTOR: usize = 0x051A_E520;
+const ENTRY_WORLD_PROBE_CTOR: &[u8] = &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE];
+const RVA_WORLD_PROBE_GET: usize = 0x04FE_BB80;
+const ENTRY_WORLD_PROBE_GET: &[u8] = &[0x48, 0x8D, 0x81, 0xA0, 0x04, 0x00, 0x00, 0xC3];
+const RVA_WORLD_PROBE_SET_SE: usize = 0x051A_E4B0;
+const ENTRY_WORLD_PROBE_SET_SE: &[u8] = &[0xC4, 0xC1, 0x78, 0x28, 0x00, 0xC5, 0xF8, 0x28];
+const RVA_WORLD_PROBE_SET_RES: usize = 0x04F6_5500;
+const ENTRY_WORLD_PROBE_SET_RES: &[u8] = &[0x41, 0x81, 0xF8, 0xFE, 0xFF, 0x00, 0x00, 0xB8];
+const RVA_WORLD_PROBE_SUBMIT: usize = 0x0141_ABE0;
+const ENTRY_WORLD_PROBE_SUBMIT: &[u8] = &[0x48, 0x89, 0x91, 0x70, 0x04, 0x00, 0x00, 0x4C];
+const WORLD_PROBE_FLAGS_MAP_AND_PROPS: u64 = 0x2084;
+const WORLD_PROBE_TYPE_FLAGS: u64 = 0x0040_0000;
 
 const RVA_GET_CUR_WPN_ENT: usize = 0x0213_CE40;
 const ENTITY_MODEL_INFO_OFF: usize = 0x20;
@@ -385,6 +400,98 @@ impl Engine {
 
     pub fn take_handle_message(&mut self) -> Option<String> {
         self.pending_handle_message.take()
+    }
+
+    /// Read the held gun entity's own world pose without a bone lookup.
+    /// The model's local +X axis is the barrel direction (`pose.right`), so
+    /// the runtime uses this for the laser beam and dot.
+    pub fn weapon_pose(&mut self, ped: usize) -> Result<GunPose, AttachError> {
+        let gun = self.current_weapon_entity(ped)?;
+        self.read_pose(gun).ok_or(AttachError::Code(3))
+    }
+
+    /// Synchronous `WorldProbe` ray against map and props (`0x2084`). Every
+    /// call is entry-checked; a missing call returns `AttachError::Missing`
+    /// and the runtime falls back to a fixed beam length.
+    pub fn probe_ray(
+        &self,
+        start: [f32; 3],
+        end: [f32; 3],
+    ) -> Result<Option<[f32; 3]>, AttachError> {
+        if !start
+            .iter()
+            .chain(end.iter())
+            .all(|value| value.is_finite())
+        {
+            return Ok(None);
+        }
+        let ctor = self.verified_call("WorldProbeCtor", RVA_WORLD_PROBE_CTOR, ENTRY_WORLD_PROBE_CTOR)?;
+        let get_probe = self.verified_call("WorldProbeGet", RVA_WORLD_PROBE_GET, ENTRY_WORLD_PROBE_GET)?;
+        let set_se = self.verified_call(
+            "WorldProbeSetStartAndEnd",
+            RVA_WORLD_PROBE_SET_SE,
+            ENTRY_WORLD_PROBE_SET_SE,
+        )?;
+        let set_res = self.verified_call(
+            "WorldProbeSetResults",
+            RVA_WORLD_PROBE_SET_RES,
+            ENTRY_WORLD_PROBE_SET_RES,
+        )?;
+        let submit = self.verified_call(
+            "WorldProbeSubmit",
+            RVA_WORLD_PROBE_SUBMIT,
+            ENTRY_WORLD_PROBE_SUBMIT,
+        )?;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            #[repr(C, align(16))]
+            struct ProbeDesc([u8; 0x520]);
+            #[repr(C, align(16))]
+            struct ProbeHit([u8; 0x40]);
+            #[repr(C, align(16))]
+            struct AlignedVec4([f32; 4]);
+            let mut desc = ProbeDesc([0u8; 0x520]);
+            let mut hit = ProbeHit([0u8; 0x40]);
+            let s4 = AlignedVec4([start[0], start[1], start[2], 0.0]);
+            let e4 = AlignedVec4([end[0], end[1], end[2], 0.0]);
+            // SAFETY: all five entry bytes matched BBC-mods' checked 1.0.2.1
+            // table; the descriptors use their verified sizes and alignment.
+            unsafe {
+                std::ptr::write_unaligned(
+                    hit.0.as_mut_ptr().add(0x20) as *mut u64,
+                    0xFFFF_FFFF_0000_0000u64,
+                );
+                std::ptr::write_unaligned(hit.0.as_mut_ptr().add(0x28) as *mut u16, 0xFFFFu16);
+                let ctor_fn: extern "win64" fn(*mut u8) = std::mem::transmute(ctor);
+                let get_fn: extern "win64" fn(*mut u8) -> *mut u8 = std::mem::transmute(get_probe);
+                let se_fn: extern "win64" fn(*mut u8, *const AlignedVec4, *const AlignedVec4) =
+                    std::mem::transmute(set_se);
+                let res_fn: extern "win64" fn(*mut u8, *mut u8, u32, u32) =
+                    std::mem::transmute(set_res);
+                let submit_fn: extern "win64" fn(*mut u8, u64, u64, u64) -> i32 =
+                    std::mem::transmute(submit);
+                ctor_fn(desc.0.as_mut_ptr());
+                let probe = get_fn(desc.0.as_mut_ptr());
+                if probe.is_null() {
+                    return None;
+                }
+                se_fn(probe, &s4, &e4);
+                res_fn(probe, hit.0.as_mut_ptr(), 1, 0);
+                let hits = submit_fn(
+                    desc.0.as_mut_ptr(),
+                    WORLD_PROBE_FLAGS_MAP_AND_PROPS,
+                    WORLD_PROBE_TYPE_FLAGS,
+                    0,
+                );
+                if hits <= 0 {
+                    return None;
+                }
+                let hx = std::ptr::read_unaligned(hit.0.as_ptr() as *const f32);
+                let hy = std::ptr::read_unaligned(hit.0.as_ptr().add(4) as *const f32);
+                let hz = std::ptr::read_unaligned(hit.0.as_ptr().add(8) as *const f32);
+                (hx.is_finite() && hy.is_finite() && hz.is_finite()).then_some([hx, hy, hz])
+            }
+        }));
+        result.map_err(|_| AttachError::Code(15))
     }
 
     /// Read the gun pose and the `attach:<slot>` bone position. Every call is

@@ -69,7 +69,7 @@ function Read-LoadoutConfig([string]$Path) {
     $version = $null
     $items = @()
     $seenSlots = @{}
-    $validSlots = @("muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint")
+    $validSlots = @("muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint")
     $knownFamilies = @("pistol", "smg", "rifle", "sniper", "lmg", "shotgun")
     $lineNo = 0
     foreach ($raw in $lines) {
@@ -411,7 +411,7 @@ try {
             }
         }
     }
-    $expectedRows = 53
+    $expectedRows = 54
     $sourceModelsConfig = Join-Path $repo "config-attachment-models.toml"
     if (Test-Path -LiteralPath $sourceModelsConfig -PathType Leaf) {
         $expectedRows = 0

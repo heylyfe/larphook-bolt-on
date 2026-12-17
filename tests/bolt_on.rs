@@ -839,7 +839,7 @@ fn the_shipped_models_are_read_at_start() {
         .collect();
     assert_eq!(lines.len(), 1, "one summary line only: {lines:?}");
     let line = lines[0];
-    assert!(line.contains("60 models"), "{line}");
+    assert!(line.contains("62 models"), "{line}");
     assert!(line.contains(", 0 failed"), "{line}");
     let total: u64 = std::fs::read_dir(package_dir().join("assets/models"))
         .unwrap()
@@ -861,7 +861,7 @@ fn every_catalogue_item_has_a_model_and_the_index_matches() {
         )
         .eval()
         .unwrap();
-    assert_eq!(ids.len(), 60, "catalogue size");
+    assert_eq!(ids.len(), 62, "catalogue size");
 
     let index: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(package_dir().join("assets/models/index.json")).unwrap(),
@@ -900,7 +900,7 @@ fn a_broken_index_logs_one_line_and_loads_no_models() {
     assert!(lines[0].contains("malformed"), "{}", lines[0]);
     assert!(lines[0].contains("no models loaded"), "{}", lines[0]);
     assert!(
-        logs.iter().any(|line| line.contains("catalogue 60 items")),
+        logs.iter().any(|line| line.contains("catalogue 62 items")),
         "the mod still starts"
     );
 }
@@ -940,13 +940,13 @@ fn a_missing_or_refused_model_is_counted_and_the_rest_load() {
         .iter()
         .find(|line| line.contains("model assets:"))
         .expect("no summary line");
-    assert!(line.contains("58 models"), "{line}");
+    assert!(line.contains("60 models"), "{line}");
     assert!(line.contains(", 2 failed"), "{line}");
     assert!(line.contains("muzzle.suppressor"), "{line}");
     assert!(line.contains("barrel.long"), "{line}");
     assert!(line.contains("NOT_FOUND"), "{line}");
     assert!(
-        logs.iter().any(|line| line.contains("catalogue 60 items")),
+        logs.iter().any(|line| line.contains("catalogue 62 items")),
         "the mod still starts"
     );
 }
@@ -955,13 +955,13 @@ fn a_missing_or_refused_model_is_counted_and_the_rest_load() {
 fn catalogue_loads() {
     let harness = Harness::new(Rc::new(RefCell::new(HashMap::new())));
     harness.load();
-    assert_eq!(harness.eval("return tostring(BoltOn.count())"), "60");
+    assert_eq!(harness.eval("return tostring(BoltOn.count())"), "62");
     assert_eq!(harness.eval("return tostring(BoltOn.self_check())"), "nil");
     assert!(harness
         .logs
         .borrow()
         .iter()
-        .any(|line| line.contains("catalogue 60 items in 9 slots")));
+        .any(|line| line.contains("catalogue 62 items in 10 slots")));
 }
 
 #[test]
@@ -1953,7 +1953,7 @@ fn a_missing_prompt_permission_registers_nothing() {
                 .logs
                 .borrow()
                 .iter()
-                .any(|line| line.contains("catalogue 60 items")),
+                .any(|line| line.contains("catalogue 62 items")),
             "{gate:?}: the mod still starts"
         );
     }
@@ -2137,7 +2137,7 @@ fn every_part_agrees_with_the_editor_and_the_models() {
         .collect();
     assert_eq!(
         editor_items.len(),
-        60,
+        62,
         "the editor catalogue lists {} items",
         editor_items.len()
     );
@@ -2178,7 +2178,7 @@ return table.concat(lines, "\n")
     }
     assert_eq!(
         mod_slots.len(),
-        60,
+        62,
         "the mod lists {} items",
         mod_slots.len()
     );
@@ -2291,7 +2291,7 @@ return table.concat(lines, "\n")
         mod_fits.insert(format!("{family}|{id}"), parts.next() == Some("true"));
     }
     let slots: BTreeSet<String> = mod_slots.values().cloned().collect();
-    assert_eq!(slots.len(), 9, "nine slots");
+    assert_eq!(slots.len(), 10, "ten slots");
     let mut fit_pairs = 0usize;
     for family in ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"] {
         for slot in &slots {

@@ -34,11 +34,11 @@ shell-saddle names without one of those words are dropped, while
 The startup log also resolves every non-stock part once and prints
 `part model: <slot> <item> -> <model> 0x<key>` or
 `part <name>: no game model (code shape <kind>)`, followed by
-`attachment coverage: 53 of 53 parts have a game model; 0 use code shape
+`attachment coverage: 54 of 54 parts have a game model; 0 use code shape
 fallback`.
 
-All 53 parts have explicit rows in `config-attachment-models.toml`: 33
-single-model rows and 20 composite recipes, 88 recipe models in total from 61
+All 54 parts have explicit rows in `config-attachment-models.toml`: 33
+single-model rows and 21 composite recipes, 91 recipe models in total from 63
 distinct game models. Every part in a slot uses its own model keys; the
 per-slot distinctness table and close-cousin notes are in `docs/PART-MODELS.md`
 and the collision report is in `docs/MODEL-AUDIT.md`.
@@ -66,7 +66,7 @@ the other two axes, so it meets the gun with no gap and no float. The part
 rotation follows the slot bone basis, not the world basis.
 
 `<slot>.none`, `<slot>.standard` and `<slot>.irons` are stock choices and spawn
-nothing. The 53 non-stock parts are below.
+nothing. The 54 non-stock parts are below.
 
 ## Missing key behavior
 
@@ -119,6 +119,7 @@ Change only the value after `=`; use a model name from the startup log, a
 | `underbarrel.laser` | `w_at_pi_flashlight_01` (`0x6D6970233A9F59B6`) + `w_at_pi_railplate_01` (`0x80B85DB478F24734`) | `"underbarrel.laser" = [recipe of 2 models]` |
 | `underbarrel.flashlight` | `w_at_flashlight_torch_01` (`0xE4D6B17B0C7070F5`) | `"underbarrel.flashlight" = "w_at_flashlight_torch_01"` |
 | `underbarrel.sling` | `w_at_ar_magpull_01` (`0x695D3BFE97784E32`) | `"underbarrel.sling" = "w_at_ar_magpull_01"` |
+| `laser.dbla` | `w_at_pi_flashlight_02` (`0x8308DB53EE7F1570`) + `w_at_flashlight_mount_02` (`0x0375EBE17329FB24`) + `w_at_pi_railplate_01` (`0x80B85DB478F24734`) | `"laser.dbla" = [recipe of 3 models]` |
 | `magazine.extended` | `w_at_ar_mag_01a` (`0x53B519C645D811D7`) | `"magazine.extended" = "w_at_ar_mag_01a"` |
 | `magazine.drum` | `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) + `w_at_ar_mag_02a` (`0x8EA95A543D9F3824`) | `"magazine.drum" = [recipe of 4 models]` |
 | `magazine.quickdraw` | `w_at_ar_mag_03a` (`0x4EF25649F81F5A9E`) | `"magazine.quickdraw" = "w_at_ar_mag_03a"` |
@@ -157,7 +158,7 @@ For example, to make the suppressor use `w_at_pi_suppressor_02`, edit the
 ```
 
 Then press **F3** in game (or restart). The plugin reloads the table and logs
-`reload: attachment models 53 line(s) from ...`. To go back to automatic
+`reload: attachment models 54 line(s) from ...`. To go back to automatic
 matching use `"auto"`; to force the code-shape fallback use `""`.
 
 ## Tests

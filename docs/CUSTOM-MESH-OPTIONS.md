@@ -34,7 +34,7 @@ Sources checked:
   loader and none was found. Every spawned model is a cooked model resolved
   by a 64-bit key (MurmurHash3_x64_128 low half of the model name). The GLBs
   draw only in the offline viewer, icons and audit (`docs/MODEL-AUDIT.md`).
-- **[proven, from repo source]** The fallback is already in use: 53 parts
+- **[proven, from repo source]** The fallback is already in use: 54 parts
   are mapped to 76 real stock attachment model names, with 20 composite
   recipes of 2 to 4 models each. It works, but it is stock game shapes, not
   our GLBs.
@@ -248,7 +248,7 @@ This is the backup if the stream path cannot be hooked inside BBC-mods.
 
 ### 6. Current fallback: recipes of stock game models
 
-- Already shipped and tested. 53 parts, 94 recipe models from 76 stock
+- Already shipped and tested. 54 parts, 91 recipe models from 76 stock
   attachment model names. No custom mesh. Keep it as the always-working
   fallback for any part whose custom mesh fails or is not built yet.
 

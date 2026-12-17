@@ -4,7 +4,7 @@
 //! It loads the DLL with LoadLibraryW, resolves the exported smoke init,
 //! passes a fake engine table, drives several thousand frames, reloads the
 //! config, opens and closes the editor, stages/removes a part, equips and
-//! unequips all 53 parts, runs F5 self-check and F7 box dump, shuts the mod
+//! unequips all 54 parts, runs F5 self-check and F7 box dump, shuts the mod
 //! down, calls FreeLibrary, and checks the log files. It never starts the
 //! game and never touches a game file.
 
@@ -207,9 +207,9 @@ fn run() -> Result<(), String> {
             problems.push("missing startup line".to_string());
         }
         if !log
-            .contains("summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors")
+            .contains("summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors")
         {
-            problems.push("missing self-check 53/53 summary".to_string());
+            problems.push("missing self-check 54/54 summary".to_string());
         }
         if !log.contains("test objects left: 0; loadout restored: yes") {
             problems.push("missing self-check clean result".to_string());
@@ -240,9 +240,9 @@ fn run() -> Result<(), String> {
         match fs::read_to_string(&selfcheck_path) {
             Ok(text) => {
                 if !text.contains(
-                    "summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors",
+                    "summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors",
                 ) {
-                    problems.push("self-check log has no 53/53 summary".to_string());
+                    problems.push("self-check log has no 54/54 summary".to_string());
                 }
                 if !text.contains("failures: none") {
                     problems.push("self-check log reports failures".to_string());
@@ -406,8 +406,8 @@ fn run() -> Result<(), String> {
         // Equip and unequip every non-stock part once through config.toml and
         // real runtime frames.
         let part_count = (exports.part_count)();
-        if part_count != 53 {
-            return Err(format!("expected 53 parts, got {part_count}"));
+        if part_count != 54 {
+            return Err(format!("expected 54 parts, got {part_count}"));
         }
         for index in 0..part_count {
             check(

@@ -14,7 +14,7 @@
 BoltOn = {}
 
 local SLOTS = {
-    "muzzle", "barrel", "optic", "underbarrel", "magazine",
+    "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine",
     "stock", "ammo", "charm", "paint",
 }
 
@@ -23,6 +23,7 @@ local FAMILIES = {
     barrel = { "smg", "rifle", "sniper", "lmg" },
     optic = { "pistol", "smg", "rifle", "sniper", "lmg", "shotgun" },
     underbarrel = { "smg", "rifle", "sniper", "lmg" },
+    laser = { "smg", "rifle", "sniper", "lmg" },
     magazine = { "pistol", "smg", "rifle", "sniper", "lmg" },
     stock = { "smg", "rifle", "sniper", "lmg" },
     ammo = { "pistol", "smg", "rifle", "sniper", "lmg", "shotgun" },
@@ -46,7 +47,7 @@ local GUN_CLASSES = {
         name = "Pistol",
         family = "pistol",
         placeholder = "carbine",
-        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint" },
         deny = { },
         sound = { bands = { 0.4947, 0.3117, 0.0972, 0.0964 }, centroid_hz = 1077, decay_ms = 244, decay_censored = false, basis = "class-average" },
     },
@@ -54,7 +55,7 @@ local GUN_CLASSES = {
         name = "Revolver",
         family = "pistol",
         placeholder = "carbine",
-        slots = { "muzzle", "barrel", "optic", "underbarrel", "stock", "ammo", "charm", "paint" },
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "laser", "stock", "ammo", "charm", "paint" },
         deny = { },
         sound = { bands = { 0.0152, 0.1853, 0.1955, 0.6039 }, centroid_hz = 5437, decay_ms = 334, decay_censored = false, basis = "class-average" },
     },
@@ -62,7 +63,7 @@ local GUN_CLASSES = {
         name = "SMG",
         family = "smg",
         placeholder = "carbine",
-        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint" },
         deny = { },
         sound = { bands = { 0.2736, 0.341, 0.2037, 0.1817 }, centroid_hz = 1964, decay_ms = 160, decay_censored = false, basis = "class-average" },
     },
@@ -70,7 +71,7 @@ local GUN_CLASSES = {
         name = "Assault rifle",
         family = "rifle",
         placeholder = "rifle",
-        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint" },
         deny = { },
         sound = { bands = { 0.4785, 0.2853, 0.1299, 0.1062 }, centroid_hz = 1274, decay_ms = 160, decay_censored = false, basis = "class-average" },
     },
@@ -78,7 +79,7 @@ local GUN_CLASSES = {
         name = "Shotgun",
         family = "shotgun",
         placeholder = "marksman",
-        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint" },
         deny = { },
         sound = { bands = { 0.5411, 0.2729, 0.1369, 0.0491 }, centroid_hz = 778, decay_ms = 354, decay_censored = false, basis = "class-average" },
     },
@@ -86,7 +87,7 @@ local GUN_CLASSES = {
         name = "Sniper rifle",
         family = "sniper",
         placeholder = "marksman",
-        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint" },
         deny = { },
         sound = { bands = { 0.5706, 0.252, 0.1052, 0.0722 }, centroid_hz = 904, decay_ms = 294, decay_censored = false, basis = "class-average" },
     },
@@ -94,7 +95,7 @@ local GUN_CLASSES = {
         name = "Machine gun",
         family = "lmg",
         placeholder = "rifle",
-        slots = { "muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint" },
+        slots = { "muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint" },
         deny = { },
         sound = { bands = { 0.423, 0.2858, 0.2057, 0.0856 }, centroid_hz = 1185, decay_ms = 273, decay_censored = false, basis = "class-average" },
     },
@@ -395,6 +396,11 @@ add("underbarrel", "flashlight", "Flashlight", 120,
     { move = -2 }, { tags = { "light" } })
 add("underbarrel", "sling", "Sling", 60,
     { ads = -6, move = 2, reload = 5 }, { tags = { "swap" } })
+
+-- ---- Laser
+add("laser", "none", "No laser", 0, nil, { default = true })
+add("laser", "dbla", "DBLA laser", 300,
+    { spread = -5, move = -1 }, { tags = { "beam" } })
 
 -- ---- Magazine
 add("magazine", "standard", "Standard magazine", 0, nil, { default = true })

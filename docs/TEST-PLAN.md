@@ -59,7 +59,7 @@ Look for these lines:
   failure logs a reason and the game keeps running).
 - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, ...)`
 - `loadout: family rifle ... items ...` with the shipped rifle build.
-- `attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback`
+- `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`
 - `sounds: 1 base shot + 16 generated variants, 5 magazine reload variants, ... clips: 54 shot, 53 reload, 863 attachment variants`
 - `guns: 59 of 59 matched` and `sound clips: 58 guns have a clip, 1 has no clip and use recipes, 0 had no match` (Coil Shocker supports no sound-changing slot)
 - After about 60 seconds: `tick timing: <n> ticks in 60.0 s, average <n> us, worst <n> us`. This line shows the worker tick count, average time and worst time in microseconds. It repeats about once a minute and does not change mod behaviour.
@@ -117,7 +117,7 @@ Hold a gun with no fitted parts, fire one shot and reload.
 
    | Key | Action |
    |---|---|
-   | Up / Down | Move the chosen slot through all 9 slots |
+   | Up / Down | Move the chosen slot through all 10 slots |
    | Left / Right | Move the part cursor through every part in that slot |
    | Enter | Stage the highlighted part: write `config.toml` and switch to Config file set |
    | Backspace | Remove the fitted part in the chosen slot and write `config.toml` |
@@ -139,7 +139,7 @@ Hold a gun with no fitted parts, fire one shot and reload.
    - Without the window, use **Mod Settings > Bolt-On**:
      **Editor fallback: next slot**, **Editor fallback: next part**, **Editor
      fallback: stage part**, **Editor fallback: remove part**. They choose the
-     same 9 slots and every part in the chosen slot, use the same fit and
+     same 10 slots and every part in the chosen slot, use the same fit and
      conflict rules, and write `bolt-on.log` with the chosen slot and part.
    - Send back: `bolt-on.log`, a screenshot of the panel if it opened, your
      screen resolution and windowed/borderless setting, the gun family you
@@ -165,9 +165,9 @@ Hold a gun with no fitted parts, fire one shot and reload.
    - `shot sound suppressed (clip): ...` and
      `reload sound reload-extended (clip): ...` (the tag is `recipe` when no
      recorded clip exists).
-   - `F5` runs the built-in self-check over all 53 parts and writes
+   - `F5` runs the built-in self-check over all 54 parts and writes
      `C:\Larp\logs\bolt-on-selfcheck.log`; it should end with
-     `summary: 53 of 53 parts spawned, 88 of 88 recipe models spawned, 0 errors`.
+     `summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors`.
 
    ```toml
    family = "rifle"
@@ -199,7 +199,7 @@ instead of dragging the sliders.
    warnings. The readout says whether the boxes are real or proxy; a proxy box
    is a guess until the dump covers it. Press **Keep it** to fill the sliders,
    then adjust by hand if needed. **Discard** changes nothing.
-4. To tune all 53 parts, press **Auto-fit all parts**. The table lists each
+4. To tune all 54 parts, press **Auto-fit all parts**. The table lists each
    part, slot, real or proxy boxes, any clamp hit and any warning. Press
    **Download tuned config-attachment-models.toml** (or the sidebar download).
 5. Put the downloaded `config-attachment-models.toml` in
@@ -217,7 +217,7 @@ instead of dragging the sliders.
 | `F1` | Open the attachment editor and log the current plan and keys |
 | `F2` | Toggle attachments on/off |
 | `F3` | Reload `config.toml`, the keybind file, the model table and the sounds |
-| `F5` | Start or stop the 53-part self-check |
+| `F5` | Start or stop the 54-part self-check |
 | `F7` | Start or stop the model box dump (`logs\bolt-on-model-boxes.json`) |
 | Mod Settings > Bolt-On | Open editor, editor fallback (next slot, next part, stage, remove), self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
 

@@ -426,7 +426,7 @@ fn startup_logs_every_part_model_or_missing_part_once() {
         "{log}"
     );
     assert!(
-        log.contains("attachment coverage: 53 of 53 parts have a game model; 0 use code shape fallback"),
+        log.contains("attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback"),
         "{log}"
     );
     for (slot, item, model_name) in [
@@ -650,7 +650,7 @@ fn editing_one_table_line_changes_the_game_model_after_reload() {
     runtime.tick(&mut host);
     assert!(
         host.log_text()
-            .contains("reload: attachment models 53 line(s) from"),
+            .contains("reload: attachment models 54 line(s) from"),
         "{}",
         host.log_text()
     );

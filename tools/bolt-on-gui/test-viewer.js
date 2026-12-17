@@ -97,6 +97,7 @@ const slots = [
   "barrel",
   "optic",
   "underbarrel",
+  "laser",
   "magazine",
   "stock",
   "ammo",
@@ -110,7 +111,7 @@ assert.deepStrictEqual(
   ["carbine", "rifle", "marksman"],
   "the index lists carbine, rifle and marksman in that order"
 );
-assert.deepStrictEqual(index.slots, slots, "the index lists the nine slots");
+assert.deepStrictEqual(index.slots, slots, "the index lists the ten slots");
 
 let rifleBytes = fs.statSync(path.join(gunsDir, "index.json")).size;
 let rifleTriangles = 0;

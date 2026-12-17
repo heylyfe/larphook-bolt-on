@@ -42,11 +42,12 @@ pub fn settings_status_line(mod_enabled: bool, gun_allowed: bool) -> String {
 pub const NO_BOX_NOTE: &str = "No model box yet: marker in slot place";
 pub const WINDOW_PREFERRED_WIDTH: i32 = 1200;
 pub const WINDOW_PREFERRED_HEIGHT: i32 = 680;
-pub const SLOT_LABELS: [&str; 9] = [
+pub const SLOT_LABELS: [&str; 10] = [
     "Muzzle",
     "Barrel",
     "Optic",
     "Underbarrel",
+    "Laser",
     "Magazine",
     "Stock",
     "Ammo",
@@ -939,6 +940,8 @@ pub fn pretty_item_name(id: &str) -> &'static str {
         "underbarrel.laser" => "Laser sight",
         "underbarrel.flashlight" => "Flashlight",
         "underbarrel.sling" => "Sling",
+        "laser.none" => "No laser",
+        "laser.dbla" => "DBLA laser",
         "magazine.standard" => "Standard magazine",
         "magazine.extended" => "Extended magazine",
         "magazine.drum" => "Drum magazine",

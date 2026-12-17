@@ -83,7 +83,7 @@ BBC-mods saves the state switches in `<Larp>\mods.ini` and applies them live.
 | `bolt_on.set_quiet` | switch | 0 | Active set: Quiet rifle |
 | `bolt_on.set_long_range` | switch | 0 | Active set: Long-range rifle |
 | `bolt_on.open_editor` | momentary | 0 | Open the in-game attachment editor; reads back off and queues one open |
-| `bolt_on.run_selfcheck` | momentary | 0 | Start the 53-part self-check |
+| `bolt_on.run_selfcheck` | momentary | 0 | Start the 54-part self-check |
 | `bolt_on.stop_selfcheck` | momentary | 0 | Stop a running self-check safely |
 | `bolt_on.dump_model_boxes` | momentary | 0 | Dump every catalog and sound.rs gun model box to `logs\bolt-on-model-boxes.json` and `.txt` |
 | `bolt_on.stop_model_box_dump` | momentary | 0 | Stop a running model box dump safely |
@@ -235,7 +235,7 @@ player ped global at image base `+0x0AB5_6E38`. The `CWeaponInfo` pointer is
 
 Still missing: verified offsets in `CWeaponInfo` for:
 
-- nine slots in this order: muzzle, barrel, optic, underbarrel, magazine,
+- ten slots in this order: muzzle, barrel, optic, underbarrel, laser, magazine,
   stock, ammo, charm, paint;
 - each slot holds a UTF-8 item id (max 31 bytes), empty for stock;
 - twelve normalised fields in this order: damage, rate, recoil, spread,

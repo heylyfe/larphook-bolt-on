@@ -5,7 +5,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows-smoke.ps1 -OutDir dist-mod
 #
 # This builds BoltOn.dll and the stub host, loads the DLL with LoadLibraryW in
-# a temp folder, drives the runtime through reload, editor, all 53 parts, F5
+# a temp folder, drives the runtime through reload, editor, all 54 parts, F5
 # self-check and F7 box dump against the fake engine, then calls shutdown and
 # FreeLibrary. It does not start LarpCity and does not touch a game file.
 # Logs are copied to <OutDir>\smoke-logs so CI can upload them on failure.

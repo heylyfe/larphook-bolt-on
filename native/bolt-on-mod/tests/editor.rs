@@ -108,7 +108,7 @@ rounds = 30
 muzzle = \"muzzle.none\"
 
 [gun_slots]
-assault-rifle = [\"muzzle\", \"barrel\", \"optic\", \"underbarrel\", \"magazine\", \"stock\", \"ammo\", \"charm\", \"paint\"]
+assault-rifle = [\"muzzle\", \"barrel\", \"optic\", \"underbarrel\", \"laser\", \"magazine\", \"stock\", \"ammo\", \"charm\", \"paint\"]
 
 [guns]
 \"Duke 556\" = \"assault-rifle\"
@@ -576,7 +576,7 @@ fn stock_gun_with_no_parts_stays_stock_in_preview_stats_and_price() {
 
 #[test]
 fn config_renderer_preserves_crlf_and_appends_items_section_when_missing() {
-    let existing = "family = \"rifle\"\r\nrounds = 30\r\n[gun_slots]\r\nassault-rifle = [\"muzzle\", \"barrel\", \"optic\", \"underbarrel\", \"magazine\", \"stock\", \"ammo\", \"charm\", \"paint\"]\r\n[guns]\r\n\"Duke 556\" = \"assault-rifle\"\r\n";
+    let existing = "family = \"rifle\"\r\nrounds = 30\r\n[gun_slots]\r\nassault-rifle = [\"muzzle\", \"barrel\", \"optic\", \"underbarrel\", \"laser\", \"magazine\", \"stock\", \"ammo\", \"charm\", \"paint\"]\r\n[guns]\r\n\"Duke 556\" = \"assault-rifle\"\r\n";
     let mut items = BTreeMap::new();
     items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
     let rendered = render_config_items(existing, &items).unwrap();
@@ -626,26 +626,26 @@ fn keyboard_navigation_visits_every_slot_and_part_then_stages_and_removes() {
     let mut session = make_session(&temp, text, Some(test_gun_model()), BTreeMap::new());
     assert_eq!(session.selected_slot(), "muzzle");
 
-    // Down visits all 9 slots and wraps back to muzzle.
+    // Down visits all 10 slots and wraps back to muzzle.
     let mut seen_slots = Vec::new();
-    for _ in 0..9 {
+    for _ in 0..10 {
         assert_eq!(session.handle_key(EditorKey::Down), ActionOutcome::NoChange);
         seen_slots.push(session.selected_slot());
     }
-    assert_eq!(seen_slots.len(), 9);
+    assert_eq!(seen_slots.len(), 10);
     assert_eq!(seen_slots[0], "barrel");
-    assert_eq!(seen_slots[8], "muzzle");
+    assert_eq!(seen_slots[9], "muzzle");
     assert_eq!(session.handle_key(EditorKey::Up), ActionOutcome::NoChange);
     assert_eq!(session.selected_slot(), "paint");
 
     // In every slot, Right visits every part and wraps; Left goes back.
     let mut total_parts = 0usize;
-    for slot_index in 0..9 {
+    for slot_index in 0..10 {
         session.select_slot(slot_index);
         let slot = session.selected_slot();
         let items = session.slot_items(slot);
         let count = items.len();
-        assert!(count >= 6, "{slot}: too few parts");
+        assert!(count >= 2, "{slot}: too few parts");
         let first = session.focused_item_id().unwrap().to_string();
         let mut seen = vec![first.clone()];
         for _ in 1..count {
@@ -673,7 +673,7 @@ fn keyboard_navigation_visits_every_slot_and_part_then_stages_and_removes() {
         assert_eq!(seen.len(), count, "{slot}: every part reachable");
         total_parts += count;
     }
-    assert_eq!(total_parts, 60);
+    assert_eq!(total_parts, 62);
 
     // Enter stages the focused part, Backspace removes it, Escape closes.
     session.select_slot(0);

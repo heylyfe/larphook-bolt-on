@@ -1,12 +1,13 @@
 {
   "schema": 1,
   "source": "examples/bolt-on/main.lua",
-  "slots": ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"],
+  "slots": ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"],
   "families": {
     "muzzle": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
     "barrel": ["smg", "rifle", "sniper", "lmg"],
     "optic": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
     "underbarrel": ["smg", "rifle", "sniper", "lmg"],
+    "laser": ["smg", "rifle", "sniper", "lmg"],
     "magazine": ["pistol", "smg", "rifle", "sniper", "lmg"],
     "stock": ["smg", "rifle", "sniper", "lmg"],
     "ammo": ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"],
@@ -48,6 +49,8 @@
     {"id": "underbarrel.laser", "slot": "underbarrel", "name": "Laser", "price": 200, "effect": {"move": -1}, "tags": ["beam"], "default": false, "cosmetic": false, "conditional": {"hip": {"spread": -18}}, "desc": "Tightens hip fire only."},
     {"id": "underbarrel.flashlight", "slot": "underbarrel", "name": "Flashlight", "price": 120, "effect": {"move": -2}, "tags": ["light"], "default": false, "cosmetic": false, "desc": "A light for dark rooms. No stat gain."},
     {"id": "underbarrel.sling", "slot": "underbarrel", "name": "Sling", "price": 60, "effect": {"ads": -6, "move": 2, "reload": 5}, "tags": ["swap"], "default": false, "cosmetic": false, "desc": "Faster reload and move, slower aim."},
+    {"id": "laser.none", "slot": "laser", "name": "No laser", "price": 0, "effect": {}, "tags": [], "default": true, "cosmetic": false, "desc": "No laser unit on the rail."},
+    {"id": "laser.dbla", "slot": "laser", "name": "DBLA laser", "price": 300, "effect": {"spread": -5, "move": -1}, "tags": ["beam"], "default": false, "cosmetic": false, "desc": "Rail-mounted laser unit with a real beam. Tightens groups; slightly heavier."},
     {"id": "magazine.standard", "slot": "magazine", "name": "Standard magazine", "price": 0, "effect": {}, "tags": [], "default": true, "cosmetic": false, "desc": "The stock magazine."},
     {"id": "magazine.extended", "slot": "magazine", "name": "Extended magazine", "price": 380, "effect": {"capacity": 60, "reload": 12, "move": -2}, "tags": [], "default": false, "cosmetic": false, "desc": "More rounds, slower reload."},
     {"id": "magazine.drum", "slot": "magazine", "name": "Drum magazine", "price": 1200, "effect": {"capacity": 150, "reload": 45, "ads": 12, "move": -10}, "tags": [], "default": false, "cosmetic": false, "desc": "Huge capacity, awful reload and aim."},

@@ -6,7 +6,7 @@
  *
  * The code is plain text, so it goes in a chat, a note or an email. It carries
  * a version number, a checksum over the whole thing, the gun, the stance, the
- * magazine size, one entry for each of the nine mounts (the part and its
+ * magazine size, one entry for each of the ten mounts (the part and its
  * finish), the sound picked for the build, and the build's name. It carries no
  * player name and no time.
  *

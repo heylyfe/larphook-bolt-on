@@ -137,6 +137,22 @@ pub trait Host {
     fn gun_pose(&mut self, _slot: &str) -> Result<GunPose, AttachError> {
         Err(AttachError::Missing("GetCurWpnEnt"))
     }
+    /// Pose of the held gun entity itself (no bone lookup), used to aim the
+    /// visible laser beam along the barrel. Fake hosts fall back to their
+    /// slot pose; the real host reads the verified weapon entity matrix.
+    fn gun_aim_pose(&mut self) -> Result<GunPose, AttachError> {
+        self.gun_pose("laser")
+    }
+    /// Cast a world ray for the laser dot. Returns the first hit world point,
+    /// or `None` when nothing is hit. Fake hosts return `None` so the beam
+    /// keeps its fixed fallback length.
+    fn laser_raycast(
+        &mut self,
+        _start: [f32; 3],
+        _end: [f32; 3],
+    ) -> Result<Option<[f32; 3]>, AttachError> {
+        Ok(None)
+    }
     /// Display name of the currently held gun when the game exposes one.
     /// The default is `None`; the runtime then tries the model key and the
     /// exact weapon hash instead.

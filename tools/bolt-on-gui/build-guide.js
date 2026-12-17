@@ -41,6 +41,7 @@ const SLOT_NOTES = {
   barrel: "The barrel itself. Mostly reach, recoil and aim speed; a long barrel is heavy.",
   optic: "The sight. Zoom and aim speed; heavy glass costs movement.",
   underbarrel: "Grip, bipod, laser, torch or sling. Recoil, spread and movement.",
+  laser: "Rail laser unit. Accuracy up, handling down slightly, and a visible red beam in game.",
   magazine: "How many rounds fit and how fast you reload. A big magazine is heavy.",
   stock: "The back of the gun. Recoil, aim speed and movement.",
   ammo: "The round itself. Damage, penetration, noise and reach.",
@@ -96,7 +97,7 @@ function iconHtml(item) {
   );
 }
 
-/// The nine-mount overview: what each one holds, how many parts and the prices.
+/// The ten-mount overview: what each one holds, how many parts and the prices.
 function slotTable() {
   const rows = ["<table>", "<thead><tr><th>Mount</th><th>What it holds</th><th class=\"num\">Parts</th><th class=\"num\">Price</th></tr></thead>", "<tbody>"];
   for (const slot of catalogue.slots) {

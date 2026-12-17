@@ -31,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(ROOT, "assets", "models", "guns")
 
 SLOTS = [
-    "muzzle", "barrel", "optic", "underbarrel",
+    "muzzle", "barrel", "optic", "underbarrel", "laser",
     "magazine", "stock", "ammo", "charm", "paint",
 ]
 
@@ -709,6 +709,7 @@ def mounts(spec):
         "barrel": {"offset": [spec["hg1"] - 0.070, BORE, 0.0], "rotation": [0, 0, 0], "scale": scale},
         "optic": {"offset": [spec["optic_x"], RAIL_TOP, 0.0], "rotation": [0, 0, 0], "scale": scale},
         "underbarrel": {"offset": [spec["under_x"], RAIL_BOTTOM, 0.0], "rotation": [0, 0, 0], "scale": scale},
+        "laser": {"offset": [spec["under_x"] - 0.045, RAIL_BOTTOM, 0.0], "rotation": [0, 0, 0], "scale": scale},
         "magazine": {"offset": [spec["mag_x"], MAG_MOUTH, 0.0], "rotation": [0, 0, 0], "scale": scale},
         "stock": {"offset": [spec["r0"], 0.004, 0.0], "rotation": [0, 0, 0], "scale": scale},
         "ammo": {"offset": [spec["mag_x"] + 0.052, -0.070, 0.0], "rotation": [0, 0, 0], "scale": scale},

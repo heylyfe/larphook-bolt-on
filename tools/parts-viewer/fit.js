@@ -158,7 +158,7 @@ function slotRotation(slot, part) {
   if (slot === "charm") {
     [srcX, srcY, srcZ] = [order[2], order[0], order[1]];
   } else if (
-    (slot === "underbarrel" || slot === "magazine") &&
+    (slot === "underbarrel" || slot === "laser" || slot === "magazine") &&
     spans[1] >= Math.max(spans[0], spans[2])
   ) {
     const horizontal = spans[0] >= spans[2] ? 0 : 2;
@@ -213,6 +213,8 @@ function slotTargetSize(slot, gunSize) {
       return [0.28 * length, 0.24 * height, 0.85 * width];
     case "underbarrel":
       return [0.20 * length, 0.28 * height, 0.85 * width];
+    case "laser":
+      return [0.16 * length, 0.24 * height, 0.75 * width];
     case "magazine":
       return [0.18 * length, 0.36 * height, 0.85 * width];
     case "ammo":
@@ -247,6 +249,8 @@ function fallbackAnchor(bounds, slot) {
       return [centre[0], bounds.max[1], centre[2]];
     case "underbarrel":
       return [centre[0] + length * 0.12, bounds.min[1], centre[2]];
+    case "laser":
+      return [centre[0] + length * 0.07, bounds.min[1], centre[2]];
     case "magazine":
       return [centre[0], bounds.min[1], centre[2]];
     case "stock":
@@ -305,6 +309,7 @@ function computeFit(slot, gun, part) {
       origin[1] = -rotated.min[1] * scale[1];
       break;
     case "underbarrel":
+    case "laser":
     case "magazine":
     case "ammo":
     case "charm":
@@ -505,6 +510,7 @@ function fitPartRecipe(slot, gun, pieces) {
       flushSign = 1;
       break;
     case "underbarrel":
+    case "laser":
     case "magazine":
     case "ammo":
     case "charm":

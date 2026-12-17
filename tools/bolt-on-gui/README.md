@@ -36,7 +36,7 @@ slot. **Copy summary** copies the same lines the mod logs.
 |---|---|
 | `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 661,949 bytes. |
 | `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 306,188 bytes. |
-| `guide.html` | The player guide: the nine mounts, prices, saved builds, paints, the gallery and a row for every part. One file, no script, no external link. Built by `build-guide.js`, 405,217 bytes. |
+| `guide.html` | The player guide: the ten mounts, prices, saved builds, paints, the gallery and a row for every part. One file, no script, no external link. Built by `build-guide.js`, 405,217 bytes. |
 | `guide.src.html` | The guide source: the text, the styles and the markers the builder fills. |
 | `build-guide.js` | Builds `guide.html` from `guide.src.html`, the catalogue, the picture sheet, the starter builds and the gallery pictures. |
 | `shots.js` | Opens `bolt-on-3d.html` in a headless Chrome once per starter build and writes the gallery pictures and `shots/guide/index.json`. Needs a Chrome or Chromium; set `BOLT_ON_CHROME` to say which one. |

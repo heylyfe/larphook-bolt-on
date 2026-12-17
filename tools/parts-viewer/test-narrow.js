@@ -5,7 +5,7 @@
  * Opens the built offline viewer, runs Auto-fit all parts, and checks that:
  *   - at 820 px wide the wide table is hidden and one block per part is shown
  *     with short Slot, Boxes, Clamp and Warning lines;
- *   - every block carries the same values as its wide table row, for all 53
+ *   - every block carries the same values as its wide table row, for all 54
  *     parts;
  *   - at 1024 px wide the wide table is shown and the blocks are hidden.
  *
@@ -129,7 +129,7 @@ async function main() {
         narrow.narrowVisible && !narrow.wideVisible,
         "narrow " + narrow.narrowVisible + ", wide " + narrow.wideVisible
       );
-      check("53 parts get 53 blocks", narrow.cards.length === 53 && narrow.rows.length === 53, narrow.cards.length + " blocks, " + narrow.rows.length + " rows");
+      check("54 parts get 54 blocks", narrow.cards.length === 54 && narrow.rows.length === 54, narrow.cards.length + " blocks, " + narrow.rows.length + " rows");
       const labels = ["Slot:", "Boxes:", "Clamp:", "Warning:"];
       const expectedLines = ["Slot: ", "Boxes: ", "Clamp: ", "Warning: "];
       let mismatch = "";

@@ -211,8 +211,10 @@ Example: `recoil -12` and `recoil -14` give `-26`, so the final value is `74`.
 
 ## Slots
 
-Nine slots per gun, one item in each: `muzzle`, `barrel`, `optic`,
-`underbarrel`, `magazine`, `stock`, `ammo`, `charm`, `paint`.
+Ten slots per gun, one item in each: `muzzle`, `barrel`, `optic`,
+`underbarrel`, `laser`, `magazine`, `stock`, `ammo`, `charm`, `paint`.
+The `laser` slot is the dedicated rail/underbarrel laser unit; its fitted
+part spawns the visible in-game beam and dot described in [`LASER.md`](LASER.md).
 
 `charm` and `paint` are cosmetic and change no stat. There is no wear, no
 durability and no cleaning. Attachments are permanent once bought.
@@ -227,6 +229,7 @@ Each gun has a family tag. The catalogue lists the families an item fits.
 | barrel | no | yes | yes | yes | yes | no |
 | optic | yes | yes | yes | yes | yes | yes |
 | underbarrel | no | yes | yes | yes | yes | no |
+| laser | no | yes | yes | yes | yes | no |
 | magazine | yes | yes | yes | yes | yes | no |
 | stock | no | yes | yes | yes | yes | no |
 | ammo | yes | yes | yes | yes | yes | yes |
@@ -297,6 +300,17 @@ camera frame hook. Edit `[optic_zoom]` in `config.toml` to change them; see
   in front of the gun. No stat change.
 - `underbarrel.sling`: price 60. ads -6, move +2, reload +5. Tag `swap`: the
   next gun comes up faster.
+
+### Laser
+
+- `laser.none`: no laser unit on the rail. No change. Price 0.
+- `laser.dbla`: price 300. spread -5, move -1. Tag `beam`: spawns a real
+  thin beam entity and dot entity that follow the held gun and aim. Accuracy
+  +0.6 and Handling -0.1 bars in the menu-card mapping. For `smg`, `rifle`,
+  `sniper` and `lmg` families only. The offline model is the Steiner
+  DBLA-II Tactical Laser by Igor Pakov, CC-BY; in game the unit spawns the
+  recipe `w_at_pi_flashlight_02`, `w_at_flashlight_mount_02` and
+  `w_at_pi_railplate_01`. See `docs/LASER.md` for limits.
 
 ### Magazine
 
@@ -672,7 +686,7 @@ Blender 5.3, headless:
 "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --python tools/bolt-on-models/build_models.py
 ```
 
-- `out/glb/` holds 59 `.glb` files, one per item id.
+- `out/glb/` holds one `.glb` file per item id.
 - `out/renders/` holds 54 PNGs: one sheet per slot, one shot per family, and one
   shot per part on a proxy gun.
 - `out/bolt-on.blend` is the library scene. `out/manifest.json` lists counts and
@@ -695,7 +709,7 @@ real gun. Nothing here is loaded by LarpHook.
 ### Loadout editor
 
 `tools/bolt-on-gui/bolt-on-3d.html` is the attachment screen. It shows a
-stand-in rifle in the middle of the page with a plus sign on each of the nine
+stand-in rifle in the middle of the page with a plus sign on each of the ten
 mounts. Click a plus sign, pick a part and the part appears on the gun. Drag to
 turn the gun, scroll or use the zoom buttons to change the view. Keyboard and
 mouse both work. The file is one page with the CSS, the scripts, the catalogue,
@@ -715,7 +729,7 @@ game asset: a short carbine, a standard rifle and a long marksman rifle. Each
 has a stock, a pistol grip, a magazine well, a handguard with a top rail, a
 barrel, a muzzle thread and a receiver with an ejection port. The three files
 and their mount table are 298,227 bytes together. `index.json` gives the mount
-offset and rotation for all nine slots on each rifle, and a small switch over
+offset and rotation for all ten slots on each rifle, and a small switch over
 the gun picks which rifle is shown; the parts re-seat when it changes.
 
 The parts on the rifle are the real `.glb` models from `assets/models/`, placed
@@ -729,7 +743,7 @@ browser without WebGL or when one file must stay small. It is 306,188 bytes and
 has no 3D view; every part still fits from the slot list.
 
 `tools/bolt-on-gui/guide.html` is the player guide: what Bolt-On is, that it is
-not usable in the game yet, how to open the screen, the nine mounts, how prices
+not usable in the game yet, how to open the screen, the ten mounts, how prices
 work, how to save a build and move it to another browser, how paints and
 finishes work, a gallery of the three starter builds and a row for every part
 with its picture, price and change. It is one file of 405,217 bytes, built by

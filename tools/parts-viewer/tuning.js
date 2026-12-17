@@ -603,6 +603,7 @@ function placementAxis(slot) {
     case "paint":
       return { axis: 1, sign: 1 };
     case "underbarrel":
+    case "laser":
     case "magazine":
     case "ammo":
     case "charm":

@@ -324,6 +324,8 @@ mod windows_impl {
                     }
                     editor.hover = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                } else if vk == 0x30 {
+                    editor.session.select_slot(9);
                 } else if (0x31..=0x39).contains(&vk) {
                     editor.session.select_slot((vk - 0x31) as usize);
                     editor.hover = None;

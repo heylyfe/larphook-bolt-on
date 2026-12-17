@@ -9,6 +9,7 @@ pub const SLOT_SCALE_LIMITS: &[(&str, f32, f32)] = &[
     ("barrel", 0.25, 3.0),
     ("optic", 0.25, 2.5),
     ("underbarrel", 0.25, 2.5),
+    ("laser", 0.25, 2.5),
     ("magazine", 0.25, 2.5),
     ("stock", 0.25, 3.0),
     ("ammo", 0.30, 3.0),

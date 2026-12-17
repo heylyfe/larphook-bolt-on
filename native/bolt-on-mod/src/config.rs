@@ -691,7 +691,7 @@ pub fn build_write_state(
 ) -> WeaponState {
     let mut out = *base;
     out.flags = base.flags | WEAPON_EQUIPPED | WEAPON_SLOTS_VALID | WEAPON_STATS_VALID;
-    out.slots = [[0u8; SLOT_NAME_MAX]; 9];
+    out.slots = [[0u8; SLOT_NAME_MAX]; 10];
     for (slot, id) in items {
         if let Some(index) = slot_index(slot) {
             out.set_slot_text(index, id);

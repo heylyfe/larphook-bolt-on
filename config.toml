@@ -10,6 +10,8 @@
 #      not only the family.
 # rounds: the gun's magazine size, so the log can show the round count.
 # items: one entry per slot. A slot you leave out stays at the stock part.
+# The dedicated laser slot is "laser" (stock: laser.none; laser.dbla fits
+# smg, rifle, sniper and lmg families and spawns the real beam and dot).
 #        The full list is in docs/ATTACHMENTS_MOD.md.
 #
 # [gun_slots] and [guns] list all 59 guns on the LarpCity list, exact
@@ -51,13 +53,13 @@ ammo = "ammo.subsonic"
 "optic.micro" = 1.1
 
 [gun_slots]
-pistol = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
-revolver = ["muzzle", "barrel", "optic", "underbarrel", "stock", "ammo", "charm", "paint"]
-smg = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
-assault-rifle = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
-shotgun = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
-sniper = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
-machine-gun = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"]
+pistol = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
+revolver = ["muzzle", "barrel", "optic", "underbarrel", "laser", "stock", "ammo", "charm", "paint"]
+smg = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
+assault-rifle = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
+shotgun = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
+sniper = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
+machine-gun = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"]
 launcher = ["muzzle", "underbarrel", "ammo", "charm", "paint"]
 stun = ["charm", "paint"]
 

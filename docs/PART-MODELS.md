@@ -4,7 +4,7 @@ file was read or changed.
 
 ## Offline model assets
 
-All 53 add-on parts have one model in `assets/models/<part id>.glb`: 47 third-party Sketchfab derivatives and 6 paint code shapes. Each third-party GLB is centred on its attachment origin, oriented to its slot axis and scaled to a realistic size for the slot; multi-variant source packs keep exactly one chosen variant. These GLBs are used by the offline 3D viewer, the icon sheet and `docs/MODEL-AUDIT.md`. They are **not** spawned or drawn in game: the runtime, editor preview and self-check use the game model keys and fitted game model boxes described below. See `docs/MODEL-AUDIT.md` for the per-part table, chosen variants, collision report and audit totals.
+All 54 add-on parts have one model in `assets/models/<part id>.glb`: 48 third-party Sketchfab derivatives and 6 paint code shapes. Each third-party GLB is centred on its attachment origin, oriented to its slot axis and scaled to a realistic size for the slot; multi-variant source packs keep exactly one chosen variant. These GLBs are used by the offline 3D viewer, the icon sheet and `docs/MODEL-AUDIT.md`. They are **not** spawned or drawn in game: the runtime, editor preview and self-check use the game model keys and fitted game model boxes described below. See `docs/MODEL-AUDIT.md` for the per-part table, chosen variants, collision report and audit totals.
 
 ## Where the model names come from
 
@@ -71,7 +71,7 @@ The **Auto-fit** button works out the offset, rotation and scale for each model 
 
 Auto-fit shows a preview in the side, top and front views with the same overlap and distance warnings before it changes anything. **Keep it** fills the sliders so you can still adjust by hand; **Discard** leaves the recipe unchanged. The readout says plainly when a model uses a proxy box, because that fit is a guess until the dump covers it.
 
-**Auto-fit all parts** runs the same rule for all 53 parts on the chosen gun preview family and shows a table with the part, slot, real or proxy box, any clamp hit and any warning. **Download tuned config-attachment-models.toml** writes the whole table with every tuned recipe.
+**Auto-fit all parts** runs the same rule for all 54 parts on the chosen gun preview family and shows a table with the part, slot, real or proxy box, any clamp hit and any warning. **Download tuned config-attachment-models.toml** writes the whole table with every tuned recipe.
 
 To use real model boxes:
 
@@ -94,7 +94,7 @@ This fills `tools/parts-viewer/model-catalog.json` with the real boxes found in 
 
 ## Per-slot distinctness
 
-All 53 parts use explicit game model keys. 20 parts are composite recipes and 33 are single-model rows; 88 recipe models use 61 distinct game models from the 76 spawnable names. After the collision pass every part in a slot has its own set of game model keys: there are **0 same-slot shared-key groups, 0 identical key+offset groups and 0 identical recipes**. The close cousins listed below still share a construction style or model family, but they spawn different keys or different composites.
+All 54 parts use explicit game model keys. 21 parts are composite recipes and 33 are single-model rows; 91 recipe models use 63 distinct game models from the 76 spawnable names. After the collision pass every part in a slot has its own set of game model keys: there are **0 same-slot shared-key groups, 0 identical key+offset groups and 0 identical recipes**. The close cousins listed below still share a construction style or model family, but they spawn different keys or different composites.
 
 ### Per-slot summary
 
@@ -170,7 +170,7 @@ All 53 parts use explicit game model keys. 20 parts are composite recipes and 33
 
 ## Composite recipes and what they try to look like
 
-20 of the 53 non-stock parts are composite recipes; the other 33 stay single-model rows. All 88 recipe models come from the 76-name catalog (61 distinct game models).
+21 of the 54 non-stock parts are composite recipes; the other 33 stay single-model rows. All 91 recipe models come from the 76-name catalog (63 distinct game models).
 
 | Part | Models | What the recipe tries to look like |
 | --- | ---: | --- |
@@ -186,6 +186,7 @@ All 53 parts use explicit game model keys. 20 parts are composite recipes and 33
 | `stock.skeleton` | 4 | Optic-riser upper frame + bottom-rail lower frame + light-mount butt + light-mount front brace; aims for an open skeleton stock. |
 | `underbarrel.bipod` | 2 | Two mirrored short vertical grips tilted outward at the mount; aims for two bipod legs. |
 | `underbarrel.laser` | 2 | Pistol light body + small red-tinted rail-plate lens; aims for a laser module with a visible lens. |
+| `laser.dbla` | 3 | Flashlight body + rail mount + small red-tinted rail-plate lens; dedicated rail laser unit for the laser beam slot. |
 | `magazine.drum` | 4 | Wide quad-stack magazine body + two side stacks + lower step, all from `w_at_ar_mag_02a`; aims for a wide stepped drum. |
 | `magazine.belt` | 3 | Wide box magazine + two fanned lower slim-magazine blocks; aims for a stepped belt box. |
 | `charm.brass-olive` | 2 | Shotgun-follower link + magazine-follower olive disc; aims for a small two-piece brass/olive charm. |
@@ -239,6 +240,9 @@ The key is the 64-bit MurmurHash3_x64_128 low half of the model name. Paint rows
 | `underbarrel.laser` | `w_at_pi_railplate_01` | `0x80B85DB478F24734` | `[0.075, -0.02, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.25` | `[0.75, 0.12, 0.1, 1.0]` | red lens block. Pistol light body + red lens rail plate; generic lens/plate reuse only. |
 | `underbarrel.flashlight` | `w_at_flashlight_torch_01` | `0xE4D6B17B0C7070F5` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `1.0` | `[1.0, 1.0, 1.0, 1.0]` | Exact rail flashlight body; distinct from laser (no red lens piece). |
 | `underbarrel.sling` | `w_at_ar_magpull_01` | `0x695D3BFE97784E32` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `1.0` | `[1.0, 1.0, 1.0, 1.0]` | Single magazine pull loop as sling loop; no true sling model; loop reuse is intentional. |
+| `laser.dbla` | `w_at_pi_flashlight_02` | `0x8308DB53EE7F1570` | `[0.02, -0.02, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.8` | `[0.22, 0.23, 0.25, 1.0]` | Dedicated rail laser unit: flashlight body + mount + red lens rail plate; drives the spawned beam and dot. |
+| `laser.dbla` | `w_at_flashlight_mount_02` | `0x0375EBE17329FB24` | `[0.0, -0.005, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.6` | `[0.2, 0.21, 0.22, 1.0]` | Dedicated rail laser unit: flashlight body + mount + red lens rail plate; drives the spawned beam and dot. |
+| `laser.dbla` | `w_at_pi_railplate_01` | `0x80B85DB478F24734` | `[0.075, -0.02, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.25` | `[0.75, 0.12, 0.1, 1.0]` | Dedicated rail laser unit: flashlight body + mount + red lens rail plate; drives the spawned beam and dot. |
 | `magazine.extended` | `w_at_ar_mag_01a` | `0x53B519C645D811D7` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `1.0` | `[1.0, 1.0, 1.0, 1.0]` | Standard box magazine; distinct model. |
 | `magazine.drum` | `w_at_ar_mag_02a` | `0x8EA95A543D9F3824` | `[0.0, 0.0, 0.0]` | `[0.0, 0.0, 0.0, 1.0]` | `0.9` | `[0.22, 0.23, 0.24, 1.0]` | centre body. Four copies of wide quad-stack magazine stacked side/low; own key set; close cousin of `magazine.belt`. |
 | `magazine.drum` | `w_at_ar_mag_02a` | `0x8EA95A543D9F3824` | `[0.0, -0.03, 0.035]` | `[0.0, 0.0, 0.0, 1.0]` | `0.7` | `[0.19, 0.2, 0.21, 1.0]` | left side stack. Four copies of wide quad-stack magazine stacked side/low; own key set; close cousin of `magazine.belt`. |

@@ -40,6 +40,24 @@ use crate::weapon::{
 
 /// Fixed key for the master switch: F8. F1/F2/F3/F5/F7 are the keybind actions.
 const KEY_MOD_TOGGLE: u32 = 0x77;
+
+/// Visible laser beam and dot. The beam is a scaled, thin game-model entity
+/// running from the rail laser unit along the gun aim axis; the dot is a
+/// small game-model entity at the `WorldProbe` hit point, or at a fixed
+/// distance when the probe is unavailable or hits nothing. The game has no
+/// verified emissive/tint hook, so both use ordinary part models.
+const LASER_BEAM_MODEL: &str = "w_at_sr_suppressor_01";
+const LASER_DOT_MODEL: &str = "w_at_pi_muzzle_03";
+const LASER_BEAM_FALLBACK_DIMS: [f32; 3] = [0.205, 0.042, 0.042];
+const LASER_DOT_FALLBACK_DIMS: [f32; 3] = [0.040, 0.028, 0.028];
+const LASER_BEAM_THICKNESS: f32 = 0.012;
+const LASER_DOT_DIAMETER: f32 = 0.05;
+const LASER_FIXED_RANGE: f32 = 25.0;
+const LASER_MAX_RANGE: f32 = 60.0;
+const LASER_MIN_LENGTH: f32 = 0.20;
+const LASER_ANCHOR_FORWARD: f32 = 0.04;
+const LASER_RAY_INTERVAL_MS: u64 = 50;
+const LASER_RETRY_MS: u64 = 500;
 /// How often the worker logs the tick timing summary, in milliseconds.
 const TIMING_LOG_INTERVAL_MS: u128 = 60_000;
 
@@ -63,6 +81,23 @@ struct PreparedClip {
 struct PreparedSounds {
     shot: Option<PreparedClip>,
     reload: Option<PreparedClip>,
+}
+
+struct LaserFx {
+    beam: usize,
+    dot: usize,
+    beam_dims: [f32; 3],
+    beam_center: [f32; 3],
+    dot_dims: [f32; 3],
+    dot_center: [f32; 3],
+    last_beam_pose: Option<GunPose>,
+    last_dot_pose: Option<GunPose>,
+    last_ray_ms: Option<u64>,
+    last_ray_start: [f32; 3],
+    last_ray_dir: [f32; 3],
+    hit: Option<[f32; 3]>,
+    probe_off: bool,
+    probe_warned: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -296,6 +331,8 @@ pub struct Runtime {
     stats_warned: bool,
     optic_warned: bool,
     parts: BTreeMap<String, SpawnedPart>,
+    laser: Option<LaserFx>,
+    next_laser_ms: u64,
     attach_logged: LogLimiter,
     attach_missing: BTreeSet<&'static str>,
     attach_warned: LogLimiter,
@@ -325,6 +362,104 @@ pub struct Runtime {
 
 fn is_stock_item(item: &str) -> bool {
     item.ends_with(".none") || item.ends_with(".standard") || item.ends_with(".irons")
+}
+
+fn laser_add(a: [f32; 3], b: [f32; 3], scale: f32) -> [f32; 3] {
+    [
+        a[0] + b[0] * scale,
+        a[1] + b[1] * scale,
+        a[2] + b[2] * scale,
+    ]
+}
+
+fn laser_dist2(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    dx * dx + dy * dy + dz * dz
+}
+
+fn laser_direction(gun: &GunPose) -> [f32; 3] {
+    let len = (gun.right[0] * gun.right[0]
+        + gun.right[1] * gun.right[1]
+        + gun.right[2] * gun.right[2])
+        .sqrt();
+    if len.is_finite() && len > 1e-6 {
+        [
+            gun.right[0] / len,
+            gun.right[1] / len,
+            gun.right[2] / len,
+        ]
+    } else {
+        [1.0, 0.0, 0.0]
+    }
+}
+
+fn laser_start(gun: &GunPose, placement: &shape::PartPlacement) -> [f32; 3] {
+    let anchor = attach::place_local_on_bone(
+        gun,
+        placement.anchor,
+        [0.0, 0.0, 0.0, 1.0],
+        [1.0, 1.0, 1.0],
+    );
+    laser_add(anchor.position, laser_direction(gun), LASER_ANCHOR_FORWARD)
+}
+
+fn laser_model_extents(
+    host: &mut dyn Host,
+    model_key: u64,
+    fallback: [f32; 3],
+) -> ([f32; 3], [f32; 3]) {
+    let bounds = host.part_model_bounds(model_key).filter(|b| b.is_sane());
+    let (min, max) = match bounds {
+        Some(b) => (b.min, b.max),
+        None => (
+            [-fallback[0] * 0.5, -fallback[1] * 0.5, -fallback[2] * 0.5],
+            [fallback[0] * 0.5, fallback[1] * 0.5, fallback[2] * 0.5],
+        ),
+    };
+    let mut dims = [0.0f32; 3];
+    let mut center = [0.0f32; 3];
+    for axis in 0..3 {
+        dims[axis] = (max[axis] - min[axis]).abs().max(0.001);
+        center[axis] = (max[axis] + min[axis]) * 0.5;
+    }
+    (dims, center)
+}
+
+fn laser_fit_scale(dims: [f32; 3], target: [f32; 3]) -> [f32; 3] {
+    let mut scale = [1.0f32; 3];
+    for axis in 0..3 {
+        let value = target[axis] / dims[axis].max(0.001);
+        scale[axis] = if value.is_finite() {
+            value.clamp(0.001, 100_000.0)
+        } else {
+            1.0
+        };
+    }
+    scale
+}
+
+fn laser_pose(
+    gun: &GunPose,
+    center_world: [f32; 3],
+    scale: [f32; 3],
+    local_center: [f32; 3],
+) -> GunPose {
+    let mut position = center_world;
+    for axis in 0..3 {
+        position[axis] -=
+            gun.right[axis] * local_center[0] * scale[0]
+                + gun.forward[axis] * local_center[1] * scale[1]
+                + gun.up[axis] * local_center[2] * scale[2];
+    }
+    GunPose {
+        right: gun.right,
+        forward: gun.forward,
+        up: gun.up,
+        position,
+        scale,
+    }
 }
 
 /// Move clip-cache eviction lines into the host log. In steady state the
@@ -605,6 +740,8 @@ impl Runtime {
         let active = settings::attachments();
         Runtime {
             parts: BTreeMap::new(),
+            laser: None,
+            next_laser_ms: 0,
             attach_logged: LogLimiter::default(),
             attach_missing: BTreeSet::new(),
             attach_warned: LogLimiter::default(),
@@ -877,6 +1014,10 @@ impl Runtime {
                 }
             }
             self.follow_parts(host);
+            self.sync_laser(host);
+            self.follow_laser(host);
+        } else {
+            self.free_laser(host);
         }
     }
 
@@ -2625,7 +2766,285 @@ impl Runtime {
         }
     }
 
+    fn sync_laser(&mut self, host: &mut dyn Host) {
+        if !settings::spawn_parts() || self.attach_disabled || !self.effects_active() {
+            self.free_laser(host);
+            return;
+        }
+        let placement = self
+            .swapped
+            .as_ref()
+            .and_then(|(_, plan)| {
+                plan.placements
+                    .iter()
+                    .find(|part| part.slot == "laser" && !is_stock_item(&part.item))
+            })
+            .cloned();
+        let Some(placement) = placement else {
+            if self.laser.is_some() {
+                self.free_laser(host);
+                host.log(LogLevel::Info, "laser: off (no laser part fitted)");
+            }
+            return;
+        };
+        if self.laser.is_some() {
+            return;
+        }
+        if host.now_ms() < self.next_laser_ms {
+            return;
+        }
+        let gun = match host.gun_aim_pose() {
+            Ok(pose) if attach::pose_is_sane(&pose) => pose,
+            Ok(_) => return,
+            Err(error) => {
+                self.note_attach_error(host, "laser", error);
+                self.next_laser_ms = host.now_ms().saturating_add(LASER_RETRY_MS);
+                return;
+            }
+        };
+        let beam_key = model_key::model_key64(LASER_BEAM_MODEL);
+        let dot_key = model_key::model_key64(LASER_DOT_MODEL);
+        let (beam_dims, beam_center) =
+            laser_model_extents(host, beam_key, LASER_BEAM_FALLBACK_DIMS);
+        let (dot_dims, dot_center) = laser_model_extents(host, dot_key, LASER_DOT_FALLBACK_DIMS);
+        let start = laser_start(&gun, &placement);
+        let dir = laser_direction(&gun);
+        let beam_scale = laser_fit_scale(
+            beam_dims,
+            [LASER_FIXED_RANGE, LASER_BEAM_THICKNESS, LASER_BEAM_THICKNESS],
+        );
+        let beam_pose = laser_pose(
+            &gun,
+            laser_add(start, dir, LASER_FIXED_RANGE * 0.5),
+            beam_scale,
+            beam_center,
+        );
+        let dot_scale = laser_fit_scale(
+            dot_dims,
+            [LASER_DOT_DIAMETER, LASER_DOT_DIAMETER, LASER_DOT_DIAMETER],
+        );
+        let dot_pose = laser_pose(
+            &gun,
+            laser_add(start, dir, LASER_FIXED_RANGE),
+            dot_scale,
+            dot_center,
+        );
+        let beam = match host.attach_spawn("laser_beam", beam_key, &beam_pose) {
+            Ok(object) if object < 0x1_0000 => {
+                self.note_attach_error(host, "laser_beam", AttachError::Code(5));
+                self.next_laser_ms = host.now_ms().saturating_add(LASER_RETRY_MS);
+                return;
+            }
+            Ok(object) => object,
+            Err(error) => {
+                self.note_attach_error(host, "laser_beam", error);
+                self.next_laser_ms = host.now_ms().saturating_add(LASER_RETRY_MS);
+                return;
+            }
+        };
+        let dot = match host.attach_spawn("laser_dot", dot_key, &dot_pose) {
+            Ok(object) if object >= 0x1_0000 => object,
+            Ok(_) => {
+                match host.attach_free(beam) {
+                    Ok(()) => {
+                        self.live_objects = self.live_objects.saturating_sub(1);
+                        self.objects_freed += 1;
+                    }
+                    Err(_) => self.remember_orphan(beam),
+                }
+                self.note_attach_error(host, "laser_dot", AttachError::Code(5));
+                self.next_laser_ms = host.now_ms().saturating_add(LASER_RETRY_MS);
+                return;
+            }
+            Err(error) => {
+                match host.attach_free(beam) {
+                    Ok(()) => {
+                        self.live_objects = self.live_objects.saturating_sub(1);
+                        self.objects_freed += 1;
+                    }
+                    Err(_) => self.remember_orphan(beam),
+                }
+                self.note_attach_error(host, "laser_dot", error);
+                self.next_laser_ms = host.now_ms().saturating_add(LASER_RETRY_MS);
+                return;
+            }
+        };
+        self.live_objects += 2;
+        self.objects_spawned += 2;
+        self.laser = Some(LaserFx {
+            beam,
+            dot,
+            beam_dims,
+            beam_center,
+            dot_dims,
+            dot_center,
+            last_beam_pose: Some(beam_pose),
+            last_dot_pose: Some(dot_pose),
+            last_ray_ms: None,
+            last_ray_start: [0.0; 3],
+            last_ray_dir: [0.0; 3],
+            hit: None,
+            probe_off: false,
+            probe_warned: false,
+        });
+        host.log(
+            LogLevel::Info,
+            &format!(
+                "laser: beam 0x{beam_key:016X} and dot 0x{dot_key:016X} spawned for {} (fixed {:.0} m until ray hits)",
+                placement.item, LASER_FIXED_RANGE
+            ),
+        );
+    }
+
+    fn follow_laser(&mut self, host: &mut dyn Host) {
+        if self.attach_disabled {
+            return;
+        }
+        let Some(mut laser) = self.laser.take() else {
+            return;
+        };
+        let placement = self
+            .swapped
+            .as_ref()
+            .and_then(|(_, plan)| {
+                plan.placements
+                    .iter()
+                    .find(|part| part.slot == "laser" && !is_stock_item(&part.item))
+            })
+            .cloned();
+        let Some(placement) = placement else {
+            self.laser = Some(laser);
+            return;
+        };
+        let gun = match host.gun_aim_pose() {
+            Ok(pose) if attach::pose_is_sane(&pose) => pose,
+            Ok(_) => {
+                self.laser = Some(laser);
+                return;
+            }
+            Err(error) => {
+                self.laser = Some(laser);
+                self.note_attach_error(host, "laser", error);
+                return;
+            }
+        };
+        let start = laser_start(&gun, &placement);
+        let dir = laser_direction(&gun);
+        let now = host.now_ms();
+        let moved = laser.last_ray_ms.is_none()
+            || laser_dist2(start, laser.last_ray_start) > 0.000_004
+            || laser_dist2(dir, laser.last_ray_dir) > 0.000_001;
+        let due = laser
+            .last_ray_ms
+            .map(|at| now.saturating_sub(at) >= LASER_RAY_INTERVAL_MS)
+            .unwrap_or(true);
+        if !laser.probe_off && (moved || due) {
+            laser.last_ray_ms = Some(now);
+            laser.last_ray_start = start;
+            laser.last_ray_dir = dir;
+            let end = laser_add(start, dir, LASER_MAX_RANGE);
+            match host.laser_raycast(start, end) {
+                Ok(hit) => {
+                    laser.hit = hit.filter(|point| point.iter().all(|v| v.is_finite()));
+                }
+                Err(error) => {
+                    laser.hit = None;
+                    if matches!(
+                        error,
+                        AttachError::Missing(_) | AttachError::HandleOff
+                    ) {
+                        laser.probe_off = true;
+                    }
+                    if !laser.probe_warned {
+                        laser.probe_warned = true;
+                        host.log(
+                            LogLevel::Warn,
+                            &format!(
+                                "laser: raycast unavailable ({:?}); beam and dot use fixed {:.0} m",
+                                error, LASER_FIXED_RANGE
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        let length = match laser.hit {
+            Some(point) => {
+                let rel = [
+                    point[0] - start[0],
+                    point[1] - start[1],
+                    point[2] - start[2],
+                ];
+                let along = rel[0] * dir[0] + rel[1] * dir[1] + rel[2] * dir[2];
+                if along.is_finite() && along > 0.05 {
+                    along.clamp(LASER_MIN_LENGTH, LASER_MAX_RANGE)
+                } else {
+                    LASER_FIXED_RANGE
+                }
+            }
+            None => LASER_FIXED_RANGE,
+        };
+        let beam_scale = laser_fit_scale(
+            laser.beam_dims,
+            [length, LASER_BEAM_THICKNESS, LASER_BEAM_THICKNESS],
+        );
+        let beam_pose = laser_pose(
+            &gun,
+            laser_add(start, dir, length * 0.5),
+            beam_scale,
+            laser.beam_center,
+        );
+        let dot_scale = laser_fit_scale(
+            laser.dot_dims,
+            [LASER_DOT_DIAMETER, LASER_DOT_DIAMETER, LASER_DOT_DIAMETER],
+        );
+        let dot_pose = laser_pose(
+            &gun,
+            laser_add(start, dir, length),
+            dot_scale,
+            laser.dot_center,
+        );
+        let mut errors: Vec<(&'static str, AttachError)> = Vec::new();
+        if laser.last_beam_pose != Some(beam_pose) {
+            match host.attach_update(laser.beam, &beam_pose) {
+                Ok(()) => laser.last_beam_pose = Some(beam_pose),
+                Err(error) => errors.push(("laser_beam", error)),
+            }
+        }
+        if laser.last_dot_pose != Some(dot_pose) {
+            match host.attach_update(laser.dot, &dot_pose) {
+                Ok(()) => laser.last_dot_pose = Some(dot_pose),
+                Err(error) => errors.push(("laser_dot", error)),
+            }
+        }
+        self.laser = Some(laser);
+        self.drain_handle_message(host);
+        for (slot, error) in errors {
+            self.note_attach_error(host, slot, error);
+        }
+    }
+
+    fn free_laser(&mut self, host: &mut dyn Host) {
+        let Some(laser) = self.laser.take() else {
+            return;
+        };
+        for (label, object) in [("laser_beam", laser.beam), ("laser_dot", laser.dot)] {
+            match host.attach_free(object) {
+                Ok(()) => {
+                    self.live_objects = self.live_objects.saturating_sub(1);
+                    self.objects_freed += 1;
+                }
+                Err(error) => {
+                    self.remember_orphan(object);
+                    self.note_attach_error(host, label, error);
+                }
+            }
+        }
+        host.log(LogLevel::Debug, "laser: freed beam and dot");
+    }
+
     fn free_all_parts(&mut self, host: &mut dyn Host) {
+        self.free_laser(host);
         let slots: Vec<String> = self.parts.keys().cloned().collect();
         for slot in slots {
             self.free_part(host, &slot);

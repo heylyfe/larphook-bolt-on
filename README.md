@@ -10,11 +10,12 @@
 
 ## What it does
 
-- **53 add-on parts across 9 slots:** muzzle, barrel, optic, underbarrel, magazine, stock, ammo, charm and paint.
+- **54 add-on parts across 10 slots:** muzzle, barrel, optic, underbarrel, laser, magazine, stock, ammo, charm and paint.
+- **Real laser slot:** `laser.dbla` fits SMGs, rifles, snipers and LMGs and spawns a thin beam and dot entity that follow the gun and aim. See [docs/LASER.md](docs/LASER.md) for what is real and the limits.
 - **Attachment editor:** works like Battlefield 6's. The gun sits in the centre and parts snap on. Up/Down picks a slot, Left/Right picks a part, Enter stages it.
 - **Attachment models:** every add-on part maps to one or more game models in `config-attachment-models.toml`. The offline viewer shows the GLB models and lets you tune fit.
 - **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [docs/SOUND-AUDIT.md](docs/SOUND-AUDIT.md).
-- **F5 self-check:** walks all 53 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
+- **F5 self-check:** walks all 54 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
 - **Optional stream override:** off by default. It can show our cooked `.zdr` meshes instead of stock attachment models. See [docs/STREAM-OVERRIDE.md](docs/STREAM-OVERRIDE.md).
 - **Light overhead:** when the mod is off, each tick only checks F8 and the reload key. Hooks install only when needed, the sound list loads on first use, and weapon info is cached per held gun. Every 60 seconds `logs\bolt-on.log` gets a `tick timing:` line with the tick count, average time and worst time in microseconds.
 
@@ -54,7 +55,7 @@ See [docs/SETTINGS.md](docs/SETTINGS.md).
 | F1 | Open the attachment editor |
 | F2 | Toggle attachments on/off |
 | F3 | Reload settings, keys, models and sounds |
-| F5 | Start or stop the 53-part self-check |
+| F5 | Start or stop the 54-part self-check |
 | F7 | Start or stop the model box dump |
 | F8 | Flip `mod_enabled` in `settings.ini` |
 
@@ -87,6 +88,7 @@ Common fixes:
 
 - All part fits are guesses until you run the **F7** box dump and import the real boxes. See [docs/TEST-PLAN.md](docs/TEST-PLAN.md).
 - **F8**, **F3** reload and stock restore are tested with a fake host only. They are untested in the live game.
+- The laser beam, dot and `WorldProbe` raycast are tested with a fake host only. A real game session must confirm the beam is visible, the dot lands where it should, and cleanup works on gun change and F8 off; see [docs/LASER.md](docs/LASER.md).
 - No live LarpCity session was run in this repo. The in-game editor window and live hooks also need a real PC test.
 
 ## Docs and credits
@@ -96,5 +98,5 @@ Common fixes:
 - What works in game: [docs/INGAME.md](docs/INGAME.md).
 - Model recipes and fit: [docs/PART-MODELS.md](docs/PART-MODELS.md) and [docs/MODEL-AUDIT.md](docs/MODEL-AUDIT.md).
 - Sounds: [docs/SOUNDS.md](docs/SOUNDS.md) and [docs/SOUND-AUDIT.md](docs/SOUND-AUDIT.md).
-- **Credits:** BBC-mods by its authors. Attachment model sources and licences are in [docs/ASSET-CREDITS.md](docs/ASSET-CREDITS.md). Sound clips and recipes are in [docs/SOUNDS.md](docs/SOUNDS.md).
+- **Credits:** BBC-mods by its authors. See [CREDITS.md](CREDITS.md) and the full attachment model sources and licences in [docs/ASSET-CREDITS.md](docs/ASSET-CREDITS.md). Sound clips and recipes are in [docs/SOUNDS.md](docs/SOUNDS.md).
 - **Licence:** GPL-3.0-or-later. See [LICENSE](LICENSE). Bolt-On is not affiliated with LarpCity.

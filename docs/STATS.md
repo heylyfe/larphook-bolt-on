@@ -116,6 +116,7 @@ and the camera FOV hook; see `docs/OPTICS.md`.
 | `underbarrel.vertical` | 0 | +0.8 | -0.3 | 0 |
 | `underbarrel.bipod` | 0 | +0.4 | -1.0 | +0.3 |
 | `underbarrel.laser` | 0 | +0.5 | 0 | 0 |
+| `laser.dbla` | 0 | +0.6 | -0.1 | 0 |
 | `underbarrel.flashlight` | 0 | 0 | -0.1 | 0 |
 | `underbarrel.sling` | 0 | 0 | +0.6 | 0 |
 | `magazine.extended` | 0 | 0 | -0.2 | 0 |
@@ -136,6 +137,11 @@ and the camera FOV hook; see `docs/OPTICS.md`.
 
 Stock parts (`.none`, `.standard`, `.irons`), optics, charm and paint: zero
 menu-bar effect. Optics have a camera zoom value in `docs/OPTICS.md`.
+
+`laser.dbla` is the dedicated `laser` slot part (price 300, spread -5,
+move -1 in the catalogue). Its Accuracy +0.6 / Handling -0.1 bars are the
+menu-card mapping; the real visible beam and dot are described in
+[`LASER.md`](LASER.md). `laser.none` is stock and changes no stat.
 
 ### Accuracy block scaling
 
@@ -167,7 +173,8 @@ The in-mod editor shows Damage, Accuracy, Handling and Range as bars out of 10
 plus raw damage per shot (one decimal). The fitted values are current; the
 hovered (or keyboard-focused) part is previewed with a brighter bar segment and
 a `+`/`-` number beside each stat. Optics preview no menu-bar change; their
-zoom is in `docs/OPTICS.md`.
+zoom is in `docs/OPTICS.md`. The laser slot shows its Accuracy and Handling
+preview like any other fitted part.
 
 Stock baselines for the editor: Hillinger Heathen `5.0 / 6.2 / 5.8 / 6.2`,
 raw `30.0`; Kozlov KZ-59 `5.4 / 5.2 / 5.2 / 6.5`, raw `20.0`; Duke 556

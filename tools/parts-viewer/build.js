@@ -8,7 +8,7 @@
  *
  * Writes:
  *   tools/parts-viewer/out/index.html       one self-contained offline viewer
- *   docs/preview/parts-53.png               all 53 thumbnails
+ *   docs/preview/parts-54.png               all 54 thumbnails
  *   docs/preview/part-detail-barrel-long.png three views and fit readout
  *   docs/preview/fitted-gun-rifle.png       fitted loadout beside stock gun
  *
@@ -43,13 +43,14 @@ const CLIENT_PATH = path.join(HERE, "client.js");
 const FIT_PATH = path.join(HERE, "fit.js");
 const TUNING_PATH = path.join(HERE, "tuning.js");
 
-const SLOTS = ["muzzle", "barrel", "optic", "underbarrel", "magazine", "stock", "ammo", "charm", "paint"];
+const SLOTS = ["muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint"];
 
 const SLOT_COLORS = {
   muzzle: "#ff6b5e",
   barrel: "#ffb347",
   optic: "#54b8ff",
   underbarrel: "#52d1b8",
+  laser: "#ff4d6d",
   magazine: "#c58be8",
   stock: "#8bcf6a",
   ammo: "#f2d45c",

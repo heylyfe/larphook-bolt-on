@@ -34,7 +34,7 @@ try {
     $lines.Add("// Generated from tools/bolt-on-gui/catalogue.json by tools/embed-native-catalogue.ps1.")
     $lines.Add("// Do not edit by hand: change catalogue.json, then run the generator.")
     $lines.Add("")
-    $lines.Add("pub const SLOTS: [&str; 9] = [")
+    $lines.Add("pub const SLOTS: [&str; $($catalogue.slots.Count)] = [")
     foreach ($slot in $catalogue.slots) {
         $lines.Add("    `"$slot`",")
     }
