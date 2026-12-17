@@ -948,6 +948,14 @@ fn compare_preview_parts_and_bounds_show_fitted_models_on_both_sides() {
     let shared = session
         .compare_preview_bounds(CompareSource::Stock, CompareSource::Current)
         .unwrap();
+    assert_eq!(
+        session.compare_preview_bounds_for_parts(&stock_parts, &current_parts),
+        Some(shared)
+    );
+    assert_eq!(
+        session.preview_bounds_for_parts(&current_parts),
+        Some(current_bounds)
+    );
     for axis in 0..3 {
         assert!(shared.min[axis] <= stock_bounds.min[axis]);
         assert!(shared.min[axis] <= current_bounds.min[axis]);

@@ -7,6 +7,7 @@
 //!
 //! Non-Windows builds keep a stub so the pure editor state is still testable.
 
+#[cfg(not(windows))]
 use crate::editor::EditorSession;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -46,7 +47,8 @@ mod windows_impl {
     use crate::photo::PHOTO_ZOOM_STEP;
     use crate::reticle::{self, Reticle};
     use crate::shape::GunBounds;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
     use std::ffi::c_void;
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::ptr;
@@ -111,6 +113,8 @@ mod windows_impl {
     thread_local! {
         static ACTIVE: Cell<*mut WinEditor> = const { Cell::new(ptr::null_mut()) };
         static PANIC_LOGGED: Cell<bool> = const { Cell::new(false) };
+        static GDI: RefCell<GdiCache> = RefCell::new(GdiCache::new());
+        static TEXT_BUF: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
     }
 
     struct WinEditor {
@@ -125,6 +129,30 @@ mod windows_impl {
         closed: bool,
         width: i32,
         height: i32,
+        layout: Option<(i32, i32, EditorLayout)>,
+    }
+
+    impl WinEditor {
+        fn ensure_layout(&mut self) {
+            let valid = self
+                .layout
+                .as_ref()
+                .is_some_and(|(width, height, _)| *width == self.width && *height == self.height);
+            if !valid {
+                let layout = EditorLayout::compute(
+                    self.width as f32,
+                    self.height as f32,
+                    &self.session,
+                );
+                self.layout = Some((self.width, self.height, layout));
+            }
+        }
+    }
+
+    impl Drop for WinEditor {
+        fn drop(&mut self) {
+            release_gdi();
+        }
     }
 
     fn wide(text: &str) -> Vec<u16> {
@@ -283,12 +311,11 @@ mod windows_impl {
                         editor.tracking_mouse = true;
                     }
                 }
-                let layout = EditorLayout::compute(
-                    editor.width as f32,
-                    editor.height as f32,
-                    &editor.session,
-                );
-                let hover = layout.hit_test(x as f32, y as f32);
+                editor.ensure_layout();
+                let hover = editor
+                    .layout
+                    .as_ref()
+                    .and_then(|(_, _, layout)| layout.hit_test(x as f32, y as f32));
                 if hover != editor.hover {
                     editor.hover = hover;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
@@ -304,12 +331,13 @@ mod windows_impl {
                     unsafe { SetCapture(hwnd) };
                     return 0;
                 }
-                let layout = EditorLayout::compute(
-                    editor.width as f32,
-                    editor.height as f32,
-                    &editor.session,
-                );
-                if let Some(action) = layout.hit_test(x as f32, y as f32) {
+                editor.ensure_layout();
+                let action = editor
+                    .layout
+                    .as_ref()
+                    .and_then(|(_, _, layout)| layout.hit_test(x as f32, y as f32));
+                if let Some(action) = action {
+                    editor.layout = None;
                     match action {
                         EditorAction::Close => unsafe {
                             DestroyWindow(hwnd);
@@ -405,11 +433,13 @@ mod windows_impl {
                         ActionOutcome::NoChange => {}
                     }
                     editor.hover = None;
+                    editor.layout = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                 } else if !editor.session.compare_open && !editor.session.photo.open {
                     if let Some(index) = EditorSession::slot_shortcut_for_vk(vk) {
                         editor.session.select_slot(index);
                         editor.hover = None;
+                        editor.layout = None;
                         unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                     }
                 }
@@ -426,6 +456,7 @@ mod windows_impl {
                     unsafe { ReleaseCapture() };
                     editor.photo_dragging = false;
                 }
+                release_gdi();
                 editor.closed = true;
                 editor.hwnd = ptr::null_mut();
                 0
@@ -533,6 +564,7 @@ mod windows_impl {
             closed: false,
             width,
             height,
+            layout: None,
         });
         let raw = Box::into_raw(editor);
         ACTIVE.with(|cell| cell.set(raw));
@@ -603,6 +635,159 @@ mod windows_impl {
         }
     }
 
+    struct BackBuffer {
+        dc: *mut c_void,
+        bitmap: *mut c_void,
+        old: *mut c_void,
+        width: i32,
+        height: i32,
+    }
+
+    struct GdiCache {
+        fonts: Option<GdiFonts>,
+        brushes: HashMap<COLORREF, *mut c_void>,
+        pens: HashMap<(i32, COLORREF), *mut c_void>,
+        backbuffer: Option<BackBuffer>,
+    }
+
+    impl GdiCache {
+        fn new() -> Self {
+            Self {
+                fonts: None,
+                brushes: HashMap::new(),
+                pens: HashMap::new(),
+                backbuffer: None,
+            }
+        }
+
+        unsafe fn fonts(&mut self) -> GdiFonts {
+            if let Some(fonts) = self.fonts {
+                return fonts;
+            }
+            let fonts = unsafe { GdiFonts::new() };
+            self.fonts = Some(fonts);
+            fonts
+        }
+
+        unsafe fn brush(&mut self, color: COLORREF) -> *mut c_void {
+            if let Some(handle) = self.brushes.get(&color) {
+                return *handle;
+            }
+            let handle = unsafe { CreateSolidBrush(color) };
+            if !handle.is_null() {
+                self.brushes.insert(color, handle);
+            }
+            handle
+        }
+
+        unsafe fn pen(&mut self, width: i32, color: COLORREF) -> *mut c_void {
+            if let Some(handle) = self.pens.get(&(width, color)) {
+                return *handle;
+            }
+            let handle = unsafe { CreatePen(PS_SOLID, width, color) };
+            if !handle.is_null() {
+                self.pens.insert((width, color), handle);
+            }
+            handle
+        }
+
+        unsafe fn ensure_backbuffer(
+            &mut self,
+            hdc: *mut c_void,
+            width: i32,
+            height: i32,
+        ) -> *mut c_void {
+            if let Some(bb) = self.backbuffer.as_ref() {
+                if !bb.dc.is_null() && bb.width == width && bb.height == height {
+                    return bb.dc;
+                }
+            }
+            unsafe { self.release_backbuffer() };
+            let dc = unsafe { CreateCompatibleDC(hdc) };
+            if dc.is_null() {
+                return ptr::null_mut();
+            }
+            let bitmap = unsafe { CreateCompatibleBitmap(hdc, width, height) };
+            if bitmap.is_null() {
+                unsafe { DeleteDC(dc) };
+                return ptr::null_mut();
+            }
+            let old = unsafe { SelectObject(dc, bitmap) };
+            if old.is_null() {
+                unsafe {
+                    DeleteObject(bitmap);
+                    DeleteDC(dc);
+                }
+                return ptr::null_mut();
+            }
+            self.backbuffer = Some(BackBuffer {
+                dc,
+                bitmap,
+                old,
+                width,
+                height,
+            });
+            dc
+        }
+
+        unsafe fn release_backbuffer(&mut self) {
+            let Some(bb) = self.backbuffer.take() else {
+                return;
+            };
+            unsafe {
+                if !bb.old.is_null() {
+                    SelectObject(bb.dc, bb.old);
+                }
+                if !bb.bitmap.is_null() {
+                    DeleteObject(bb.bitmap);
+                }
+                if !bb.dc.is_null() {
+                    DeleteDC(bb.dc);
+                }
+            }
+        }
+
+        unsafe fn release(&mut self) {
+            unsafe { self.release_backbuffer() };
+            if let Some(fonts) = self.fonts.take() {
+                unsafe { fonts.delete() };
+            }
+            for (_, handle) in self.brushes.drain() {
+                if !handle.is_null() {
+                    unsafe { DeleteObject(handle) };
+                }
+            }
+            for (_, handle) in self.pens.drain() {
+                if !handle.is_null() {
+                    unsafe { DeleteObject(handle) };
+                }
+            }
+        }
+    }
+
+    impl Drop for GdiCache {
+        fn drop(&mut self) {
+            unsafe { self.release() };
+        }
+    }
+
+    fn release_gdi() {
+        GDI.with(|cell| unsafe { cell.borrow_mut().release() });
+        TEXT_BUF.with(|cell| cell.borrow_mut().clear());
+    }
+
+    unsafe fn cached_brush(color: COLORREF) -> *mut c_void {
+        GDI.with(|cell| unsafe { cell.borrow_mut().brush(color) })
+    }
+
+    unsafe fn cached_pen(width: i32, color: COLORREF) -> *mut c_void {
+        GDI.with(|cell| unsafe { cell.borrow_mut().pen(width, color) })
+    }
+
+    unsafe fn cached_fonts() -> GdiFonts {
+        GDI.with(|cell| unsafe { cell.borrow_mut().fonts() })
+    }
+
     unsafe fn paint_window(editor: &mut WinEditor) {
         let mut ps = PAINTSTRUCT::default();
         let hdc = unsafe { BeginPaint(editor.hwnd, &mut ps) };
@@ -622,38 +807,23 @@ mod windows_impl {
         }
         editor.width = width;
         editor.height = height;
-        let mem = unsafe { CreateCompatibleDC(hdc) };
+        let mem = GDI.with(|cell| unsafe {
+            cell.borrow_mut().ensure_backbuffer(hdc, width, height)
+        });
         if mem.is_null() {
             unsafe { EndPaint(editor.hwnd, &ps) };
             return;
         }
-        let bitmap = unsafe { CreateCompatibleBitmap(hdc, width, height) };
-        if bitmap.is_null() {
-            unsafe {
-                DeleteDC(mem);
-                EndPaint(editor.hwnd, &ps);
-            }
-            return;
-        }
-        let old = unsafe { SelectObject(mem, bitmap) };
-        if old.is_null() {
-            unsafe {
-                DeleteObject(bitmap);
-                DeleteDC(mem);
-                EndPaint(editor.hwnd, &ps);
-            }
-            return;
-        }
-        paint_editor(mem, width, height, editor);
+        editor.ensure_layout();
+        let layout = &editor.layout.as_ref().unwrap().2;
+        unsafe { paint_editor(mem, width, height, editor, layout) };
         unsafe {
             BitBlt(hdc, 0, 0, width, height, mem, 0, 0, SRCCOPY);
-            SelectObject(mem, old);
-            DeleteObject(bitmap);
-            DeleteDC(mem);
             EndPaint(editor.hwnd, &ps);
         }
     }
 
+    #[derive(Clone, Copy)]
     struct GdiFonts {
         small: *mut c_void,
         body: *mut c_void,
@@ -664,10 +834,7 @@ mod windows_impl {
 
     impl GdiFonts {
         unsafe fn new() -> Self {
-            let face: Vec<u16> = "Segoe UI"
-                .encode_utf16()
-                .chain(std::iter::once(0))
-                .collect();
+            const FACE: [u16; 9] = [83, 101, 103, 111, 101, 32, 85, 73, 0];
             let make = |height: i32, weight: u32| unsafe {
                 CreateFontW(
                     -height,
@@ -683,7 +850,7 @@ mod windows_impl {
                     0,
                     5,
                     0,
-                    face.as_ptr(),
+                    FACE.as_ptr(),
                 )
             };
             Self {
@@ -716,15 +883,9 @@ mod windows_impl {
     }
 
     unsafe fn fill_rect(hdc: *mut c_void, rect: Rect, color: COLORREF) {
-        let brush = unsafe { CreateSolidBrush(color) };
-        let pen = unsafe { CreatePen(PS_SOLID, 1, color) };
+        let brush = unsafe { cached_brush(color) };
+        let pen = unsafe { cached_pen(1, color) };
         if brush.is_null() || pen.is_null() {
-            if !brush.is_null() {
-                unsafe { DeleteObject(brush) };
-            }
-            if !pen.is_null() {
-                unsafe { DeleteObject(pen) };
-            }
             return;
         }
         let (l, t, r, b) = rect_i(rect);
@@ -738,19 +899,14 @@ mod windows_impl {
             if !old_pen.is_null() {
                 SelectObject(hdc, old_pen);
             }
-            DeleteObject(brush);
-            DeleteObject(pen);
         }
     }
 
     unsafe fn stroke_rect(hdc: *mut c_void, rect: Rect, color: COLORREF, width: i32) {
         // A hollow outline: NULL_BRUSH keeps the filled background/part intact.
         let brush = unsafe { GetStockObject(5) };
-        let pen = unsafe { CreatePen(PS_SOLID, width, color) };
+        let pen = unsafe { cached_pen(width, color) };
         if brush.is_null() || pen.is_null() {
-            if !pen.is_null() {
-                unsafe { DeleteObject(pen) };
-            }
             return;
         }
         let (l, t, r, b) = rect_i(rect);
@@ -764,22 +920,26 @@ mod windows_impl {
             if !old_pen.is_null() {
                 SelectObject(hdc, old_pen);
             }
-            DeleteObject(pen);
         }
     }
 
     unsafe fn fill_round(hdc: *mut c_void, rect: Rect, color: COLORREF, radius: i32) {
-        let brush = unsafe { CreateSolidBrush(color) };
-        let pen = unsafe { CreatePen(PS_SOLID, 1, color) };
+        let brush = unsafe { cached_brush(color) };
+        let pen = unsafe { cached_pen(1, color) };
+        if brush.is_null() || pen.is_null() {
+            return;
+        }
         let (l, t, r, b) = rect_i(rect);
         let old_brush = unsafe { SelectObject(hdc, brush) };
         let old_pen = unsafe { SelectObject(hdc, pen) };
         unsafe {
             RoundRect(hdc, l, t, r, b, radius, radius);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            DeleteObject(brush);
-            DeleteObject(pen);
+            if !old_brush.is_null() {
+                SelectObject(hdc, old_brush);
+            }
+            if !old_pen.is_null() {
+                SelectObject(hdc, old_pen);
+            }
         }
     }
 
@@ -787,20 +947,35 @@ mod windows_impl {
         if points.len() < 3 {
             return;
         }
-        let mapped: Vec<windows_sys::Win32::Foundation::POINT> = points
-            .iter()
-            .map(|(x, y)| windows_sys::Win32::Foundation::POINT { x: *x, y: *y })
-            .collect();
-        let brush = unsafe { CreateSolidBrush(color) };
-        let pen = unsafe { CreatePen(PS_SOLID, 1, color) };
+        let mut stack = [windows_sys::Win32::Foundation::POINT { x: 0, y: 0 }; 16];
+        let heap: Vec<windows_sys::Win32::Foundation::POINT>;
+        let mapped: &[windows_sys::Win32::Foundation::POINT] = if points.len() <= stack.len() {
+            for (index, (x, y)) in points.iter().enumerate() {
+                stack[index] = windows_sys::Win32::Foundation::POINT { x: *x, y: *y };
+            }
+            &stack[..points.len()]
+        } else {
+            heap = points
+                .iter()
+                .map(|(x, y)| windows_sys::Win32::Foundation::POINT { x: *x, y: *y })
+                .collect();
+            &heap
+        };
+        let brush = unsafe { cached_brush(color) };
+        let pen = unsafe { cached_pen(1, color) };
+        if brush.is_null() || pen.is_null() {
+            return;
+        }
         let old_brush = unsafe { SelectObject(hdc, brush) };
         let old_pen = unsafe { SelectObject(hdc, pen) };
         unsafe {
             Polygon(hdc, mapped.as_ptr(), mapped.len() as i32);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            DeleteObject(brush);
-            DeleteObject(pen);
+            if !old_brush.is_null() {
+                SelectObject(hdc, old_brush);
+            }
+            if !old_pen.is_null() {
+                SelectObject(hdc, old_pen);
+            }
         }
     }
 
@@ -817,7 +992,7 @@ mod windows_impl {
         color: COLORREF,
         width: i32,
     ) {
-        let pen = unsafe { CreatePen(PS_SOLID, width, color) };
+        let pen = unsafe { cached_pen(width, color) };
         if pen.is_null() {
             return;
         }
@@ -828,7 +1003,6 @@ mod windows_impl {
             if !old.is_null() {
                 SelectObject(hdc, old);
             }
-            DeleteObject(pen);
         }
     }
 
@@ -843,26 +1017,32 @@ mod windows_impl {
         if text.is_empty() || font.is_null() || rect.w <= 0.0 || rect.h <= 0.0 {
             return;
         }
-        let data: Vec<u16> = text.encode_utf16().collect();
         let mut rc = RECT {
             left: rect.x.round() as i32,
             top: rect.y.round() as i32,
             right: (rect.x + rect.w).round() as i32,
             bottom: (rect.y + rect.h).round() as i32,
         };
-        let old = unsafe { SelectObject(hdc, font) };
-        unsafe {
-            SetBkMode(hdc, TRANSPARENT as i32);
-            SetTextColor(hdc, color);
-            DrawTextW(
-                hdc,
-                data.as_ptr(),
-                data.len() as i32,
-                &mut rc,
-                flags | DT_NOPREFIX,
-            );
-            SelectObject(hdc, old);
-        }
+        TEXT_BUF.with(|cell| {
+            let mut data = cell.borrow_mut();
+            data.clear();
+            data.extend(text.encode_utf16());
+            let old = unsafe { SelectObject(hdc, font) };
+            unsafe {
+                SetBkMode(hdc, TRANSPARENT as i32);
+                SetTextColor(hdc, color);
+                DrawTextW(
+                    hdc,
+                    data.as_ptr(),
+                    data.len() as i32,
+                    &mut rc,
+                    flags | DT_NOPREFIX,
+                );
+                if !old.is_null() {
+                    SelectObject(hdc, old);
+                }
+            }
+        });
     }
 
     unsafe fn paint_missing_marker(hdc: *mut c_void, x: f32, y: f32, color: COLORREF) {
@@ -913,15 +1093,19 @@ mod windows_impl {
         }
     }
 
-    unsafe fn paint_editor(hdc: *mut c_void, width: i32, height: i32, editor: &WinEditor) {
-        let fonts = unsafe { GdiFonts::new() };
+    unsafe fn paint_editor(
+        hdc: *mut c_void,
+        width: i32,
+        height: i32,
+        editor: &WinEditor,
+        layout: &EditorLayout,
+    ) {
+        let fonts = unsafe { cached_fonts() };
         let session = &editor.session;
         if session.photo.open {
-            unsafe { paint_photo(hdc, width, height, editor, &fonts) };
-            unsafe { fonts.delete() };
+            unsafe { paint_photo(hdc, editor, layout, &fonts) };
             return;
         }
-        let layout = EditorLayout::compute(width as f32, height as f32, session);
         unsafe {
             fill_rect(
                 hdc,
@@ -1107,18 +1291,15 @@ mod windows_impl {
                 );
             }
         }
-        unsafe { fonts.delete() };
     }
 
     unsafe fn paint_photo(
         hdc: *mut c_void,
-        width: i32,
-        height: i32,
         editor: &WinEditor,
+        layout: &EditorLayout,
         fonts: &GdiFonts,
     ) {
         let session = &editor.session;
-        let layout = EditorLayout::compute(width as f32, height as f32, session);
         let Some(photo_layout) = layout.photo.as_ref() else {
             return;
         };
@@ -1128,14 +1309,16 @@ mod windows_impl {
         let hint_color = rgb(hr, hg, hb);
         unsafe {
             fill_rect(hdc, photo_layout.canvas, background);
-            let view = session.preview_bounds();
             let parts = session.preview_parts();
-            if let Some(projection) = session.photo_projection(photo_layout.canvas) {
+            let view = session.preview_bounds_for_parts(&parts);
+            if let Some(view) = view {
+                let projection =
+                    crate::photo::photo_projection(view, photo_layout.canvas, &session.photo);
                 paint_gun_view(
                     hdc,
                     photo_layout.canvas,
                     session,
-                    view,
+                    Some(view),
                     &parts,
                     session.current_reticle(),
                     None,
@@ -1192,9 +1375,9 @@ mod windows_impl {
         session: &EditorSession,
         fonts: &GdiFonts,
     ) {
-        let view = session.preview_bounds();
         let parts = session.preview_parts();
-        let missing = session.missing_box_note();
+        let view = session.preview_bounds_for_parts(&parts);
+        let missing = crate::editor::missing_box_note_for_parts(&parts);
         let detail = match &missing {
             Some(note) => format!("{}  ·  {note}", session.selected_detail()),
             None => format!(
@@ -1319,23 +1502,19 @@ mod windows_impl {
             (0.26, 0.70),
             (0.20, 0.56),
         ];
-        let body_points: Vec<(i32, i32)> = body
-            .iter()
-            .map(|(fx, fy)| (px(*fx).round() as i32, py(*fy).round() as i32))
-            .collect();
+        let body_points = body
+            .map(|(fx, fy)| (px(fx).round() as i32, py(fy).round() as i32));
         unsafe {
             fill_polygon(hdc, &body_points, COLOR_GUN_BODY);
             // Stock and butt.
-            let stock_points: Vec<(i32, i32)> = [
+            let stock_points = [
                 (0.02, 0.34),
                 (0.21, 0.28),
                 (0.21, 0.64),
                 (0.05, 0.76),
                 (0.00, 0.68),
             ]
-            .iter()
-            .map(|(fx, fy)| (px(*fx).round() as i32, py(*fy).round() as i32))
-            .collect();
+            .map(|(fx, fy)| (px(fx).round() as i32, py(fy).round() as i32));
             fill_polygon(hdc, &stock_points, COLOR_GUN_DARK);
             // Barrel and handguard.
             let barrel = Rect::new(
@@ -1353,16 +1532,14 @@ mod windows_impl {
             );
             fill_round(hdc, handguard, COLOR_GUN_DARK, 4);
             // Pistol grip and trigger guard.
-            let grip_points: Vec<(i32, i32)> = [
+            let grip_points = [
                 (0.27, 0.31),
                 (0.36, 0.31),
                 (0.33, 0.03),
                 (0.35, 0.00),
                 (0.26, 0.02),
             ]
-            .iter()
-            .map(|(fx, fy)| (px(*fx).round() as i32, py(*fy).round() as i32))
-            .collect();
+            .map(|(fx, fy)| (px(fx).round() as i32, py(fy).round() as i32));
             fill_polygon(hdc, &grip_points, COLOR_GUN_DARK);
             let trigger = Rect::new(
                 px(0.37),
@@ -1510,9 +1687,9 @@ mod windows_impl {
         let left_source = session.compare_left;
         let right_source = session.compare_right;
         let rows = session.compare_stat_rows(left_source, right_source);
-        let view = session.compare_preview_bounds(left_source, right_source);
         let left_parts = session.compare_preview_parts(left_source);
         let right_parts = session.compare_preview_parts(right_source);
+        let view = session.compare_preview_bounds_for_parts(&left_parts, &right_parts);
         let left_missing = crate::editor::missing_box_note_for_parts(&left_parts);
         let right_missing = crate::editor::missing_box_note_for_parts(&right_parts);
         unsafe {

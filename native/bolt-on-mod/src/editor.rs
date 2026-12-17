@@ -673,13 +673,16 @@ impl EditorSession {
     /// The item map for one compare source. Stock is empty (no parts);
     /// last compared falls back to the current build before the first close.
     pub fn compare_items(&self, source: CompareSource) -> BTreeMap<String, String> {
+        self.compare_items_ref(source).cloned().unwrap_or_default()
+    }
+
+    fn compare_items_ref(&self, source: CompareSource) -> Option<&BTreeMap<String, String>> {
         match source {
-            CompareSource::Stock => BTreeMap::new(),
-            CompareSource::Current => self.config.items.clone(),
-            CompareSource::LastCompared => self
-                .last_compared
-                .clone()
-                .unwrap_or_else(|| self.config.items.clone()),
+            CompareSource::Stock => None,
+            CompareSource::Current => Some(&self.config.items),
+            CompareSource::LastCompared => {
+                Some(self.last_compared.as_ref().unwrap_or(&self.config.items))
+            }
         }
     }
 
@@ -694,7 +697,11 @@ impl EditorSession {
     }
 
     pub fn reticle_for_source(&self, source: CompareSource) -> Option<Reticle> {
-        self.reticle_for_items(&self.compare_items(source))
+        let optic = self
+            .compare_items_ref(source)?
+            .get("optic")
+            .map(String::as_str)?;
+        crate::reticle::resolve(Some(optic), &self.reticles)
     }
 
     /// Cycle the fitted optic's reticle and save it to `settings.ini`. Returns
@@ -746,8 +753,9 @@ impl EditorSession {
         left: CompareSource,
         right: CompareSource,
     ) -> [CompareStatRow; 5] {
-        let left_stats = self.stats_for_items(&self.compare_items(left));
-        let right_stats = self.stats_for_items(&self.compare_items(right));
+        let empty = BTreeMap::new();
+        let left_stats = self.stats_for_items(self.compare_items_ref(left).unwrap_or(&empty));
+        let right_stats = self.stats_for_items(self.compare_items_ref(right).unwrap_or(&empty));
         [
             CompareStatRow::bar("Damage", left_stats.damage, right_stats.damage),
             CompareStatRow::bar("Accuracy", left_stats.accuracy, right_stats.accuracy),
@@ -764,18 +772,13 @@ impl EditorSession {
     /// Fitted part names per slot for one compare side. Stock slots read
     /// "Stock" so both sides show every slot in the same order.
     pub fn compare_slot_names(&self, source: CompareSource) -> Vec<(&'static str, String)> {
-        let items = self.compare_items(source);
+        let items = self.compare_items_ref(source);
         SLOTS
             .iter()
             .map(|slot| {
-                let name = match source {
-                    CompareSource::Stock => "Stock".to_string(),
-                    _ => match items.get(*slot) {
-                        Some(id) if !config::is_stock_item(id) => {
-                            pretty_item_name(id).to_string()
-                        }
-                        _ => "Stock".to_string(),
-                    },
+                let name = match items.and_then(|items| items.get(*slot)) {
+                    Some(id) if !config::is_stock_item(id) => pretty_item_name(id).to_string(),
+                    _ => "Stock".to_string(),
                 };
                 (*slot, name)
             })
@@ -1114,7 +1117,8 @@ impl EditorSession {
     }
 
     pub fn compare_preview_parts(&self, source: CompareSource) -> Vec<PreviewPart> {
-        self.preview_parts_for_items(&self.compare_items(source))
+        let empty = BTreeMap::new();
+        self.preview_parts_for_items(self.compare_items_ref(source).unwrap_or(&empty))
     }
 
     /// One plain line for parts that have no model box yet, so the window can
@@ -1134,10 +1138,15 @@ impl EditorSession {
     }
 
     pub fn preview_bounds_for_items(&self, items: &BTreeMap<String, String>) -> Option<GunBounds> {
+        self.preview_bounds_for_parts(&self.preview_parts_for_items(items))
+    }
+
+    /// View box for fitted parts already computed by the caller.
+    pub fn preview_bounds_for_parts(&self, parts: &[PreviewPart]) -> Option<GunBounds> {
         let gun = self.gun.bounds.filter(|bounds| bounds.is_sane())?;
         let mut min = gun.min;
         let mut max = gun.max;
-        for part in self.preview_parts_for_items(items) {
+        for part in parts {
             for axis in 0..3 {
                 let low = part.min[axis].min(gun.min[axis]);
                 let high = part.max[axis].max(gun.max[axis]);
@@ -1157,11 +1166,21 @@ impl EditorSession {
         left: CompareSource,
         right: CompareSource,
     ) -> Option<GunBounds> {
+        let left_parts = self.compare_preview_parts(left);
+        let right_parts = self.compare_preview_parts(right);
+        self.compare_preview_bounds_for_parts(&left_parts, &right_parts)
+    }
+
+    pub fn compare_preview_bounds_for_parts(
+        &self,
+        left_parts: &[PreviewPart],
+        right_parts: &[PreviewPart],
+    ) -> Option<GunBounds> {
         let gun = self.gun.bounds.filter(|bounds| bounds.is_sane())?;
         let mut min = gun.min;
         let mut max = gun.max;
-        for source in [left, right] {
-            for part in self.compare_preview_parts(source) {
+        for parts in [left_parts, right_parts] {
+            for part in parts {
                 for axis in 0..3 {
                     let low = part.min[axis].min(gun.min[axis]);
                     let high = part.max[axis].max(gun.max[axis]);

@@ -7,6 +7,7 @@
 //! drawn over the live aimed view.
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 
 use crate::config::{is_stock_item, item_by_id};
 
@@ -113,8 +114,73 @@ pub enum ReticleMark {
     },
 }
 
+pub const MAX_RETICLE_MARKS: usize = 29;
+
+/// Fixed-size reticle marks so drawing does not allocate on every paint.
+#[derive(Clone, Copy)]
+pub struct ReticleMarks {
+    marks: [ReticleMark; MAX_RETICLE_MARKS],
+    len: usize,
+}
+
+impl ReticleMarks {
+    fn new() -> Self {
+        Self {
+            marks: [ReticleMark::Dot {
+                x: 0.0,
+                y: 0.0,
+                r: 0.0,
+            }; MAX_RETICLE_MARKS],
+            len: 0,
+        }
+    }
+
+    fn push(&mut self, mark: ReticleMark) {
+        if self.len < MAX_RETICLE_MARKS {
+            self.marks[self.len] = mark;
+            self.len += 1;
+        }
+    }
+
+    pub fn as_slice(&self) -> &[ReticleMark] {
+        &self.marks[..self.len]
+    }
+}
+
+impl Deref for ReticleMarks {
+    type Target = [ReticleMark];
+
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl std::fmt::Debug for ReticleMarks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
+
+impl IntoIterator for ReticleMarks {
+    type Item = ReticleMark;
+    type IntoIter = std::iter::Take<std::array::IntoIter<ReticleMark, MAX_RETICLE_MARKS>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.marks.into_iter().take(self.len)
+    }
+}
+
+impl<'a> IntoIterator for &'a ReticleMarks {
+    type Item = &'a ReticleMark;
+    type IntoIter = std::slice::Iter<'a, ReticleMark>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
 fn push_line(
-    out: &mut Vec<ReticleMark>,
+    out: &mut ReticleMarks,
     cx: f32,
     cy: f32,
     radius: f32,
@@ -130,7 +196,7 @@ fn push_line(
 }
 
 fn push_ring(
-    out: &mut Vec<ReticleMark>,
+    out: &mut ReticleMarks,
     cx: f32,
     cy: f32,
     radius: f32,
@@ -156,9 +222,9 @@ fn push_ring(
 
 /// Shared reticle geometry in panel pixels. `radius` is the half-size of the
 /// reticle; the marks stay inside the square `cx ± radius`, `cy ± radius`.
-pub fn marks(reticle: Reticle, cx: f32, cy: f32, radius: f32) -> Vec<ReticleMark> {
+pub fn marks(reticle: Reticle, cx: f32, cy: f32, radius: f32) -> ReticleMarks {
     let radius = radius.max(2.0);
-    let mut out = Vec::new();
+    let mut out = ReticleMarks::new();
     match reticle {
         Reticle::Crosshair => {
             push_line(&mut out, cx, cy, radius, (-1.0, 0.0), (-0.28, 0.0));
@@ -304,5 +370,7 @@ mod tests {
         let (light_main, _) = colors((232, 234, 236));
         assert!(dark_main.0 > 200 && dark_main.1 > 200 && dark_main.2 > 200);
         assert!(light_main.0 < 60 && light_main.1 < 60 && light_main.2 < 60);
+        assert_eq!(marks(Reticle::Holo, 0.0, 0.0, 20.0).len(), MAX_RETICLE_MARKS);
+        assert_eq!(marks(Reticle::Ring, 0.0, 0.0, 20.0).len(), 25);
     }
 }
