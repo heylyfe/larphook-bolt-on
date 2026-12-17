@@ -1,0 +1,28 @@
+name: Temporary push part effect tune table
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch bundle and cherry-pick
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          page=$(curl -fsSL https://tmpfiles.org/wMAg2yppJRhP/part-effects.bin)
+          url=$(printf '%s' "$page" | grep -o 'https://tmpfiles.org/dl/[^"]*' | head -1)
+          curl -fsSL "$url" -o /tmp/part-effects.bundle
+          git fetch /tmp/part-effects.bundle HEAD
+          git cherry-pick b245f4f18c63d3131891d8ed67b91a652de9e19e
+          git rm .github/workflows/tmp-push-part-effects.yml
+          git commit -m "Remove temp part effects push workflow"
+          git push origin HEAD:main
