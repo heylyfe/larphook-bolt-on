@@ -27,6 +27,7 @@ use crate::host::{
     UNSUPPORTED,
 };
 use crate::model_key::{self, NamedModel};
+use crate::reticle;
 use crate::selfcheck::{self, PartSpec, SelfCheckLog};
 use crate::sets;
 use crate::settings;
@@ -605,6 +606,15 @@ impl Runtime {
                 ),
             );
         }
+        if !mod_settings.reticles.is_empty() {
+            let list = mod_settings
+                .reticles
+                .iter()
+                .map(|(id, reticle)| format!("{id}={}", reticle.id()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            host.log(LogLevel::Info, &format!("settings.ini: reticles: {list}"));
+        }
         let mod_enabled = mod_settings.mod_enabled;
         user_settings::set_mod_enabled(mod_enabled);
         user_settings::set_gun_allowed(true);
@@ -911,6 +921,11 @@ impl Runtime {
             session.gun_allowed = self.gun_allowed;
             session.only_listed = self.mod_settings.only_listed;
             session.part_effects = self.mod_settings.part_effects.clone();
+            session.reticles = self.mod_settings.reticles.clone();
+            session.settings_path = self
+                .root
+                .as_ref()
+                .map(|root| root.join(user_settings::SETTINGS_FILE));
         }
         self.handle_editor_fallback(host);
         let attachments_on = settings::attachments();
@@ -1676,6 +1691,11 @@ impl Runtime {
         session.gun_allowed = list_allowed;
         session.only_listed = self.mod_settings.only_listed;
         session.part_effects = self.mod_settings.part_effects.clone();
+        session.reticles = self.mod_settings.reticles.clone();
+        session.settings_path = self
+            .root
+            .as_ref()
+            .map(|root| root.join(user_settings::SETTINGS_FILE));
         session.screenshot_dir = self
             .root
             .as_ref()
@@ -1882,6 +1902,14 @@ impl Runtime {
         } else {
             None
         };
+        let reticle = if optic_fitted {
+            reticle::resolve(
+                items.get("optic").map(String::as_str),
+                &self.mod_settings.reticles,
+            )
+        } else {
+            None
+        };
         let build = SLOTS
             .iter()
             .map(|slot| {
@@ -1901,6 +1929,7 @@ impl Runtime {
             min_stock,
             min_fitted,
             optic_zoom,
+            reticle.map(|reticle| reticle.id()),
         );
         host.log(LogLevel::Info, &block);
         host.show_toast(&format!("Stats: {gun_name} -> log"));
@@ -1961,6 +1990,11 @@ impl Runtime {
             session.gun_allowed = self.gun_allowed;
             session.only_listed = self.mod_settings.only_listed;
             session.part_effects = self.mod_settings.part_effects.clone();
+            session.reticles = self.mod_settings.reticles.clone();
+            session.settings_path = self
+                .root
+                .as_ref()
+                .map(|root| root.join(user_settings::SETTINGS_FILE));
         }
     }
 
@@ -2003,6 +2037,15 @@ impl Runtime {
                     loaded_settings.part_effects.field_count()
                 ),
             );
+        }
+        if !loaded_settings.reticles.is_empty() {
+            let list = loaded_settings
+                .reticles
+                .iter()
+                .map(|(id, reticle)| format!("{id}={}", reticle.id()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            host.log(LogLevel::Info, &format!("settings.ini: reticles: {list}"));
         }
         self.mod_settings = loaded_settings;
         self.mod_enabled = self.mod_settings.mod_enabled;
@@ -2061,6 +2104,11 @@ impl Runtime {
                         session.gun_allowed = self.gun_allowed;
                         session.only_listed = self.mod_settings.only_listed;
                         session.part_effects = self.mod_settings.part_effects.clone();
+                        session.reticles = self.mod_settings.reticles.clone();
+                        session.settings_path = self
+                            .root
+                            .as_ref()
+                            .map(|root| root.join(user_settings::SETTINGS_FILE));
                     }
                     self.loadout = Some(loaded);
                     self.swapped = None;
@@ -2168,6 +2216,11 @@ impl Runtime {
         if let Some(session) = self.editor_fallback.as_mut() {
             session.config = loaded.config.clone();
             session.part_effects = self.mod_settings.part_effects.clone();
+            session.reticles = self.mod_settings.reticles.clone();
+            session.settings_path = self
+                .root
+                .as_ref()
+                .map(|root| root.join(user_settings::SETTINGS_FILE));
         }
         self.loadout = Some(loaded);
         self.swapped = None;

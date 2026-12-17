@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::config::item_by_id;
+use crate::reticle::Reticle;
 use crate::stats::{EffectField, PartEffects};
 
 /// File name under the Bolt-On data folder (`<Larp>\mods\BoltOn`).
@@ -51,6 +52,9 @@ pub struct IniSettings {
     /// Tuned part effect values from `[part_effects]`; missing parts and fields
     /// fall back to the built-in defaults.
     pub part_effects: PartEffects,
+    /// Per-optic reticle choices from `[reticles]`; missing optics use their
+    /// built-in default.
+    pub reticles: BTreeMap<String, Reticle>,
     pub warnings: Vec<String>,
     /// True when the file was found and read.
     pub from_file: bool,
@@ -63,6 +67,7 @@ impl Default for IniSettings {
             only_listed: false,
             guns: BTreeMap::new(),
             part_effects: PartEffects::default(),
+            reticles: BTreeMap::new(),
             warnings: Vec::new(),
             from_file: false,
         }
@@ -255,6 +260,35 @@ pub fn parse_settings(text: &str) -> IniSettings {
                     settings.part_effects.set(item.id, field, clamped);
                 }
             }
+            "reticles" => {
+                let lower = key.trim().to_ascii_lowercase();
+                let Some(item) = item_by_id(&lower) else {
+                    settings.warnings.push(format!(
+                        "settings.ini: line {line_no}: unknown optic `{key}` in [reticles]; ignored"
+                    ));
+                    continue;
+                };
+                if item.slot != "optic" {
+                    settings.warnings.push(format!(
+                        "settings.ini: line {line_no}: `{key}` is not an optic; ignored"
+                    ));
+                    continue;
+                }
+                match Reticle::parse(value) {
+                    Some(reticle) => {
+                        settings.reticles.insert(lower, reticle);
+                    }
+                    None => {
+                        let default = Reticle::default_for_optic(&lower);
+                        settings.reticles.insert(lower, default);
+                        settings.warnings.push(format!(
+                            "settings.ini: line {line_no}: bad reticle `{value}` for `{}`; using default `{}`",
+                            item.id,
+                            default.id()
+                        ));
+                    }
+                }
+            }
             other => {
                 settings.warnings.push(format!(
                     "settings.ini: line {line_no}: unknown section `[{other}]`; ignored"
@@ -320,6 +354,107 @@ pub fn write_mod_enabled(path: &Path, enabled: bool) -> Result<(), String> {
         }
     }
     fs::write(path, output).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+/// Write one optic's reticle choice to `settings.ini`, keeping comments and all
+/// other lines. A missing file is created with a short header.
+pub fn write_reticle(path: &Path, optic_id: &str, reticle: Reticle) -> Result<(), String> {
+    let value = reticle.id();
+    let existing = match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+    };
+    let output = match existing {
+        Some(text) => replace_reticle(&text, optic_id, value),
+        None => format!(
+            "; Bolt-On settings. Change a value, then press F3 in game or restart.\n; 1 = on, 0 = off\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\n\n[reticles]\n{optic_id} = {value}\n"
+        ),
+    };
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+        }
+    }
+    fs::write(path, output).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+fn replace_reticle(text: &str, optic_id: &str, value: &str) -> String {
+    let (bom, text) = match text.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", text),
+    };
+    let crlf = text.contains("\r\n");
+    let newline = if crlf { "\r\n" } else { "\n" };
+    let mut lines: Vec<(String, &'static str)> = Vec::new();
+    for raw in text.split_inclusive('\n') {
+        let (line, ending) = match raw.strip_suffix('\n') {
+            Some(without_newline) => match without_newline.strip_suffix('\r') {
+                Some(without_cr) => (without_cr, "\r\n"),
+                None => (without_newline, "\n"),
+            },
+            None => (raw, ""),
+        };
+        lines.push((line.to_string(), ending));
+    }
+    let mut section = String::new();
+    let mut section_start: Option<usize> = None;
+    let mut section_end: Option<usize> = None;
+    let mut replaced = false;
+    for (index, entry) in lines.iter_mut().enumerate() {
+        let line = entry.0.clone();
+        let without_comment = strip_comment(&line);
+        let clean = without_comment.trim();
+        if clean.starts_with('[') && clean.ends_with(']') && clean.len() >= 2 {
+            if section == "reticles" && section_end.is_none() {
+                section_end = Some(index);
+            }
+            section = clean[1..clean.len() - 1].trim().to_ascii_lowercase();
+            if section == "reticles" && section_start.is_none() {
+                section_start = Some(index);
+            }
+            continue;
+        }
+        if section == "reticles" {
+            if let Some((key, _)) = clean.split_once('=') {
+                if key.trim().eq_ignore_ascii_case(optic_id) {
+                    let comment = line[without_comment.trim_end().len()..].to_string();
+                    entry.0 = format!("{} = {value}{comment}", key.trim());
+                    replaced = true;
+                }
+            }
+        }
+    }
+    if !replaced {
+        if let Some(start) = section_start {
+            let end = section_end.unwrap_or(lines.len());
+            let mut insert_at = start + 1;
+            for (index, (line, _)) in lines.iter().enumerate().take(end).skip(start + 1) {
+                let clean = strip_comment(line).trim();
+                if !clean.is_empty() {
+                    insert_at = index + 1;
+                }
+            }
+            lines.insert(insert_at, (format!("{optic_id} = {value}"), newline));
+        } else {
+            if let Some((_, last_ending)) = lines.last_mut() {
+                if last_ending.is_empty() {
+                    *last_ending = newline;
+                }
+            }
+            lines.push((String::new(), newline));
+            lines.push(("[reticles]".to_string(), newline));
+            lines.push((format!("{optic_id} = {value}"), newline));
+        }
+    }
+    let mut out = String::with_capacity(text.len() + 32);
+    out.push_str(bom);
+    for (line, ending) in lines {
+        out.push_str(&line);
+        out.push_str(ending);
+    }
+    out
 }
 
 fn replace_mod_enabled(text: &str, value: &str) -> String {
@@ -568,6 +703,100 @@ mod tests {
             }
         }
         assert_eq!(listed, 42);
+        let mut optics = 0usize;
+        for item in crate::catalogue::ITEMS.iter().filter(|item| {
+            item.slot == "optic" && !crate::config::is_stock_item(item.id)
+        }) {
+            optics += 1;
+            assert_eq!(
+                parsed.reticles.get(item.id),
+                Some(&Reticle::default_for_optic(item.id)),
+                "shipped reticle default for {}",
+                item.id
+            );
+        }
+        assert_eq!(optics, 9);
+    }
+
+    #[test]
+    fn reticle_table_parses_choices_and_missing_optics_use_defaults() {
+        let parsed = parse_settings(
+            "mod_enabled = 1\n[reticles]\n; my optic\noptic.reddot = holo\noptic.holo = CHEVRON\noptic.micro = ring\n",
+        );
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        assert_eq!(parsed.reticles.get("optic.reddot"), Some(&Reticle::Holo));
+        assert_eq!(parsed.reticles.get("optic.holo"), Some(&Reticle::Chevron));
+        assert_eq!(parsed.reticles.get("optic.micro"), Some(&Reticle::Ring));
+        assert_eq!(
+            crate::reticle::resolve(Some("optic.scope4x"), &parsed.reticles),
+            Some(Reticle::Crosshair)
+        );
+        assert_eq!(
+            crate::reticle::resolve(Some("optic.reddot"), &parsed.reticles),
+            Some(Reticle::Holo)
+        );
+        assert_eq!(
+            crate::reticle::resolve(Some("optic.irons"), &parsed.reticles),
+            None
+        );
+        assert_eq!(crate::reticle::resolve(None, &parsed.reticles), None);
+    }
+
+    #[test]
+    fn bad_reticle_values_warn_and_fall_back_to_default() {
+        let parsed = parse_settings(
+            "[reticles]\noptic.reddot = laser\noptic.holo = dot\nnot.an.optic = dot\nmuzzle.suppressor = dot\n",
+        );
+        let warnings = parsed.warnings.join("\n");
+        assert!(warnings.contains("bad reticle `laser`"), "{warnings}");
+        assert!(warnings.contains("using default `dot`"), "{warnings}");
+        assert!(warnings.contains("unknown optic `not.an.optic`"), "{warnings}");
+        assert!(warnings.contains("not an optic"), "{warnings}");
+        assert_eq!(parsed.reticles.get("optic.reddot"), Some(&Reticle::Dot));
+        assert_eq!(parsed.reticles.get("optic.holo"), Some(&Reticle::Dot));
+        assert!(!parsed.reticles.contains_key("not.an.optic"));
+        assert!(!parsed.reticles.contains_key("muzzle.suppressor"));
+    }
+
+    #[test]
+    fn mod_enabled_and_reticle_saves_keep_reticles_and_comments() {
+        let text = "; keep header\nmod_enabled = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = dot\noptic.holo = holo ; inline\n\n[part_effects]\n; keep part comment\nmuzzle.suppressor = damage=1\n";
+        let updated = replace_mod_enabled(text, "0");
+        assert!(updated.contains("; keep header"), "{updated}");
+        assert!(updated.contains("; keep reticle comment"), "{updated}");
+        assert!(updated.contains("optic.reddot = dot"), "{updated}");
+        assert!(updated.contains("optic.holo = holo ; inline"), "{updated}");
+        assert!(updated.contains("; keep part comment"), "{updated}");
+        let parsed = parse_settings(&updated);
+        assert_eq!(parsed.reticles.get("optic.reddot"), Some(&Reticle::Dot));
+        assert_eq!(parsed.reticles.get("optic.holo"), Some(&Reticle::Holo));
+
+        let changed = replace_reticle(&updated, "optic.reddot", "ring");
+        assert!(changed.contains("; keep header"), "{changed}");
+        assert!(changed.contains("; keep reticle comment"), "{changed}");
+        assert!(changed.contains("optic.reddot = ring"), "{changed}");
+        assert!(changed.contains("optic.holo = holo ; inline"), "{changed}");
+        assert!(changed.contains("; keep part comment"), "{changed}");
+        let parsed = parse_settings(&changed);
+        assert_eq!(parsed.reticles.get("optic.reddot"), Some(&Reticle::Ring));
+        assert_eq!(parsed.reticles.get("optic.holo"), Some(&Reticle::Holo));
+
+        let added = replace_reticle(&changed, "optic.scope4x", "chevron");
+        assert!(added.contains("optic.scope4x = chevron"), "{added}");
+        let parsed = parse_settings(&added);
+        assert_eq!(
+            parsed.reticles.get("optic.scope4x"),
+            Some(&Reticle::Chevron)
+        );
+        let fresh = replace_reticle("mod_enabled = 1\n", "optic.reddot", "holo");
+        assert!(fresh.contains("[reticles]"), "{fresh}");
+        assert_eq!(
+            parse_settings(&fresh).reticles.get("optic.reddot"),
+            Some(&Reticle::Holo)
+        );
+        let crlf = "mod_enabled = 1\r\n[reticles]\r\noptic.reddot = dot\r\n";
+        let updated_crlf = replace_reticle(crlf, "optic.reddot", "ring");
+        assert!(updated_crlf.contains("optic.reddot = ring\r\n"), "{updated_crlf:?}");
     }
 
     #[test]

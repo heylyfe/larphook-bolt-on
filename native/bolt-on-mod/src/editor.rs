@@ -17,6 +17,7 @@ use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
 use crate::photo;
 pub use crate::photo::{PhotoBackground, PhotoLayout, PhotoState, PHOTO_KEY_HINTS};
+use crate::reticle::Reticle;
 use crate::photo::{PHOTO_PAN_STEP, PHOTO_ZOOM_STEP};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
 use crate::stats;
@@ -24,7 +25,7 @@ use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
 pub const KEY_HINTS: &str =
-    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  C: compare  ·  P: photo  ·  Esc: close";
+    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  R: reticle  ·  C: compare  ·  P: photo  ·  Esc: close";
 pub const COMPARE_KEY_HINTS: &str =
     "C: back to editor  ·  Click a source on each side  ·  Esc: back";
 
@@ -186,6 +187,7 @@ pub enum EditorKey {
     Backspace,
     Compare,
     Photo,
+    Reticle,
     Save,
     Background,
     ZoomIn,
@@ -229,6 +231,7 @@ pub enum EditorAction {
     PickItem(String),
     CompareToggle,
     PhotoToggle,
+    CycleReticle,
     CompareSource(CompareSide, CompareSource),
     Close,
 }
@@ -245,6 +248,8 @@ pub struct EditorSession {
     pub config_path: Option<PathBuf>,
     pub config: LoadoutConfig,
     pub part_effects: stats::PartEffects,
+    pub reticles: BTreeMap<String, Reticle>,
+    pub settings_path: Option<PathBuf>,
     pub gun: EditorGun,
     pub models: Vec<NamedModel>,
     pub table: BTreeMap<String, String>,
@@ -280,6 +285,8 @@ impl EditorSession {
             config_path,
             config,
             part_effects: stats::PartEffects::default(),
+            reticles: BTreeMap::new(),
+            settings_path: None,
             gun,
             models,
             table,
@@ -453,7 +460,9 @@ impl EditorSession {
                     self.close_photo();
                     ActionOutcome::NoChange
                 }
-                EditorKey::Backspace | EditorKey::Compare => ActionOutcome::NoChange,
+                EditorKey::Backspace | EditorKey::Compare | EditorKey::Reticle => {
+                    ActionOutcome::NoChange
+                }
             };
         }
         match key {
@@ -489,6 +498,10 @@ impl EditorSession {
                 self.open_photo();
                 ActionOutcome::NoChange
             }
+            EditorKey::Reticle => match self.cycle_reticle() {
+                Ok(Some(_)) => ActionOutcome::Changed,
+                Ok(None) | Err(_) => ActionOutcome::NoChange,
+            },
             EditorKey::Save | EditorKey::Background | EditorKey::ZoomIn | EditorKey::ZoomOut => {
                 ActionOutcome::NoChange
             }
@@ -597,6 +610,62 @@ impl EditorSession {
                 .clone()
                 .unwrap_or_else(|| self.config.items.clone()),
         }
+    }
+
+    /// Reticle for an item map: `None` when no optic is fitted or the optic is
+    /// stock. A missing `[reticles]` entry uses the optic's built-in default.
+    pub fn reticle_for_items(&self, items: &BTreeMap<String, String>) -> Option<Reticle> {
+        crate::reticle::resolve(items.get("optic").map(String::as_str), &self.reticles)
+    }
+
+    pub fn current_reticle(&self) -> Option<Reticle> {
+        self.reticle_for_items(&self.config.items)
+    }
+
+    pub fn reticle_for_source(&self, source: CompareSource) -> Option<Reticle> {
+        self.reticle_for_items(&self.compare_items(source))
+    }
+
+    /// Cycle the fitted optic's reticle and save it to `settings.ini`. Returns
+    /// `Ok(None)` when the optic slot is not selected or no add-on optic is
+    /// fitted.
+    pub fn cycle_reticle(&mut self) -> Result<Option<Reticle>, String> {
+        if self.selected_slot() != "optic" {
+            return Ok(None);
+        }
+        let Some(optic_id) = self.config.items.get("optic").cloned() else {
+            self.notice = Some("Fit an optic before choosing a reticle".to_string());
+            return Ok(None);
+        };
+        if config::is_stock_item(&optic_id) || item_by_id(&optic_id).is_none() {
+            self.notice = Some("Fit an optic before choosing a reticle".to_string());
+            return Ok(None);
+        }
+        let current = self
+            .reticles
+            .get(&optic_id)
+            .copied()
+            .unwrap_or_else(|| Reticle::default_for_optic(&optic_id));
+        let next = current.next();
+        let saved = if let Some(path) = &self.settings_path {
+            if let Err(why) = crate::user_settings::write_reticle(path, &optic_id, next) {
+                self.notice = Some(why.clone());
+                return Err(why);
+            }
+            true
+        } else {
+            false
+        };
+        self.reticles.insert(optic_id.clone(), next);
+        self.notice = Some(if saved {
+            format!("Saved reticle {optic_id} = {} to settings.ini", next.id())
+        } else {
+            format!(
+                "Reticle {optic_id} = {} (settings.ini path not available)",
+                next.id()
+            )
+        });
+        Ok(Some(next))
     }
 
     /// Real game-stat rows for both compare sides, in the same order and with
@@ -862,6 +931,10 @@ impl EditorSession {
                 self.toggle_photo();
                 ActionOutcome::NoChange
             }
+            EditorAction::CycleReticle => match self.cycle_reticle() {
+                Ok(Some(_)) => ActionOutcome::Changed,
+                Ok(None) | Err(_) => ActionOutcome::NoChange,
+            },
             EditorAction::CompareSource(side, source) => {
                 self.set_compare_source(side, source);
                 ActionOutcome::NoChange
@@ -1073,6 +1146,34 @@ impl EditorSession {
             }
         }
     }
+}
+
+/// Centre and half-size of the reticle inside the fitted optic's drawn box.
+/// Returns `None` when no optic part is fitted.
+pub fn reticle_placement_for_parts(
+    parts: &[PreviewPart],
+    projection: &PreviewProjection,
+) -> Option<(f32, f32, f32)> {
+    let part = parts.iter().find(|part| part.slot == "optic")?;
+    if part.box_missing {
+        let (x, y) = projection.point(part.anchor);
+        return Some((x, y, 9.0));
+    }
+    let rect = projection.rect(part.min, part.max);
+    let cx = rect.x + rect.w / 2.0;
+    let cy = rect.y + rect.h / 2.0;
+    let radius = (rect.w.max(rect.h) * 0.45).clamp(7.0, 26.0);
+    Some((cx, cy, radius))
+}
+
+/// Centre and half-size of the small reticle glyph in the optic slot card.
+pub fn slot_card_reticle_placement(rect: Rect) -> (f32, f32, f32) {
+    let radius = (rect.h * 0.14).clamp(5.0, 8.0);
+    (
+        rect.right() - radius - 10.0,
+        rect.y + radius + 7.0,
+        radius,
+    )
 }
 
 /// One plain line for parts that have no model box yet, so the window can
@@ -1694,6 +1795,7 @@ pub struct EditorLayout {
     pub close: Rect,
     pub compare_toggle: Rect,
     pub photo_toggle: Rect,
+    pub reticle_button: Option<Rect>,
     pub preview: Rect,
     pub stats: Rect,
     pub price: Rect,
@@ -1740,6 +1842,7 @@ impl EditorLayout {
                 close: empty,
                 compare_toggle: empty,
                 photo_toggle: empty,
+                reticle_button: None,
                 preview: empty,
                 stats: empty,
                 price: empty,
@@ -1789,6 +1892,16 @@ impl EditorLayout {
         let grid_top = items_panel.y + 50.0;
         let grid_h = (items_panel.h - 50.0 - 6.0).max(40.0);
         let slot = session.selected_slot();
+        let reticle_button = if slot == "optic" && session.current_reticle().is_some() {
+            Some(Rect::new(
+                items_panel.right() - 104.0,
+                items_panel.y + 21.0,
+                96.0,
+                18.0,
+            ))
+        } else {
+            None
+        };
         let items = session.slot_items(slot);
         let count = items.len().max(1) as f32;
         let card_h = ((grid_h - item_gap * (count - 1.0)) / count).clamp(18.0, 58.0);
@@ -1826,6 +1939,7 @@ impl EditorLayout {
             close,
             compare_toggle,
             photo_toggle,
+            reticle_button,
             preview,
             stats,
             price,
@@ -1850,6 +1964,11 @@ impl EditorLayout {
         }
         if self.photo_toggle.contains(x, y) {
             return Some(EditorAction::PhotoToggle);
+        }
+        if let Some(rect) = &self.reticle_button {
+            if rect.contains(x, y) {
+                return Some(EditorAction::CycleReticle);
+            }
         }
         if let Some(compare) = &self.compare {
             for (source, rect) in &compare.left.source_buttons {

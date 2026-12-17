@@ -38,12 +38,16 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   no model box yet, a marker is drawn at its slot place and the panel says so.
   Keys: **Up/Down** moves the slot, **Left/Right** moves the part, **Enter**
   stages the highlighted part, **Backspace** removes the part in the chosen
-  slot, **C** opens or closes the compare view, **P** opens photo mode, and
+  slot, **R** cycles the reticle when the Optic slot has an add-on optic
+  fitted, **C** opens or closes the compare view, **P** opens photo mode, and
   **Esc** closes compare first and then the panel. Mouse clicks still work.
   Every stage or remove writes
   `mods\BoltOn\config.toml` and makes the config set active, so it survives a
-  restart. The key line is shown at the bottom of the panel; the expected
-  layout is in `docs\preview\editor-window-1280x720.png`.
+  restart. The reticle choice is written to `mods\BoltOn\settings.ini` under
+  `[reticles]` and is drawn in the editor preview, side-by-side compare, photo
+  mode and optic slot card; it is not yet drawn over the live aimed view. The
+  key line is shown at the bottom of the panel; the expected layout is in
+  `docs\preview\editor-window-1280x720.png`.
 - **Side-by-side compare.** Press **C** or click **Compare** in the editor
   header. The panel switches to two guns side by side: **Stock** on the left
   and **Current build** on the right by default. Each side has three source
@@ -72,9 +76,10 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `duke-556_20261217-024755.png`; a second save in the same second gets a
   `-2` suffix. The live GDI panel cannot capture only the gun area cleanly, so
   the PNG is rendered offscreen in the same side-view style with no hint line,
-  buttons or window frame. **Esc** or **P** returns to the normal editor
-  unchanged. The editor window has no touch input, so framing uses mouse drag
-  and wheel (or the keys).
+  buttons or window frame. The chosen reticle is drawn in the optic area in
+  photo mode and in the saved PNG. **Esc** or **P** returns to the normal
+  editor unchanged. The editor window has no touch input, so framing uses
+  mouse drag and wheel (or the keys).
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
   selected set), checks the same 10 slots, 62 items, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts
@@ -93,8 +98,10 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   **F10** writes one compact block for that gun's current build to
   `logs\bolt-on.log`: gun name, each slot and fitted part, Damage, Accuracy,
   Handling and Range out of 10 with stock, fitted and difference, raw and
-  minimum raw damage per shot with stock, fitted and difference, and fitted
-  optic zoom. A short line `Stats: <gun name> -> log` appears on screen. If the
+  minimum raw damage per shot with stock, fitted and difference, fitted optic
+  zoom and the chosen reticle (`reticle: dot`, or `reticle: none` when no
+  add-on optic is fitted). A short line `Stats: <gun name> -> log` appears on
+  screen. If the
   gun is not in the weapon database, it logs that plainly instead of guessing.
   F10 does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See `docs/STATS.md` for an example block.

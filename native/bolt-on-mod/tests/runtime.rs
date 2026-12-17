@@ -1470,6 +1470,7 @@ fn stats_readout_logs_full_block_with_stock_fitted_and_diff() {
         "  Raw damage: stock 30.00, fitted 30.84, diff +0.84",
         "  Min raw damage: stock 15.00, fitted 15.42, diff +0.42",
         "optic zoom: 4.00",
+        "reticle: crosshair",
     ]
     .join("\n");
     let block = host
@@ -1753,9 +1754,113 @@ fn stats_readout_omits_zoom_without_optic() {
         .map(|(_, message)| message.as_str())
         .expect("F10 did not write a stats block");
     assert!(block.contains("Optic=empty"), "{block}");
-    assert!(block.ends_with("optic zoom: none"), "{block}");
+    assert!(block.ends_with("optic zoom: none\nreticle: none"), "{block}");
     assert!(block.contains("  Damage: stock 5.00, fitted 4.70, diff -0.30"), "{block}");
     assert!(block.contains("  Raw damage: stock 30.00, fitted 29.64, diff -0.36"), "{block}");
+}
+
+#[test]
+fn reticle_settings_f10_f3_reload_and_f8_preserve() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("reticle-runtime");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n",
+    )
+    .unwrap();
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\nHillinger Heathen = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
+    host.gun_name = Some("Hillinger Heathen".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert!(
+        host.log_text().contains("settings.ini: reticles: optic.reddot=holo"),
+        "{}",
+        host.log_text()
+    );
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 did not write a stats block");
+    assert!(block.contains("reticle: holo"), "{block}");
+
+    // F3 reload picks up reticle edits and warns on a bad value.
+    fs::write(
+        &settings_path,
+        "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\nHillinger Heathen = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = ring\noptic.holo = laser\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    let log = host.log_text();
+    assert!(log.contains("bad reticle `laser`"), "{log}");
+    assert!(log.contains("using default `holo`"), "{log}");
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 after reload did not write a stats block");
+    assert!(block.contains("reticle: ring"), "{block}");
+
+    // F8 off/on preserves reticle choices and comments.
+    press_key(&mut host, &mut runtime, 0x77);
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep header"), "{saved}");
+    assert!(saved.contains("; keep reticle comment"), "{saved}");
+    assert!(saved.contains("optic.reddot = ring"), "{saved}");
+    assert!(saved.contains("mod_enabled = 0"), "{saved}");
+    press_key(&mut host, &mut runtime, 0x77);
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep reticle comment"), "{saved}");
+    assert!(saved.contains("optic.reddot = ring"), "{saved}");
+    assert!(saved.contains("mod_enabled = 1"), "{saved}");
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 after F8 did not write a stats block");
+    assert!(block.contains("reticle: ring"), "{block}");
+
+    // The editor session gets the table and writes a new choice to settings.ini.
+    let mut session = runtime.build_editor_session(&mut host).unwrap();
+    assert_eq!(
+        session.reticles.get("optic.reddot"),
+        Some(&bolt_on_mod::reticle::Reticle::Ring)
+    );
+    assert_eq!(session.settings_path.as_deref(), Some(settings_path.as_path()));
+    session.select_slot_name("optic");
+    assert_eq!(
+        session.cycle_reticle(),
+        Ok(Some(bolt_on_mod::reticle::Reticle::Crosshair))
+    );
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep reticle comment"), "{saved}");
+    assert!(saved.contains("optic.reddot = crosshair"), "{saved}");
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 after editor reticle did not write a stats block");
+    assert!(block.contains("reticle: crosshair"), "{block}");
 }
 
 #[test]

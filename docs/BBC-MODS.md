@@ -108,7 +108,11 @@ that set active, so the active set always survives a restart through
    strip and price, and writes `mods\BoltOn\config.toml` at once. The plugin
    switches the active set to Config file and reloads the loadout, so the
    choice survives a restart. Stock parts are left out of the file, as in the
-   browser editor.
+   browser editor. With an add-on optic fitted, select the Optic slot and
+   press **R** or click **Reticle** to cycle crosshair, dot, holo, chevron and
+   ring. The choice is saved in `mods\BoltOn\settings.ini` under `[reticles]`
+   and is drawn in the editor preview, compare, photo mode and optic slot
+   card. It is not yet drawn over the live aimed view.
 5. Press **P** or click **Photo** for photo mode. Drag or use the arrow keys
    to move the gun, use the mouse wheel or **+/-** to zoom, and press **B** to
    cycle the plain dark, plain light and editor backdrop backgrounds. Press
@@ -141,7 +145,15 @@ Implementation notes:
   1280×720 in the same side-view style and writes it under
   `<Larp>\screenshots\bolt-on\` with the gun name and UTC timestamp in the
   file name. The saved picture has no hint line, buttons or window frame.
-  Photo mode does not change the loadout or in-game behaviour.
+  Photo mode does not change the loadout or in-game behaviour. The chosen
+  reticle is drawn in the optic area in photo mode and in the saved PNG.
+- Reticle choice is stored in `settings.ini` under `[reticles]`, one optic per
+  line. Missing optics use their built-in default; bad values warn and use the
+  default. The editor writes the choice at once and keeps comments. F3 reloads
+  edits; F8 off/on keeps the table and comments. The reticle is recorded in
+  the log and F10 readout, and drawn only in Bolt-On's own editor views; the
+  live aimed view is unchanged because there is no verified reticle/render
+  hook.
 
 Keybind file defaults:
 

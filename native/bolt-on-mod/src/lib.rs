@@ -37,6 +37,7 @@ pub mod optics;
 pub mod pattern;
 pub mod photo;
 pub mod ref16;
+pub mod reticle;
 pub mod runtime;
 pub mod sdk;
 pub mod selfcheck;

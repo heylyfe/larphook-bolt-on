@@ -9,12 +9,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bolt_on_mod::config::{parse_and_plan, parse_config, plan_for_items, render_config_items};
 use bolt_on_mod::editor::{
-    ActionOutcome, CompareSide, CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout,
-    EditorSession, PhotoBackground, PreviewProjection, PreviewSource, Rect, ScreenRect,
-    WindowRect, COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS,
-    WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+    reticle_placement_for_parts, slot_card_reticle_placement, ActionOutcome, CompareSide,
+    CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout, EditorSession,
+    PhotoBackground, PreviewProjection, PreviewSource, Rect, ScreenRect, WindowRect,
+    COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
+    WINDOW_PREFERRED_WIDTH,
 };
 use bolt_on_mod::photo::{self, PHOTO_HEIGHT, PHOTO_PAN_LIMIT, PHOTO_WIDTH, PHOTO_ZOOM_MAX, PHOTO_ZOOM_MIN};
+use bolt_on_mod::reticle::{self, Reticle};
+use bolt_on_mod::user_settings;
 use bolt_on_mod::glb::{AttachmentNode, GunModel};
 use bolt_on_mod::model_key::{self, load_attachment_model_table, model_key64};
 use bolt_on_mod::shape::{GunBounds, ShapeKind};
@@ -1496,4 +1499,247 @@ fn photo_save_writes_clean_png_with_fixed_size_and_no_hint() {
         .join("shots")
         .join("duke-556_20261217-024755.png")
         .exists());
+}
+
+#[test]
+fn reticle_choice_cycles_saves_and_no_optic_shows_none() {
+    let temp = TempDir::new("reticle-cycle");
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "; keep header\nmod_enabled = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = dot\n",
+    )
+    .unwrap();
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    session.settings_path = Some(settings_path.clone());
+    assert_eq!(session.current_reticle(), None);
+    assert!(session.select_slot_name("optic"));
+    assert_eq!(session.cycle_reticle(), Ok(None));
+    assert!(session
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("Fit an optic"));
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(layout.reticle_button.is_none());
+
+    assert_eq!(session.pick_item("optic.reddot"), Ok(()));
+    assert_eq!(session.current_reticle(), Some(Reticle::Dot));
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    let button = layout.reticle_button.expect("optic reticle button");
+    assert_eq!(
+        layout.hit_test(button.x + 2.0, button.y + 2.0),
+        Some(EditorAction::CycleReticle)
+    );
+    assert_eq!(session.cycle_reticle(), Ok(Some(Reticle::Holo)));
+    assert_eq!(session.current_reticle(), Some(Reticle::Holo));
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep header"), "{saved}");
+    assert!(saved.contains("; keep reticle comment"), "{saved}");
+    assert!(saved.contains("optic.reddot = holo"), "{saved}");
+
+    let mut seen = vec![Reticle::Holo];
+    for _ in 0..4 {
+        let next = session.cycle_reticle().unwrap().unwrap();
+        seen.push(next);
+    }
+    assert_eq!(
+        seen,
+        vec![
+            Reticle::Holo,
+            Reticle::Chevron,
+            Reticle::Ring,
+            Reticle::Crosshair,
+            Reticle::Dot
+        ]
+    );
+    assert_eq!(session.current_reticle(), Some(Reticle::Dot));
+    assert_eq!(session.handle_key(EditorKey::Reticle), ActionOutcome::Changed);
+    assert_eq!(session.current_reticle(), Some(Reticle::Holo));
+    assert_eq!(
+        session.handle_action(EditorAction::CycleReticle),
+        ActionOutcome::Changed
+    );
+    assert_eq!(session.current_reticle(), Some(Reticle::Chevron));
+
+    assert_eq!(session.pick_item("optic.irons"), Ok(()));
+    assert_eq!(session.current_reticle(), None);
+    let layout = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(layout.reticle_button.is_none());
+    assert_eq!(session.cycle_reticle(), Ok(None));
+
+    // Without a settings path the choice still changes in memory.
+    let temp2 = TempDir::new("reticle-memory");
+    let mut memory = make_session(
+        &temp2,
+        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n",
+        Some(test_gun_model()),
+        BTreeMap::new(),
+    );
+    memory.select_slot_name("optic");
+    assert_eq!(memory.cycle_reticle(), Ok(Some(Reticle::Holo)));
+    assert!(memory
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("not available"));
+}
+
+#[test]
+fn each_reticle_draws_in_preview_compare_photo_and_card() {
+    let temp = TempDir::new("reticle-views");
+    let mut part_bounds = BTreeMap::new();
+    part_bounds.insert(model_key64("w_at_optic_dot_01"), part_box());
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), part_bounds);
+    let mut photo_signatures = std::collections::BTreeSet::new();
+    for reticle in Reticle::ALL {
+        session
+            .reticles
+            .insert("optic.reddot".to_string(), reticle);
+        assert_eq!(session.current_reticle(), Some(reticle));
+
+        // Preview placement and marks.
+        let layout = EditorLayout::compute(1200.0, 680.0, &session);
+        let view = session.preview_bounds().unwrap();
+        let projection = PreviewProjection::new(view, layout.preview);
+        let parts = session.preview_parts();
+        let (cx, cy, radius) = reticle_placement_for_parts(&parts, &projection)
+            .unwrap_or_else(|| panic!("{}: preview placement", reticle.id()));
+        assert!(!reticle::marks(reticle, cx, cy, radius).is_empty());
+
+        // Compare: stock has no optic, current has the chosen reticle.
+        session.open_compare();
+        let view = session
+            .compare_preview_bounds(CompareSource::Stock, CompareSource::Current)
+            .unwrap();
+        let layout = EditorLayout::compute(1200.0, 680.0, &session);
+        let compare = layout.compare.as_ref().unwrap();
+        let projection = PreviewProjection::new(view, compare.right.preview);
+        assert_eq!(
+            session.reticle_for_source(CompareSource::Current),
+            Some(reticle)
+        );
+        assert_eq!(session.reticle_for_source(CompareSource::Stock), None);
+        let current_parts = session.compare_preview_parts(CompareSource::Current);
+        let (cx, cy, radius) = reticle_placement_for_parts(&current_parts, &projection)
+            .unwrap_or_else(|| panic!("{}: compare placement", reticle.id()));
+        assert!(!reticle::marks(reticle, cx, cy, radius).is_empty());
+        assert!(reticle_placement_for_parts(
+            &session.compare_preview_parts(CompareSource::Stock),
+            &projection
+        )
+        .is_none());
+        session.close_compare();
+
+        // Optic slot card placement.
+        let card = Rect::new(10.0, 10.0, 160.0, 54.0);
+        let (cx, cy, radius) = slot_card_reticle_placement(card);
+        assert!(!reticle::marks(reticle, cx, cy, radius).is_empty());
+
+        // Photo PNG: the reticle colour appears near the optic on dark and light.
+        for background in [PhotoBackground::Dark, PhotoBackground::Light] {
+            session.photo.background = background;
+            let bytes = photo::render_photo_png(&session).unwrap();
+            let (width, height, rgb) = decode_stored_png(&bytes);
+            let rect = Rect::new(0.0, 0.0, PHOTO_WIDTH as f32, PHOTO_HEIGHT as f32);
+            let projection = session.photo_projection(rect).unwrap();
+            let parts = session.preview_parts();
+            let (cx, cy, radius) = reticle_placement_for_parts(&parts, &projection).unwrap();
+            let (main, _) = reticle::colors(background.rgb());
+            let x0 = (cx - radius - 3.0).max(0.0) as u32;
+            let x1 = (cx + radius + 3.0).min(width as f32 - 1.0) as u32;
+            let y0 = (cy - radius - 3.0).max(0.0) as u32;
+            let y1 = (cy + radius + 3.0).min(height as f32 - 1.0) as u32;
+            let mut count = 0usize;
+            let mut signature = String::new();
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    if pixel(&rgb, width, x, y) == main {
+                        count += 1;
+                        if background == PhotoBackground::Dark {
+                            signature.push_str(&format!("{x},{y};"));
+                        }
+                    }
+                }
+            }
+            assert!(
+                count > 0,
+                "{} reticle not drawn in photo on {:?}",
+                reticle.id(),
+                background
+            );
+            if background == PhotoBackground::Dark {
+                photo_signatures.insert(signature);
+            }
+        }
+        session.photo.background = PhotoBackground::Dark;
+    }
+    assert_eq!(
+        photo_signatures.len(),
+        Reticle::ALL.len(),
+        "each reticle must draw a different picture"
+    );
+
+    // No optic: no reticle in preview, compare, photo or card.
+    let temp2 = TempDir::new("reticle-none");
+    let mut none = make_session(&temp2, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    assert_eq!(none.current_reticle(), None);
+    let layout = EditorLayout::compute(1200.0, 680.0, &none);
+    let view = none.preview_bounds().unwrap();
+    let projection = PreviewProjection::new(view, layout.preview);
+    assert!(reticle_placement_for_parts(&none.preview_parts(), &projection).is_none());
+    assert!(layout.reticle_button.is_none());
+    none.open_compare();
+    assert_eq!(none.reticle_for_source(CompareSource::Current), None);
+    none.close_compare();
+    let bytes = photo::render_photo_png(&none).unwrap();
+    let (width, height, rgb) = decode_stored_png(&bytes);
+    let (main, _) = reticle::colors(PhotoBackground::Dark.rgb());
+    let mut reticle_pixels = 0usize;
+    for y in 0..height {
+        for x in 0..width {
+            if pixel(&rgb, width, x, y) == main {
+                reticle_pixels += 1;
+            }
+        }
+    }
+    assert_eq!(reticle_pixels, 0, "no optic must draw no reticle");
+}
+
+#[test]
+fn editor_save_preserves_settings_reticles_and_comments() {
+    let temp = TempDir::new("reticle-save");
+    let settings_path = temp.path().join("settings.ini");
+    let original = "; keep header\nmod_enabled = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n";
+    fs::write(&settings_path, original).unwrap();
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    session.settings_path = Some(settings_path.clone());
+    session
+        .reticles
+        .insert("optic.reddot".to_string(), Reticle::Holo);
+    assert_eq!(session.pick_item("optic.reddot"), Ok(()));
+    assert_eq!(session.pick_item("muzzle.suppressor"), Ok(()));
+    assert_eq!(fs::read_to_string(&settings_path).unwrap(), original);
+
+    user_settings::write_mod_enabled(&settings_path, false).unwrap();
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep header"), "{saved}");
+    assert!(saved.contains("; keep reticle comment"), "{saved}");
+    assert!(saved.contains("optic.reddot = holo"), "{saved}");
+    assert!(saved.contains("mod_enabled = 0"), "{saved}");
+    user_settings::write_mod_enabled(&settings_path, true).unwrap();
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep reticle comment"), "{saved}");
+    assert!(saved.contains("optic.reddot = holo"), "{saved}");
+    assert!(saved.contains("mod_enabled = 1"), "{saved}");
+
+    session.select_slot_name("optic");
+    assert_eq!(session.cycle_reticle(), Ok(Some(Reticle::Chevron)));
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("; keep header"), "{saved}");
+    assert!(saved.contains("; keep reticle comment"), "{saved}");
+    assert!(saved.contains("optic.reddot = chevron"), "{saved}");
+    let config = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    assert!(config.contains("optic = \"optic.reddot\""), "{config}");
 }

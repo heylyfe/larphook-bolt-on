@@ -19,6 +19,11 @@ Kozlov KZ-59 = 1
 [part_effects]
 ; one line per part: part_id = field=value pairs
 muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damage=-8 ads=6 move=-3 noise=-55 recoil=-12 plan_range=-12
+
+[reticles]
+; one line per optic: optic_id = reticle
+optic.reddot = dot
+optic.holo = holo
 ```
 
 - `mod_enabled`: master switch. `0` turns the mod off: stock sounds, models,
@@ -57,13 +62,26 @@ muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damag
   - Example: make the suppressor give +2 Damage instead of -0.3, while keeping
     its other built-in values:
     `muzzle.suppressor = damage=2` (missing fields stay built-in).
+- `[reticles]`: optional per-optic reticle choice. One line per optic,
+  `optic_id = reticle`. Choices are `crosshair`, `dot`, `holo`, `chevron` and
+  `ring`. The optic list itself stays in `config.toml`; this table only picks
+  the reticle for a fitted add-on optic. Missing optics use their built-in
+  default (`optic.reddot`, `optic.canted` and `optic.micro` use `dot`;
+  `optic.holo` uses `holo`; `optic.prism2x` uses `chevron`; the scopes,
+  thermal and night vision use `crosshair`). Unknown optic ids, non-optic ids
+  and bad values are ignored with a warning in `logs\bolt-on.log`; a bad value
+  falls back to that optic's default. The chosen reticle is drawn in the F1
+  editor preview, side-by-side compare, photo mode and optic slot card, and is
+  recorded in the log and the F10 readout. It is not yet drawn over the live
+  aimed view. F3 reloads edits; F8 and editor saves keep the table and its
+  comments intact.
 
 ## Hotkeys and reload
 
 - **F8** flips `mod_enabled`, writes the new value back to `settings.ini`
-  (keeping comments and the `[part_effects]` table), and logs the new state.
-  Turning it off mid-game restores stock weapons, models, stats and sounds
-  right away.
+  (keeping comments, the `[part_effects]` table and the `[reticles]` table),
+  and logs the new state. Turning it off mid-game restores stock weapons,
+  models, stats and sounds right away.
 - **F9** is the quick-test part cycle on the held gun. With the mod on and an
   allowed gun held, each press moves to the next slot that has choices for that
   gun, fits the next valid part in that slot, applies stats, model and sound at
@@ -76,15 +94,17 @@ muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damag
   switch and per-gun allow list. If the mod is off, no gun is held, or the gun
   is not allowed, F9 does nothing.
 - **F3** reloads `settings.ini` (plus keys, models, sounds and `config.toml`)
-  so edits apply without a restart. It restores every applied gun to stock
-  before applying the reloaded loadout, so stat changes never stack.
+  so edits apply without a restart, including `[part_effects]` and `[reticles]`
+  edits. It restores every applied gun to stock before applying the reloaded
+  loadout, so stat changes never stack.
 - **F10** writes one compact stats block for the held gun to
   `logs\bolt-on.log` and shows `Stats: <gun> -> log` on screen. The block has
   the gun name, the build (each slot with its fitted part name or `empty`),
   Damage, Accuracy, Handling and Range out of 10 with stock, fitted and
   difference, hidden raw damage and minimum raw damage per shot with stock,
-  fitted and difference, and the fitted optic zoom. It uses the same
-  calculation as the stats panel. If the gun is not in the weapon database,
+  fitted and difference, the fitted optic zoom and the chosen reticle
+  (`reticle: dot`, or `reticle: none` when no add-on optic is fitted). It uses
+  the same calculation as the stats panel. If the gun is not in the weapon database,
   it logs a plain "not in the weapon database" line instead of guessing. It
   does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See [STATS.md](STATS.md).

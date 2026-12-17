@@ -138,12 +138,77 @@ Restore behaviour:
 - the hook only changes the per-frame camera frame copy, so the next frame is
   stock even before the worker resets the value.
 
+## Reticle choice
+
+Each add-on optic can have its own reticle choice. The choices are
+`crosshair`, `dot`, `holo`, `chevron` and `ring`. The base optic list stays in
+`config.toml`; the reticle choice is saved in `settings.ini` under `[reticles]`,
+one optic per line:
+
+```ini
+[reticles]
+optic.reddot = dot
+optic.holo = holo
+optic.prism2x = chevron
+optic.scope4x = crosshair
+optic.scope8x = crosshair
+optic.thermal = crosshair
+optic.nightvision = crosshair
+optic.canted = dot
+optic.micro = dot
+```
+
+Missing optics use their built-in default. Unknown optic ids, non-optic ids and
+bad reticle values are ignored with a warning in `logs\bolt-on.log`; a bad
+value falls back to that optic's default. The defaults are:
+
+| Optic | Default reticle |
+| --- | --- |
+| `optic.reddot` | `dot` |
+| `optic.holo` | `holo` |
+| `optic.prism2x` | `chevron` |
+| `optic.scope4x` | `crosshair` |
+| `optic.scope8x` | `crosshair` |
+| `optic.thermal` | `crosshair` |
+| `optic.nightvision` | `crosshair` |
+| `optic.canted` | `dot` |
+| `optic.micro` | `dot` |
+
+In the F1 editor, select the Optic slot with an add-on optic fitted and press
+**R** or click **Reticle** to cycle the choice. The choice is written to
+`settings.ini` at once, keeping comments and other sections. **F3** reloads
+edits from `settings.ini`; **F8** off/on and editor saves keep the `[reticles]`
+table and its comments. The chosen reticle is recorded in the startup/reload
+log and in the **F10** stats readout (`reticle: dot`, or `reticle: none` when
+no add-on optic is fitted).
+
+Where the reticle is drawn:
+
+- the F1 editor preview;
+- both sides of the side-by-side compare view (the stock side has no reticle);
+- photo mode and the saved 1280x720 PNG;
+- the optic slot card in the editor loadout list.
+
+A gun with no add-on optic (or with `optic.irons`) shows no reticle. The
+reticle is drawn in the optic's fitted area, with a light colour on dark
+backgrounds and a dark colour on light backgrounds, plus a thin halo so it
+stays readable over the gun and optic colours. The style is plain and
+stock-like: no neon or animated shapes.
+
+**It is not drawn over the live aimed view.** The game has no verified reticle,
+sight-picture or render hook, so Bolt-On does not fake one and does not change
+the game's own sight picture. Optic zoom keeps working as before. A safe future
+path would be a verified render/Present hook or a game-native reticle
+texture/material swap; neither is added here.
+
 ## What cannot be done without more hooks
 
 - **Reticle / sight-picture texture or overlay.** There is no verified render,
   Present or DXGI hook in BBC-mods or Bolt-On, and no separate reticle/lens
-  model. Drawing a reticle would need a render hook or a game-native reticle
-  texture/material swap. Bolt-On does not fake one.
+  model. The per-optic reticle choice above is saved and drawn only in Bolt-On's
+owner editor views (preview, compare, photo mode and optic slot card); it is
+  not drawn over the live aimed view. Drawing it there would need a render hook
+  or a game-native reticle texture/material swap. Bolt-On does not fake one.
 - **Weapon aim cone, sensitivity or bullet direction.** The camera hook changes
   the rendered FOV only. The game's aim cone and look sensitivity still use
   its own values. Changing those would need a verified aim-state or weapon
@@ -169,3 +234,8 @@ Restore behaviour:
 - Check with LarpCity's FOV setting at default and at a wider value.
 - Confirm the camera hook log line says `camera=true` and no scan failure is
   logged on build 1.0.2.1.
+- Fit each optic, select the Optic slot and press **R** or click **Reticle**;
+  confirm the reticle changes in the preview, compare, photo mode and optic
+  slot card, and that the live aimed view is unchanged.
+- Confirm the choice survives **F3** reload and **F8** off/on with comments
+  intact, and that **F10** logs the chosen reticle.
