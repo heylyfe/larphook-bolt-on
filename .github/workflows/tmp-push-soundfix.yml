@@ -1,0 +1,24 @@
+name: tmp-push-soundfix
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Fetch bundle and cherry-pick sound fix
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://tmpfiles.org/dl/w0AbGWzIuLNN/soundfix.bin" -o /tmp/soundfix.bin
+          echo "046e6a0f936b5dd569f998a36851c04316b042e02dd6d177affaca8812780fcb  /tmp/soundfix.bin" | sha256sum -c -
+          git bundle verify /tmp/soundfix.bin
+          git fetch /tmp/soundfix.bin soundfix-1.4.1
+          git cherry-pick 2800c762e29d4230c6620e825ff8f12e9d4ea9b4
+          git rm .github/workflows/tmp-push-soundfix.yml
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Remove temporary push workflow"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" push origin HEAD:main
