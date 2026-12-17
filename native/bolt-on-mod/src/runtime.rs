@@ -584,6 +584,28 @@ fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) -> usi
     }
 }
 
+/// Log only extras that are on. A fresh install has all extras off, so it
+/// logs no extra line or extra name at all.
+fn log_enabled_extras(host: &mut dyn Host, extras: user_settings::Extras) {
+    let mut names = Vec::new();
+    if extras.photo_mode {
+        names.push("photo_mode");
+    }
+    if extras.reticle_choice {
+        names.push("reticle_choice");
+    }
+    if extras.loadout_card {
+        names.push("loadout_card");
+    }
+    if names.is_empty() {
+        return;
+    }
+    host.log(
+        LogLevel::Info,
+        &format!("settings.ini: extras enabled: {}", names.join(", ")),
+    );
+}
+
 impl Runtime {
     pub fn new(root: Option<PathBuf>, keys_path: Option<PathBuf>, host: &mut dyn Host) -> Runtime {
         host.log(
@@ -607,7 +629,7 @@ impl Runtime {
                 ),
             );
         }
-        if !mod_settings.reticles.is_empty() {
+        if mod_settings.extras.reticle_choice && !mod_settings.reticles.is_empty() {
             let list = mod_settings
                 .reticles
                 .iter()
@@ -640,15 +662,7 @@ impl Runtime {
         for warning in &keys.warnings {
             host.log(LogLevel::Warn, warning);
         }
-        host.log(
-            LogLevel::Info,
-            &format!(
-                "settings.ini: extras photo_mode={} reticle_choice={} loadout_card={}",
-                u8::from(mod_settings.extras.photo_mode),
-                u8::from(mod_settings.extras.reticle_choice),
-                u8::from(mod_settings.extras.loadout_card)
-            ),
-        );
+        log_enabled_extras(host, mod_settings.extras);
         host.log(
             LogLevel::Info,
             &format!(
@@ -1931,11 +1945,19 @@ impl Runtime {
         } else {
             None
         };
-        let reticle = if optic_fitted && self.mod_settings.extras.reticle_choice {
-            reticle::resolve(
-                items.get("optic").map(String::as_str),
-                &self.mod_settings.reticles,
-            )
+        let reticle = if self.mod_settings.extras.reticle_choice {
+            if optic_fitted {
+                Some(
+                    reticle::resolve(
+                        items.get("optic").map(String::as_str),
+                        &self.mod_settings.reticles,
+                    )
+                    .map(|reticle| reticle.id())
+                    .unwrap_or("none"),
+                )
+            } else {
+                Some("none")
+            }
         } else {
             None
         };
@@ -1958,7 +1980,7 @@ impl Runtime {
             min_stock,
             min_fitted,
             optic_zoom,
-            reticle.map(|reticle| reticle.id()),
+            reticle,
         );
         host.log(LogLevel::Info, &block);
         host.show_toast(&format!("Stats: {gun_name} -> log"));
@@ -2073,7 +2095,7 @@ impl Runtime {
                 ),
             );
         }
-        if !loaded_settings.reticles.is_empty() {
+        if loaded_settings.extras.reticle_choice && !loaded_settings.reticles.is_empty() {
             let list = loaded_settings
                 .reticles
                 .iter()
@@ -2085,15 +2107,7 @@ impl Runtime {
         self.mod_settings = loaded_settings;
         self.mod_enabled = self.mod_settings.mod_enabled;
         user_settings::set_mod_enabled(self.mod_enabled);
-        host.log(
-            LogLevel::Info,
-            &format!(
-                "settings.ini: extras photo_mode={} reticle_choice={} loadout_card={}",
-                u8::from(self.mod_settings.extras.photo_mode),
-                u8::from(self.mod_settings.extras.reticle_choice),
-                u8::from(self.mod_settings.extras.loadout_card)
-            ),
-        );
+        log_enabled_extras(host, self.mod_settings.extras);
         if self.mod_enabled {
             host.log(
                 LogLevel::Info,

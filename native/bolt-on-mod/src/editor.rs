@@ -320,9 +320,19 @@ impl EditorSession {
     /// Apply `[extras]` switches live. Turning photo mode off closes photo mode
     /// cleanly so the editor never stays in a half state.
     pub fn apply_extras(&mut self, extras: Extras) {
+        let had_reticle = self.extras.reticle_choice;
+        let had_card = self.extras.loadout_card;
         self.extras = extras;
         if !self.extras.photo_mode {
             self.close_photo();
+        }
+        let clear_notice = self.notice.as_deref().is_some_and(|notice| {
+            let lower = notice.to_ascii_lowercase();
+            (had_reticle && !extras.reticle_choice && lower.contains("reticle"))
+                || (had_card && !extras.loadout_card && lower.contains("loadout card"))
+        });
+        if clear_notice {
+            self.notice = None;
         }
     }
 
@@ -680,6 +690,7 @@ impl EditorSession {
             return false;
         }
         self.photo.open = false;
+        self.photo.notice = None;
         true
     }
 

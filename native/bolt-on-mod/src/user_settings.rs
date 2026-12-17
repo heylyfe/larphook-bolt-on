@@ -155,6 +155,7 @@ pub fn parse_settings(text: &str) -> IniSettings {
         ..IniSettings::default()
     };
     let mut section = String::new();
+    let mut extras_seen = [false; 3];
     for (index, raw) in text.lines().enumerate() {
         let line_no = index + 1;
         let raw = if index == 0 {
@@ -253,6 +254,13 @@ pub fn parse_settings(text: &str) -> IniSettings {
                     ));
                     continue;
                 };
+                let slot = which as usize;
+                if extras_seen[slot] {
+                    settings.warnings.push(format!(
+                        "settings.ini: line {line_no}: duplicate extra `{lower}`; later value wins when valid"
+                    ));
+                }
+                extras_seen[slot] = true;
                 match parse_value(value) {
                     Some(on) => match which {
                         0 => settings.extras.photo_mode = on,
@@ -939,6 +947,36 @@ mod tests {
         assert!(mixed.extras.photo_mode);
         assert!(!mixed.extras.reticle_choice);
         assert!(!mixed.extras.loadout_card);
+        assert!(
+            mixed
+                .warnings
+                .iter()
+                .any(|line| line.contains("duplicate extra `loadout_card`")),
+            "{:?}",
+            mixed.warnings
+        );
+
+        let crlf_bom = "\u{feff}; keep header\r\nmod_enabled = 1\r\n[extras]\r\nphoto_mode = 1\r\n";
+        assert!(parse_settings(crlf_bom).extras.photo_mode);
+        let saved = replace_mod_enabled(crlf_bom, "0");
+        assert!(saved.starts_with('\u{feff}'), "{saved:?}");
+        assert!(saved.contains("; keep header\r\n"), "{saved:?}");
+        assert!(saved.contains("mod_enabled = 0\r\n"), "{saved:?}");
+        assert!(saved.contains("photo_mode = 1\r\n"), "{saved:?}");
+    }
+
+    #[test]
+    fn reticle_save_keeps_crlf_bom_and_comments() {
+        let text = "\u{feff}; head\r\nmod_enabled = 1\r\n\r\n[extras]\r\nreticle_choice = 1\r\n\r\n[reticles]\r\n; keep reticle comment\r\noptic.reddot = dot\r\n";
+        let updated = replace_reticle(text, "optic.reddot", "ring");
+        assert!(updated.starts_with('\u{feff}'), "{updated:?}");
+        assert!(updated.contains("; head\r\n"), "{updated:?}");
+        assert!(updated.contains("; keep reticle comment\r\n"), "{updated:?}");
+        assert!(updated.contains("reticle_choice = 1\r\n"), "{updated:?}");
+        assert!(updated.contains("optic.reddot = ring\r\n"), "{updated:?}");
+        let parsed = parse_settings(&updated);
+        assert!(parsed.extras.reticle_choice);
+        assert_eq!(parsed.reticles.get("optic.reddot"), Some(&Reticle::Ring));
     }
 
     #[test]

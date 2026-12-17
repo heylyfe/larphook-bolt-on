@@ -465,10 +465,10 @@ fn readout_line(label: &str, stock: f32, fitted: f32) -> String {
 }
 
 /// One compact F10 log block: gun name, per-slot build, the four menu stats,
-/// hidden raw and minimum raw damage, the fitted optic zoom and the chosen
-/// reticle. Stock and fitted menu values come from the same `apply_effect`
-/// calculation as the editor stats panel; the caller supplies only the log
-/// text.
+/// hidden raw and minimum raw damage, the fitted optic zoom and, only when the
+/// reticle extra is on, the chosen reticle. Stock and fitted menu values come
+/// from the same `apply_effect` calculation as the editor stats panel; the
+/// caller supplies only the log text.
 #[allow(clippy::too_many_arguments)]
 pub fn readout_block(
     gun_name: &str,
@@ -484,7 +484,7 @@ pub fn readout_block(
         Some(value) if value.is_finite() => format!("{value:.2}"),
         _ => "none".to_string(),
     };
-    [
+    let mut lines = vec![
         format!("stats readout: {gun_name}"),
         format!("build: {build}"),
         "menu stats (0-10):".to_string(),
@@ -496,9 +496,11 @@ pub fn readout_block(
         format!("  {}", readout_line("Raw damage", stock.raw_damage, fitted.raw_damage)),
         format!("  {}", readout_line("Min raw damage", min_raw_stock, min_raw_fitted)),
         format!("optic zoom: {zoom}"),
-        format!("reticle: {}", reticle.unwrap_or("none")),
-    ]
-    .join("\n")
+    ];
+    if let Some(reticle) = reticle {
+        lines.push(format!("reticle: {reticle}"));
+    }
+    lines.join("\n")
 }
 
 #[cfg(test)]

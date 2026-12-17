@@ -1543,6 +1543,25 @@ fn each_extra_toggles_independently_and_disabling_photo_closes_cleanly() {
     session.reticles.insert("optic.reddot".to_string(), Reticle::Ring);
     let bytes = card::render_loadout_card_png(&session).unwrap();
     assert!(bytes.len() > 10_000);
+
+    // Turning an extra off clears its leftover notice string.
+    assert!(session
+        .notice
+        .as_deref()
+        .is_some_and(|notice| notice.contains("Saved loadout card")));
+    session.apply_extras(user_settings::Extras::default());
+    assert!(session.notice.is_none());
+    session.apply_extras(user_settings::Extras {
+        reticle_choice: true,
+        ..Default::default()
+    });
+    session.cycle_reticle().unwrap();
+    assert!(session
+        .notice
+        .as_deref()
+        .is_some_and(|notice| notice.contains("reticle")));
+    session.apply_extras(user_settings::Extras::default());
+    assert!(session.notice.is_none());
 }
 
 #[test]

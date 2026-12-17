@@ -488,11 +488,15 @@ fn fresh_install_walk_with_stub_loader() {
         let mut runtime = start_stub(&larp, &mut host);
         runtime.tick(&mut host);
         let log = host.log_text();
+        let version_line = format!("Bolt-On plugin {}", env!("CARGO_PKG_VERSION"));
+        assert!(log.contains(&version_line), "{log}");
         assert!(log.contains("keys: keybind file"), "{log}");
-        assert!(
-            log.contains("settings.ini: extras photo_mode=0 reticle_choice=0 loadout_card=0"),
-            "{log}"
-        );
+        assert!(!log.contains("settings.ini: extras"), "{log}");
+        assert!(!log.contains("settings.ini: reticles:"), "{log}");
+        for extra in ["photo_mode", "reticle_choice", "loadout_card", "reticle:"] {
+            assert!(!log.contains(extra), "off extra string `{extra}` in fresh log: {log}");
+        }
+        assert!(!larp.join("screenshots").exists(), "fresh install wrote screenshots");
         assert!(log.contains("settings.ini: mod enabled"), "{log}");
         assert!(log.contains("loadout: family rifle"), "{log}");
         assert!(log.contains("guns: 59 of 59 matched"), "{log}");

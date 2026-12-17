@@ -1259,18 +1259,37 @@ fn keybind_defaults_and_parsing() {
         .iter()
         .any(|w| w.contains("unknown key") && w.contains("editor_photo")));
     let quick_clash = parse_keybinds("quick_cycle = F1\n");
+    assert_eq!(quick_clash.keys[5], DEFAULT_KEYS[5]);
     assert!(quick_clash
         .warnings
         .iter()
-        .any(|w| w.contains("both use key")));
+        .any(|w| w.contains("`quick_cycle` cannot use key 0x70")));
     let stats_clash = parse_keybinds("stats_readout = F9\n");
+    assert_eq!(stats_clash.keys[6], DEFAULT_KEYS[6]);
     assert!(stats_clash
         .warnings
         .iter()
-        .any(|w| w.contains("both use key")));
+        .any(|w| w.contains("`stats_readout` cannot use key 0x78")));
 
     let clash = parse_keybinds("open_editor = F1\ntoggle = F1\n");
-    assert!(clash.warnings.iter().any(|w| w.contains("both use key")));
+    assert_eq!(clash.keys[1], DEFAULT_KEYS[1]);
+    assert!(
+        clash.warnings
+            .iter()
+            .any(|w| w.contains("`toggle` cannot use key 0x70")),
+        "{:?}",
+        clash.warnings
+    );
+    let editor_clash = parse_keybinds("editor_photo = F1\n");
+    assert_eq!(editor_clash.editor.photo, b'P' as u32);
+    assert!(
+        editor_clash
+            .warnings
+            .iter()
+            .any(|w| w.contains("`editor_photo` cannot use key 0x70")),
+        "{:?}",
+        editor_clash.warnings
+    );
     assert_eq!(parse_vk("f12"), Some(0x7B));
     assert_eq!(parse_vk("space"), Some(0x20));
     assert_eq!(parse_vk("nope"), None);
@@ -1823,7 +1842,8 @@ fn stats_readout_omits_zoom_without_optic() {
         .map(|(_, message)| message.as_str())
         .expect("F10 did not write a stats block");
     assert!(block.contains("Optic=empty"), "{block}");
-    assert!(block.ends_with("optic zoom: none\nreticle: none"), "{block}");
+    assert!(block.ends_with("optic zoom: none"), "{block}");
+    assert!(!block.contains("reticle:"), "{block}");
     assert!(block.contains("  Damage: stock 5.00, fitted 4.70, diff -0.30"), "{block}");
     assert!(block.contains("  Raw damage: stock 30.00, fitted 29.64, diff -0.36"), "{block}");
 }
@@ -5308,6 +5328,41 @@ fn settings_keys_are_primary_with_fallback_and_f3_reload() {
 }
 
 #[test]
+fn clashing_key_keeps_default_and_never_fires_two_actions() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("keys-clash-runtime");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\n[guns]\nDuke 556 = 1\n\n[keys]\nopen_editor = F1\ntoggle = F1\nreload = F1\neditor_photo = F1\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(runtime.keys.keys[0], 0x70);
+    assert_eq!(runtime.keys.keys[1], 0x71);
+    assert_eq!(runtime.keys.keys[2], 0x72);
+    assert_eq!(runtime.keys.editor.photo, b'P' as u32);
+    let log = host.log_text();
+    assert!(log.contains("`toggle` cannot use key 0x70"), "{log}");
+    assert!(log.contains("`reload` cannot use key 0x70"), "{log}");
+    assert!(log.contains("`editor_photo` cannot use key 0x70"), "{log}");
+    press_key(&mut host, &mut runtime, 0x70);
+    bolt_on_mod::editor_win::close();
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(!log.contains("toggle: off"), "{log}");
+    assert!(!log.contains("toggle: on"), "{log}");
+    assert!(!log.contains("settings.ini reload"), "{log}");
+}
+
+#[test]
 fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     let _guard = lock_settings();
     let temp = TempRoot::new("extras-runtime");
@@ -5324,7 +5379,12 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     host.gun_name = Some("Hillinger Heathen".to_string());
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
-    assert!(host.log_text().contains("settings.ini: extras photo_mode=0 reticle_choice=0 loadout_card=0"));
+    assert!(!host.log_text().contains("settings.ini: extras"), "{}", host.log_text());
+    assert!(
+        !host.log_text().contains("settings.ini: reticles:"),
+        "{}",
+        host.log_text()
+    );
 
     // Default off: editor session has extras off and F10 readout omits reticle.
     let session = runtime.build_editor_session(&mut host).unwrap();
@@ -5338,7 +5398,8 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
         .find(|(_, message)| message.starts_with("stats readout:"))
         .map(|(_, message)| message.as_str())
         .expect("F10 did not write a stats block");
-    assert!(block.ends_with("reticle: none"), "{block}");
+    assert!(!block.contains("reticle:"), "{block}");
+    assert!(block.ends_with("optic zoom: 1.20"), "{block}");
 
     // Open editor, turn photo mode on and open photo, then F3 reload turns
     // extras off and closes photo cleanly. On Windows the live window may open
@@ -5354,7 +5415,9 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     let on = "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\n; keep extras comment\nphoto_mode = 1\nreticle_choice = 1\nloadout_card = 1\n\n[guns]\nHillinger Heathen = 1\n\n[keys]\n; keep keys comment\nopen_editor = F1\nreload = F3\nmod_toggle = F8\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n";
     fs::write(&settings_path, on).unwrap();
     press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
-    assert!(host.log_text().contains("settings.ini: extras photo_mode=1 reticle_choice=1 loadout_card=1"));
+    assert!(host.log_text().contains(
+        "settings.ini: extras enabled: photo_mode, reticle_choice, loadout_card"
+    ));
     let reopened = runtime.build_editor_session(&mut host).unwrap();
     assert_eq!(reopened.extras, bolt_on_mod::user_settings::Extras::ALL_ON);
     assert_eq!(reopened.current_reticle(), Some(bolt_on_mod::reticle::Reticle::Holo));

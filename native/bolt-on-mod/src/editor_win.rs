@@ -590,6 +590,13 @@ mod windows_impl {
         let editor = unsafe { &mut *raw };
         if editor.session.extras != extras {
             editor.session.apply_extras(extras);
+            if !extras.photo_mode {
+                if editor.photo_dragging && !editor.hwnd.is_null() {
+                    unsafe { ReleaseCapture() };
+                }
+                editor.photo_dragging = false;
+                editor.last_mouse = None;
+            }
             editor.hover = None;
             editor.layout = None;
             if !editor.hwnd.is_null() {
