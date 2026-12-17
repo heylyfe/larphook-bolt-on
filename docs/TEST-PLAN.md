@@ -61,6 +61,8 @@ Look for these lines:
 - `settings.ini: mod enabled; only_listed=0; 59 of 59 guns allowed`
 - No `settings.ini: extras` line appears on a fresh install while both extras
   are `0` (the default).
+- No `settings.ini: part effects tuned` line appears on a fresh install while
+  `[part_effects]` has no active lines.
 - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stats_readout 0x79, ...)`
 - `loadout: family rifle ... items ...` with the shipped rifle build.
 - `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`

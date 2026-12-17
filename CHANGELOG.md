@@ -5,6 +5,14 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 
 ## 1.3.0
 
+- `[part_effects]` defaults now live in code for all 42 non-stock parts with
+  effects. The shipped `settings.ini` has an empty section with commented
+  examples; add `part_id = field=value` lines to override one field or add an
+  effect. Old full 42-line tables still load the same effects and log one short
+  warning, not 42. F3 reload re-reads the file, and removing the section returns
+  to the built-in defaults.
+- `settings.ini` comments are shorter and plain, with no change to the settings
+  or their meaning.
 - Reticle choice was removed: `[extras] reticle_choice`, the R key and Reticle
   button, `[reticles]`, reticle drawing, log lines and the F10 reticle line are
   gone. Guns use the game's normal reticle. Old `settings.ini` files with

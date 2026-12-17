@@ -485,6 +485,28 @@ try {
 
     $settingsPath = Join-Path $data "settings.ini"
     $keysPath = Join-Path $data "bolt-on-keys.ini"
+    $partEffectLines = 0
+    if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
+        $inPartEffects = $false
+        foreach ($raw in (Get-Content -LiteralPath $settingsPath -ErrorAction SilentlyContinue)) {
+            $clean = (Strip-Comment $raw).Trim()
+            if (-not $clean) {
+                continue
+            }
+            if ($clean.StartsWith("[") -and $clean.EndsWith("]")) {
+                $inPartEffects = ($clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant() -eq "part_effects")
+                continue
+            }
+            if ($inPartEffects -and $clean.Contains("=")) {
+                $partEffectLines += 1
+            }
+        }
+    }
+    if ($partEffectLines -eq 0) {
+        Add-Status "OK" "part effects: built-in defaults (no overrides in settings.ini)" ""
+    } else {
+        Add-Status "OK" "part effects: $partEffectLines override line(s) in settings.ini" ""
+    }
     $keyResult = Read-KeyBinds $settingsPath $keysPath
     $keysOk = $keyResult.Valid
     if ($keysOk) {

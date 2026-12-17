@@ -1750,6 +1750,48 @@ fn part_effects_absent_or_missing_field_keep_builtin_defaults() {
 }
 
 #[test]
+fn part_effects_removed_on_f3_reload_returns_to_builtin_defaults() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("part-effects-reload-remove");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\noptic = \"optic.scope4x\"\n",
+    )
+    .unwrap();
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[part_effects]\nmuzzle.suppressor = damage=2\noptic.scope4x = zoom=2\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let write = host.writes.last().expect("tuned part was not applied");
+    assert!((write.game.damage - 7.0).abs() < 0.001, "tuned damage");
+    assert!((write.stats[10] - 2.0).abs() < 0.001, "tuned zoom");
+
+    // Remove [part_effects] and reload with F3: built-in defaults return.
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    let write = host.writes.last().expect("F3 did not reapply built-in stats");
+    assert!((write.game.damage - 4.7).abs() < 0.001, "built-in damage");
+    assert!((write.game.accuracy - 5.3).abs() < 0.001, "built-in accuracy");
+    assert!((write.game.handling - 4.6).abs() < 0.001, "built-in handling");
+    assert!((write.game.range - 4.2).abs() < 0.001, "built-in range");
+    assert!((write.game.raw_damage - 24.7).abs() < 0.001, "built-in raw");
+    assert!((write.stats[0] - 92.0).abs() < 0.001, "built-in plan damage");
+    // Suppressor -12 plus scope4x built-in +25.
+    assert!((write.stats[4] - 113.0).abs() < 0.001, "built-in plan range");
+    assert!((write.stats[10] - 4.0).abs() < 0.001, "built-in zoom");
+}
+
+#[test]
 fn part_effects_bad_lines_warn_without_zeroing_stats() {
     let _guard = lock_settings();
     let temp = TempRoot::new("part-effects-bad");

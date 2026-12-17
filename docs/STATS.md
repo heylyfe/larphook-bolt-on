@@ -121,50 +121,18 @@ Fields:
   percentage changes, clamped to -1000..1000.
 - `zoom` (clamped to 1..8) and `pen` (clamped to 0..100): absolute values.
 
-The shipped `settings.ini` lists every non-stock part that has an effect with
-its current default values. Missing parts and missing fields use the built-in
-defaults below; an old `settings.ini` without `[part_effects]` works
-unchanged. Unknown part ids, unknown fields and bad numbers are ignored with a
-warning in `logs\bolt-on.log`; valid out-of-range numbers are clamped. Bad
-values never crash or zero a stat. F3 reloads the table, and F8 keeps it and
-its comments intact. Only the listed defaults stay in code; editing the table
-changes the stats, plan, game write, F10 readout, editor preview and compare.
-
-| Part id | Damage | Accuracy | Handling | Range |
-| --- | ---: | ---: | ---: | ---: |
-| `muzzle.suppressor` | -0.3 | +0.3 | -0.4 | -0.8 |
-| `muzzle.oilcan` | -0.2 | +0.1 | -0.2 | -1.2 |
-| `muzzle.compensator` | 0 | +0.8 | -0.2 | 0 |
-| `muzzle.brake` | 0 | +0.6 | -0.4 | -0.2 |
-| `muzzle.flashhider` | 0 | +0.4 | 0 | 0 |
-| `muzzle.choke` | 0 | +0.4 | -0.3 | +0.6 |
-| `barrel.long` | +0.3 | +0.5 | -1.0 | +1.6 |
-| `barrel.short` | -0.2 | -0.6 | +1.2 | -1.2 |
-| `barrel.heavy` | 0 | +1.0 | -1.1 | +0.2 |
-| `barrel.light` | 0 | -0.4 | +0.9 | -0.2 |
-| `barrel.match` | 0 | +1.1 | -0.4 | +0.8 |
-| `underbarrel.angled` | 0 | +0.5 | +0.4 | 0 |
-| `underbarrel.vertical` | 0 | +0.8 | -0.3 | 0 |
-| `underbarrel.bipod` | 0 | +0.4 | -1.0 | +0.3 |
-| `underbarrel.laser` | 0 | +0.5 | 0 | 0 |
-| `laser.dbla` | 0 | +0.6 | -0.1 | 0 |
-| `underbarrel.flashlight` | 0 | 0 | -0.1 | 0 |
-| `underbarrel.sling` | 0 | 0 | +0.6 | 0 |
-| `magazine.extended` | 0 | 0 | -0.2 | 0 |
-| `magazine.drum` | 0 | -0.3 | -1.5 | 0 |
-| `magazine.quickdraw` | 0 | 0 | +0.4 | 0 |
-| `magazine.taped` | 0 | -0.2 | -0.5 | 0 |
-| `magazine.belt` | 0 | -0.3 | -0.7 | 0 |
-| `stock.heavy` | 0 | +1.0 | -1.2 | 0 |
-| `stock.light` | 0 | -0.5 | +1.0 | 0 |
-| `stock.folding` | 0 | -0.3 | +0.7 | 0 |
-| `stock.riser` | 0 | +0.6 | -0.2 | +0.4 |
-| `stock.skeleton` | 0 | -0.2 | +0.8 | 0 |
-| `ammo.ap` | -0.4 | 0 | -0.2 | +0.8 |
-| `ammo.hollow` | +0.7 | 0 | -0.1 | -0.6 |
-| `ammo.tracer` | -0.1 | +0.4 | 0 | +0.2 |
-| `ammo.rubber` | -2.5 | 0 | +0.6 | -0.5 |
-| `ammo.subsonic` | -0.2 | +0.2 | -0.2 | -1.0 |
+The 42 non-stock parts with effects have built-in defaults in code. The
+shipped `settings.ini` has an empty `[part_effects]` section with commented
+examples. Missing parts and missing fields use the built-in defaults; an old
+`settings.ini` without `[part_effects]` works unchanged. An old `settings.ini`
+with the full 42-line table still loads the same effects and logs one short
+warning, not 42. Unknown part ids, unknown fields and bad numbers are ignored
+with a warning in `logs\bolt-on.log`; valid out-of-range numbers are clamped.
+Bad values never crash or zero a stat. F3 reloads the table, and removing the
+section returns to the built-in defaults. F8 keeps the table and its comments
+intact. Editing the table changes the stats, plan, game write, F10 readout,
+editor preview and compare. The full built-in values are listed in
+[SETTINGS.md](SETTINGS.md).
 
 Stock parts (`.none`, `.standard`, `.irons`), optics, charm and paint: zero
 menu-bar effect. Optics have a camera zoom value in `docs/OPTICS.md`.

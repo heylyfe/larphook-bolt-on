@@ -148,6 +148,24 @@ fn parse_value(value: &str) -> Option<bool> {
     }
 }
 
+fn builtin_part_effect(item: &crate::catalogue::Item, field: EffectField) -> Option<f32> {
+    if field.is_menu() {
+        let effect = crate::stats::item_effect(item.id);
+        return Some(match field {
+            EffectField::Damage => effect.damage,
+            EffectField::Accuracy => effect.accuracy,
+            EffectField::Handling => effect.handling,
+            EffectField::Range => effect.range,
+            _ => 0.0,
+        });
+    }
+    let stat_name = field.plan_stat_name()?;
+    item.effect
+        .iter()
+        .find(|(name, _)| *name == stat_name)
+        .map(|(_, value)| *value)
+}
+
 /// Parse `settings.ini` text. Never fails: bad lines and bad values keep the
 /// safe default (enabled, all guns allowed) and add a warning.
 pub fn parse_settings(text: &str) -> IniSettings {
@@ -159,6 +177,7 @@ pub fn parse_settings(text: &str) -> IniSettings {
     let mut extras_seen = [false; 2];
     let mut listed_on = false;
     let mut reticle_choice_warned = false;
+    let mut part_effects_default_warned = false;
     for (index, raw) in text.lines().enumerate() {
         let line_no = index + 1;
         let raw = if index == 0 {
@@ -335,6 +354,11 @@ pub fn parse_settings(text: &str) -> IniSettings {
                             field.name()
                         ));
                     }
+                    if let Some(default) = builtin_part_effect(item, field) {
+                        if (clamped - default).abs() <= 1e-6 {
+                            part_effects_default_warned = true;
+                        }
+                    }
                     settings.part_effects.set(item.id, field, clamped);
                 }
             }
@@ -350,6 +374,12 @@ pub fn parse_settings(text: &str) -> IniSettings {
     if !settings.only_listed && listed_on {
         settings.warnings.push(
             "settings.ini: [guns] lists guns set to 1; only exceptions (= 0) are needed"
+                .to_string(),
+        );
+    }
+    if part_effects_default_warned {
+        settings.warnings.push(
+            "settings.ini: [part_effects] lists built-in defaults; only overrides are needed"
                 .to_string(),
         );
     }
@@ -622,11 +652,17 @@ mod tests {
     }
 
     #[test]
-    fn shipped_settings_part_effect_table_matches_builtin_defaults() {
+    fn shipped_settings_has_no_part_effect_overrides_and_builtin_defaults_cover_42_parts() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.ini");
         let text = fs::read_to_string(&path).unwrap();
         let parsed = parse_settings(&text);
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        assert!(
+            parsed.part_effects.is_empty(),
+            "shipped [part_effects] should be empty"
+        );
+        assert!(text.contains("[part_effects]"));
+        assert!(text.contains("; muzzle.suppressor = damage=2"));
         let mut listed = 0usize;
         for item in crate::catalogue::ITEMS {
             let menu = crate::stats::item_effect(item.id);
@@ -636,9 +672,10 @@ mod tests {
                 || item.id.ends_with(".standard")
                 || item.id.ends_with(".irons");
             if stock || !has_effect {
-                assert!(
-                    parsed.part_effects.overrides(item.id).next().is_none(),
-                    "shipped table should not list stock or cosmetic part {}",
+                assert_eq!(
+                    menu,
+                    crate::stats::GameEffect::ZERO,
+                    "stock or cosmetic part {} has a menu effect",
                     item.id
                 );
                 continue;
@@ -660,6 +697,93 @@ mod tests {
             }
         }
         assert_eq!(listed, 42);
+    }
+
+    #[test]
+    fn old_full_part_effect_table_loads_with_one_warning_and_same_values() {
+        let mut text = String::from("mod_enabled = 1\n[part_effects]\n");
+        let mut parts = 0usize;
+        for item in crate::catalogue::ITEMS {
+            let menu = crate::stats::item_effect(item.id);
+            let stock = item.id.ends_with(".none")
+                || item.id.ends_with(".standard")
+                || item.id.ends_with(".irons");
+            if stock || (item.effect.is_empty() && menu == crate::stats::GameEffect::ZERO) {
+                continue;
+            }
+            parts += 1;
+            let mut tokens = vec![
+                format!("damage={}", menu.damage),
+                format!("accuracy={}", menu.accuracy),
+                format!("handling={}", menu.handling),
+                format!("range={}", menu.range),
+            ];
+            for (field, value) in item.effect {
+                let name = match *field {
+                    "damage" => "plan_damage",
+                    "range" => "plan_range",
+                    other => other,
+                };
+                tokens.push(format!("{name}={value}"));
+            }
+            text.push_str(&format!("{} = {}\n", item.id, tokens.join(" ")));
+        }
+        assert_eq!(parts, 42);
+        let parsed = parse_settings(&text);
+        assert_eq!(parsed.warnings.len(), 1, "{:?}", parsed.warnings);
+        assert!(
+            parsed.warnings[0].contains("[part_effects] lists built-in defaults"),
+            "{:?}",
+            parsed.warnings
+        );
+        for item in crate::catalogue::ITEMS {
+            let menu = crate::stats::item_effect(item.id);
+            assert_eq!(
+                parsed.part_effects.menu_effect(item.id),
+                menu,
+                "menu defaults for {}",
+                item.id
+            );
+            for (field, value) in item.effect {
+                assert_eq!(
+                    parsed.part_effects.plan_value(item.id, field, *value),
+                    *value,
+                    "plan default {field} for {}",
+                    item.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn part_effect_overrides_can_add_stock_part_and_new_field() {
+        let parsed = parse_settings(
+            "[part_effects]\nmuzzle.none = damage=2 reload=10\nmuzzle.suppressor = reload=10\n",
+        );
+        assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
+        assert_eq!(parsed.part_effects.menu_effect("muzzle.none").damage, 2.0);
+        assert_eq!(
+            parsed
+                .part_effects
+                .plan_value("muzzle.none", "reload", 0.0),
+            10.0
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .plan_value("muzzle.suppressor", "reload", 0.0),
+            10.0
+        );
+        let items = BTreeMap::from([("muzzle".to_string(), "muzzle.none".to_string())]);
+        let plan = crate::config::plan_for_items_with_effects(
+            &items,
+            None,
+            &BTreeMap::new(),
+            &parsed.part_effects,
+        )
+        .unwrap();
+        assert_eq!(plan.game_effect.damage, 2.0);
+        assert_eq!(plan.stats[6], 110.0);
     }
 
     #[test]
@@ -831,7 +955,7 @@ mod tests {
                 "optional key `{optional}` still listed"
             );
         }
-        assert!(text.contains("Optional keys keep their built-in defaults"));
+        assert!(text.contains("Optional keys keep built-in defaults"));
         assert!(text.contains("Optional names:"));
     }
 

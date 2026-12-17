@@ -9,28 +9,37 @@ comments.
 ; 1 = on, 0 = off
 mod_enabled = 1
 
-; Only allow guns listed below (1 = only the guns set to 1 can take attachments, 0 = every gun can, except the ones set to 0)
+; 1 = only guns set to 1 in [guns] can take attachments; 0 = all guns except ones set to 0.
 only_listed = 0
 
-; Optional editor extras. All default off; 1 = on, 0 = off.
+; Optional editor extras. All default off; core features stay on.
 [extras]
+; Photo mode: P key and Photo button, B background, Enter/S save PNG.
 photo_mode = 0
+; Loadout card: L key and Loadout Card button save a PNG.
 loadout_card = 0
 
 [guns]
 ; Exceptions only: all guns are on by default. Add a gun name = 0 to turn it off, or = 1 to turn it back on.
 
+; Part effect overrides: part_id = field=value pairs. Missing fields use built-in defaults.
+; Stock parts have no effects. Add lines to override or add effects, then press F3.
 [part_effects]
-; one line per part: part_id = field=value pairs
-muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damage=-8 ads=6 move=-3 noise=-55 recoil=-12 plan_range=-12
+; muzzle.suppressor = damage=2
+; barrel.long = ads=10 move=-4
 
+; Keybinds. One action per line. F8 is fixed for mod on/off.
+; bolt-on-keys.ini is only a fallback for actions missing from [keys].
+; Optional keys keep built-in defaults; add a line here by name to change one.
+; Optional names: toggle, selfcheck, dump_boxes, editor_photo, editor_card, editor_background, editor_zoom_in, editor_zoom_out.
 [keys]
-; core keys; optional keys keep built-in defaults and can be added by name
 open_editor = F1
 reload = F3
 mod_toggle = F8
 quick_cycle = F9
 stats_readout = F10
+
+; Editor keys (active while F1 panel is open). 1-9 pick slots 0-8; 0 picks slot 9 (Paint).
 editor_up = Up
 editor_down = Down
 editor_left = Left
@@ -74,11 +83,14 @@ editor_escape = Esc
   assault-rifle, shotgun, sniper and machine-gun class rows, while the
   catalogue fit rules enable it only for `smg`, `rifle`, `sniper` and `lmg`.
   `settings.ini` only controls whether the gun is allowed at all.
-- `[part_effects]`: optional part effect tune table. One line per part, with
-  `part_id = field=value` pairs separated by spaces. The shipped file lists
-  every non-stock part that has a stats effect using its current default
-  values; missing lines or fields fall back to the built-in defaults, so an
-  old `settings.ini` without this section behaves the same as before.
+- `[part_effects]`: optional overrides for part effects. The 42 non-stock
+  parts with effects have built-in defaults in code; stock parts have no
+  effects. The shipped file has an empty section with commented examples. Add
+  `part_id = field=value` lines to override one field or add an effect, then
+  press F3. Missing lines or fields use the built-in defaults, so an empty or
+  missing section gives the same effects as before. A line overrides only the
+  fields it names, not the whole part. You can add an effect for a stock part
+  or a field not in the defaults.
   - `damage`, `accuracy`, `handling`, `range`: menu-bar changes in 0-10 bar
     points, clamped to -10..10. Raw damage scales by 4% per Damage point.
   - `plan_damage`, `plan_range`: changes to the plan's damage and range stat
@@ -91,12 +103,59 @@ editor_escape = Esc
   - Unknown part ids, unknown fields and bad or non-finite numbers are ignored
     with a warning in `logs\bolt-on.log`; bad values never zero a stat. Valid
     out-of-range numbers are clamped.
-  - The table applies to the editor stats and preview/compare, the stats
-    panel, game-applied stats, and the F10 readout. F3 reloads edits. F8 and
-    the editor keep the table and its comments intact when saving.
+  - An old `settings.ini` with the full 42-line table still loads the same
+    effects and logs one short warning, not 42. F3 reloads edits; removing the
+    section returns to the built-in defaults. F8 and the editor keep the table
+    and its comments intact when saving.
   - Example: make the suppressor give +2 Damage instead of -0.3, while keeping
-    its other built-in values:
-    `muzzle.suppressor = damage=2` (missing fields stay built-in).
+    its other built-in values: `muzzle.suppressor = damage=2`.
+  - Built-in defaults (same parts, fields and values as the old shipped table):
+
+```ini
+[part_effects]
+muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damage=-8 ads=6 move=-3 noise=-55 recoil=-12 plan_range=-12
+muzzle.oilcan = damage=-0.2 accuracy=0.1 handling=-0.2 range=-1.2 plan_damage=-5 ads=3 move=-1 noise=-45 recoil=-6 plan_range=-18
+muzzle.compensator = damage=0 accuracy=0.8 handling=-0.2 range=0 ads=2 move=-1 noise=8 recoil=-18 spread=6
+muzzle.brake = damage=0 accuracy=0.6 handling=-0.4 range=-0.2 move=-2 noise=25 recoil=-24 spread=5
+muzzle.flashhider = damage=0 accuracy=0.4 handling=0 range=0 noise=5 recoil=-4 spread=-6
+muzzle.choke = damage=0 accuracy=0.4 handling=-0.3 range=0.6 ads=5 move=-1 plan_range=8 spread=-10
+barrel.long = damage=0.3 accuracy=0.5 handling=-1 range=1.6 plan_damage=6 ads=10 move=-4 noise=8 plan_range=18
+barrel.short = damage=-0.2 accuracy=-0.6 handling=1.2 range=-1.2 ads=-12 move=5 noise=5 plan_range=-14 spread=8
+barrel.heavy = damage=0 accuracy=1 handling=-1.1 range=0.2 ads=12 move=-6 recoil=-14 spread=-8
+barrel.light = damage=0 accuracy=-0.4 handling=0.9 range=-0.2 ads=-6 move=8 recoil=8 spread=4
+barrel.match = damage=0 accuracy=1.1 handling=-0.4 range=0.8 ads=4 move=-2 plan_range=8 spread=-10
+optic.reddot = damage=0 accuracy=0 handling=0 range=0 ads=-8 move=-2 spread=-4 zoom=1.2
+optic.holo = damage=0 accuracy=0 handling=0 range=0 ads=-6 move=-2 spread=-5 zoom=1.4
+optic.prism2x = damage=0 accuracy=0 handling=0 range=0 ads=4 plan_range=10 spread=-8 zoom=2
+optic.scope4x = damage=0 accuracy=0 handling=0 range=0 ads=14 plan_range=25 spread=-14 zoom=4
+optic.scope8x = damage=0 accuracy=0 handling=0 range=0 ads=28 move=-4 plan_range=40 spread=-18 zoom=8
+optic.thermal = damage=0 accuracy=0 handling=0 range=0 ads=16 move=-4 plan_range=30 spread=-10 zoom=3
+optic.nightvision = damage=0 accuracy=0 handling=0 range=0 ads=4 move=-2 plan_range=8 spread=-2 zoom=1.6
+optic.canted = damage=0 accuracy=0 handling=0 range=0 ads=-6 move=-1 spread=-2
+optic.micro = damage=0 accuracy=0 handling=0 range=0 ads=-7 move=-1 spread=-1 zoom=1.1
+underbarrel.angled = damage=0 accuracy=0.5 handling=0.4 range=0 ads=-5 move=-2 recoil=-8 spread=-4
+underbarrel.vertical = damage=0 accuracy=0.8 handling=-0.3 range=0 ads=4 move=-2 recoil=-14 spread=-2
+underbarrel.bipod = damage=0 accuracy=0.4 handling=-1 range=0.3 ads=10 move=-8
+underbarrel.laser = damage=0 accuracy=0.5 handling=0 range=0 move=-1
+underbarrel.flashlight = damage=0 accuracy=0 handling=-0.1 range=0 move=-2
+underbarrel.sling = damage=0 accuracy=0 handling=0.6 range=0 ads=-6 move=2 reload=5
+laser.dbla = damage=0 accuracy=0.6 handling=-0.1 range=0 move=-1 spread=-5
+magazine.extended = damage=0 accuracy=0 handling=-0.2 range=0 move=-2 reload=12 capacity=60
+magazine.drum = damage=0 accuracy=-0.3 handling=-1.5 range=0 ads=12 move=-10 reload=45 capacity=150
+magazine.quickdraw = damage=0 accuracy=0 handling=0.4 range=0 reload=-25 capacity=-15
+magazine.taped = damage=0 accuracy=-0.2 handling=-0.5 range=0 move=-4 reload=40 capacity=100
+magazine.belt = damage=0 accuracy=-0.3 handling=-0.7 range=0 ads=3 move=-5 reload=20 capacity=100
+stock.heavy = damage=0 accuracy=1 handling=-1.2 range=0 ads=14 move=-8 recoil=-20
+stock.light = damage=0 accuracy=-0.5 handling=1 range=0 ads=-12 move=6 recoil=10
+stock.folding = damage=0 accuracy=-0.3 handling=0.7 range=0 ads=-8 move=4 recoil=6
+stock.riser = damage=0 accuracy=0.6 handling=-0.2 range=0.4 ads=4 plan_range=8 spread=-8
+stock.skeleton = damage=0 accuracy=-0.2 handling=0.8 range=0 ads=-6 move=7 recoil=4
+ammo.ap = damage=-0.4 accuracy=0 handling=-0.2 range=0.8 plan_damage=-8 plan_range=10 pen=2
+ammo.hollow = damage=0.7 accuracy=0 handling=-0.1 range=-0.6 plan_damage=14 plan_range=-10 pen=0
+ammo.tracer = damage=-0.1 accuracy=0.4 handling=0 range=0.2 plan_damage=-2 spread=-5 pen=1
+ammo.rubber = damage=-2.5 accuracy=0 handling=0.6 range=-0.5 plan_damage=-45 noise=-10 recoil=-10 pen=0
+ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 noise=-25 plan_range=-15 pen=1
+```
 - `[keys]`: keybinds, one action per line, with the same action names as
   `bolt-on-keys.ini`. The shipped file lists only the core keys: global
   `open_editor`, `reload`, `mod_toggle`, `quick_cycle`, `stats_readout`, and

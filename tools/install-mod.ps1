@@ -9,7 +9,7 @@
 #   <Larp>\mods\BoltOn\config.toml      active loadout (set 0 "Config file")
 #   <Larp>\mods\BoltOn\config-attachment-models.toml  part -> game model table
 #   <Larp>\mods\BoltOn\bolt-on-keys.ini fallback keybinds (used only for actions missing from settings.ini [keys])
-#   <Larp>\mods\BoltOn\settings.ini  mod switch, only_listed, [extras], [guns] exceptions, [part_effects] and [keys] (F8 toggles mod_enabled)
+#   <Larp>\mods\BoltOn\settings.ini  mod switch, only_listed, [extras], [guns] exceptions, [part_effects] overrides and [keys] (F8 toggles mod_enabled)
 #   <Larp>\mods\BoltOn\assets\sounds\base\  one base shot + one base reload WAV
 #   <Larp>\mods\BoltOn\assets\*.wav      54 recorded shot clips by gun name
 #   <Larp>\mods\BoltOn\assets\reloads\*.wav  53 recorded reload clips

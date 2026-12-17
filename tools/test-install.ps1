@@ -159,10 +159,12 @@ try {
     Check "mods\Bolt-On\config-attachment-models.toml exists" (Test-Path -LiteralPath $modelsConfig -PathType Leaf)
 
     $settingsPath = Join-Path $fake "mods\BoltOn\settings.ini"
-    Check "mods\Bolt-On\settings.ini exists with mod_enabled, empty [guns] and no reticle choice" (
+    Check "mods\Bolt-On\settings.ini exists with mod_enabled, empty [guns], empty [part_effects] and no reticle choice" (
         (Test-Path -LiteralPath $settingsPath -PathType Leaf) -and
         ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^mod_enabled\s*=\s*1") -and
         ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^\[guns\]\s*$") -and
+        ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^\[part_effects\]\s*$") -and
+        ((Get-Content -LiteralPath $settingsPath -Raw) -notmatch "(?m)^\s*(muzzle|barrel|optic|underbarrel|laser|magazine|stock|ammo|charm|paint)\.[^\r\n]*=") -and
         ((Get-Content -LiteralPath $settingsPath -Raw) -notmatch "(?m)^reticle_choice\s*=") -and
         ((Get-Content -LiteralPath $settingsPath -Raw) -notmatch "(?m)^\[reticles\]")
     )
