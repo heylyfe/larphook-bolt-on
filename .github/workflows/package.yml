@@ -37,13 +37,20 @@ jobs:
         run: node builder/tools/pack.js --root source --dll source/native/bolt-on-mod/target/release/bolt_on_mod.dll dist
       - name: Check the release package
         run: node builder/tools/verify-pack.js --root source --dll source/native/bolt-on-mod/target/release/bolt_on_mod.dll dist
-      - name: Write checksums
+      - name: Stage the BBC-mods asset and write checksums
         shell: pwsh
         run: |
           $zip = Get-ChildItem -LiteralPath dist -Filter "Bolt-On-v*-windows.zip" | Select-Object -First 1
           if (-not $zip) { throw "no release zip in dist" }
-          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($zip.Name)" | Set-Content -LiteralPath (Join-Path dist "SHA256SUMS.txt") -Encoding ascii
+          $bbc = Join-Path "source\bbc-mods" "bbc-mods-universal-0.7.46.zip"
+          if (-not (Test-Path -LiteralPath $bbc -PathType Leaf)) { throw "bbc-mods zip missing from source" }
+          Copy-Item -LiteralPath $bbc -Destination (Join-Path dist "bbc-mods-universal-0.7.46.zip") -Force
+          $lines = @()
+          foreach ($asset in @($zip, (Get-Item -LiteralPath (Join-Path dist "bbc-mods-universal-0.7.46.zip")))) {
+            $hash = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += "$hash  $($asset.Name)"
+          }
+          $lines | Set-Content -LiteralPath (Join-Path dist "SHA256SUMS.txt") -Encoding ascii
       - name: Keep the package with the run
         uses: actions/upload-artifact@v4
         with:
