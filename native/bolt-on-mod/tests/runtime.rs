@@ -1108,6 +1108,20 @@ fn config_strips_bom_and_rejects_non_finite_rounds() {
 }
 
 #[test]
+fn config_rejects_duplicate_item_slots_and_optic_zoom() {
+    let error = parse_config(
+        "family = \"rifle\"\n[items]\nmuzzle = \"muzzle.brake\"\nmuzzle = \"muzzle.flashhider\"\n",
+    )
+    .unwrap_err();
+    assert!(error.contains("duplicate item slot `muzzle`"), "{error}");
+    let error = parse_config(
+        "family = \"rifle\"\n[optic_zoom]\n\"optic.scope4x\" = 2.0\n\"optic.scope4x\" = 3.0\n",
+    )
+    .unwrap_err();
+    assert!(error.contains("duplicate optic `optic.scope4x`"), "{error}");
+}
+
+#[test]
 fn keybind_defaults_and_parsing() {
     assert_eq!(
         DEFAULT_KEYS,

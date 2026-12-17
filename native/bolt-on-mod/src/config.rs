@@ -544,6 +544,9 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
                 if slot_index(key).is_none() {
                     return Err(format!("config: unknown slot `{key}`"));
                 }
+                if items.contains_key(key) {
+                    return Err(format!("config: duplicate item slot `{key}`"));
+                }
                 items.insert(key.to_string(), parse_quoted(value)?);
             }
             Section::GunSlots => {
@@ -580,6 +583,9 @@ pub fn parse_config(text: &str) -> Result<LoadoutConfig, String> {
             }
             Section::OpticZoom => {
                 let id = parse_key(key)?;
+                if optic_zoom.contains_key(&id) {
+                    return Err(format!("config: duplicate optic `{id}` in [optic_zoom]"));
+                }
                 let Some(item) = item_by_id(&id) else {
                     return Err(format!("config: unknown optic `{id}` in [optic_zoom]"));
                 };
