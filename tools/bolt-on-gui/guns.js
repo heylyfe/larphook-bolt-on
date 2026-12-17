@@ -225,7 +225,7 @@ function luaBlock(registry) {
     "-- Generated from assets/guns/guns.json by tools/bolt-on-gui/embed.js. Do not",
     "-- edit by hand: change guns.json, then run `node tools/bolt-on-gui/embed.js`.",
     "-- The class table (slots and refused parts) is a judgement, not a fact about",
-    "-- the game: docs/GUNS.md gives the reasons. Sound numbers are measured from",
+    "-- the game: docs/GUIDE.md#gun-registry gives the reasons. Sound numbers are measured from",
     "-- gameplay video; a gun without them uses its class average, marked as such.",
     "local GUN_CLASSES = {",
   ];

@@ -648,7 +648,7 @@ fn shipped_config() -> String {
 }
 
 /// The doc states the size of this suite and gives every test a table row. When
-/// this test fails, fix `docs/ATTACHMENTS_MOD.md`.
+/// this test fails, fix `docs/GUIDE.md`.
 #[test]
 fn the_doc_lists_every_test_in_this_suite() {
     let read = |path: &str| {
@@ -656,7 +656,7 @@ fn the_doc_lists_every_test_in_this_suite() {
             .unwrap_or_else(|error| panic!("read {path}: {error}"))
     };
     let source = read("tests/bolt_on.rs");
-    let doc = read("docs/ATTACHMENTS_MOD.md");
+    let doc = read("docs/GUIDE.md");
 
     // Each `#[test]` line names the test on the line after it.
     let names: Vec<&str> = source

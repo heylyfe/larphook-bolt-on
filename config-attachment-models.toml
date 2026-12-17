@@ -12,9 +12,9 @@
 # in game (or restart) to reload it without rebuilding Bolt-On.
 #
 # Single-model rows keep the old defaults: zero offset, identity rotation,
-# scale 1 and white tint. No row uses "auto". docs/PART-MODELS.md lists every
-# recipe model with its key, local transform and what the recipe tries to look
-# like. "" means no model (code shape); avoid it unless you want a code shape.
+# scale 1 and white tint. No row uses "auto". docs/GUIDE.md#attachment-models-and-recipes
+# lists every recipe model with its key and what the recipe tries to look like.
+# "" means no model (code shape); avoid it unless you want a code shape.
 # Every part in a slot has its own set of game model keys, so no two parts in
 # one slot spawn the same model at the same offset.
 [models]

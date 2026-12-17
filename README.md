@@ -19,7 +19,7 @@
 - **Attachment models:** every add-on part maps to one or more game models in `config-attachment-models.toml`. The offline viewer shows the GLB models and lets you tune fit.
 - **Sounds:** muzzle, barrel and magazine parts can change shot and reload sounds. A gun with no fitted part keeps its stock sounds. Fitted clips are loudness-matched to the stock gun: non-suppressor parts stay within 1 dB, brakes are about 1 to 2 dB louder, and suppressors are 8 to 14 dB quieter. See [sound-clips/SOUND-AUDIT.md](sound-clips/SOUND-AUDIT.md).
 - **F5 self-check:** walks all 54 parts on the held gun and writes `logs\bolt-on-selfcheck.log`.
-- **Optional stream override:** off by default. It can show our cooked `.zdr` meshes instead of stock attachment models. See [docs/STREAM-OVERRIDE.md](docs/STREAM-OVERRIDE.md).
+- **Optional stream override:** off by default. It can show our cooked `.zdr` meshes instead of stock attachment models. See [docs/GUIDE.md](docs/GUIDE.md#stream-override-and-custom-mesh-options).
 - **Light overhead:** when the mod is off, each tick only checks F8 and the reload key. Hooks install only when needed, the sound list loads on first use, and weapon info is cached per held gun. Every 60 seconds `logs\bolt-on.log` gets a `tick timing:` line with the tick count, average time and worst time in microseconds.
 
 ## Packages
@@ -331,7 +331,7 @@ Common fixes:
 
 - User guide, checks, stats, optics, laser, sounds and limits: [docs/GUIDE.md](docs/GUIDE.md).
 - Open work and the dropped live reticle editor: [docs/ROADMAP.md](docs/ROADMAP.md).
-- Model recipes and fit: [docs/PART-MODELS.md](docs/PART-MODELS.md) and [docs/MODEL-AUDIT.md](docs/MODEL-AUDIT.md).
+- Model recipes, fit and audit: [docs/GUIDE.md](docs/GUIDE.md#attachment-models-and-recipes).
 - Sounds: [docs/GUIDE.md](docs/GUIDE.md#sounds) and [sound-clips/SOUND-AUDIT.md](sound-clips/SOUND-AUDIT.md).
 - **Credits:** BBC-mods by its authors. See [CREDITS.md](CREDITS.md) and the full attachment model sources and licences in [docs/ASSET-CREDITS.md](docs/ASSET-CREDITS.md).
 - **Licence:** GPL-3.0-or-later. See [LICENSE](LICENSE). Bolt-On is not affiliated with LarpCity.

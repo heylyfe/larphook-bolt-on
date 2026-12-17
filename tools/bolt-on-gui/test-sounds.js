@@ -12,7 +12,7 @@
  * still opens from file:// and asks the network for nothing; and nothing is
  * made before the first play.
  *
- * It also writes the page size, which the load test and docs/LOADING.md
+ * It also writes the page size, which the load test and docs/GUIDE.md#offline-editor-and-load-times
  * quote. No Chrome is a failure by default; set BOLT_ON_ALLOW_NO_CHROME=1
  * only for a local machine without a browser. Nothing here
  * listens to a sound: the page has no speaker in a headless Chrome, and the

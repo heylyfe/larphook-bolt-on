@@ -4,7 +4,7 @@
 Usage:
   python3 tools/model_audit.py fix      # filter variants, orient/scale, fix metadata
   python3 tools/model_audit.py check    # validate every shipped GLB and mapping
-  python3 tools/model_audit.py report   # write docs/MODEL-AUDIT.md
+  python3 tools/model_audit.py report   # write tools/parts-viewer/model-audit.md and part-models.md
 
 The 49 downloaded Sketchfab sources are recorded in docs/ASSET-CREDITS.md.
 The 48 shipped third-party derivatives (two reuse the same source model) are rewritten in place; the six paint
@@ -28,8 +28,8 @@ CREDITS = ROOT / "docs" / "ASSET-CREDITS.md"
 CATALOGUE = ROOT / "tools" / "bolt-on-gui" / "catalogue.json"
 CONFIG_MODELS = ROOT / "config-attachment-models.toml"
 MODEL_KEY_RS = ROOT / "native" / "bolt-on-mod" / "src" / "model_key.rs"
-REPORT = ROOT / "docs" / "MODEL-AUDIT.md"
-PART_MODELS_REPORT = ROOT / "docs" / "PART-MODELS.md"
+REPORT = ROOT / "tools" / "parts-viewer" / "model-audit.md"
+PART_MODELS_REPORT = ROOT / "tools" / "parts-viewer" / "part-models.md"
 
 # ---------------------------------------------------------------------------
 # Source-of-truth table parsed from docs/ASSET-CREDITS.md (the repo copy of
@@ -1679,7 +1679,7 @@ def report_models():
     )
     lines.append(
         "6. **Docs overstated in-game GLB use.** `docs/GUIDE.md#what-is-missing-and-legacy`, "
-        "`docs/PART-MODELS.md` and `docs/ASSET-CREDITS.md` now state plainly "
+        "`docs/GUIDE.md#attachment-models-and-recipes` and `docs/ASSET-CREDITS.md` now state plainly "
         "that the 48 Sketchfab GLBs are offline-only (viewer, icons, audit); "
         "the game spawns the game model keys in `config-attachment-models.toml` "
         "and the editor preview/self-check use those fitted game bounds."
@@ -1751,9 +1751,9 @@ def report_part_models():
         "GLB is centred on its attachment origin, oriented to its slot axis and scaled "
         "to a realistic size for the slot; multi-variant source packs keep exactly one "
         "chosen variant. These GLBs are used by the offline 3D viewer, the icon sheet "
-        "and `docs/MODEL-AUDIT.md`. They are **not** spawned or drawn in game: the "
+        "and the model audit in `docs/GUIDE.md#attachment-models-and-recipes`. They are **not** spawned or drawn in game: the "
         "runtime, editor preview and self-check use the game model keys and fitted game "
-        "model boxes described below. See `docs/MODEL-AUDIT.md` for the per-part table, "
+        "model boxes described below. See `docs/GUIDE.md#attachment-models-and-recipes` for the per-part table, "
         "chosen variants, collision report and audit totals."
     )
     lines.append("")

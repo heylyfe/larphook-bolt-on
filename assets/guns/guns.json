@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "about": [
-    "The Bolt-On gun registry: the 59 guns on Nate's LarpCity list, named exactly as written. Every gun takes the same parts per slot except the physical drops in docs/GUNS.md: no optic, barrel, magazine or stock on launchers; charm and paint only on the stun gun; and no magazine on revolvers because there is no speed-loader entry.",
-    "class decides which slots a gun takes and which parts it refuses (docs/GUNS.md has the table and the reasons; the table is a judgement, not a fact about the game).",
+    "The Bolt-On gun registry: the 59 guns on Nate's LarpCity list, named exactly as written. Every gun takes the same parts per slot except the physical drops in docs/GUIDE.md#gun-registry: no optic, barrel, magazine or stock on launchers; charm and paint only on the stun gun; and no magazine on revolvers because there is no speed-loader entry.",
+    "class decides which slots a gun takes and which parts it refuses (docs/GUIDE.md#gun-registry has the table and the reasons; the table is a judgement, not a fact about the game).",
     "sound holds numbers measured from gameplay video (band shares of 20-200 Hz, 200-1000 Hz, 1-4 kHz and 4 kHz+, centroid, decay to -20 dB). No audio is in this repository. A gun with sound null was not found in either recording; it uses its class's sound_fallback, which is an average and says so.",
     "sound_transforms are fixed rules, not measurements: no recording pairs a gun with and without a suppressor or a long barrel.",
     "placeholder is the existing stand-in model the 3D editor shows for the class. It is not a model of the gun.",

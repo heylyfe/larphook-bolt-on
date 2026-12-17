@@ -144,8 +144,8 @@
   };
   var rifleButtons = document.querySelectorAll(".rifle");
 
-  // ---- Where the page is. The loading test reads these back, and docs/LOADING.md
-  // quotes the same names.
+  // ---- Where the page is. The loading test reads these back, and
+  // docs/GUIDE.md#offline-editor-and-load-times quotes the same names.
   var marks = {};
   var iconSheetApplied = false;
 

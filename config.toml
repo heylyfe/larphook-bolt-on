@@ -12,7 +12,7 @@
 # items: one entry per slot. A slot you leave out stays at the stock part.
 # The dedicated laser slot is "laser" (stock: laser.none; laser.dbla fits
 # smg, rifle, sniper and lmg families and spawns the real beam and dot).
-#        The full list is in docs/ATTACHMENTS_MOD.md.
+#        The full list is in docs/GUIDE.md#part-catalogue-and-plan-model.
 #
 # [gun_slots] and [guns] list all 59 guns on the LarpCity list, exact
 # names, once each. Every gun takes the same parts per slot except the
@@ -202,7 +202,7 @@ stun = ["charm", "paint"]
 # Put cooked files in <Larp>\mods\BoltOn\stream\ named <model>.zdr, for
 # example w_at_pi_suppressor_01.zdr. Only models listed in `models` are used,
 # and only while `enabled = true`. Restart the game after changing this table.
-# See docs/STREAM-OVERRIDE.md and docs/GUIDE.md.
+# See docs/GUIDE.md#stream-override-and-custom-mesh-options.
 [stream_overrides]
 enabled = false
 models = []

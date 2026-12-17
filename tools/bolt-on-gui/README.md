@@ -129,7 +129,7 @@ $env:BOLT_ON_CHROME = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 node test-load.js
 ```
 
-`measure-load.js` needs a browser too. `docs/LOADING.md` has the numbers and
+`measure-load.js` needs a browser too. `docs/GUIDE.md#offline-editor-and-load-times` has the numbers and
 what they mean.
 
 `verify.js` reads the legacy `main.lua` at the repo root and compares every

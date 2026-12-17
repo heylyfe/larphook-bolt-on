@@ -67,9 +67,9 @@ function ConvertFrom-HexOrDec([string]$Text, [UInt64]$Default) {
     throw "not a number: $Text"
 }
 
-# Model key -> stock model name, from the shipped part table in docs/PART-MODELS.md.
+# Model key -> stock model name, from the game model keys table in docs/GUIDE.md.
 function Resolve-ModelName([UInt64]$Key) {
-    $docs = Join-Path $PSScriptRoot "..\docs\PART-MODELS.md"
+    $docs = Join-Path $PSScriptRoot "..\docs\GUIDE.md"
     if (-not (Test-Path -LiteralPath $docs)) {
         throw "cannot find $docs; run this script from the Bolt-On repository tools folder"
     }
@@ -80,7 +80,7 @@ function Resolve-ModelName([UInt64]$Key) {
             return $m.Groups[1].Value
         }
     }
-    throw ("model key 0x{0} is not in docs/PART-MODELS.md; pass a key from `config-attachment-models.toml`" -f $keyText)
+    throw ("model key 0x{0} is not in docs/GUIDE.md; pass a key from `config-attachment-models.toml`" -f $keyText)
 }
 
 # Reads the Flags line `openrage info` prints, e.g. "Flags: 0x00005DAB, 0x00011D71".

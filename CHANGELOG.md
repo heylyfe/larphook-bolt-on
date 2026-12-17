@@ -55,7 +55,7 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 - A gun registry: `assets/guns/guns.json` lists the 63 named guns, each in one of
   ten classes (pistol, revolver, SMG, assault rifle, shotgun, sniper, machine
   gun, launcher, thrown, stun), with the slots the class takes and the parts it
-  refuses (`docs/GUNS.md`). `BoltOn.fits` and the editor's `fits` take a gun id
+  refuses (`docs/GUIDE.md#gun-registry`). `BoltOn.fits` and the editor's `fits` take a gun id
   as well as a family: a launcher refuses a suppressor, a revolver a magazine,
   with the slot named. A family name answers exactly as before. `BoltOn.gun`,
   `BoltOn.guns` and a `gun = "<id>"` config key are new. The editor has a gun
@@ -112,7 +112,7 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
   the page's own code, and `BOLT_ON_FULL=1` builds the old page beside the new
   one for a picture comparison. `test-models.js` checks all 62 files: the same
   triangles, normals and colours, and a box that moves by 0.006 mm at most. CI
-  runs it. `docs/LOADING.md` has what the page held, biggest first, and the
+  runs it. `docs/GUIDE.md#offline-editor-and-load-times` has what the page held, biggest first, and the
   before and after of every cut.
 - A build can be shared with another player with no server. **Share build**
   turns the current build into one short text code: every part, its mount, its
@@ -146,7 +146,7 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 - The sounds travel in one block, unpacked only when a sound is first played.
   Each clip is mixed to 22,050 samples a second, cut to 0.40 s and faded, so all
   twelve fit in 249 KB instead of 760 KB of WAV. `bolt-on-3d.html` went from
-  701,302 to 967,665 bytes; the budget is 1,000,000 and `docs/LOADING.md` has the
+  701,302 to 967,665 bytes; the budget is 1,000,000 and `docs/GUIDE.md#offline-editor-and-load-times` has the
   method and the numbers.
 - `test-sounds.js` works the section in a headless Chrome: every row and its
   button, one press plays one sound, a second press stops it, a second row takes
@@ -186,7 +186,7 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
   decoded when it is fitted. The picture sheet goes in on an idle moment after
   the gun. At 4× slower processor the list is on screen in 99 ms instead of
   417 ms and the screen is usable in 278 ms instead of 420 ms; at 8×, 232 ms
-  instead of 740 ms and 423 ms instead of 748 ms. `docs/LOADING.md` has the
+  instead of 740 ms and 423 ms instead of 748 ms. `docs/GUIDE.md#offline-editor-and-load-times` has the
   method and every number.
 - `measure-load.js`, `load-probe.js` and `cdp.js` time a page from opening the
   file to a usable screen in a headless Chrome, with the processor slowed down.
