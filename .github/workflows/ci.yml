@@ -126,27 +126,101 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\windows-smoke.ps1 -OutDir dist-mod
       - name: Fresh install rehearsal and uninstall test
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-install.ps1 -Dll dist-mod\BoltOn.dll
-      - name: UploadbØYX\Y˜XİˆÚ]‚ˆ˜[YNˆÚ[™İÜË\Û[ÚÙK[ÙÜÂˆ]ˆ\İ[[ÙÜÛ[ÚÙK[ÙÜËÊ‚ˆY‹[›ËYš[\ËY›İ[™ˆYÛ›Ü™Bˆ™][[Û‹Y^\ÎˆÂˆH˜[YNˆš\œİ\[ˆ[™ØİÜˆØÜš\\İÂˆ[ˆİÙ\œÚ[S›Ô›Ùš[HQ^Xİ][Û”ÛXŞH\\ÜÈQš[H—ÛÛ×\İ\İ\Z\™KœÌBˆH˜[YNˆXØÙ\[˜ÙHØÜš\\İÂˆ[ˆİÙ\œÚ[S›Ô›Ùš[HQ^Xİ][Û”ÛXŞH\\ÜÈQš[H—ÛÛ×\İXXØÙ\[˜ÙKœÌBˆH˜[YNˆ˜[[˜ÙHÚXÚÂˆ[ˆ]ÛˆÛÛËØ˜[[˜ÙWØÚXÚËœBˆH˜[YNˆÛİ[™Û\]Y]ˆ[ˆ]ÛˆÛÛËÜÛİ[™Ø]Y]œBˆH˜[YNˆY]ÜˆØ][ÙİYBˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ™\šYKšœÂˆH˜[YNˆY]ÜˆÙÚXÂˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ[ÙÚXËšœÂˆH˜[YNˆ\ÈšY]Ù\ˆšYÚXÚÂˆ[ˆ›ÙHÛÛËÜ\Ë]šY]Ù\‹ØÚXÚËšœÂˆH˜[YNˆ˜\œ›İÈ]]ËYš]^[İ]ˆ[ˆ›ÙHÛÛËÜ\Ë]šY]Ù\‹İ\İ[˜\œ›İËšœÂˆH˜[YNˆ[Ù[›Ş[\Ü[™Ûİ™\˜YÙH\İÂˆ[ˆ›ÙHÛÛËÜ\Ë]šY]Ù\‹İ\İ[[Ù[X›Ş\ËšœÂˆH˜[YNˆİ[ˆ™YÚ\İH[™š][\Âˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İYš]šœÂˆH˜[YNˆ\\İˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ\\ËšœÂˆH˜[YNˆØ]™YZ[Âˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İXZ[ËšœÂˆH˜[YNˆY]ÜˆšY]Ù\‚ˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ]šY]Ù\‹šœÂˆH˜[YNˆ[Ù[š[\È[ˆHYÙBˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ[[Ù[ËšœÂˆH˜[YNˆ\Xİ\™\Âˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İZXÛÛœËšœÂˆH˜[YNˆ^Y\ˆİZYBˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İYİZYKšœÂˆH˜[YNˆYÙHœ›ÛH\ÚÂˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ[ØYšœÂˆH˜[YNˆš[™Ù\ˆ[™Ú^™\Âˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ]İXÚšœÂˆH˜[YNˆÚİÛİ[™Âˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ\Ûİ[™ËšœÂˆH˜[YNˆÚİÛİ[™Ú\Bˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ\Ûİ[™X˜[™ËšœÂˆH˜[YNˆÚ\™HÛÙBˆ[ˆ›ÙHÛÛËØ›Û[Û‹YİZKİ\İ\Ú\™KšœÂˆH˜[YNˆZ[H™[X\ÙHXÚØYÙBˆ[ˆ›ÙHÛÛËÜXÚËšœÈKY\İ[[Ù›ÛÛ‹™\İˆH˜[YNˆÚXÚÈH™[X\ÙHXÚØYÙBˆ[ˆ›ÙHÛÛËİ™\šYK\XÚËšœÈKY\İ[[Ù›ÛÛ‹™\İˆH˜[YNˆ[œİ[œ›ÛHH™[X\ÙHXÚØYÙBˆ[ˆˆ	™[X\ÙHH›Ú[‹T]	[”•S“‘T—ÕST˜›Û[Û‹\™[X\ÙH‚ˆ	Ø[YHH›Ú[‹T]	[”•S“‘T—ÕST˜›Û[Û‹\™[X\ÙKYØ[YH‚ˆYˆ
-\İT]S]\˜[]	™[X\ÙJHÈ™[[İ™KR][HS]\˜[]	™[X\ÙHT™Xİ\œÙHQ›Ü˜ÙHBˆYˆ
-\İT]S]\˜[]	Ø[YJHÈ™[[İ™KR][HS]\˜[]	Ø[YHT™Xİ\œÙHQ›Ü˜ÙHBˆ	š\H
-Ù]PÚ[][HT]™\İˆQš[\ˆ›ÛSÛ‹]Š‹]Ú[™İÜËš\ˆÙ[XİSØš™XİQš\œİJK‘[˜[YBˆYˆ
-[›İ	š\
-HÈ›İÈ››È™[X\ÙHš\[ˆ\İˆBˆ^[™P\˜Ú]™HS]\˜[]	š\Q\İ[˜][Û”]	™[X\ÙBˆ™]ËR][HR][U\H\™XİÜHT]
-›Ú[‹T]	Ø[YH˜š[ˆŠHQ›Ü˜ÙHİ]S[ˆ™]ËR][HR][U\Hš[HT]
-›Ú[‹T]	Ø[YH˜š[—\œ™^HŠHQ›Ü˜ÙHİ]S[ˆİÙ\œÚ[S›Ô›Ùš[HQ^Xİ][Û”ÛXŞH\\ÜÈQš[H
-›Ú[‹T]	™[X\ÙHÛÛ×ÕT•RT‘KœÌHŠHT›Ûİ	Ø[YBˆ	[œİ[YH
-ˆ˜š[—[œ]WÍ™‹ˆ˜š[—˜˜×Û[ÙË™‹ˆ˜š[—[Ù×›ÛÛ‹™‹ˆ˜š[—[Ù×İ\İÛWÜ˜Y[Ë™‹ˆ˜š[—[Ù×ÚZ[œØ]Ë™‹ˆ˜š[—[Ù×šWØ›ÙK™‹ˆ˜š[—[Ù×Ø\—İØ\™›Ø™K™‹ˆ˜š[—[Ù×XÚXWÙ[[İ\Ë™‹ˆ›[Ù×›ÛÛ—Ù][™ÜËš[šH‹ˆ›[Ù×›ÛÛ—ÛÛ™šYËÛ[‹ˆ›[Ù×›ÛÛ—ÛÛ™šYËX]XÚY[[[Ù[ËÛ[‹ˆ›[Ù×›ÛÛ—›Û[Û‹ZÙ^\Ëš[šH‹ˆ›[Ù×›ÛÛ—\ÜÙ]×[Ù[×[™^šœÛÛˆ‹ˆ›[Ù×›ÛÛ—\ÜÙ]×Ûİ[™×˜\ÙWÚİØ]ˆ‹ˆ›[Ù×›ÛÛ—\ÜÙ]×ZÙHMM‹Ø]ˆ‹ˆ›[Ù×›ÛÛ—\ÜÙ]×™[ØY×ZÙHMM‹Ø]ˆ‹ˆ›[Ù×›ÛÛ—\ÜÙ]×]XÚY[ÜÛİ[™×ZÙHMM—Üİ\™\ÜÛÜ‹Ø]ˆ‚ˆ
-Bˆ›Ü™XXÚ
-	™[]]™H[ˆ	[œİ[Y
-HÂˆYˆ
-[›İ
-\İT]S]\˜[]
-›Ú[‹T]	Ø[YH	™[]]™JHT]\HXYŠJHÂˆ›İÈœ™[X\ÙHXÚØYÙH[œİ[\ÈZ\ÜÚ[™È	™[]]™H‚ˆBˆBˆYˆ
-[›İ
-\İT]S]\˜[]
-›Ú[‹T]	Ø[YH›[Ù×›ÛÛ—İ™X[HŠHT]\HÛÛZ[™\ŠJHÂˆ›İÈœ™[X\ÙHXÚØYÙH[œİ[\ÈZ\ÜÚ[™È[Ù×›ÛÛ—İ™X[H‚ˆBˆ	ØY\’\ÚH
-Ù]Qš[R\ÚS]\˜[]
-›Ú[‹T]	Ø[YH˜š[—[œ]WÍ™ŠHP[ÛÜš]HÒLMŠK’\Ú•ÓİÙ\’[˜\šX[
-
-BˆYˆ
-	ØY\’\Ú[™H™LÍXØ™MXM™Ù™MÎÌ˜ÎXM˜LÙMŒNYMØ˜ÙLLÙXÍÍ˜˜Ø™˜ØMÎYˆŠHÂˆ›İÈœ™[X\ÙHXÚØYÙH[œİ[Y[ˆ[™^XİY[œ]WÍ™‚ˆBˆÜš]KSİ]]œ™[X\ÙHXÚØYÙH[œİ[Y[™ÚXÚÙYœ›ÛH	™[X\ÙH‚
+      - name: Upload smoke logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-logs
+          path: dist-mod/smoke-logs/*
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: First-run and doctor script tests
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-start-here.ps1
+      - name: Acceptance script tests
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-acceptance.ps1
+      - name: Balance check
+        run: python tools/balance_check.py
+      - name: Sound clip audit
+        run: python tools/sound_audit.py
+      - name: Editor catalogue
+        run: node tools/bolt-on-gui/verify.js
+      - name: Editor logic
+        run: node tools/bolt-on-gui/test-logic.js
+      - name: Parts viewer drift check
+        run: node tools/parts-viewer/check.js
+      - name: Narrow auto-fit layout
+        run: node tools/parts-viewer/test-narrow.js
+      - name: Model box import and coverage tests
+        run: node tools/parts-viewer/test-model-boxes.js
+      - name: Gun registry and fit rules
+        run: node tools/bolt-on-gui/test-fit.js
+      - name: Part list
+        run: node tools/bolt-on-gui/test-parts.js
+      - name: Saved builds
+        run: node tools/bolt-on-gui/test-builds.js
+      - name: Editor viewer
+        run: node tools/bolt-on-gui/test-viewer.js
+      - name: Model files in the page
+        run: node tools/bolt-on-gui/test-models.js
+      - name: Part pictures
+        run: node tools/bolt-on-gui/test-icons.js
+      - name: Player guide
+        run: node tools/bolt-on-gui/test-guide.js
+      - name: Page from disk
+        run: node tools/bolt-on-gui/test-load.js
+      - name: Finger and sizes
+        run: node tools/bolt-on-gui/test-touch.js
+      - name: Shot sounds
+        run: node tools/bolt-on-gui/test-sounds.js
+      - name: Shot sound shape
+        run: node tools/bolt-on-gui/test-sound-bands.js
+      - name: Share code
+        run: node tools/bolt-on-gui/test-share.js
+      - name: Build the release package
+        run: node tools/pack.js --dll dist-mod\BoltOn.dll dist
+      - name: Check the release package
+        run: node tools/verify-pack.js --dll dist-mod\BoltOn.dll dist
+      - name: Install from the release package
+        run: |
+          $release = Join-Path $env:RUNNER_TEMP "bolt-on-release"
+       $game = Join-Path $env:RUNNER_TEMP "bolt-on-release-game"
+          if (Test-Path -LiteralPath $release) { Remove-Item -LiteralPath $release -Recurse -Force }
+          if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
+          $zip = (Get-ChildItem -Path "dist" -Filter "Bolt-On-v*-windows.zip" | Select-Object -First 1).FullName
+          if (-not $zip) { throw "no release zip in dist" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $release
+          New-Item -ItemType Directory -Path (Join-Path $game "bin") -Force | Out-Null
+          New-Item -ItemType File -Path (Join-Path $game "bin\larp.exe") -Force | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $release "tools\START-HERE.ps1") -Root $game
+          $installed = @(
+            "bin\xinput1_4.dll",
+            "bin\bbc_mods.dll",
+            "bin\mods\BoltOn.dll",
+            "bin\mods\custom_radio.dll",
+            "bin\mods\chainsaw.dll",
+            "bin\mods\vi_body.dll",
+            "bin\mods\car_wardrobe.dll",
+            "bin\mods\lucia_emotes.dll",
+            "mods\BoltOn\settings.ini",
+            "mods\BoltOn\config.toml",
+            "mods\BoltOn\config-attachment-models.toml",
+            "mods\BoltOn\bolt-on-keys.ini",
+            "mods\BoltOn\assets\models\index.json",
+            "mods\BoltOn\assets\sounds\base\shot.wav",
+            "mods\BoltOn\assets\Duke 556.wav",
+            "mods\BoltOn\assets\reloads\Duke 556.wav",
+            "mods\BoltOn\assets\attachment_sounds\Duke 556_suppressor.wav"
+          )
+          foreach ($relative in $installed) {
+            if (-not (Test-Path -LiteralPath (Join-Path $game $relative) -PathType Leaf)) {
+              throw "release package install is missing $relative"
+            }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $game "mods\BoltOn\stream") -PathType Container)) {
+            throw "release package install is missing mods\BoltOn\stream"
+          }
+          $loaderHash = (Get-FileHash -LiteralPath (Join-Path $game "bin\xinput1_4.dll") -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($loaderHash -ne "e04c5b7bf940aa6dcf6da78c2c9a6a3e6188ae7bce13f9c740bbcb6fb4b7a79f") {
+            throw "release package installed an unexpected xinput1_4.dll"
+          }
+          Write-Output "release package installed and checked from $release"
