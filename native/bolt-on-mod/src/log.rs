@@ -21,10 +21,14 @@ pub fn with_lock<T>(run: impl FnOnce() -> T) -> T {
     run()
 }
 
-fn rotate(path: &Path) {
+fn rotate(path: &Path) -> std::io::Result<()> {
     let old = path.with_extension("log.old");
-    let _ = fs::remove_file(&old);
-    let _ = fs::rename(path, &old);
+    match fs::remove_file(&old) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    fs::rename(path, &old)
 }
 
 /// Append one line, rotate first when the file is at the cap, and keep the
@@ -37,8 +41,11 @@ pub fn append_line(path: &Path, prefix: &str, line: &str) -> std::io::Result<()>
         if fs::metadata(path)
             .map(|meta| meta.len() >= MAX_LOG_BYTES)
             .unwrap_or(false)
+            && rotate(path).is_err()
         {
-            rotate(path);
+            // Rotation can fail when the old file is locked or is a folder.
+            // Drop the current contents so the log still stays under the cap.
+            OpenOptions::new().write(true).truncate(true).open(path)?;
         }
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         let clean = line.replace('\0', " ");
@@ -78,6 +85,29 @@ mod tests {
         assert!(old.len() >= MAX_LOG_BYTES as usize);
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("log.old"));
+    }
+
+    #[test]
+    fn append_line_keeps_cap_when_rotation_is_blocked() {
+        let path = temp_path("rotate-blocked");
+        let old = path.with_extension("log.old");
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&old);
+        let _ = fs::remove_dir_all(&old);
+        fs::create_dir_all(&old).unwrap();
+        let big = "x".repeat(MAX_LOG_BYTES as usize);
+        append_line(&path, "", &big).unwrap();
+        append_line(&path, "", "after blocked rotation").unwrap();
+        let current = fs::read_to_string(&path).unwrap();
+        assert!(current.contains("after blocked rotation"));
+        assert!(
+            current.len() < MAX_LOG_BYTES as usize,
+            "current log grew past cap: {}",
+            current.len()
+        );
+        assert!(old.is_dir(), "blocked old path was replaced");
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_dir_all(&old);
     }
 
     #[test]

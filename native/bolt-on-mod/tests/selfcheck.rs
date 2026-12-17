@@ -798,3 +798,29 @@ fn selfcheck_stock_gun_has_no_extra_parts_and_keeps_stock_state() {
     // The only sound call is the self-check's one attached-gun probe call.
     assert_eq!(host.sounds.len(), 1);
 }
+
+#[test]
+fn selfcheck_blocked_log_path_warns_and_keeps_running() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("blocked-log");
+    make_package(temp.path(), LOADOUT_CONFIG);
+    let blocked = log_file(temp.path());
+    fs::create_dir_all(&blocked).unwrap();
+    let mut host = FakeHost::normal(temp.path());
+    let mut runtime = make_runtime(Some(temp.path().to_path_buf()), None, &mut host);
+    runtime.tick(&mut host);
+    settings::request_selfcheck();
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert!(
+        log.contains("self-check: cannot open log file"),
+        "{log}"
+    );
+    assert!(
+        !host.log_text().contains("self-check: ok"),
+        "blocked self-check log reported ok: {log}"
+    );
+    host.now_ms += 250;
+    runtime.tick(&mut host);
+    runtime.shutdown(&mut host);
+}

@@ -99,13 +99,14 @@ impl SelfCheckLog {
         if self.write_error.is_some() {
             return;
         }
-        if self.bytes >= crate::log::MAX_LOG_BYTES {
+        let needed = text.len() as u64 + 1;
+        if self.bytes.saturating_add(needed) > crate::log::MAX_LOG_BYTES {
             self.write_error = Some("self-check log size cap reached".to_string());
             return;
         }
         let result = crate::log::with_lock(|| writeln!(self.file, "{text}"));
         match result {
-            Ok(()) => self.bytes = self.bytes.saturating_add(text.len() as u64 + 1),
+            Ok(()) => self.bytes = self.bytes.saturating_add(needed),
             Err(error) => self.write_error = Some(error.to_string()),
         }
     }
@@ -191,6 +192,36 @@ mod tests {
         log.line(&"x".repeat(crate::log::MAX_LOG_BYTES as usize));
         log.line("second line must be refused");
         assert!(log.write_error.is_some(), "cap did not stop the write");
+        let size = fs::metadata(&path).unwrap().len();
+        assert!(
+            size <= crate::log::MAX_LOG_BYTES,
+            "self-check log wrote {size} bytes over the cap"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn selfcheck_log_never_writes_past_the_size_cap() {
+        let path = std::env::temp_dir().join(format!(
+            "bolt-on-selfcheck-cap-many-{}-{}.log",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut log = SelfCheckLog::create(path.clone()).unwrap();
+        let chunk = "x".repeat(1024);
+        let lines = crate::log::MAX_LOG_BYTES as usize / 1024 + 4;
+        for _ in 0..lines {
+            log.line(&chunk);
+        }
+        assert!(log.write_error.is_some(), "cap did not stop the writes");
+        let size = fs::metadata(&path).unwrap().len();
+        assert!(
+            size <= crate::log::MAX_LOG_BYTES,
+            "self-check log wrote {size} bytes over the cap"
+        );
         let _ = std::fs::remove_file(path);
     }
 }

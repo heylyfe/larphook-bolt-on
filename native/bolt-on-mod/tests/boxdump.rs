@@ -369,6 +369,33 @@ fn dump_second_run_is_guarded_and_the_stop_switch_writes_partial_rows() {
 }
 
 #[test]
+fn dump_write_failure_logs_error_and_keeps_running() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("write-fail");
+    fs::create_dir_all(text_path(temp.path())).unwrap();
+    let mut host = FakeHost::new();
+    let mut runtime = make_runtime(Some(temp.path().to_path_buf()), None, &mut host);
+    runtime.tick(&mut host);
+
+    settings::request_box_dump();
+    runtime.tick(&mut host);
+    for _ in 0..500 {
+        if host.log_text().contains("write failed") {
+            break;
+        }
+        host.now_ms += boxdump::STEP_DELAY_MS;
+        runtime.tick(&mut host);
+    }
+    let log = host.log_text();
+    assert!(log.contains("model box dump:"), "{log}");
+    assert!(log.contains("write failed:"), "{log}");
+    assert!(log.contains(boxdump::DUMP_TEXT_FILE), "{log}");
+    assert!(json_path(temp.path()).is_file(), "JSON was not written");
+    assert!(text_path(temp.path()).is_dir(), "blocked text path was replaced");
+    assert!(host.log_text().contains("write failed"));
+}
+
+#[test]
 fn dump_keybind_starts_and_stops_the_dump() {
     let _guard = lock_settings();
     let temp = TempRoot::new("key");
