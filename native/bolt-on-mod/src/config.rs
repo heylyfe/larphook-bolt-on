@@ -59,6 +59,26 @@ pub struct EditorKeys {
     pub zoom_out: u32,
 }
 
+/// Every editor action name in keybind files. All bindable actions share one
+/// key space so two actions never fire from the same key press.
+pub const EDITOR_ACTION_NAMES: [&str; 15] = [
+    "editor_up",
+    "editor_down",
+    "editor_left",
+    "editor_right",
+    "editor_stage",
+    "editor_remove",
+    "editor_reticle",
+    "editor_compare",
+    "editor_photo",
+    "editor_card",
+    "editor_background",
+    "editor_save",
+    "editor_escape",
+    "editor_zoom_in",
+    "editor_zoom_out",
+];
+
 impl Default for EditorKeys {
     fn default() -> Self {
         Self {
@@ -210,6 +230,25 @@ fn push_key_conflicts(out: &mut KeyBinds) {
     }
 }
 
+/// Return the other action that already owns `vk`, if any. Editor and global
+/// keys share one key space.
+fn key_owner(out: &KeyBinds, vk: u32, skip_action: &str) -> Option<&'static str> {
+    for (index, name) in ACTION_NAMES.iter().enumerate() {
+        if *name != skip_action && out.keys[index] == vk {
+            return Some(name);
+        }
+    }
+    for name in EDITOR_ACTION_NAMES.iter() {
+        if *name == skip_action {
+            continue;
+        }
+        if editor_key_for_name(&out.editor, name) == Some(vk) {
+            return Some(name);
+        }
+    }
+    None
+}
+
 /// Apply one action assignment to `out` and remember that the action was set.
 /// F8 is fixed for mod on/off: `mod_toggle` must be F8, and no other action
 /// may use it.
@@ -219,6 +258,7 @@ fn apply_keybind(
     action: &str,
     key_text: &str,
     label: &str,
+    check_clash: bool,
 ) {
     let action = action.trim().to_ascii_lowercase();
     let key_text = key_text.trim();
@@ -253,6 +293,12 @@ fn apply_keybind(
         return;
     }
     if action.starts_with("editor_") {
+        if editor_key_for_name(&out.editor, &action).is_none() {
+            out.warnings
+                .push(format!("{label}: unknown action `{}`", action.trim()));
+            return;
+        }
+        provided.insert(action.clone());
         let Some(vk) = parse_vk(key_text) else {
             out.warnings.push(format!(
                 "{label}: unknown key `{key_text}` for `{action}`; keeping default"
@@ -265,12 +311,15 @@ fn apply_keybind(
             ));
             return;
         }
-        if set_editor_key(&mut out.editor, &action, vk) {
-            provided.insert(action);
-        } else {
-            out.warnings
-                .push(format!("{label}: unknown action `{}`", action.trim()));
+        if check_clash {
+            if let Some(owner) = key_owner(out, vk, &action) {
+                out.warnings.push(format!(
+                    "{label}: `{action}` cannot use key 0x{vk:02X} (`{owner}` already uses it); keeping default"
+                ));
+                return;
+            }
         }
+        set_editor_key(&mut out.editor, &action, vk);
         return;
     }
     let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) else {
@@ -278,18 +327,28 @@ fn apply_keybind(
             .push(format!("{label}: unknown action `{}`", action.trim()));
         return;
     };
-    match parse_vk(key_text) {
-        Some(0x77) => out.warnings.push(format!(
-            "{label}: `{action}` cannot use F8 (0x77); keeping default"
-        )),
-        Some(vk) => {
-            out.keys[index] = vk;
-            provided.insert(action);
-        }
-        None => out.warnings.push(format!(
+    provided.insert(action.clone());
+    let Some(vk) = parse_vk(key_text) else {
+        out.warnings.push(format!(
             "{label}: unknown key `{key_text}` for `{action}`; keeping default"
-        )),
+        ));
+        return;
+    };
+    if vk == 0x77 {
+        out.warnings.push(format!(
+            "{label}: `{action}` cannot use F8 (0x77); keeping default"
+        ));
+        return;
     }
+    if check_clash {
+        if let Some(owner) = key_owner(out, vk, &action) {
+            out.warnings.push(format!(
+                "{label}: `{action}` cannot use key 0x{vk:02X} (`{owner}` already uses it); keeping default"
+            ));
+            return;
+        }
+    }
+    out.keys[index] = vk;
 }
 
 /// Parse the plain fallback keybind file. Unknown actions and bad keys are
@@ -297,6 +356,7 @@ fn apply_keybind(
 pub fn parse_keybinds(text: &str) -> KeyBinds {
     let mut out = KeyBinds::default();
     let mut provided = BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for (line_no, raw) in text.lines().enumerate() {
         let raw = if line_no == 0 {
             raw.strip_prefix('\u{feff}').unwrap_or(raw)
@@ -314,7 +374,14 @@ pub fn parse_keybinds(text: &str) -> KeyBinds {
             ));
             continue;
         };
-        apply_keybind(&mut out, &mut provided, left, right, "keybinds");
+        let action = left.trim().to_ascii_lowercase();
+        if !seen.insert(action.clone()) {
+            out.warnings.push(format!(
+                "keybinds line {}: duplicate action `{action}`; later value wins when valid",
+                line_no + 1
+            ));
+        }
+        apply_keybind(&mut out, &mut provided, left, right, "keybinds", true);
     }
     out.from_file = true;
     push_key_conflicts(&mut out);
@@ -329,6 +396,7 @@ fn parse_settings_keys(
     provided: &mut BTreeSet<String>,
 ) {
     let mut in_keys = false;
+    let mut seen = BTreeSet::new();
     for (line_no, raw) in text.lines().enumerate() {
         let raw = if line_no == 0 {
             raw.strip_prefix('\u{feff}').unwrap_or(raw)
@@ -353,7 +421,21 @@ fn parse_settings_keys(
             ));
             continue;
         };
-        apply_keybind(out, provided, left, right, "keybinds: settings.ini [keys]");
+        let action = left.trim().to_ascii_lowercase();
+        if !seen.insert(action.clone()) {
+            out.warnings.push(format!(
+                "keybinds: settings.ini [keys] line {}: duplicate action `{action}`; later value wins when valid",
+                line_no + 1
+            ));
+        }
+        apply_keybind(
+            out,
+            provided,
+            left,
+            right,
+            "keybinds: settings.ini [keys]",
+            true,
+        );
     }
 }
 
@@ -364,8 +446,11 @@ fn parse_fallback_keys(
 ) {
     // Parse into a temporary set so only actions missing from settings.ini
     // are copied. Lines for actions already set in settings.ini are ignored.
+    // Clashes are checked when a missing action is merged into `out`, so a
+    // fallback default that settings.ini rebound does not cause a false clash.
     let mut temp = KeyBinds::default();
     let mut temp_provided = BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for (line_no, raw) in text.lines().enumerate() {
         let raw = if line_no == 0 {
             raw.strip_prefix('\u{feff}').unwrap_or(raw)
@@ -384,26 +469,52 @@ fn parse_fallback_keys(
             continue;
         };
         let action = left.trim().to_ascii_lowercase();
-        if provided.contains(&action) || temp_provided.contains(&action) {
+        if provided.contains(&action) {
             continue;
         }
-        apply_keybind(&mut temp, &mut temp_provided, left, right, "keybinds");
+        if !seen.insert(action.clone()) {
+            temp.warnings.push(format!(
+                "keybinds: fallback line {}: duplicate action `{action}`; later value wins when valid",
+                line_no + 1
+            ));
+        }
+        apply_keybind(
+            &mut temp,
+            &mut temp_provided,
+            left,
+            right,
+            "keybinds: fallback",
+            false,
+        );
     }
     for action in &temp_provided {
         if provided.contains(action) {
             continue;
         }
         if let Some(index) = ACTION_NAMES.iter().position(|name| *name == action) {
-            out.keys[index] = temp.keys[index];
+            let candidate = temp.keys[index];
+            if let Some(owner) = key_owner(out, candidate, action) {
+                out.warnings.push(format!(
+                    "keybinds: fallback: `{action}` cannot use key 0x{candidate:02X} (`{owner}` already uses it); keeping default"
+                ));
+                continue;
+            }
+            out.keys[index] = candidate;
             provided.insert(action.clone());
         } else if action.starts_with("editor_") {
-            if let (Some(src), Some(dst)) = (
-                editor_key_for_name(&temp.editor, action),
-                editor_key_mut(&mut out.editor, action),
-            ) {
-                *dst = src;
+            let Some(candidate) = editor_key_for_name(&temp.editor, action) else {
+                continue;
+            };
+            if let Some(owner) = key_owner(out, candidate, action) {
+                out.warnings.push(format!(
+                    "keybinds: fallback: `{action}` cannot use key 0x{candidate:02X} (`{owner}` already uses it); keeping default"
+                ));
+                continue;
             }
-            provided.insert(action.clone());
+            if let Some(dst) = editor_key_mut(&mut out.editor, action) {
+                *dst = candidate;
+                provided.insert(action.clone());
+            }
         } else if action == "stand_in_model" {
             out.stand_in_model = temp.stand_in_model;
             provided.insert(action.clone());
@@ -411,12 +522,7 @@ fn parse_fallback_keys(
             provided.insert(action.clone());
         }
     }
-    for warning in temp.warnings {
-        let duplicate = warning.contains("both use key");
-        if !duplicate {
-            out.warnings.push(warning);
-        }
-    }
+    out.warnings.extend(temp.warnings);
 }
 
 fn editor_key_for_name(keys: &EditorKeys, action: &str) -> Option<u32> {
@@ -1376,16 +1482,87 @@ mod keybind_tests {
     }
 
     #[test]
-    fn key_conflicts_are_checked_across_settings_and_fallback() {
-        let settings = "[keys]\nopen_editor = F1\nreload = F1\n";
+    fn key_conflicts_are_rejected_with_warning_and_keep_defaults() {
+        let settings = "[keys]\nopen_editor = F1\nreload = F1\neditor_photo = F1\n";
         let fallback = "quick_cycle = F10\nstats_readout = F10\n";
         let keys = parse_keybinds_merged(settings, Some(fallback));
         let warnings = keys.warnings.join("\n");
-        assert!(warnings.contains("`open_editor` and `reload` both use key 0x70"), "{warnings}");
         assert!(
-            warnings.contains("`quick_cycle` and `stats_readout` both use key 0x79"),
+            warnings.contains("`reload` cannot use key 0x70 (`open_editor` already uses it)"),
             "{warnings}"
         );
+        assert!(
+            warnings.contains("`editor_photo` cannot use key 0x70 (`open_editor` already uses it)"),
+            "{warnings}"
+        );
+        assert!(
+            warnings.contains("`quick_cycle` cannot use key 0x79 (`stats_readout` already uses it)"),
+            "{warnings}"
+        );
+        assert_eq!(keys.keys[ACTION_OPEN_EDITOR], 0x70);
+        assert_eq!(keys.keys[ACTION_RELOAD], 0x72);
+        assert_eq!(keys.editor.photo, b'P' as u32);
+        assert_eq!(keys.keys[ACTION_QUICK_CYCLE], 0x78);
+        assert_eq!(keys.keys[ACTION_STATS_READOUT], 0x79);
+    }
+
+    #[test]
+    fn duplicate_key_actions_warn_and_last_valid_value_wins() {
+        let settings = "[keys]\nopen_editor = G\nopen_editor = H\nreload = F12\nreload = NOPE\n";
+        let keys = parse_keybinds_merged(settings, None);
+        let warnings = keys.warnings.join("\n");
+        assert!(
+            warnings.contains("duplicate action `open_editor`"),
+            "{warnings}"
+        );
+        assert!(warnings.contains("duplicate action `reload`"), "{warnings}");
+        assert!(warnings.contains("unknown key `NOPE` for `reload`"), "{warnings}");
+        assert_eq!(keys.keys[ACTION_OPEN_EDITOR], b'H' as u32);
+        assert_eq!(keys.keys[ACTION_RELOAD], 0x7B);
+
+        let fallback = "toggle = G\ntoggle = H\n";
+        let old = parse_keybinds_merged("mod_enabled = 1\n", Some(fallback));
+        assert_eq!(old.keys[ACTION_TOGGLE], b'H' as u32);
+        assert!(
+            old.warnings
+                .iter()
+                .any(|line| line.contains("duplicate action `toggle`")),
+            "{:?}",
+            old.warnings
+        );
+    }
+
+    #[test]
+    fn rejected_settings_action_does_not_fall_back_to_old_key_file() {
+        let settings = "[keys]\ntoggle = F8\nopen_editor = F1\nreload = F1\n";
+        let fallback = "toggle = G\nreload = F12\n";
+        let keys = parse_keybinds_merged(settings, Some(fallback));
+        assert_eq!(keys.keys[ACTION_TOGGLE], 0x71);
+        assert_eq!(keys.keys[ACTION_RELOAD], 0x72);
+        assert_eq!(keys.keys[ACTION_OPEN_EDITOR], 0x70);
+    }
+
+    #[test]
+    fn editor_and_global_keys_share_one_fail_safe_key_space() {
+        let settings = "[keys]\neditor_save = F3\neditor_card = R\neditor_compare = F2\n";
+        let keys = parse_keybinds_merged(settings, None);
+        let warnings = keys.warnings.join("\n");
+        assert!(
+            warnings.contains("`editor_save` cannot use key 0x72 (`reload` already uses it)"),
+            "{warnings}"
+        );
+        assert!(
+            warnings.contains("`editor_card` cannot use key 0x52 (`editor_reticle` already uses it)"),
+            "{warnings}"
+        );
+        assert!(
+            warnings.contains("`editor_compare` cannot use key 0x71 (`toggle` already uses it)"),
+            "{warnings}"
+        );
+        assert_eq!(keys.editor.save, b'S' as u32);
+        assert_eq!(keys.editor.card, b'L' as u32);
+        assert_eq!(keys.editor.compare, b'C' as u32);
+        assert_eq!(keys.editor.reticle, b'R' as u32);
     }
 
     #[test]
