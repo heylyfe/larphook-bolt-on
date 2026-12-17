@@ -19,7 +19,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           curl -L --fail --silent --show-error -o /tmp/review.bin "https://tmpfiles.org/dl/1797520989.3708a6b496b0f0dd/wQAGGlb7TjVL/review3.bin"
           git bundle verify /tmp/review.bin
-          git fetch /tmp/review.bin refs/heads/review3
+          git fetch /tmp/review.bin refs/heads/review3:refs/heads/review3
           git cherry-pick review3
           git rm .github/workflows/tmp-push-review.yml
           git commit -m "Remove temporary push workflow"
