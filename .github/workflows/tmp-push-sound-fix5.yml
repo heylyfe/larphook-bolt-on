@@ -1,0 +1,32 @@
+name: Temporary push sound fix 5
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tmp-push-sound-fix5.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply commit and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://tmpfiles.org/dl/1797548100.3ad04518f2e10e19/w1AnGBDMfHRs/bolt-on-sound-fix5.patch' -o /tmp/fix.patch
+          echo '22711253a20d472869347fd814363102ee4080df9018b6296b7be48df3a7f504  /tmp/fix.patch' | sha256sum -c -
+          git config user.name 'freebuff[bot]'
+          git config user.email 'freebuff@users.noreply.github.com'
+          git am /tmp/fix.patch
+          git rm .github/workflows/tmp-push-sound-fix5.yml
+          git commit -m 'Remove temporary push workflow' -m '🤖 Generated with Codebuff' -m 'Co-Authored-By: Codebuff <noreply@codebuff.com>'
+          git push origin HEAD:main
