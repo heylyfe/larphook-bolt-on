@@ -35,6 +35,7 @@ pub mod log;
 pub mod model_key;
 pub mod optics;
 pub mod pattern;
+pub mod photo;
 pub mod ref16;
 pub mod runtime;
 pub mod sdk;

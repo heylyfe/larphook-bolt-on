@@ -1676,6 +1676,10 @@ impl Runtime {
         session.gun_allowed = list_allowed;
         session.only_listed = self.mod_settings.only_listed;
         session.part_effects = self.mod_settings.part_effects.clone();
+        session.screenshot_dir = self
+            .root
+            .as_ref()
+            .map(|root| root.join("screenshots").join("bolt-on"));
         Ok(session)
     }
 

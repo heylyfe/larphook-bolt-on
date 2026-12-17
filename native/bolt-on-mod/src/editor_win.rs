@@ -38,8 +38,10 @@ mod windows_impl {
     use crate::editor::{
         ActionOutcome, ComparePanelLayout, CompareSide, CompareSource, CompareStatRow, EditorAction,
         EditorKey, EditorLayout, PreviewPart, PreviewProjection, Rect, ScreenRect, WindowRect,
-        COMPARE_KEY_HINTS, KEY_HINTS, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+        COMPARE_KEY_HINTS, KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
+        WINDOW_PREFERRED_WIDTH,
     };
+    use crate::photo::PHOTO_ZOOM_STEP;
     use crate::shape::GunBounds;
     use std::cell::Cell;
     use std::ffi::c_void;
@@ -64,8 +66,8 @@ mod windows_impl {
         HWND_TOPMOST, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_ACTIVATEAPP, WM_CLOSE,
         WM_DESTROY, WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN,
-        WM_MOUSEMOVE, WM_MOVE, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SIZE, WNDCLASSEXW,
-        WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS,
+        WM_SIZE, WNDCLASSEXW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
 
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -113,6 +115,8 @@ mod windows_impl {
         session: EditorSession,
         hover: Option<EditorAction>,
         tracking_mouse: bool,
+        photo_dragging: bool,
+        last_mouse: Option<(i32, i32)>,
         changed: Option<String>,
         closed: bool,
         width: i32,
@@ -180,6 +184,11 @@ mod windows_impl {
             0x0D => Some(EditorKey::Enter),
             0x08 => Some(EditorKey::Backspace),
             0x43 => Some(EditorKey::Compare),
+            0x50 => Some(EditorKey::Photo),
+            0x53 => Some(EditorKey::Save),
+            0x42 => Some(EditorKey::Background),
+            0xBB | 0x6B => Some(EditorKey::ZoomIn),
+            0xBD | 0x6D => Some(EditorKey::ZoomOut),
             0x1B => Some(EditorKey::Escape),
             _ => None,
         }
@@ -231,6 +240,10 @@ mod windows_impl {
                 0
             }
             WM_SETFOCUS | WM_KILLFOCUS => {
+                if msg == WM_KILLFOCUS {
+                    editor.photo_dragging = false;
+                    editor.last_mouse = None;
+                }
                 unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                 0
             }
@@ -246,12 +259,28 @@ mod windows_impl {
             }
             WM_MOUSELEAVE => {
                 editor.tracking_mouse = false;
+                editor.photo_dragging = false;
+                editor.last_mouse = None;
                 if editor.hover.take().is_some() {
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                 }
                 0
             }
             WM_MOUSEMOVE => {
+                let x = (lparam & 0xFFFF) as i16 as i32;
+                let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+                if editor.session.photo.open {
+                    if editor.photo_dragging {
+                        if let Some((last_x, last_y)) = editor.last_mouse {
+                            let dx = (x - last_x) as f32 / editor.width.max(1) as f32;
+                            let dy = (y - last_y) as f32 / editor.height.max(1) as f32;
+                            editor.session.photo.pan_by(dx, dy);
+                            editor.last_mouse = Some((x, y));
+                            unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                        }
+                    }
+                    return 0;
+                }
                 if !editor.tracking_mouse {
                     let mut track = TRACKMOUSEEVENT {
                         cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
@@ -263,8 +292,6 @@ mod windows_impl {
                         editor.tracking_mouse = true;
                     }
                 }
-                let x = (lparam & 0xFFFF) as i16 as i32;
-                let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
                 let layout = EditorLayout::compute(
                     editor.width as f32,
                     editor.height as f32,
@@ -280,6 +307,11 @@ mod windows_impl {
             WM_LBUTTONDOWN => {
                 let x = (lparam & 0xFFFF) as i16 as i32;
                 let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+                if editor.session.photo.open {
+                    editor.photo_dragging = true;
+                    editor.last_mouse = Some((x, y));
+                    return 0;
+                }
                 let layout = EditorLayout::compute(
                     editor.width as f32,
                     editor.height as f32,
@@ -310,12 +342,34 @@ mod windows_impl {
                             editor.hover = None;
                             unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                         }
+                        EditorAction::PhotoToggle => {
+                            editor.session.toggle_photo();
+                            editor.hover = None;
+                            unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                        }
                         EditorAction::CompareSource(side, source) => {
                             editor.session.set_compare_source(side, source);
                             editor.hover = None;
                             unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                         }
                     }
+                }
+                0
+            }
+            WM_LBUTTONUP => {
+                editor.photo_dragging = false;
+                editor.last_mouse = None;
+                0
+            }
+            WM_MOUSEWHEEL => {
+                if editor.session.photo.open {
+                    let delta = ((wparam >> 16) & 0xFFFF) as i16 as i32;
+                    if delta > 0 {
+                        editor.session.photo.zoom_by(PHOTO_ZOOM_STEP);
+                    } else if delta < 0 {
+                        editor.session.photo.zoom_by(1.0 / PHOTO_ZOOM_STEP);
+                    }
+                    unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                 }
                 0
             }
@@ -337,9 +391,15 @@ mod windows_impl {
                     }
                     editor.hover = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
-                } else if !editor.session.compare_open && vk == 0x30 {
+                } else if !editor.session.compare_open
+                    && !editor.session.photo.open
+                    && vk == 0x30
+                {
                     editor.session.select_slot(9);
-                } else if !editor.session.compare_open && (0x31..=0x39).contains(&vk) {
+                } else if !editor.session.compare_open
+                    && !editor.session.photo.open
+                    && (0x31..=0x39).contains(&vk)
+                {
                     editor.session.select_slot((vk - 0x31) as usize);
                     editor.hover = None;
                     unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
@@ -453,6 +513,8 @@ mod windows_impl {
             session,
             hover: None,
             tracking_mouse: false,
+            photo_dragging: false,
+            last_mouse: None,
             changed: None,
             closed: false,
             width,
@@ -787,6 +849,11 @@ mod windows_impl {
     unsafe fn paint_editor(hdc: *mut c_void, width: i32, height: i32, editor: &WinEditor) {
         let fonts = unsafe { GdiFonts::new() };
         let session = &editor.session;
+        if session.photo.open {
+            unsafe { paint_photo(hdc, width, height, editor, &fonts) };
+            unsafe { fonts.delete() };
+            return;
+        }
         let layout = EditorLayout::compute(width as f32, height as f32, session);
         unsafe {
             fill_rect(
@@ -834,12 +901,31 @@ mod windows_impl {
                 Rect::new(
                     layout.header.x + 250.0,
                     layout.header.y + 6.0,
-                    (layout.compare_toggle.x - layout.header.x - 262.0).max(80.0),
+                    (layout.photo_toggle.x - layout.header.x - 262.0).max(80.0),
                     30.0,
                 ),
                 fonts.body,
                 COLOR_MUTED,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            let photo_hover = editor.hover == Some(EditorAction::PhotoToggle);
+            fill_round(
+                hdc,
+                layout.photo_toggle,
+                if photo_hover {
+                    COLOR_CARD_HOVER
+                } else {
+                    COLOR_CARD
+                },
+                4,
+            );
+            draw_text(
+                hdc,
+                "Photo  P",
+                layout.photo_toggle,
+                fonts.small,
+                COLOR_TEXT,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             );
             let compare_hover = editor.hover == Some(EditorAction::CompareToggle);
             fill_round(
@@ -938,6 +1024,81 @@ mod windows_impl {
         unsafe { fonts.delete() };
     }
 
+    unsafe fn paint_photo(
+        hdc: *mut c_void,
+        width: i32,
+        height: i32,
+        editor: &WinEditor,
+        fonts: &GdiFonts,
+    ) {
+        let session = &editor.session;
+        let layout = EditorLayout::compute(width as f32, height as f32, session);
+        let Some(photo_layout) = layout.photo.as_ref() else {
+            return;
+        };
+        let (br, bg, bb) = session.photo.background.rgb();
+        let background = rgb(br, bg, bb);
+        let (hr, hg, hb) = session.photo.background.hint_rgb();
+        let hint_color = rgb(hr, hg, hb);
+        unsafe {
+            fill_rect(hdc, photo_layout.canvas, background);
+            let view = session.preview_bounds();
+            let parts = session.preview_parts();
+            if let Some(projection) = session.photo_projection(photo_layout.canvas) {
+                paint_gun_view(
+                    hdc,
+                    photo_layout.canvas,
+                    session,
+                    view,
+                    &parts,
+                    None,
+                    None,
+                    None,
+                    fonts,
+                    Some(projection),
+                    true,
+                );
+            } else {
+                draw_text(
+                    hdc,
+                    "No gun model box from the game yet",
+                    Rect::new(
+                        photo_layout.canvas.x + 20.0,
+                        photo_layout.canvas.y + photo_layout.canvas.h / 2.0 - 14.0,
+                        photo_layout.canvas.w - 40.0,
+                        28.0,
+                    ),
+                    fonts.heading,
+                    hint_color,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+            draw_text(
+                hdc,
+                PHOTO_KEY_HINTS,
+                photo_layout.hint,
+                fonts.small,
+                hint_color,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            if let Some(notice) = &session.photo.notice {
+                draw_text(
+                    hdc,
+                    notice,
+                    Rect::new(
+                        photo_layout.hint.x,
+                        photo_layout.hint.y - 22.0,
+                        photo_layout.hint.w,
+                        18.0,
+                    ),
+                    fonts.small,
+                    hint_color,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                );
+            }
+        }
+    }
+
     unsafe fn paint_preview(
         hdc: *mut c_void,
         layout: &EditorLayout,
@@ -966,6 +1127,8 @@ mod windows_impl {
                 missing.as_deref(),
                 Some(&detail),
                 fonts,
+                None,
+                false,
             )
         };
     }
@@ -984,6 +1147,8 @@ mod windows_impl {
         missing_note: Option<&str>,
         footer: Option<&str>,
         fonts: &GdiFonts,
+        projection_override: Option<PreviewProjection>,
+        clean: bool,
     ) {
         let Some(gun) = session.gun.bounds.filter(|bounds| bounds.is_sane()) else {
             let note = "No gun model box from the game yet";
@@ -1016,9 +1181,11 @@ mod windows_impl {
             return;
         };
         let view = view.unwrap_or(gun);
-        let projection = PreviewProjection::new(view, rect);
+        let projection = projection_override.unwrap_or_else(|| PreviewProjection::new(view, rect));
         let gun_rect = projection.rect(gun.min, gun.max);
-        stroke_rect(hdc, gun_rect, COLOR_GUN_EDGE, 1);
+        if !clean {
+            stroke_rect(hdc, gun_rect, COLOR_GUN_EDGE, 1);
+        }
         if let Some(note) = missing_note {
             draw_text(
                 hdc,
@@ -1035,15 +1202,17 @@ mod windows_impl {
             );
         }
         // Subtle baseline and frame marks keep the side view readable.
-        unsafe {
-            line(
-                hdc,
-                gun_rect.x as i32,
-                (gun_rect.bottom() + 12.0) as i32,
-                gun_rect.right() as i32,
-                (gun_rect.bottom() + 12.0) as i32,
-                COLOR_BORDER,
-            );
+        if !clean {
+            unsafe {
+                line(
+                    hdc,
+                    gun_rect.x as i32,
+                    (gun_rect.bottom() + 12.0) as i32,
+                    gun_rect.right() as i32,
+                    (gun_rect.bottom() + 12.0) as i32,
+                    COLOR_BORDER,
+                );
+            }
         }
         // Gun silhouette inside the real gun box. The renderer is not
         // reachable from Mod Settings; this is the bounds-based side view.
@@ -1366,6 +1535,8 @@ mod windows_impl {
                 missing,
                 None,
                 fonts,
+                None,
+                false,
             );
             fill_round(hdc, panel.stats, COLOR_PANEL, 4);
             stroke_rect(hdc, panel.stats, COLOR_BORDER, 1);

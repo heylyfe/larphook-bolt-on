@@ -15,13 +15,16 @@ use crate::catalogue::{Item, CONFLICTS, ITEMS, SLOTS};
 use crate::config::{self, family_allows, item_by_id, plan_with_effects, LoadoutConfig, Plan};
 use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
+use crate::photo;
+pub use crate::photo::{PhotoBackground, PhotoLayout, PhotoState, PHOTO_KEY_HINTS};
+use crate::photo::{PHOTO_PAN_STEP, PHOTO_ZOOM_STEP};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
 use crate::stats;
 use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
 pub const KEY_HINTS: &str =
-    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  C: compare  ·  Esc: close";
+    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  C: compare  ·  P: photo  ·  Esc: close";
 pub const COMPARE_KEY_HINTS: &str =
     "C: back to editor  ·  Click a source on each side  ·  Esc: back";
 
@@ -182,6 +185,11 @@ pub enum EditorKey {
     Enter,
     Backspace,
     Compare,
+    Photo,
+    Save,
+    Background,
+    ZoomIn,
+    ZoomOut,
     Escape,
 }
 
@@ -220,6 +228,7 @@ pub enum EditorAction {
     SelectSlot(usize),
     PickItem(String),
     CompareToggle,
+    PhotoToggle,
     CompareSource(CompareSide, CompareSource),
     Close,
 }
@@ -250,6 +259,8 @@ pub struct EditorSession {
     pub compare_left: CompareSource,
     pub compare_right: CompareSource,
     pub last_compared: Option<BTreeMap<String, String>>,
+    pub photo: PhotoState,
+    pub screenshot_dir: Option<PathBuf>,
 }
 
 impl EditorSession {
@@ -283,6 +294,8 @@ impl EditorSession {
             compare_left: CompareSource::Stock,
             compare_right: CompareSource::Current,
             last_compared: None,
+            photo: PhotoState::default(),
+            screenshot_dir: None,
         }
     }
 
@@ -402,6 +415,47 @@ impl EditorSession {
     }
 
     pub fn handle_key(&mut self, key: EditorKey) -> ActionOutcome {
+        if self.photo.open {
+            return match key {
+                EditorKey::Up => {
+                    self.photo.pan_by(0.0, -PHOTO_PAN_STEP);
+                    ActionOutcome::NoChange
+                }
+                EditorKey::Down => {
+                    self.photo.pan_by(0.0, PHOTO_PAN_STEP);
+                    ActionOutcome::NoChange
+                }
+                EditorKey::Left => {
+                    self.photo.pan_by(-PHOTO_PAN_STEP, 0.0);
+                    ActionOutcome::NoChange
+                }
+                EditorKey::Right => {
+                    self.photo.pan_by(PHOTO_PAN_STEP, 0.0);
+                    ActionOutcome::NoChange
+                }
+                EditorKey::ZoomIn => {
+                    self.photo.zoom_by(PHOTO_ZOOM_STEP);
+                    ActionOutcome::NoChange
+                }
+                EditorKey::ZoomOut => {
+                    self.photo.zoom_by(1.0 / PHOTO_ZOOM_STEP);
+                    ActionOutcome::NoChange
+                }
+                EditorKey::Background => {
+                    self.photo.cycle_background();
+                    ActionOutcome::NoChange
+                }
+                EditorKey::Enter | EditorKey::Save => {
+                    let _ = self.save_photo();
+                    ActionOutcome::NoChange
+                }
+                EditorKey::Escape | EditorKey::Photo => {
+                    self.close_photo();
+                    ActionOutcome::NoChange
+                }
+                EditorKey::Backspace | EditorKey::Compare => ActionOutcome::NoChange,
+            };
+        }
         match key {
             EditorKey::Up => {
                 self.move_slot(-1);
@@ -429,6 +483,13 @@ impl EditorSession {
             },
             EditorKey::Compare => {
                 self.toggle_compare();
+                ActionOutcome::NoChange
+            }
+            EditorKey::Photo => {
+                self.open_photo();
+                ActionOutcome::NoChange
+            }
+            EditorKey::Save | EditorKey::Background | EditorKey::ZoomIn | EditorKey::ZoomOut => {
                 ActionOutcome::NoChange
             }
             EditorKey::Escape => {
@@ -474,6 +535,48 @@ impl EditorSession {
             self.open_compare();
             true
         }
+    }
+
+    /// Open photo mode on the current build. Compare closes first so photo
+    /// mode always starts from the normal editor view.
+    pub fn open_photo(&mut self) -> bool {
+        if self.photo.open {
+            return false;
+        }
+        if self.compare_open {
+            self.close_compare();
+        }
+        self.photo.open = true;
+        self.photo.reset_framing();
+        self.photo.notice = None;
+        true
+    }
+
+    pub fn close_photo(&mut self) -> bool {
+        if !self.photo.open {
+            return false;
+        }
+        self.photo.open = false;
+        true
+    }
+
+    pub fn toggle_photo(&mut self) -> bool {
+        if self.photo.open {
+            self.close_photo();
+            false
+        } else {
+            self.open_photo();
+            true
+        }
+    }
+
+    pub fn photo_projection(&self, rect: Rect) -> Option<PreviewProjection> {
+        let view = self.preview_bounds()?;
+        Some(photo::photo_projection(view, rect, &self.photo))
+    }
+
+    pub fn save_photo(&mut self) -> Result<PathBuf, String> {
+        photo::save_photo(self)
     }
 
     pub fn set_compare_source(&mut self, side: CompareSide, source: CompareSource) {
@@ -753,6 +856,10 @@ impl EditorSession {
             }
             EditorAction::CompareToggle => {
                 self.toggle_compare();
+                ActionOutcome::NoChange
+            }
+            EditorAction::PhotoToggle => {
+                self.toggle_photo();
                 ActionOutcome::NoChange
             }
             EditorAction::CompareSource(side, source) => {
@@ -1586,6 +1693,7 @@ pub struct EditorLayout {
     pub header: Rect,
     pub close: Rect,
     pub compare_toggle: Rect,
+    pub photo_toggle: Rect,
     pub preview: Rect,
     pub stats: Rect,
     pub price: Rect,
@@ -1594,6 +1702,7 @@ pub struct EditorLayout {
     pub slot_cards: Vec<(usize, Rect)>,
     pub item_cards: Vec<(String, Rect)>,
     pub compare: Option<CompareLayout>,
+    pub photo: Option<PhotoLayout>,
 }
 
 impl EditorLayout {
@@ -1615,7 +1724,36 @@ impl EditorLayout {
             98.0,
             header.h - 10.0,
         );
+        let photo_toggle = Rect::new(
+            compare_toggle.x - 88.0,
+            header.y + 5.0,
+            82.0,
+            header.h - 10.0,
+        );
         let hints = Rect::new(margin, height - margin - 20.0, width - margin * 2.0, 20.0);
+        if session.photo.open {
+            let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
+            return Self {
+                width,
+                height,
+                header: empty,
+                close: empty,
+                compare_toggle: empty,
+                photo_toggle: empty,
+                preview: empty,
+                stats: empty,
+                price: empty,
+                items_panel: empty,
+                hints: empty,
+                slot_cards: Vec::new(),
+                item_cards: Vec::new(),
+                compare: None,
+                photo: Some(PhotoLayout {
+                    canvas: Rect::new(0.0, 0.0, width, height),
+                    hint: Rect::new(margin, height - margin - 20.0, width - margin * 2.0, 20.0),
+                }),
+            };
+        }
         let content_bottom = hints.y - 6.0;
         let gap = 8.0f32;
         let slot_w = ((width * 0.145).clamp(128.0, 184.0)).min((width * 0.28).max(80.0));
@@ -1687,6 +1825,7 @@ impl EditorLayout {
             header,
             close,
             compare_toggle,
+            photo_toggle,
             preview,
             stats,
             price,
@@ -1695,15 +1834,22 @@ impl EditorLayout {
             slot_cards,
             item_cards,
             compare,
+            photo: None,
         }
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<EditorAction> {
+        if self.photo.is_some() {
+            return None;
+        }
         if self.close.contains(x, y) {
             return Some(EditorAction::Close);
         }
         if self.compare_toggle.contains(x, y) {
             return Some(EditorAction::CompareToggle);
+        }
+        if self.photo_toggle.contains(x, y) {
+            return Some(EditorAction::PhotoToggle);
         }
         if let Some(compare) = &self.compare {
             for (source, rect) in &compare.left.source_buttons {

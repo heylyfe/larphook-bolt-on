@@ -14,7 +14,7 @@ One line per file in `docs/`.
 | [BBC-MODS.md](BBC-MODS.md) | How Bolt-On loads as a BBC-mods plugin, where files go and the startup log. |
 | [GUNS.md](GUNS.md) | The 59-gun registry, classes, allowed slots and stand-in models. |
 | [LASER.md](LASER.md) | Laser slot: research findings, spawned beam and dot, real limits and real-PC tests. |
-| [INGAME.md](INGAME.md) | Player view: what Bolt-On does in game and what still waits on game offsets. |
+| [INGAME.md](INGAME.md) | Player view: what Bolt-On does in game, including editor photo mode and saved PNGs, and what still waits on game offsets. |
 | [LOADING.md](LOADING.md) | Load-time measurements for the offline 3D page and what made it faster. |
 | [MODEL-AUDIT.md](MODEL-AUDIT.md) | Full audit of all 54 add-on models, chosen variants, runtime game keys and fixed gaps. |
 | [NATIVE-GAPS.md](NATIVE-GAPS.md) | What rhaihook and BBC-mods provide, and which named hooks do not exist. |

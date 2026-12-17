@@ -109,7 +109,13 @@ that set active, so the active set always survives a restart through
    switches the active set to Config file and reloads the loadout, so the
    choice survives a restart. Stock parts are left out of the file, as in the
    browser editor.
-5. Close the panel with **Esc** or the **Close** button.
+5. Press **P** or click **Photo** for photo mode. Drag or use the arrow keys
+   to move the gun, use the mouse wheel or **+/-** to zoom, and press **B** to
+   cycle the plain dark, plain light and editor backdrop backgrounds. Press
+   **Enter** or **S** to save a 1280×720 PNG to
+   `<Larp>\screenshots\bolt-on\<gun-name>_<timestamp>.png`. **Esc** or **P**
+   returns to the normal editor unchanged.
+6. Close the panel with **Esc** or the **Close** button.
 
 Implementation notes:
 
@@ -129,6 +135,13 @@ Implementation notes:
 - The panel loads `config.toml` and the held gun box when it opens; if the
   panel cannot create its window (for example outside Windows or an exclusive
   fullscreen mode) the plugin logs the reason and the game keeps running.
+- Photo mode is a pure state and layout layer shared by the panel and an
+  offscreen PNG renderer. The live GDI panel cannot capture only the gun area
+  cleanly, so **Enter** or **S** renders the current build offscreen at
+  1280×720 in the same side-view style and writes it under
+  `<Larp>\screenshots\bolt-on\` with the gun name and UTC timestamp in the
+  file name. The saved picture has no hint line, buttons or window frame.
+  Photo mode does not change the loadout or in-game behaviour.
 
 Keybind file defaults:
 

@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bolt_on_mod::config::{parse_and_plan, parse_config, plan_for_items, render_config_items};
 use bolt_on_mod::editor::{
     ActionOutcome, CompareSide, CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout,
-    EditorSession, PreviewProjection, PreviewSource, ScreenRect, WindowRect, COMPARE_KEY_HINTS,
-    KEY_HINTS, NO_BOX_NOTE, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
+    EditorSession, PhotoBackground, PreviewProjection, PreviewSource, Rect, ScreenRect,
+    WindowRect, COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS,
+    WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
 };
+use bolt_on_mod::photo::{self, PHOTO_HEIGHT, PHOTO_PAN_LIMIT, PHOTO_WIDTH, PHOTO_ZOOM_MAX, PHOTO_ZOOM_MIN};
 use bolt_on_mod::glb::{AttachmentNode, GunModel};
 use bolt_on_mod::model_key::{self, load_attachment_model_table, model_key64};
 use bolt_on_mod::shape::{GunBounds, ShapeKind};
@@ -1216,4 +1218,282 @@ fn drawn_boxes_match_offline_editor_fixture_for_all_slot_kinds() {
         let rect = projection.rect(model.min, model.max);
         assert!(rect.w > 0.0 && rect.h > 0.0, "{}: drawn box", part.slot);
     }
+}
+
+fn pixel(rgb: &[u8], width: u32, x: u32, y: u32) -> (u8, u8, u8) {
+    let index = (y as usize * width as usize + x as usize) * 3;
+    (rgb[index], rgb[index + 1], rgb[index + 2])
+}
+
+fn decode_stored_png(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
+    assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    let mut pos = 8usize;
+    let mut width = 0u32;
+    let mut height = 0u32;
+    let mut idat = Vec::new();
+    while pos + 8 <= bytes.len() {
+        let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let data = &bytes[pos + 8..pos + 8 + len];
+        if kind == b"IHDR" {
+            width = u32::from_be_bytes(data[0..4].try_into().unwrap());
+            height = u32::from_be_bytes(data[4..8].try_into().unwrap());
+            assert_eq!(data[8], 8, "8-bit channels");
+            assert_eq!(data[9], 2, "RGB colour type");
+        } else if kind == b"IDAT" {
+            idat.extend_from_slice(data);
+        }
+        pos += 12 + len;
+    }
+    assert_eq!(&idat[..2], &[0x78, 0x01]);
+    let mut raw = Vec::new();
+    let mut offset = 2usize;
+    loop {
+        let header = idat[offset];
+        let len = u16::from_le_bytes([idat[offset + 1], idat[offset + 2]]) as usize;
+        let nlen = u16::from_le_bytes([idat[offset + 3], idat[offset + 4]]);
+        assert_eq!(nlen, !(len as u16));
+        raw.extend_from_slice(&idat[offset + 5..offset + 5 + len]);
+        offset += 5 + len;
+        if header & 1 == 1 {
+            break;
+        }
+    }
+    let stride = width as usize * 3 + 1;
+    assert_eq!(raw.len(), stride * height as usize);
+    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+    for y in 0..height as usize {
+        assert_eq!(raw[y * stride], 0, "filter byte");
+        rgb.extend_from_slice(&raw[y * stride + 1..(y + 1) * stride]);
+    }
+    (width, height, rgb)
+}
+
+#[test]
+fn photo_mode_layout_hides_panels_and_has_button_and_hints() {
+    let temp = TempDir::new("photo-layout");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    let normal = EditorLayout::compute(1200.0, 680.0, &session);
+    assert!(normal.photo.is_none());
+    assert!(normal.photo_toggle.w > 0.0);
+    assert_eq!(
+        normal.hit_test(
+            normal.photo_toggle.x + normal.photo_toggle.w / 2.0,
+            normal.photo_toggle.y + normal.photo_toggle.h / 2.0
+        ),
+        Some(EditorAction::PhotoToggle)
+    );
+    assert_eq!(
+        session.handle_action(EditorAction::PhotoToggle),
+        ActionOutcome::NoChange
+    );
+    assert!(session.photo.open);
+    let photo = EditorLayout::compute(1200.0, 680.0, &session);
+    let layout = photo.photo.as_ref().unwrap();
+    assert_eq!(layout.canvas, Rect::new(0.0, 0.0, 1200.0, 680.0));
+    assert!(layout.hint.y > layout.canvas.h - 40.0);
+    assert!(layout.hint.bottom() <= layout.canvas.h);
+    let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
+    assert_eq!(photo.header, empty);
+    assert_eq!(photo.close, empty);
+    assert_eq!(photo.compare_toggle, empty);
+    assert_eq!(photo.photo_toggle, empty);
+    assert_eq!(photo.preview, empty);
+    assert_eq!(photo.stats, empty);
+    assert_eq!(photo.price, empty);
+    assert_eq!(photo.items_panel, empty);
+    assert_eq!(photo.hints, empty);
+    assert!(photo.slot_cards.is_empty());
+    assert!(photo.item_cards.is_empty());
+    assert!(photo.compare.is_none());
+    assert_eq!(photo.hit_test(600.0, 340.0), None);
+    assert!(KEY_HINTS.contains("P: photo"));
+    for phrase in ["Drag", "Wheel", "B", "Enter/S", "Esc/P"] {
+        assert!(PHOTO_KEY_HINTS.contains(phrase), "{phrase}");
+    }
+    assert_eq!(session.handle_key(EditorKey::Escape), ActionOutcome::NoChange);
+    assert!(!session.photo.open);
+    assert_eq!(session.handle_key(EditorKey::Escape), ActionOutcome::Close);
+    assert_eq!(session.handle_key(EditorKey::Photo), ActionOutcome::NoChange);
+    assert!(session.photo.open);
+    assert_eq!(session.handle_key(EditorKey::Photo), ActionOutcome::NoChange);
+    assert!(!session.photo.open);
+}
+
+#[test]
+fn photo_framing_pan_zoom_and_background_cycle_stay_in_bounds() {
+    let temp = TempDir::new("photo-frame");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    session.open_photo();
+    let rect = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    let base = session.photo_projection(rect).unwrap();
+    assert!((base.origin_x - 640.0).abs() < 0.01);
+    assert!((base.origin_y - 360.0).abs() < 0.01);
+    let view = session.preview_bounds().unwrap();
+    let gun_rect = base.rect(view.min, view.max);
+    assert!(gun_rect.x >= 36.0 && gun_rect.right() <= 1280.0 - 36.0 + 0.01);
+    assert!(gun_rect.y >= 36.0 && gun_rect.bottom() <= 720.0 - 36.0 + 0.01);
+    assert!(base.scale > 100.0);
+    session.photo.zoom_by(2.0);
+    let zoomed = session.photo_projection(rect).unwrap();
+    assert!(zoomed.scale > base.scale);
+    session.photo.zoom_by(100.0);
+    assert_eq!(session.photo.zoom, PHOTO_ZOOM_MAX);
+    session.photo.zoom_by(0.0001);
+    assert_eq!(session.photo.zoom, PHOTO_ZOOM_MIN);
+    session.photo.reset_framing();
+    session.photo.pan_by(10.0, -10.0);
+    assert_eq!(session.photo.pan_x, PHOTO_PAN_LIMIT);
+    assert_eq!(session.photo.pan_y, -PHOTO_PAN_LIMIT);
+    let panned = session.photo_projection(rect).unwrap();
+    assert!((panned.origin_x - (640.0 + PHOTO_PAN_LIMIT * 1280.0)).abs() < 0.01);
+    assert!((panned.origin_y - (360.0 - PHOTO_PAN_LIMIT * 720.0)).abs() < 0.01);
+    session.photo.pan_by(-100.0, 100.0);
+    assert_eq!(session.photo.pan_x, -PHOTO_PAN_LIMIT);
+    assert_eq!(session.photo.pan_y, PHOTO_PAN_LIMIT);
+    session.photo.reset_framing();
+    session.handle_key(EditorKey::Right);
+    assert!(session.photo.pan_x > 0.0);
+    session.handle_key(EditorKey::Up);
+    assert!(session.photo.pan_y < 0.0);
+    let before = session.photo.zoom;
+    session.handle_key(EditorKey::ZoomIn);
+    assert!(session.photo.zoom > before);
+    session.handle_key(EditorKey::ZoomOut);
+    assert!((session.photo.zoom - before).abs() < 0.001);
+    assert_eq!(session.photo.background, PhotoBackground::Dark);
+    assert_eq!(
+        session.handle_key(EditorKey::Background),
+        ActionOutcome::NoChange
+    );
+    assert_eq!(session.photo.background, PhotoBackground::Light);
+    session.handle_key(EditorKey::Background);
+    assert_eq!(session.photo.background, PhotoBackground::Editor);
+    session.handle_key(EditorKey::Background);
+    assert_eq!(session.photo.background, PhotoBackground::Dark);
+    let mut colors = std::collections::BTreeSet::new();
+    for background in PhotoBackground::ALL {
+        colors.insert(background.rgb());
+    }
+    assert_eq!(colors.len(), 3);
+    session.photo.pan_by(0.2, 0.2);
+    session.photo.zoom_by(1.5);
+    session.close_photo();
+    session.open_photo();
+    assert_eq!(session.photo.pan_x, 0.0);
+    assert_eq!(session.photo.pan_y, 0.0);
+    assert_eq!(session.photo.zoom, 1.0);
+}
+
+#[test]
+fn photo_file_name_sanitizes_gun_name_and_adds_timestamp() {
+    assert_eq!(
+        photo::photo_file_name("Duke 556", "20261217-024755"),
+        "duke-556_20261217-024755.png"
+    );
+    assert_eq!(
+        photo::photo_file_name("Hawk & Little .38", "20261217-024755"),
+        "hawk-little-38_20261217-024755.png"
+    );
+    assert_eq!(
+        photo::photo_file_name("  ", "20261217-024755"),
+        "gun_20261217-024755.png"
+    );
+    assert_eq!(
+        photo::photo_file_name("Duke 556", "../bad"),
+        "duke-556_bad.png"
+    );
+    assert_eq!(photo::timestamp_from_unix(0), "19700101-000000");
+    assert_eq!(photo::timestamp_from_unix(1_700_000_000), "20231114-221320");
+    let now = photo::now_timestamp();
+    assert_eq!(now.len(), 15);
+    assert_eq!(&now[8..9], "-");
+    let temp = TempDir::new("photo-name");
+    let dir = temp.path().join("screenshots").join("bolt-on");
+    fs::create_dir_all(&dir).unwrap();
+    let first = photo::unique_photo_path(&dir, "Duke 556", "20261217-024755");
+    assert_eq!(first, dir.join("duke-556_20261217-024755.png"));
+    fs::write(&first, b"x").unwrap();
+    let second = photo::unique_photo_path(&dir, "Duke 556", "20261217-024755");
+    assert_eq!(second, dir.join("duke-556_20261217-024755-2.png"));
+}
+
+#[test]
+fn photo_save_writes_clean_png_with_fixed_size_and_no_hint() {
+    let temp = TempDir::new("photo-save");
+    let mut part_bounds = BTreeMap::new();
+    part_bounds.insert(model_key64("w_at_pi_suppressor_01"), part_box());
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n";
+    let mut session = make_session(&temp, text, Some(test_gun_model()), part_bounds);
+    session.screenshot_dir = Some(temp.path().join("screenshots").join("bolt-on"));
+    session.open_photo();
+    let path = photo::save_photo_at(&mut session, "20261217-024755").unwrap();
+    assert_eq!(
+        path,
+        temp.path()
+            .join("screenshots")
+            .join("bolt-on")
+            .join("duke-556_20261217-024755.png")
+    );
+    assert!(path.exists());
+    assert!(session
+        .photo
+        .notice
+        .as_deref()
+        .unwrap_or("")
+        .contains("Saved photo"));
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(&bytes[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    assert_eq!(
+        u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
+        PHOTO_WIDTH
+    );
+    assert_eq!(
+        u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
+        PHOTO_HEIGHT
+    );
+    assert!(
+        bytes.len() > 100_000 && bytes.len() < 5_000_000,
+        "png size {}",
+        bytes.len()
+    );
+    let (width, height, rgb) = decode_stored_png(&bytes);
+    assert_eq!((width, height), (PHOTO_WIDTH, PHOTO_HEIGHT));
+    let background = PhotoBackground::Dark.rgb();
+    assert_eq!(pixel(&rgb, width, 0, 0), background);
+    assert_eq!(pixel(&rgb, width, width - 1, height - 1), background);
+    assert_eq!(pixel(&rgb, width, width / 2, height - 24), background);
+    let mut non_background = 0usize;
+    for y in 100..height - 100 {
+        for x in 100..width - 100 {
+            if pixel(&rgb, width, x, y) != background {
+                non_background += 1;
+            }
+        }
+    }
+    assert!(non_background > 10_000, "gun drawn: {non_background}");
+    let second = photo::save_photo_at(&mut session, "20261217-024755").unwrap();
+    assert!(second.ends_with("duke-556_20261217-024755-2.png"));
+    session.photo.background = PhotoBackground::Light;
+    let light = photo::render_photo_png(&session).unwrap();
+    let (light_width, light_height, light_rgb) = decode_stored_png(&light);
+    assert_eq!(
+        pixel(&light_rgb, light_width, 0, 0),
+        PhotoBackground::Light.rgb()
+    );
+    assert_ne!(pixel(&light_rgb, light_width, 0, 0), background);
+    assert_eq!(
+        pixel(&light_rgb, light_width, light_width / 2, light_height - 24),
+        PhotoBackground::Light.rgb()
+    );
+    let temp2 = TempDir::new("photo-nogun");
+    let mut missing = make_session(&temp2, BASE_CONFIG, None, BTreeMap::new());
+    missing.screenshot_dir = Some(temp2.path().join("shots"));
+    missing.open_photo();
+    assert!(photo::save_photo_at(&mut missing, "20261217-024755").is_err());
+    assert!(!temp2
+        .path()
+        .join("shots")
+        .join("duke-556_20261217-024755.png")
+        .exists());
 }

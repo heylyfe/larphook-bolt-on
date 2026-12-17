@@ -386,6 +386,15 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
         1,
         MUTED,
     );
+    canvas.fill(offset(layout.photo_toggle, ox, oy), CARD);
+    canvas.frame(offset(layout.photo_toggle, ox, oy), BORDER);
+    canvas.text(
+        "PHOTO P",
+        ox + layout.photo_toggle.x + 9.0,
+        oy + layout.photo_toggle.y + 10.0,
+        1,
+        TEXT,
+    );
     canvas.fill(offset(layout.compare_toggle, ox, oy), CARD);
     canvas.frame(offset(layout.compare_toggle, ox, oy), BORDER);
     canvas.text(
@@ -724,6 +733,15 @@ fn editor_compare_offscreen_screenshot_saved_under_docs_preview() {
         oy + layout.header.y + 14.0,
         1,
         MUTED,
+    );
+    canvas.fill(offset(layout.photo_toggle, ox, oy), CARD);
+    canvas.frame(offset(layout.photo_toggle, ox, oy), BORDER);
+    canvas.text(
+        "PHOTO P",
+        ox + layout.photo_toggle.x + 9.0,
+        oy + layout.photo_toggle.y + 10.0,
+        1,
+        TEXT,
     );
     canvas.fill(offset(layout.compare_toggle, ox, oy), CARD);
     canvas.frame(offset(layout.compare_toggle, ox, oy), BORDER);

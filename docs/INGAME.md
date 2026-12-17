@@ -38,8 +38,9 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   no model box yet, a marker is drawn at its slot place and the panel says so.
   Keys: **Up/Down** moves the slot, **Left/Right** moves the part, **Enter**
   stages the highlighted part, **Backspace** removes the part in the chosen
-  slot, **C** opens or closes the compare view, **Esc** closes compare first
-  and then the panel. Mouse clicks still work. Every stage or remove writes
+  slot, **C** opens or closes the compare view, **P** opens photo mode, and
+  **Esc** closes compare first and then the panel. Mouse clicks still work.
+  Every stage or remove writes
   `mods\BoltOn\config.toml` and makes the config set active, so it survives a
   restart. The key line is shown at the bottom of the panel; the expected
   layout is in `docs\preview\editor-window-1280x720.png`.
@@ -59,6 +60,21 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   running; Mod Settings still works with the four editor fallback switches.
   The panel is a topmost Windows GDI window; if an exclusive-fullscreen mode
   hides it, use the game's borderless/windowed mode and open it again.
+- **Photo mode.** Press **P** or click **Photo** in the editor header. Every
+  panel, button and label disappears and only the gun with its fitted parts
+  stays, centred and large on a clean background. Drag with the mouse or use
+  the arrow keys to move the gun left/right/up/down; use the mouse wheel or
+  **+/-** to zoom in/out. Press **B** to cycle the plain dark, plain light and
+  editor backdrop backgrounds. A small hint line at the bottom lists the
+  controls and is never part of the saved picture. Press **Enter** or **S** to
+  save a 1280×720 PNG to `<Larp>\screenshots\bolt-on\` with the gun name and
+  UTC timestamp in the file name, for example
+  `duke-556_20261217-024755.png`; a second save in the same second gets a
+  `-2` suffix. The live GDI panel cannot capture only the gun area cleanly, so
+  the PNG is rendered offscreen in the same side-view style with no hint line,
+  buttons or window frame. **Esc** or **P** returns to the normal editor
+  unchanged. The editor window has no touch input, so framing uses mouse drag
+  and wheel (or the keys).
 - **Loadout planning and fit rules.** The plugin reads `config.toml` (or the
   selected set), checks the same 10 slots, 62 items, conflicts and gun families
   as the HTML editor, and writes the plan to the log. Every gun family accepts
