@@ -44,6 +44,8 @@ jobs:
         run: cargo clippy --manifest-path native/bolt-on-mod/Cargo.toml --all-targets -- -D warnings
       - name: Native plugin tests
         run: cargo test --manifest-path native/bolt-on-mod/Cargo.toml
+      - name: Package and verify-pack tests
+        run: node tools/test-pack.js
       - name: Balance check
         run: python3 tools/balance_check.py
       - name: Editor catalogue
@@ -114,6 +116,8 @@ jobs:
         run: cargo clippy --manifest-path native\bolt-on-mod\Cargo.toml --all-targets -- -D warnings
       - name: Native plugin tests
         run: cargo test --manifest-path native\bolt-on-mod\Cargo.toml
+      - name: Package and verify-pack tests
+        run: node tools/test-pack.js
       - name: Build Bolt-On BBC-mods plugin DLL with PowerShell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-mod.ps1 -OutDir dist-mod
       - name: BBC-mods plugin tests with PowerShell
