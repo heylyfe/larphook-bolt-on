@@ -5099,6 +5099,47 @@ fn f3_reload_frees_parts_when_weapon_read_fails() {
 }
 
 #[test]
+fn f3_reload_frees_parts_when_gun_becomes_blocked() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("reload-blocked");
+    make_package(temp.path());
+    let settings_path = temp.path().join("settings.ini");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 0\n\n[guns]\nDuke 556 = 1\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let spawned = active_objects(&host);
+    assert!(!spawned.is_empty(), "no part spawned before reload");
+    fs::write(
+        &settings_path,
+        "mod_enabled = 1\nonly_listed = 1\n\n[guns]\nDuke 556 = 0\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    for object in &spawned {
+        assert!(
+            host.freed_parts.contains(object),
+            "old part {object} not freed when gun became blocked"
+        );
+    }
+    assert!(
+        active_objects(&host).is_empty(),
+        "parts remain active after blocked reload: {:?}",
+        active_objects(&host)
+    );
+}
+
+#[test]
 fn editor_reticle_save_refreshes_runtime_without_f3() {
     let _guard = lock_settings();
     let temp = TempRoot::new("reticle-editor-refresh");

@@ -2225,13 +2225,10 @@ impl Runtime {
         if let Ok(plan) = plan_with_effects(&loaded.config, &self.mod_settings.part_effects) {
             loaded.plan = plan;
         }
-        // F3 / set reload: free spawned parts and put every applied gun back
-        // to stock first, then apply the reloaded loadout from a clean
-        // baseline. A transient weapon read error must not leave old objects
-        // in the world.
-        self.free_all_parts(host);
+        // F3 / set reload: put every applied gun back to stock first, then
+        // apply the reloaded loadout from a clean baseline. Unchanged part
+        // objects stay alive; sync_parts frees only the parts that changed.
         self.swapped = None;
-        self.parts_dirty = false;
         let applied_ids: Vec<u32> = self.applied.iter().copied().collect();
         for weapon_id in applied_ids {
             self.restore_weapon(host, weapon_id);
@@ -2270,6 +2267,10 @@ impl Runtime {
             if host.has_weapon_hook() {
                 self.apply_weapon(host);
             }
+        } else {
+            self.swapped = None;
+            self.free_all_parts(host);
+            self.parts_dirty = false;
         }
     }
 
@@ -2300,6 +2301,9 @@ impl Runtime {
             }
             Err(UNSUPPORTED) => {
                 host.optic_zoom(1.0);
+                self.swapped = None;
+                self.free_all_parts(host);
+                self.parts_dirty = false;
                 host.log(
                     LogLevel::Warn,
                     "weapon hook not placed; attachments stay planned only, game keeps running",
@@ -2309,10 +2313,16 @@ impl Runtime {
             }
             Err(NO_WEAPON) => {
                 host.optic_zoom(1.0);
+                self.swapped = None;
+                self.free_all_parts(host);
+                self.parts_dirty = false;
                 return;
             }
             Err(code) => {
                 host.optic_zoom(1.0);
+                self.swapped = None;
+                self.free_all_parts(host);
+                self.parts_dirty = false;
                 if !self.read_warned {
                     host.log(
                         LogLevel::Warn,
