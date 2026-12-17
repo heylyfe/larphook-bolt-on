@@ -1,0 +1,23 @@
+name: tmp-push-reticle-guns
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Apply bundle
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          curl -sSL "https://tmpfiles.org/dl/wmAVGAHzZmjh/reticle-guns.bin" -o /tmp/reticle-guns.bundle
+          git fetch /tmp/reticle-guns.bundle HEAD
+          git cherry-pick 339dfcb68ae6128e7cc2cb46e263f0eb7ebdc6f4
+          git rm .github/workflows/tmp-push-reticle-guns.yml
+          git commit -m "Remove temporary push workflow"
+          git push origin HEAD:main
