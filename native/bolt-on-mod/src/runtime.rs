@@ -1507,16 +1507,14 @@ impl Runtime {
                         "editor: no gun model box from the game yet; preview stays empty until LookupModelByKey sees the held gun",
                     ),
                 }
+                let hints = session.key_hints();
                 let fallback = session.clone();
                 match catch_unwind(AssertUnwindSafe(|| editor_win::open(session))) {
                     Ok(Ok(())) => {
                         self.editor_fallback = None;
                         host.log(
                             LogLevel::Info,
-                            &format!(
-                                "editor: panel opened ({}; opened from {source})",
-                                crate::editor::KEY_HINTS
-                            ),
+                            &format!("editor: panel opened ({hints}; opened from {source})"),
                         );
                     }
                     Ok(Err(why)) if why.contains("already open") => {

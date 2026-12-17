@@ -1133,6 +1133,18 @@ fn config_rejects_duplicate_item_slots_and_optic_zoom() {
 }
 
 #[test]
+fn config_rejects_unknown_gun_id() {
+    let error = parse_config(
+        "family = \"rifle\"\n[gun_ids]\n\"Mystery Gun\" = \"not-a-gun\"\n",
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("unknown gun id `not-a-gun` for `Mystery Gun`"),
+        "{error}"
+    );
+}
+
+#[test]
 fn keybind_defaults_and_parsing() {
     assert_eq!(
         DEFAULT_KEYS,

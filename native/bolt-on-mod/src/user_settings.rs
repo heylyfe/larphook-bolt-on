@@ -175,7 +175,6 @@ pub fn parse_settings(text: &str) -> IniSettings {
     };
     let mut section = String::new();
     let mut extras_seen = [false; 2];
-    let mut listed_on = false;
     let mut reticle_choice_warned = false;
     let mut part_effects_default_warned = false;
     for (index, raw) in text.lines().enumerate() {
@@ -244,9 +243,6 @@ pub fn parse_settings(text: &str) -> IniSettings {
             }
             "guns" => match parse_value(value) {
                 Some(on) => {
-                    if on {
-                        listed_on = true;
-                    }
                     // Last entry wins even when two names differ only in case.
                     settings
                         .guns
@@ -371,7 +367,7 @@ pub fn parse_settings(text: &str) -> IniSettings {
             }
         }
     }
-    if !settings.only_listed && listed_on {
+    if !settings.only_listed && settings.guns.values().any(|allowed| *allowed) {
         settings.warnings.push(
             "settings.ini: [guns] lists guns set to 1; only exceptions (= 0) are needed"
                 .to_string(),
@@ -531,6 +527,11 @@ mod tests {
         let parsed = parse_settings(text);
         assert!(!parsed.mod_enabled);
         assert!(!parsed.gun_allowed("Duke 556"));
+        assert!(
+            parsed.warnings.is_empty(),
+            "last value = 0 must not warn about exceptions: {:?}",
+            parsed.warnings
+        );
 
         let updated = replace_mod_enabled(text, "1");
         assert_eq!(updated.matches("mod_enabled = 1").count(), 2);
@@ -701,34 +702,51 @@ mod tests {
 
     #[test]
     fn old_full_part_effect_table_loads_with_one_warning_and_same_values() {
-        let mut text = String::from("mod_enabled = 1\n[part_effects]\n");
-        let mut parts = 0usize;
-        for item in crate::catalogue::ITEMS {
-            let menu = crate::stats::item_effect(item.id);
-            let stock = item.id.ends_with(".none")
-                || item.id.ends_with(".standard")
-                || item.id.ends_with(".irons");
-            if stock || (item.effect.is_empty() && menu == crate::stats::GameEffect::ZERO) {
-                continue;
-            }
-            parts += 1;
-            let mut tokens = vec![
-                format!("damage={}", menu.damage),
-                format!("accuracy={}", menu.accuracy),
-                format!("handling={}", menu.handling),
-                format!("range={}", menu.range),
-            ];
-            for (field, value) in item.effect {
-                let name = match *field {
-                    "damage" => "plan_damage",
-                    "range" => "plan_range",
-                    other => other,
-                };
-                tokens.push(format!("{name}={value}"));
-            }
-            text.push_str(&format!("{} = {}\n", item.id, tokens.join(" ")));
-        }
-        assert_eq!(parts, 42);
+        // The full 42-line table shipped before defaults moved into code.
+        const OLD_FULL_PART_EFFECTS: &str = r#"muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damage=-8 ads=6 move=-3 noise=-55 recoil=-12 plan_range=-12
+muzzle.oilcan = damage=-0.2 accuracy=0.1 handling=-0.2 range=-1.2 plan_damage=-5 ads=3 move=-1 noise=-45 recoil=-6 plan_range=-18
+muzzle.compensator = damage=0 accuracy=0.8 handling=-0.2 range=0 ads=2 move=-1 noise=8 recoil=-18 spread=6
+muzzle.brake = damage=0 accuracy=0.6 handling=-0.4 range=-0.2 move=-2 noise=25 recoil=-24 spread=5
+muzzle.flashhider = damage=0 accuracy=0.4 handling=0 range=0 noise=5 recoil=-4 spread=-6
+muzzle.choke = damage=0 accuracy=0.4 handling=-0.3 range=0.6 ads=5 move=-1 plan_range=8 spread=-10
+barrel.long = damage=0.3 accuracy=0.5 handling=-1 range=1.6 plan_damage=6 ads=10 move=-4 noise=8 plan_range=18
+barrel.short = damage=-0.2 accuracy=-0.6 handling=1.2 range=-1.2 ads=-12 move=5 noise=5 plan_range=-14 spread=8
+barrel.heavy = damage=0 accuracy=1 handling=-1.1 range=0.2 ads=12 move=-6 recoil=-14 spread=-8
+barrel.light = damage=0 accuracy=-0.4 handling=0.9 range=-0.2 ads=-6 move=8 recoil=8 spread=4
+barrel.match = damage=0 accuracy=1.1 handling=-0.4 range=0.8 ads=4 move=-2 plan_range=8 spread=-10
+optic.reddot = damage=0 accuracy=0 handling=0 range=0 ads=-8 move=-2 spread=-4 zoom=1.2
+optic.holo = damage=0 accuracy=0 handling=0 range=0 ads=-6 move=-2 spread=-5 zoom=1.4
+optic.prism2x = damage=0 accuracy=0 handling=0 range=0 ads=4 plan_range=10 spread=-8 zoom=2
+optic.scope4x = damage=0 accuracy=0 handling=0 range=0 ads=14 plan_range=25 spread=-14 zoom=4
+optic.scope8x = damage=0 accuracy=0 handling=0 range=0 ads=28 move=-4 plan_range=40 spread=-18 zoom=8
+optic.thermal = damage=0 accuracy=0 handling=0 range=0 ads=16 move=-4 plan_range=30 spread=-10 zoom=3
+optic.nightvision = damage=0 accuracy=0 handling=0 range=0 ads=4 move=-2 plan_range=8 spread=-2 zoom=1.6
+optic.canted = damage=0 accuracy=0 handling=0 range=0 ads=-6 move=-1 spread=-2
+optic.micro = damage=0 accuracy=0 handling=0 range=0 ads=-7 move=-1 spread=-1 zoom=1.1
+underbarrel.angled = damage=0 accuracy=0.5 handling=0.4 range=0 ads=-5 move=-2 recoil=-8 spread=-4
+underbarrel.vertical = damage=0 accuracy=0.8 handling=-0.3 range=0 ads=4 move=-2 recoil=-14 spread=-2
+underbarrel.bipod = damage=0 accuracy=0.4 handling=-1 range=0.3 ads=10 move=-8
+underbarrel.laser = damage=0 accuracy=0.5 handling=0 range=0 move=-1
+underbarrel.flashlight = damage=0 accuracy=0 handling=-0.1 range=0 move=-2
+underbarrel.sling = damage=0 accuracy=0 handling=0.6 range=0 ads=-6 move=2 reload=5
+laser.dbla = damage=0 accuracy=0.6 handling=-0.1 range=0 move=-1 spread=-5
+magazine.extended = damage=0 accuracy=0 handling=-0.2 range=0 move=-2 reload=12 capacity=60
+magazine.drum = damage=0 accuracy=-0.3 handling=-1.5 range=0 ads=12 move=-10 reload=45 capacity=150
+magazine.quickdraw = damage=0 accuracy=0 handling=0.4 range=0 reload=-25 capacity=-15
+magazine.taped = damage=0 accuracy=-0.2 handling=-0.5 range=0 move=-4 reload=40 capacity=100
+magazine.belt = damage=0 accuracy=-0.3 handling=-0.7 range=0 ads=3 move=-5 reload=20 capacity=100
+stock.heavy = damage=0 accuracy=1 handling=-1.2 range=0 ads=14 move=-8 recoil=-20
+stock.light = damage=0 accuracy=-0.5 handling=1 range=0 ads=-12 move=6 recoil=10
+stock.folding = damage=0 accuracy=-0.3 handling=0.7 range=0 ads=-8 move=4 recoil=6
+stock.riser = damage=0 accuracy=0.6 handling=-0.2 range=0.4 ads=4 plan_range=8 spread=-8
+stock.skeleton = damage=0 accuracy=-0.2 handling=0.8 range=0 ads=-6 move=7 recoil=4
+ammo.ap = damage=-0.4 accuracy=0 handling=-0.2 range=0.8 plan_damage=-8 plan_range=10 pen=2
+ammo.hollow = damage=0.7 accuracy=0 handling=-0.1 range=-0.6 plan_damage=14 plan_range=-10 pen=0
+ammo.tracer = damage=-0.1 accuracy=0.4 handling=0 range=0.2 plan_damage=-2 spread=-5 pen=1
+ammo.rubber = damage=-2.5 accuracy=0 handling=0.6 range=-0.5 plan_damage=-45 noise=-10 recoil=-10 pen=0
+ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 noise=-25 plan_range=-15 pen=1
+"#;
+        let text = format!("mod_enabled = 1\n[part_effects]\n{OLD_FULL_PART_EFFECTS}");
         let parsed = parse_settings(&text);
         assert_eq!(parsed.warnings.len(), 1, "{:?}", parsed.warnings);
         assert!(
@@ -736,23 +754,34 @@ mod tests {
             "{:?}",
             parsed.warnings
         );
-        for item in crate::catalogue::ITEMS {
-            let menu = crate::stats::item_effect(item.id);
-            assert_eq!(
-                parsed.part_effects.menu_effect(item.id),
-                menu,
-                "menu defaults for {}",
-                item.id
-            );
-            for (field, value) in item.effect {
+        let mut parts = 0usize;
+        let mut fields = 0usize;
+        for line in OLD_FULL_PART_EFFECTS.lines() {
+            let (id, values) = line.split_once('=').unwrap();
+            let id = id.trim();
+            let item =
+                crate::config::item_by_id(id).unwrap_or_else(|| panic!("missing item {id}"));
+            parts += 1;
+            for token in values.split_whitespace() {
+                let (name, value) = token.split_once('=').unwrap();
+                let field =
+                    EffectField::parse(name).unwrap_or_else(|| panic!("bad field {name}"));
+                let expected: f32 = value.parse().unwrap();
+                fields += 1;
                 assert_eq!(
-                    parsed.part_effects.plan_value(item.id, field, *value),
-                    *value,
-                    "plan default {field} for {}",
-                    item.id
+                    builtin_part_effect(item, field),
+                    Some(expected),
+                    "built-in default {id} {name}"
+                );
+                assert_eq!(
+                    parsed.part_effects.get(id, field),
+                    Some(expected),
+                    "old table value {id} {name}"
                 );
             }
         }
+        assert_eq!(parts, 42);
+        assert_eq!(fields, 321);
     }
 
     #[test]
