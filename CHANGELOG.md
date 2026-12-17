@@ -95,7 +95,7 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
   recordings: the four band shares, the centroid and the decay to -20 dB, with
   0.03, 100 Hz and 40 ms of margin, plus one hit per clip. It fails if a clip
   drifts back to a low thump. `tools/measure_sounds.py` prints the same table,
-  and `docs/SOUNDS.md` has the windows, the recipe and the numbers.
+  and `docs/GUIDE.md` has the windows, the recipe and the numbers.
 - The attachment screen is much smaller. `bolt-on-3d.html` went from 984,810 to
   793,970 bytes and `bolt-on-editor.html` from 554,190 to 438,209, with nothing
   taken out: 59 parts, three rifles, twelve sounds, five finishes and every test
@@ -280,7 +280,7 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 - `tests/sounds.rs` now checks the twelve files: a valid WAV, the listed size
   and length, that the variants of a case differ, that they share one length
   band, and that the brightness and length order is right (zero-crossing rate).
-- New `docs/SOUNDS.md`: a table of every muzzle and barrel part, the sound it
+- New `docs/GUIDE.md`: a table of every muzzle and barrel part, the sound it
   picks and why, and the rule when two parts are fitted.
 - The release now has the package on it. `tools/pack.sh` builds
   `larp.bolt-on-<version>.larpmod` from the sources and prints its size and

@@ -27,7 +27,7 @@ remains CC-BY-SA.
 ## Sounds
 
 Sound clips and filter recipes are credited in
-[`docs/SOUNDS.md`](docs/SOUNDS.md) and [`docs/SOUND-AUDIT.md`](docs/SOUND-AUDIT.md).
+[`docs/GUIDE.md`](docs/GUIDE.md#sounds) and [`sound-clips/SOUND-AUDIT.md`](sound-clips/SOUND-AUDIT.md).
 
 ## Software
 

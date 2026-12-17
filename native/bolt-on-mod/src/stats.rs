@@ -429,7 +429,7 @@ pub fn known_stock_for_name(name: &str) -> Option<GameStats> {
 }
 
 /// Stock stats by weapon name for the editor. Unknown guns use a neutral
-/// placeholder (5/5/5/5, raw 25) and are noted as such in `docs/STATS.md`.
+/// placeholder (5/5/5/5, raw 25) and are noted as such in `docs/GUIDE.md#stats-and-part-effects`.
 pub fn stock_for_name(name: &str, family: &str) -> GameStats {
     known_stock_for_name(name).unwrap_or_else(|| match family {
         "pistol" => GameStats::new(4.8, 5.0, 6.5, 4.8, 22.0),

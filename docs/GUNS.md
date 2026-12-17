@@ -13,7 +13,7 @@ here and nothing was made up for it.
 
 Each gun has an id, its name as written on the list (in plain ASCII), a class,
 an optional list of parts it refuses on top of its class, and its measured
-sound (`docs/SOUNDS.md`), or `null` when neither recording had it.
+sound (`docs/GUIDE.md#sounds`), or `null` when neither recording had it.
 
 `generic-pistol`, `generic-assault-rifle` and `generic-shotgun` are the list's
 own entries "Pistol", "Assault Rifle" and "Shotgun". They get `generic-` ids so
@@ -90,7 +90,7 @@ by their names. Any of these can be moved by editing `guns.json`.
 - A share code does not carry the gun yet. A pasted build fits its parts to the
   gun family, and the guide says so. A saved build keeps its gun.
 - The legacy Lua mod plays the same twelve shot files for every gun; the
-  per-gun shot is made only in the editor (`docs/SOUNDS.md`). The BBC-mods
+  per-gun shot is made only in the editor (`docs/GUIDE.md#sounds`). The BBC-mods
   plugin instead ships recorded attachment variants for every supported gun and
   part, with Rust-filtered recipes only as the fallback when no gun matches.
   There is no shot event in the legacy loader, so `BoltOn.fire` still records

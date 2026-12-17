@@ -267,7 +267,7 @@ function luaBlock(registry) {
   lines.push(`local SOUND_DEFAULT = ${luaString(registry.sound_default)}`);
   lines.push("");
   lines.push("-- Fixed rules, not measurements: no recording pairs a gun with and without");
-  lines.push("-- the part. docs/SOUNDS.md says why each number is what it is.");
+  lines.push("-- the part. docs/GUIDE.md#sounds says why each number is what it is.");
   lines.push("local SOUND_TRANSFORMS = {");
   for (const entry of registry.sound_cases) {
     const rule = registry.sound_transforms[entry.case];

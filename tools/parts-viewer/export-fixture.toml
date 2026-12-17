@@ -57,7 +57,7 @@
 
 # Laser: dedicated rail/underbarrel laser unit (DBLA). Flashlight body, rail mount
 # and a forward red lens block. The visible in-game beam and dot are spawned by
-# the runtime as extra entities; docs/LASER.md explains what is real.
+# the runtime as extra entities; docs/GUIDE.md#laser explains what is real.
 "laser.dbla" = [{ model = "w_at_pi_flashlight_02", offset = [0.02, -0.02, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.80, tint = [0.22, 0.23, 0.25, 1.0] }, { model = "w_at_flashlight_mount_02", offset = [0.0, -0.005, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.60, tint = [0.20, 0.21, 0.22, 1.0] }, { model = "w_at_pi_railplate_01", offset = [0.075, -0.02, 0.0], rotation = [0.0, 0.0, 0.0, 1.0], scale = 0.25, tint = [0.75, 0.12, 0.10, 1.0] }]
 
 "magazine.extended" = "w_at_ar_mag_01a"

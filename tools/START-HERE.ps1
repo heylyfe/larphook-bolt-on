@@ -238,9 +238,9 @@ try {
     Write-Output "   Settings file: mods\BoltOn\settings.ini. Edit mod_enabled, only_listed, [extras], [guns], [part_effects] or [keys], then press F3 in game or restart. F8 flips mod_enabled and saves it. Extra features photo_mode and loadout_card default to 0 (off); set one to 1 to turn it on. [guns] is exceptions only: all guns are on by default, add a gun name = 0 to turn it off. [part_effects] is overrides only: built-in defaults cover all non-stock parts, stock parts have no effects. [keys] lists the core keys; optional keys keep their built-in defaults and can be added to [keys] by name. bolt-on-keys.ini is only a fallback for actions missing from [keys]."
     Write-Output "5. Choose Muzzle, choose Suppressor, press Enter, press Esc. Hold the rifle: the suppressor sits on the muzzle and the shot sound changes."
     Write-Output "6. Press F5 for the self-check, then open logs\bolt-on-selfcheck.log. The last line should say self-check: ok."
-    Write-Output "7. Read docs\TEST-PLAN.md for the full plan. For later checks run tools\doctor.ps1 -Root `"$Root`"."
+    Write-Output "7. Read docs\GUIDE.md for the full plan. For later checks run tools\doctor.ps1 -Root `"$Root`"."
     Write-Output "8. To test the built BoltOn.dll without starting LarpCity, run tools\windows-smoke.ps1 (or tools\windows-smoke.ps1 -OutDir dist-mod)."
-    Write-Output ("9. After the play session, run tools\acceptance.ps1 -Root `"" + $Root + "`"; it reads the logs and writes logs\bolt-on-acceptance.txt. Follow docs\ACCEPTANCE.md and send that file back.")
+    Write-Output ("9. After the play session, run tools\acceptance.ps1 -Root `"" + $Root + "`"; it reads the logs and writes logs\bolt-on-acceptance.txt. Follow docs\GUIDE.md and send that file back.")
     Write-Output ""
     Write-Output "Log files:"
     Write-Output ("  " + (Join-Path $Root "logs\bbc-mods.log"))
@@ -249,5 +249,5 @@ try {
     Write-Output ""
     Write-Output ("START-HERE: ok - Bolt-On is installed in " + $Root)
 } catch {
-    Stop-FirstRun ("unexpected error: " + $_.Exception.Message) "Read the error above, check docs\TEST-PLAN.md, and run tools\START-HERE.ps1 again."
+    Stop-FirstRun ("unexpected error: " + $_.Exception.Message) "Read the error above, check docs\GUIDE.md, and run tools\START-HERE.ps1 again."
 }

@@ -223,7 +223,7 @@ RhaiHook and is not used.
 ### 5. Laser beam look and rest
 
 The dedicated `laser` slot spawns real entities for a thin beam and dot
-(`docs/LASER.md`). The spawn/follow/free path uses checked BBC-mods calls and
+(`docs/GUIDE.md#laser`). The spawn/follow/free path uses checked BBC-mods calls and
 the checked `WorldProbe` raycast. Still missing: a verified emissive/tint call
 or custom beam primitive, so the beam is a very thin plain game-model entity,
 not a red glowing line, and there is no light or decal. The `WorldProbe`

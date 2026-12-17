@@ -39,7 +39,7 @@ ammo = "ammo.subsonic"
 
 # Optic zoom: multiplier applied to the aimed camera FOV while the game is
 # aiming down sights with that optic fitted. 1.0 = no change. Values are
-# clamped to 1.0 - 8.0. Edit and press F3 in game. See docs/OPTICS.md.
+# clamped to 1.0 - 8.0. Edit and press F3 in game. See docs/GUIDE.md#optics.
 [optic_zoom]
 "optic.irons" = 1.0
 "optic.reddot" = 1.2
@@ -202,7 +202,7 @@ stun = ["charm", "paint"]
 # Put cooked files in <Larp>\mods\BoltOn\stream\ named <model>.zdr, for
 # example w_at_pi_suppressor_01.zdr. Only models listed in `models` are used,
 # and only while `enabled = true`. Restart the game after changing this table.
-# See docs/STREAM-OVERRIDE.md and docs/INGAME.md.
+# See docs/STREAM-OVERRIDE.md and docs/GUIDE.md.
 [stream_overrides]
 enabled = false
 models = []

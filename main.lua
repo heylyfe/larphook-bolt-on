@@ -264,7 +264,7 @@ local SOUND_RULES = {
 local SOUND_DEFAULT = "shot.plain"
 
 -- Fixed rules, not measurements: no recording pairs a gun with and without
--- the part. docs/SOUNDS.md says why each number is what it is.
+-- the part. docs/GUIDE.md#sounds says why each number is what it is.
 local SOUND_TRANSFORMS = {
     ["shot.plain"] = { bands = { 1, 1, 1, 1 }, decay = 1, level = 1 },
     ["shot.suppressed"] = { bands = { 1, 0.85, 0.3, 0.15 }, decay = 0.8, level = 0.35 },

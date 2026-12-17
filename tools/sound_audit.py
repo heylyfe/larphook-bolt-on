@@ -6,7 +6,7 @@ variants), requires 100% variant coverage for every sound slot supported by
 the config, enforces the content-optimized sample-rate policy (22,050 / 32,000
 / 44,100 Hz; never below 32 kHz for a non-dull clip), enforces the stock-gun
 sound rules, measures loudness against the stock clip for the same gun, and
-writes docs/SOUND-AUDIT.md. Exits 1 on a hard failure.
+writes sound-clips/SOUND-AUDIT.md. Exits 1 on a hard failure.
 
 With `--fix`, it first gain-adjusts attachment variant clips to their loudness
 targets, then audits the result. Stock shot and reload clips are never changed.
@@ -89,7 +89,7 @@ STOCK_TARGET_DB = 0.0
 MAX_PEAK_DBFS = -1.0
 
 # Measured before the 2026-12-16 loudness pass (K-weighted LUFS delta vs stock:
-# min, mean, max). Kept for the before/after table in docs/SOUND-AUDIT.md.
+# min, mean, max). Kept for the before/after table in sound-clips/SOUND-AUDIT.md.
 LOUDNESS_BEFORE: dict[str, tuple[float, float, float]] = {
     "suppressor": (-4.48, 0.55, 5.52),
     "oilcan": (-2.53, 0.99, 5.74),
@@ -1351,7 +1351,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         default=None,
-        help="report path (default: <root>/docs/SOUND-AUDIT.md)",
+        help="report path (default: <root>/sound-clips/SOUND-AUDIT.md)",
     )
     parser.add_argument(
         "--fix",
@@ -1363,7 +1363,7 @@ def main(argv: list[str] | None = None) -> int:
     out_path = (
         args.out.resolve()
         if args.out
-        else root / "docs" / "SOUND-AUDIT.md"
+        else root / "sound-clips" / "SOUND-AUDIT.md"
     )
     clips_dir = root / "sound-clips"
     audit = Audit()

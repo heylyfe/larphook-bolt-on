@@ -48,7 +48,7 @@ Sources checked:
   (`game_scarlett_master.exe`, build 1.0.2.1), and loads `bbc_mods.dll` and
   `<larp>\mods\*.dll` right before the title entry.
 - Plugin entry: `bbc_mod_init(base: usize, tls_index: u32)`.
-- SDK seen by plugins (`docs/BBC-MODS.md`): `bbc_sdk_version`,
+- SDK seen by plugins (`docs/GUIDE.md#plugin-and-file-paths`): `bbc_sdk_version`,
   `bbc_sdk_log`, `bbc_sdk_register_switch` (pause-menu Mod Settings tab).
 - Internal `src/host.rs`: an inline-detour helper `detour`/`detour_rip` and a
   5-byte call-site redirect `call_site`. Bundled mods use them to hook game

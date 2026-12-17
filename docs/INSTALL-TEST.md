@@ -60,7 +60,7 @@ The fake folder has no game engine, so it cannot prove these things:
 - The editor stat panel shows the four bars plus raw damage and the +/- part
   preview; a fitted non-optic part changes the real accuracy block and raw
   damage in memory and F8/F3 restores them. The Damage/Accuracy/Handling/Range
-  menu bars still need a verified runtime offset (see `docs/STATS.md`).
+  menu bars still need a verified runtime offset (see `docs/GUIDE.md#stats-and-part-effects`).
 - The live stock gun shot sound is unchanged and an attached part changes the
   shot sound.
 - Real file permissions, antivirus or SmartScreen behaviour on that PC.

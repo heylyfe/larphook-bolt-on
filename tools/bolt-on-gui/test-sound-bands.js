@@ -23,7 +23,7 @@
  *   - one hit only: no second hit after 90 ms.
  *
  * The windows come from two recordings of a real sidearm that Nate supplied.
- * docs/SOUNDS.md has the table. The recordings are not in this repository and
+ * docs/GUIDE.md#sounds has the table. The recordings are not in this repository and
  * no part of them is in the build: the clips are synthesised by
  * tools/make_sounds.py. This test holds them to the shape of a real shot, so
  * the sound cannot drift back to thump-only.

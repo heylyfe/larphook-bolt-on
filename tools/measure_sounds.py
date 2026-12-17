@@ -2,7 +2,7 @@
 
     py -3 tools/measure_sounds.py
 
-Prints, for every file in assets/sounds/, the numbers in docs/SOUNDS.md:
+Prints, for every file in assets/sounds/, the numbers in docs/GUIDE.md#sounds:
 
 1. The energy share of four bands (20-200 Hz, 200-1000 Hz, 1-4 kHz, 4 kHz and
    up) inside a 1024-sample window that starts at the shot.

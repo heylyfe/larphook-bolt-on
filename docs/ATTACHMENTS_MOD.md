@@ -5,7 +5,7 @@
 > reliable weapon apply path, so the Lua `BoltOn.apply` returns `UNSUPPORTED`.
 > The primary Bolt-On package is the BBC-mods native Windows DLL plugin in
 > `native/bolt-on-mod` (`bin\mods\BoltOn.dll` via `bin\xinput1_4.dll`); see
-> [BBC-MODS.md](BBC-MODS.md). The BBC-mods install does not load `main.lua`.
+> [GUIDE.md](GUIDE.md#plugin-and-file-paths). The BBC-mods install does not load `main.lua`.
 
 Design for `larp.bolt-on`, the legacy LarpHook package that adds attachments to guns.
 Every number below is final and lives in the catalogue.
@@ -16,7 +16,7 @@ Phases.
 Status on 2026-12-15: the package layout and `mod.toml` match LarpHook 0.5.0,
 and LarpCity v1.3.1 loads LarpHook from `Larp\mods\` at startup (normal
 `--execute` starts; `LARP_NO_MODS=1` turns mods off). In-game effects stay
-blocked as `docs/ASSET_GAPS.md` records: no draw hook, no audio hook and no
+blocked as [GUIDE.md](GUIDE.md#what-is-missing-and-legacy) records: no draw hook, no audio hook and no
 verified weapon read/write path yet.
 
 ## What the game gives us
@@ -221,7 +221,7 @@ Example: `recoil -12` and `recoil -14` give `-26`, so the final value is `74`.
 Ten slots per gun, one item in each: `muzzle`, `barrel`, `optic`,
 `underbarrel`, `laser`, `magazine`, `stock`, `ammo`, `charm`, `paint`.
 The `laser` slot is the dedicated rail/underbarrel laser unit; its fitted
-part spawns the visible in-game beam and dot described in [`LASER.md`](LASER.md).
+part spawns the visible in-game beam and dot described in [`GUIDE.md`](GUIDE.md#laser).
 
 `charm` and `paint` are cosmetic and change no stat. There is no wear, no
 durability and no cleaning. Attachments are permanent once bought.
@@ -294,7 +294,7 @@ Format: `price` in game money, then only the fields the item changes.
 
 The optic `zoom` values now drive the aimed camera FOV through the checked
 camera frame hook. Edit `[optic_zoom]` in `config.toml` to change them; see
-`docs/OPTICS.md` for the research, restore rules and limits.
+`docs/GUIDE.md#optics` for the research, restore rules and limits.
 
 ### Underbarrel
 
@@ -319,7 +319,7 @@ camera frame hook. Edit `[optic_zoom]` in `config.toml` to change them; see
   `sniper` and `lmg` families only. The offline model is the Steiner
   DBLA-II Tactical Laser by Igor Pakov, CC-BY; in game the unit spawns the
   recipe `w_at_pi_flashlight_02`, `w_at_flashlight_mount_02` and
-  `w_at_pi_railplate_01`. See `docs/LASER.md` for limits.
+  `w_at_pi_railplate_01`. See `docs/GUIDE.md#laser` for limits.
 
 ### Magazine
 
@@ -858,7 +858,7 @@ the list cannot drift from the files.
 
 The suppressed shot is duller than the plain shot and its tail is longer. The
 compensated shot is sharper and its tail is shorter. The long-barrel shot is
-deeper. `docs/SOUNDS.md` gives a row for every muzzle and barrel part.
+deeper. `docs/GUIDE.md#sounds` gives a row for every muzzle and barrel part.
 
 `assets/sounds/index.json` lists each file and where it is used. `BoltOn.fire`
 reads that index and asks `Larp.Audio.play` for the next variant of the case, at
@@ -872,7 +872,7 @@ The rule that picks the case is one table, `sound_rules` in
 `assets/guns/guns.json`, which `embed.js` writes into both `main.lua` and the
 editor, so the mod and the editor cannot disagree. `BoltOn.shot_target` goes one
 step further: given a gun id it returns the shot that gun should have, its own
-measured numbers changed by the fixed rule of the case. `docs/SOUNDS.md` gives
+measured numbers changed by the fixed rule of the case. `docs/GUIDE.md#sounds` gives
 the numbers and the rules. The mod still plays the twelve shared files above
 for every gun; the per-gun shot is only made in the editor, from those numbers.
 

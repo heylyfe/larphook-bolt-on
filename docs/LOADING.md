@@ -110,7 +110,7 @@ and the WebGL setup, so it is about 70 ms quicker, not five times quicker.
 ## The shot sounds, and the page they cost
 
 **This block is gone.** The page now makes each shot itself from a few
-measured numbers per gun (`synth.js`, `docs/SOUNDS.md`) and carries no audio;
+measured numbers per gun (`synth.js`, `docs/GUIDE.md#sounds`) and carries no audio;
 the section below is the history of the block. See *The sound block removed*
 further down for the numbers now.
 
@@ -164,7 +164,7 @@ Three cuts did the work, and none of them can be seen:
    248,924 to 169,392 bytes. **This cut was wrong and was taken back:** a real
    shot keeps most of its crack above 1 kHz and up to 8 kHz, and 15,000 Hz threw
    that away, so the clips sounded like a low thump. The page now carries them at
-   32,000 Hz and the block is 358,592 bytes; `docs/SOUNDS.md` has the numbers and
+   32,000 Hz and the block is 358,592 bytes; `docs/GUIDE.md#sounds` has the numbers and
    the windows the clips are held to. The peak stays within 0.05 of the old clip
    (0.90 to 0.86) and the level within 0.8 dB (−21.4 to −22.1 dB RMS on the
    quietest clip), and every clip is still 0.40 s long. A 0.45 s cut and a 30 ms
@@ -195,7 +195,7 @@ mounts and the text are the same.
 | `bolt-on-3d.html` | 984,810 bytes | 793,970 bytes | 985,079 bytes |
 | `bolt-on-editor.html` | 554,190 bytes | 438,209 bytes | 629,209 bytes |
 
-The last column is after the sounds went back to 32,000 Hz (`docs/SOUNDS.md`),
+The last column is after the sounds went back to 32,000 Hz (`docs/GUIDE.md#sounds`),
 which costs 188,876 bytes of block, and after the desktop workbench layout.
 The model and code cuts are still in place:
 without them the page would be 1,096,384 bytes, over the 1,000,000-byte budget.

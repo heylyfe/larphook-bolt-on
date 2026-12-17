@@ -53,7 +53,7 @@ impl Wav {
 
     /// The decay to -20 dB, in seconds: the time until the loudest sample in a
     /// 5 ms block first falls to a tenth of the loudest block. This is the tail
-    /// the docs promise (`docs/SOUNDS.md`), so it is measured here and not
+    /// the docs promise (`docs/GUIDE.md#sounds`), so it is measured here and not
     /// taken from the file length. Plain and compensated now store the same
     /// number of samples and differ in how fast they fall.
     fn decay_to_minus_20db(&self, bytes: &[u8]) -> f64 {

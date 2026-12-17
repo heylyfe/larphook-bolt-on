@@ -1678,7 +1678,7 @@ def report_models():
         "`bolt-on-3d.html` and `bolt-on-editor.html` were rebuilt."
     )
     lines.append(
-        "6. **Docs overstated in-game GLB use.** `docs/ASSET_GAPS.md`, "
+        "6. **Docs overstated in-game GLB use.** `docs/GUIDE.md#what-is-missing-and-legacy`, "
         "`docs/PART-MODELS.md` and `docs/ASSET-CREDITS.md` now state plainly "
         "that the 48 Sketchfab GLBs are offline-only (viewer, icons, audit); "
         "the game spawns the game model keys in `config-attachment-models.toml` "
