@@ -65,15 +65,17 @@ works on its own without the game.
   and Long-range rifle sets use the same catalogue and numbers as legacy
   `main.lua`, the native plugin and the browser editor. Every compatible gun family accepts the same parts
   per slot in the tests.
-- **Keybinds.** `mods\BoltOn\settings.ini` `[keys]` is the main keybind list
-  and defaults to F1 (open editor and log plan), F2 (toggle), F3 (reread), F5
-  (self-check start/stop), F7 (model box dump), fixed F8 (`mod_toggle`), F9
-  (quick-test part cycle without the editor) and F10 (stats readout to the
-  log), lists every editor key with its default in the same section (stage
-  Enter, remove Backspace, reticle R, compare C, photo P, card L, background
-  B, save S, escape Esc, arrows, zoom +/-), and has optional `stand_in_model`.
-  `bolt-on-keys.ini` is only a fallback for actions missing from `[keys]`.
-  Win32 `GetAsyncKeyState` reads the keys.
+- **Keybinds.** `mods\BoltOn\settings.ini` `[keys]` is the main keybind list.
+  The shipped file lists only the core keys: F1 (open editor and log plan), F3
+  (reread), fixed F8 (`mod_toggle`), F9 (quick-test part cycle without the
+  editor) and F10 (stats readout to the log), plus the core editor keys
+  (arrows, stage Enter, remove Backspace, compare C, save S, escape Esc).
+  Optional keys F2 (toggle), F5 (self-check start/stop), F7 (model box dump),
+  reticle R, photo P, card L, background B and zoom +/- keep their built-in
+  defaults and can be added under `[keys]` by name. `stand_in_model` is also
+  accepted in `[keys]` (or the fallback file). `bolt-on-keys.ini` is only a
+  fallback for actions missing from `[keys]`. Win32 `GetAsyncKeyState` reads
+  the keys.
 - **Checked detours, in order.** `WeaponStatWriter` on `SetCurrentPedWeapon`,
   `WeaponSpecLookup` on `FindWeaponSpec`, `ShotEvent` on `InitWpnRef` and
   `GunModelSwap` on `LookupModelByKey` are checked, decoded to a clean

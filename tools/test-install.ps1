@@ -220,7 +220,7 @@ try {
     $keysBackup = [System.IO.File]::ReadAllText($keysTestPath)
     $settingsBackup = [System.IO.File]::ReadAllText($settingsTestPath)
     try {
-        $customSettings = $settingsBackup.Replace("editor_photo = P", "editor_photo = Q").Replace("editor_zoom_in = +", "editor_zoom_in = PLUS").Replace("editor_zoom_out = -", "editor_zoom_out = MINUS")
+        $customSettings = $settingsBackup -replace '(?m)^\[keys\][ \t]*$', "[keys]`neditor_photo = Q`neditor_zoom_in = PLUS`neditor_zoom_out = MINUS"
         [System.IO.File]::WriteAllText($settingsTestPath, $customSettings)
         $docCustomKeys = Invoke-Child $doctor @("-Root", $fake)
         Check "doctor accepts custom editor keys in settings.ini [keys] including PLUS and MINUS" (

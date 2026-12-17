@@ -1006,7 +1006,7 @@ mod tests {
     }
 
     #[test]
-    fn shipped_settings_has_extras_off_and_full_key_section() {
+    fn shipped_settings_has_extras_off_and_trimmed_key_section() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings.ini");
         let text = fs::read_to_string(&path).unwrap();
         let parsed = parse_settings(&text);
@@ -1016,10 +1016,42 @@ mod tests {
         assert!(keys.warnings.is_empty(), "{:?}", keys.warnings);
         assert_eq!(keys.keys, crate::config::DEFAULT_KEYS);
         assert_eq!(keys.editor, crate::config::EditorKeys::default());
-        assert!(text.contains("mod_toggle = F8"));
-        assert!(text.contains("editor_photo = P"));
-        assert!(text.contains("editor_card = L"));
-        assert!(text.contains("editor_reticle = R"));
+        for core in [
+            "open_editor = F1",
+            "reload = F3",
+            "mod_toggle = F8",
+            "quick_cycle = F9",
+            "stats_readout = F10",
+            "editor_up = Up",
+            "editor_down = Down",
+            "editor_left = Left",
+            "editor_right = Right",
+            "editor_stage = Enter",
+            "editor_remove = Backspace",
+            "editor_compare = C",
+            "editor_save = S",
+            "editor_escape = Esc",
+        ] {
+            assert!(text.contains(core), "missing core key `{core}`");
+        }
+        for optional in [
+            "toggle =",
+            "selfcheck =",
+            "dump_boxes =",
+            "editor_photo =",
+            "editor_reticle =",
+            "editor_card =",
+            "editor_background =",
+            "editor_zoom_in =",
+            "editor_zoom_out =",
+        ] {
+            assert!(
+                !text.lines().any(|line| line.trim_start().starts_with(optional)),
+                "optional key `{optional}` still listed"
+            );
+        }
+        assert!(text.contains("Optional keys keep their built-in defaults"));
+        assert!(text.contains("Optional names:"));
     }
 
     #[test]

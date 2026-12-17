@@ -1230,7 +1230,44 @@ fn keybind_defaults_and_parsing() {
     assert_eq!(quick.keys[5], 0x7A);
     let stats = parse_keybinds("stats_readout = F11\n");
     assert_eq!(stats.keys[6], 0x7A);
-    let shipped_keys = load_keybinds(Some(&repo_root().join("bolt-on-keys.ini")));
+    let shipped_keys_path = repo_root().join("bolt-on-keys.ini");
+    let shipped_keys_text = fs::read_to_string(&shipped_keys_path).unwrap();
+    for optional in [
+        "toggle =",
+        "selfcheck =",
+        "dump_boxes =",
+        "editor_photo =",
+        "editor_reticle =",
+        "editor_card =",
+        "editor_background =",
+        "editor_zoom_in =",
+        "editor_zoom_out =",
+    ] {
+        assert!(
+            !shipped_keys_text
+                .lines()
+                .any(|line| line.trim_start().starts_with(optional)),
+            "fallback still lists optional key `{optional}`"
+        );
+    }
+    for core in [
+        "open_editor = F1",
+        "reload = F3",
+        "mod_toggle = F8",
+        "quick_cycle = F9",
+        "stats_readout = F10",
+        "editor_stage = Enter",
+        "editor_remove = Backspace",
+        "editor_compare = C",
+        "editor_save = S",
+        "editor_escape = Esc",
+    ] {
+        assert!(
+            shipped_keys_text.contains(core),
+            "fallback missing core key `{core}`"
+        );
+    }
+    let shipped_keys = load_keybinds(Some(&shipped_keys_path));
     assert_eq!(shipped_keys.keys[5], 0x78);
     assert_eq!(shipped_keys.keys[6], 0x79);
     assert!(

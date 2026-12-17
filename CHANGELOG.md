@@ -5,6 +5,11 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 
 ## 1.3.0
 
+- The shipped `settings.ini` `[keys]` section now lists only the core keys.
+  Optional keys (`toggle`, `selfcheck`, `dump_boxes`, `editor_photo`,
+  `editor_reticle`, `editor_card`, `editor_background`, `editor_zoom_in`,
+  `editor_zoom_out`) keep their built-in defaults and can be added back under
+  `[keys]` by name. `bolt-on-keys.ini` uses the same trimmed defaults.
 - Optional `[extras]` stay quiet when off: a fresh install no longer logs an
   extras line, the `[reticles]` log line only appears while `reticle_choice = 1`,
   and the F10 stats block omits its reticle line while the extra is off.

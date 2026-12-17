@@ -30,7 +30,7 @@ game file. Close LarpCity before step 2.
    - `C:\Larp\bin\mods\BoltOn.dll`
    - `C:\Larp\mods\BoltOn\config.toml`
    - `C:\Larp\mods\BoltOn\config-attachment-models.toml`
-   - `C:\Larp\mods\BoltOn\settings.ini` (`[keys]` holds keybinds, `[extras]` holds optional switches)
+   - `C:\Larp\mods\BoltOn\settings.ini` (`[keys]` lists the core keybinds, `[extras]` holds optional switches)
    - `C:\Larp\mods\BoltOn\bolt-on-keys.ini` (fallback only for actions missing from `[keys]`)
    - `C:\Larp\mods\BoltOn\assets\sounds\base\shot.wav` and `reload.wav`
    - clips in `C:\Larp\mods\BoltOn\assets\` (`*.wav`, `reloads\`, `attachment_sounds\`)
@@ -250,12 +250,14 @@ instead of dragging the sliders.
 The editor extra keys (`P`, `R`, `L`, `B`, `Enter`/`S` photo save) only do
 anything when their `[extras]` switch is `1`; all three extras default to `0`.
 
-Key names come from `C:\Larp\mods\BoltOn\settings.ini` `[keys]` (defaults
-F1/F2/F3/F5/F7/fixed F8/F9/F10, plus every editor key default: stage Enter,
-remove Backspace, reticle R, compare C, photo P, card L, background B, save S,
-escape Esc, arrows, zoom +/-). `C:\Larp\mods\BoltOn\bolt-on-keys.ini` is only a
-fallback and is read for actions missing from `[keys]`, so old installs keep
-working. If a key does nothing, check `bolt_on.keybinds` is on and
+Key names come from `C:\Larp\mods\BoltOn\settings.ini` `[keys]`. The shipped
+file lists only the core keys: F1/F3/fixed F8/F9/F10 and the core editor keys
+(arrows, stage Enter, remove Backspace, compare C, save S, escape Esc).
+Optional keys F2 (toggle), F5 (self-check), F7 (model box dump), reticle R,
+photo P, card L, background B and zoom +/- keep their built-in defaults and
+can be added under `[keys]` by name. `C:\Larp\mods\BoltOn\bolt-on-keys.ini` is
+only a fallback and is read for actions missing from `[keys]`, so old installs
+keep working. If a key does nothing, check `bolt_on.keybinds` is on and
 `keys: keybind file` or `keys: defaults` in the log. **F9** is `quick_cycle`
 and **F10** is `stats_readout`; if the game overlay uses either key, rebind it.
 F9 and F10 do nothing when the mod is off, no gun is held, or the gun is not

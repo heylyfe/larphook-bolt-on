@@ -22,7 +22,7 @@ missing.
 | Bolt-On plugin DLL | `<Larp>\bin\mods\BoltOn.dll` | Exports `bbc_mod_init`; scanned by BBC-mods from `bin\mods\*.dll` |
 | Bolt-On plugin DLL (user drop) | `<Larp>\mods\BoltOn.dll` | Optional alternate spot; BBC-mods scans `<Larp>\mods\*.dll` first |
 | Loadout | `<Larp>\mods\BoltOn\config.toml` | Active loadout for attachment set 0, "Config file" |
-| Keybinds | `<Larp>\mods\BoltOn\settings.ini` `[keys]` | Main keybinds; one action per line, global defaults F1, F2, F3, F5, F7, fixed F8, F9, F10, editor key defaults, plus optional `stand_in_model` |
+| Keybinds | `<Larp>\mods\BoltOn\settings.ini` `[keys]` | Main keybinds; shipped file lists core global keys F1, F3, fixed F8, F9, F10 and core editor keys; optional keys keep built-in defaults and can be added by name; plus optional `stand_in_model` |
 | Keybinds fallback | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Read only for actions missing from `settings.ini` `[keys]`, so old installs keep working |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback and variants |
 | Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot clips, 53 reload clips, 863 attachment variants (mono 16-bit PCM, content-optimized 22.05/32/44.1 kHz); indexed lazily by filename |
@@ -189,10 +189,7 @@ for actions missing there):
 
 ```ini
 open_editor = F1
-toggle = F2
 reload = F3
-selfcheck = F5
-dump_boxes = F7
 mod_toggle = F8
 quick_cycle = F9
 stats_readout = F10
@@ -203,18 +200,18 @@ editor_left = Left
 editor_right = Right
 editor_stage = Enter
 editor_remove = Backspace
-editor_reticle = R
 editor_compare = C
-editor_photo = P
-editor_card = L
-editor_background = B
 editor_save = S
 editor_escape = Esc
-editor_zoom_in = +
-editor_zoom_out = -
-# empty or auto = the gun's own model key
-stand_in_model =
 ```
+
+The shipped `[keys]` lists only the core keys. Optional keys `toggle` (F2),
+`selfcheck` (F5), `dump_boxes` (F7), `editor_photo` (P), `editor_reticle` (R),
+`editor_card` (L), `editor_background` (B), `editor_zoom_in` (+) and
+`editor_zoom_out` (-) still work at their built-in defaults; add a line under
+`[keys]` by name to change one. The optional editor keys only act while their
+`[extras]` switch is on. `stand_in_model` is also accepted in `[keys]` (or the
+fallback file); empty or auto uses the gun's own model key.
 
 The global defaults avoid the BBC-mods keys used by First Person (F4) and
 Custom Radio (F6, Home, End, PgUp, PgDn, `[`, `]`). F8 (`mod_toggle`) is fixed;

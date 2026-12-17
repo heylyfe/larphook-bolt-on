@@ -135,26 +135,29 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   F10 does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See `docs/STATS.md` for an example block.
 - **Keybinds in `settings.ini`.** `mods\BoltOn\settings.ini` `[keys]` is the
-  main keybind list and defaults to F1 (open the attachment editor and log the
-  current plan and keys), F2 (toggle attachments on/off), F3 (reread the
-  config, keys, attachment model table and sounds), F5 (start or stop the
-  self-check), F7 (start or stop the model box dump), fixed F8 (`mod_toggle`),
-  F9 (quick-test part cycle on the held gun, named `quick_cycle`) and F10
-  (write the held gun's stats block to the log, named `stats_readout`). The
-  same section lists every editor key with its default (`editor_up`,
-  `editor_down`, `editor_left`, `editor_right`, `editor_stage`,
-  `editor_remove`, `editor_reticle`, `editor_compare`, `editor_photo`,
-  `editor_card`, `editor_background`, `editor_save`, `editor_escape`,
-  `editor_zoom_in`, `editor_zoom_out`); editor keys apply only while the F1
-  panel has focus. `mods\BoltOn\bolt-on-keys.ini` stays as a fallback and is
-  read only for actions missing from `[keys]`, so old installs keep working.
+  main keybind list. The shipped file lists only the core keys: F1
+  (`open_editor`, open the attachment editor and log the current plan and
+  keys), F3 (`reload`, reread the config, keys, attachment model table and
+  sounds), fixed F8 (`mod_toggle`), F9 (`quick_cycle`, quick-test part cycle on
+  the held gun) and F10 (`stats_readout`, write the held gun's stats block to
+  the log). It also lists the core editor keys (`editor_up`, `editor_down`,
+  `editor_left`, `editor_right`, `editor_stage`, `editor_remove`,
+  `editor_compare`, `editor_save`, `editor_escape`); editor keys apply only
+  while the F1 panel has focus. Optional keys `toggle` (F2), `selfcheck` (F5),
+  `dump_boxes` (F7), `editor_photo` (P), `editor_reticle` (R), `editor_card`
+  (L), `editor_background` (B), `editor_zoom_in` (+) and `editor_zoom_out` (-)
+  still work at their built-in defaults; add a line under `[keys]` by name to
+  change one. The optional editor keys only act while their `[extras]` switch
+  is on. `mods\BoltOn\bolt-on-keys.ini` stays as a fallback and is read only
+  for actions missing from `[keys]`, so old installs keep working.
   `stand_in_model` is one optional 64-bit fallback model key for parts with no
-  game model; leave it empty to use the gun's own model key. The part-to-game
-  model table is `mods\BoltOn\config-attachment-models.toml`: edit one line and
-  press F3, no rebuild. `docs/ATTACHMENTS.md` has the full table. The defaults
-  global keys avoid the BBC-mods First Person (F4) and Custom Radio (F6,
-  Home, End, PgUp, PgDn, `[`, `]`) keys. If the game overlay uses F9 or F10, rebind `quick_cycle` or
-  `stats_readout` in `settings.ini` `[keys]`.
+  game model; add it under `[keys]` (or the fallback file) and leave it empty
+  to use the gun's own model key. The part-to-game model table is
+  `mods\BoltOn\config-attachment-models.toml`: edit one line and press F3, no
+  rebuild. `docs/ATTACHMENTS.md` has the full table. The built-in global
+  defaults avoid the BBC-mods First Person (F4) and Custom Radio (F6, Home,
+  End, PgUp, PgDn, `[`, `]`) keys. If the game overlay uses F9 or F10, rebind
+  `quick_cycle` or `stats_readout` in `settings.ini` `[keys]`.
 - **Checked hooks, in order.** At startup the plugin checks the bytes for the
   weapon-stat writer, weapon spec lookup, shot event and model lookup hooks.
   It decodes complete instructions from each call site, relocates short and

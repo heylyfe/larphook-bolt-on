@@ -196,6 +196,8 @@ function Test-ModelKeyText([string]$Text) {
 }
 
 function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
+    # Built-in defaults. Optional keys removed from the shipped settings.ini
+    # still work at these defaults and can be added back to [keys] by name.
     $keys = [ordered]@{
         open_editor = "F1"
         toggle = "F2"
@@ -489,7 +491,7 @@ try {
     if ($keysOk) {
         Add-Status "OK" "keys: $($keyResult.Summary)" ""
     } else {
-        Add-Status "WARN" "keys: $($keyResult.Summary)" "Fix [keys] in $settingsPath (or the fallback $keysPath) with tools\install-mod.ps1 -Root `"$Root`" -Force; the mod keeps the default keys F1/F2/F3/F5/F7/F9/F10."
+        Add-Status "WARN" "keys: $($keyResult.Summary)" "Fix [keys] in $settingsPath (or the fallback $keysPath) with tools\install-mod.ps1 -Root `"$Root`" -Force; the mod keeps the built-in defaults F1/F2/F3/F5/F7/F9/F10."
     }
 
     $modelsDir = Join-Path $data "assets\models"

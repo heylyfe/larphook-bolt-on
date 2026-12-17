@@ -30,16 +30,19 @@ pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
     "stats_readout",
 ];
 
-/// F1, F2, F3, F5, F7, F9 and F10. F8 is fixed for mod on/off. BBC-mods mods
-/// use F4 (First Person) and F6 (Custom Radio play/pause). F9 is the quick-test
-/// part cycle and F10 writes the stats readout to the log; if the game overlay
-/// uses either key, rebind `quick_cycle` or `stats_readout` in
-/// `bolt-on-keys.ini`. Letters, digits, arrows and F are game controls. These
-/// defaults do not clash with those.
+/// Built-in defaults: F1, F2, F3, F5, F7, F9 and F10. F8 is fixed for mod
+/// on/off. `settings.ini` lists the core keys; optional keys keep these
+/// defaults and can be added back by name. BBC-mods mods use F4 (First Person)
+/// and F6 (Custom Radio play/pause). F9 is the quick-test part cycle and F10
+/// writes the stats readout to the log; if the game overlay uses either key,
+/// rebind `quick_cycle` or `stats_readout` in `settings.ini` `[keys]` (or the
+/// fallback `bolt-on-keys.ini`). Letters, digits, arrows and F are game
+/// controls. These defaults do not clash with those.
 pub const DEFAULT_KEYS: [u32; ACTION_COUNT] = [0x70, 0x71, 0x72, 0x74, 0x76, 0x78, 0x79];
 
-/// Keys used while the attachment editor window is open. These are listed in
-/// `bolt-on-keys.ini` with their defaults so every editor key is documented.
+/// Built-in keys used while the attachment editor window is open. The core
+/// editor keys are listed in `settings.ini` `[keys]`; optional extras keys keep
+/// these defaults and can be added back by name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorKeys {
     pub up: u32,
@@ -1563,6 +1566,42 @@ mod keybind_tests {
         assert_eq!(keys.editor.card, b'L' as u32);
         assert_eq!(keys.editor.compare, b'C' as u32);
         assert_eq!(keys.editor.reticle, b'R' as u32);
+    }
+
+    #[test]
+    fn trimmed_settings_keep_optional_defaults_and_allow_optional_overrides() {
+        let settings = "mod_enabled = 1\n[keys]\nopen_editor = F1\nreload = F3\nmod_toggle = F8\nquick_cycle = F9\nstats_readout = F10\neditor_up = Up\neditor_down = Down\neditor_left = Left\neditor_right = Right\neditor_stage = Enter\neditor_remove = Backspace\neditor_compare = C\neditor_save = S\neditor_escape = Esc\n";
+        let keys = parse_keybinds_merged(settings, None);
+        assert!(keys.warnings.is_empty(), "{:?}", keys.warnings);
+        assert_eq!(keys.keys, DEFAULT_KEYS);
+        assert_eq!(keys.editor, EditorKeys::default());
+
+        let with_optional = format!(
+            "{settings}toggle = G\nselfcheck = F6\ndump_boxes = F7\neditor_photo = Q\neditor_reticle = T\neditor_card = K\neditor_background = N\neditor_zoom_in = F11\neditor_zoom_out = F12\n"
+        );
+        let keys = parse_keybinds_merged(&with_optional, None);
+        assert!(keys.warnings.is_empty(), "{:?}", keys.warnings);
+        assert_eq!(keys.keys[ACTION_TOGGLE], b'G' as u32);
+        assert_eq!(keys.keys[ACTION_SELFCHECK], 0x75);
+        assert_eq!(keys.keys[ACTION_DUMP_BOXES], 0x76);
+        assert_eq!(keys.editor.photo, b'Q' as u32);
+        assert_eq!(keys.editor.reticle, b'T' as u32);
+        assert_eq!(keys.editor.card, b'K' as u32);
+        assert_eq!(keys.editor.background, b'N' as u32);
+        assert_eq!(keys.editor.zoom_in, 0x7A);
+        assert_eq!(keys.editor.zoom_out, 0x7B);
+
+        let clash = parse_keybinds_merged("[keys]\neditor_photo = F1\ntoggle = F1\n", None);
+        assert_eq!(clash.editor.photo, b'P' as u32);
+        assert_eq!(clash.keys[ACTION_TOGGLE], 0x71);
+        assert!(clash
+            .warnings
+            .iter()
+            .any(|w| w.contains("`editor_photo` cannot use key 0x70")));
+        assert!(clash
+            .warnings
+            .iter()
+            .any(|w| w.contains("`toggle` cannot use key 0x70")));
     }
 
     #[test]

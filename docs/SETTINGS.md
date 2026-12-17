@@ -32,12 +32,9 @@ optic.reddot = dot
 optic.holo = holo
 
 [keys]
-; every keybind, one action per line
+; core keys; optional keys keep built-in defaults and can be added by name
 open_editor = F1
-toggle = F2
 reload = F3
-selfcheck = F5
-dump_boxes = F7
 mod_toggle = F8
 quick_cycle = F9
 stats_readout = F10
@@ -47,16 +44,9 @@ editor_left = Left
 editor_right = Right
 editor_stage = Enter
 editor_remove = Backspace
-editor_reticle = R
 editor_compare = C
-editor_photo = P
-editor_card = L
-editor_background = B
 editor_save = S
 editor_escape = Esc
-editor_zoom_in = +
-editor_zoom_out = -
-stand_in_model =
 ```
 
 - `mod_enabled`: master switch. `0` turns the mod off: stock sounds, models,
@@ -130,20 +120,25 @@ stand_in_model =
   edits; F8 and editor saves keep the table and its comments intact. When
   `reticle_choice` is off (the default), no reticle is drawn, saved, logged or
   added to the F10 block.
-- `[keys]`: every keybind, one action per line, with the same action names as
-  `bolt-on-keys.ini`. This is the main place to edit keys: all global keys
-  (`open_editor`, `toggle`, `reload`, `selfcheck`, `dump_boxes`, `mod_toggle`,
-  `quick_cycle`, `stats_readout`) and all editor keys (`editor_up` through
-  `editor_zoom_out`). `mod_toggle` is fixed to F8; another value warns and
-  keeps F8. Unknown actions and unknown keys warn in the log and keep the
-  default. Duplicate action lines warn and the later valid value wins. A key
-  already used by another action (including the fixed F8, F1 or another editor
-  key) warns and keeps the default, so two actions never fire from one key.
-  `bolt-on-keys.ini` is only a fallback: it is read for
-  actions missing from `[keys]`, so old installs that have no `[keys]` section
-  keep working. F3 reload picks up key edits. F8 and editor saves keep `[keys]`
-  and its comments intact. `stand_in_model` is also accepted in `[keys]` (or
-  the fallback file).
+- `[keys]`: keybinds, one action per line, with the same action names as
+  `bolt-on-keys.ini`. The shipped file lists only the core keys: global
+  `open_editor`, `reload`, `mod_toggle`, `quick_cycle`, `stats_readout`, and
+  editor `editor_up`, `editor_down`, `editor_left`, `editor_right`,
+  `editor_stage`, `editor_remove`, `editor_compare`, `editor_save`,
+  `editor_escape`. Optional keys `toggle` (F2), `selfcheck` (F5), `dump_boxes`
+  (F7), `editor_photo` (P), `editor_reticle` (R), `editor_card` (L),
+  `editor_background` (B), `editor_zoom_in` (+) and `editor_zoom_out` (-) still
+  work at their built-in defaults; add a line under `[keys]` by name to change
+  one. The optional editor keys only act while their `[extras]` switch is on,
+  as before. `mod_toggle` is fixed to F8; another value warns and keeps F8.
+  Unknown actions and unknown keys warn in the log and keep the default.
+  Duplicate action lines warn and the later valid value wins. A key already
+  used by another action (including the fixed F8, F1 or another editor key)
+  warns and keeps the default, so two actions never fire from one key.
+  `bolt-on-keys.ini` is only a fallback: it is read for actions missing from
+  `[keys]`, so old installs that have no `[keys]` section keep working. F3
+  reload picks up key edits. F8 and editor saves keep `[keys]` and its comments
+  intact. `stand_in_model` is also accepted in `[keys]` (or the fallback file).
 
 ## Hotkeys and reload
 
@@ -180,11 +175,13 @@ stand_in_model =
   allowed. See [STATS.md](STATS.md).
 - **F9** default is `quick_cycle = F9` and **F10** default is
   `stats_readout = F10` in `settings.ini` `[keys]`. Rebind either if the game
-  overlay uses it; they are separate from the other global defaults (F1, F2,
-  F3, F5, F7, the fixed F8, and the BBC-mods F4/F6 keys). `[keys]` also lists
-  every editor key with its default, active only while the F1 panel has
-  focus. `bolt-on-keys.ini` remains installed as the fallback for missing
-  actions.
+  overlay uses it; they are separate from the other built-in global defaults
+  (F1, F2, F3, F5, F7, the fixed F8, and the BBC-mods F4/F6 keys). The shipped
+  `[keys]` lists the core global keys and the core editor keys (arrows, stage,
+  remove, compare, save, escape), active only while the F1 panel has focus.
+  Optional global keys (F2, F5, F7) and optional editor keys (R, P, L, B, +, -)
+  keep their built-in defaults and can be added to `[keys]` by name.
+  `bolt-on-keys.ini` remains installed as the fallback for missing actions.
 - **F10 reticle line** appears only while `[extras] reticle_choice = 1`; with
   the extra off the line is omitted.
 
