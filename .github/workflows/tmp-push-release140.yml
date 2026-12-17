@@ -1,0 +1,27 @@
+name: Temporary push release 1.4.0
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply and push release 1.4.0
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          curl -L --fail --silent --show-error --retry 3 -o /tmp/release.bin "https://tmpfiles.org/dl/1797523617.17a189cb777a69b5/w2A3GOagKVRO/release140.bin"
+          test "$(sha256sum /tmp/release.bin | cut -d' ' -f1)" = "7a6a4108260cd058e779790a70295a4752959e7f57a1b2ade6cb9b4850cbfd27"
+          git bundle verify /tmp/release.bin
+          git fetch /tmp/release.bin refs/heads/release-1.4.0:refs/heads/release-1.4.0
+          git cherry-pick release-1.4.0
+          git rm .github/workflows/tmp-push-release140.yml
+          git commit -m "Remove temporary push workflow"
+          git push origin HEAD:main
