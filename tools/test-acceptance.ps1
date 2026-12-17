@@ -91,8 +91,8 @@ try {
         "sound: attached-gun shot call made case=suppressed source=clip file=C:\Larp\mods\BoltOn\assets\sound-clips\attachment_sounds\Duke 556_suppressor.wav",
         "result: PASS",
         "",
-        "--- step 57: summary ---",
-        "summary: 54 of 54 parts spawned, 91 of 91 recipe models spawned, 0 errors",
+        "--- step 61: summary ---",
+        "summary: 58 of 58 parts spawned, 101 of 101 recipe models spawned, 0 errors",
         "failures: none",
         "test objects left: 0; loadout restored: yes"
     )
@@ -188,10 +188,10 @@ try {
     ) -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $badLogs "bolt-on-selfcheck.log") -Value @(
         "Bolt-On self-check",
-        "--- step 57: summary ---",
-        "summary: 53 of 54 parts spawned, 90 of 91 recipe models spawned, 1 errors",
+        "--- step 61: summary ---",
+        "summary: 57 of 58 parts spawned, 100 of 101 recipe models spawned, 1 errors",
         "failures:",
-        "- part 1/54: muzzle.suppressor: spawn failed",
+        "- part 1/58: muzzle.suppressor: spawn failed",
         "test objects left: 0; loadout restored: yes"
     ) -Encoding UTF8
     $badResult = Invoke-Acceptance $badRoot

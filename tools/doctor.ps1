@@ -554,7 +554,7 @@ try {
     if (Test-Path -LiteralPath $modelsDir -PathType Container) {
         $modelCount = @(Get-ChildItem -LiteralPath $modelsDir -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
     }
-    $expectedModels = 62
+    $expectedModels = 70
     $sourceModelsDir = Join-Path $repo "assets\models"
     if (Test-Path -LiteralPath $sourceModelsDir -PathType Container) {
         $expectedModels = @(Get-ChildItem -LiteralPath $sourceModelsDir -Filter "*.glb" -File -ErrorAction SilentlyContinue).Count
@@ -587,7 +587,7 @@ try {
             }
         }
     }
-    $expectedRows = 54
+    $expectedRows = 58
     $sourceModelsConfig = Join-Path $repo "config-attachment-models.toml"
     if (Test-Path -LiteralPath $sourceModelsConfig -PathType Leaf) {
         $expectedRows = 0

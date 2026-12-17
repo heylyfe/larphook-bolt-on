@@ -242,8 +242,8 @@ try {
             $result.Text -match "OK mod folders:" -and
             $result.Text -match "OK config: valid" -and
             $result.Text -match "OK keys: valid" -and
-            $result.Text -match "OK models: 62 model files" -and
-            $result.Text -match "OK parts: 62 catalogue items" -and
+            $result.Text -match "OK models: 70 model files" -and
+            $result.Text -match "OK parts: 70 catalogue items" -and
             $result.Text -match "OK log:" -and
             $result.Text -match "OK attach errors: none" -and
             $result.Text -notmatch "FAIL " -and
