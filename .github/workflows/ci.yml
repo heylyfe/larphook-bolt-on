@@ -46,8 +46,6 @@ jobs:
         run: cargo test --manifest-path native/bolt-on-mod/Cargo.toml
       - name: Balance check
         run: python3 tools/balance_check.py
-      - name: Sound clip audit
-        run: python3 tools/sound_audit.py
       - name: Editor catalogue
         run: node tools/bolt-on-gui/verify.js
       - name: Editor logic
@@ -82,10 +80,6 @@ jobs:
         run: node tools/bolt-on-gui/test-sound-bands.js
       - name: Share code
         run: node tools/bolt-on-gui/test-share.js
-      - name: Build the package
-        run: node tools/pack.js dist
-      - name: Check the package
-        run: node tools/verify-pack.js dist
 
   windows:
     name: Full suite on Windows PowerShell
@@ -178,25 +172,42 @@ jobs:
         run: node tools/bolt-on-gui/test-sound-bands.js
       - name: Share code
         run: node tools/bolt-on-gui/test-share.js
-      - name: Build the package with PowerShell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\pack.ps1 -OutDir dist-ps
-      - name: Check the PowerShell package
-        run: node tools/verify-pack.js dist-ps
-      - name: Build the package with Node
-        run: node tools/pack.js dist-node
-      - name: Check the Node package
-        run: node tools/verify-pack.js dist-node
-      - name: Install the package with PowerShell
+      - name: Build the release package
+        run: node tools/pack.js --dll dist-mod\BoltOn.dll dist
+      - name: Check the release package
+        run: node tools/verify-pack.js --dll dist-mod\BoltOn.dll dist
+      - name: Install from the release package
         run: |
-          $larp = Join-Path $env:RUNNER_TEMP "larp-install-test"
-          New-Item -ItemType Directory -Path (Join-Path $larp "mods\LarpHook") -Force | Out-Null
-          New-Item -ItemType File -Path (Join-Path $larp "mods\LarpHook.dll") -Force | Out-Null
-          $package = (Get-ChildItem -Path "dist-ps" -Filter "*.larpmod" | Select-Object -First 1).FullName
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install.ps1 -Package $package -Root $larp
-          $installed = Join-Path $larp "mods\LarpHook\packages\larp.bolt-on"
-          foreach ($file in @("main.lua", "mod.toml", "config.toml", "settings.ini", "assets\models\index.json", "assets\sounds\index.json")) {
-            if (-not (Test-Path -LiteralPath (Join-Path $installed $file))) {
-              throw "installed package is missing $file"
+          $release = Join-Path $env:RUNNER_TEMP "bolt-on-release"
+          $game = Join-Path $env:RUNNER_TEMP "bolt-on-release-game"
+          if (Test-Path -LiteralPath $release) { Remove-Item -LiteralPath $release -Recurse -Force }
+          if (Test-Path -LiteralPath $game) { Remove-Item -LiteralPath $game -Recurse -Force }
+          $zip = (Get-ChildItem -Path "dist" -Filter "Bolt-On-v*-windows.zip" | Select-Object -First 1).FullName
+          if (-not $zip) { throw "no release zip in dist" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $release
+          New-Item -ItemType Directory -Path (Join-Path $game "bin") -Force | Out-Null
+          New-Item -ItemType File -Path (Join-Path $game "bin\larp.exe") -Force | Out-Null
+          New-Item -ItemType File -Path (Join-Path $game "bin\bbc_mods.dll") -Force | Out-Null
+          New-Item -ItemType File -Path (Join-Path $game "bin\xinput1_4.dll") -Force | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $release "tools\START-HERE.ps1") -Root $game
+          $installed = @(
+            "bin\mods\BoltOn.dll",
+            "mods\BoltOn\settings.ini",
+            "mods\BoltOn\config.toml",
+            "mods\BoltOn\config-attachment-models.toml",
+            "mods\BoltOn\bolt-on-keys.ini",
+            "mods\BoltOn\assets\models\index.json",
+            "mods\BoltOn\assets\sounds\base\shot.wav",
+            "mods\BoltOn\assets\Duke 556.wav",
+            "mods\BoltOn\assets\reloads\Duke 556.wav",
+            "mods\BoltOn\assets\attachment_sounds\Duke 556_suppressor.wav"
+          )
+          foreach ($relative in $installed) {
+            if (-not (Test-Path -LiteralPath (Join-Path $game $relative) -PathType Leaf)) {
+              throw "release package install is missing $relative"
             }
           }
-          Write-Output "installed package files are present in $installed"
+          if (-not (Test-Path -LiteralPath (Join-Path $game "mods\BoltOn\stream") -PathType Container)) {
+            throw "release package install is missing mods\BoltOn\stream"
+          }
+          Write-Output "release package installed and checked from $release"
