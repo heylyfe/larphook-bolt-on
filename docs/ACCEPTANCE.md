@@ -52,8 +52,7 @@ gun.
    `logs\bolt-on.log` and check for one `stats readout:` block with the gun
    name, each slot and fitted part, the four menu stats with stock, fitted and
    difference, raw and minimum raw damage with stock, fitted and difference,
-   and the fitted optic zoom. When `[extras] reticle_choice = 1`, the block
-   also has the chosen reticle line; with the extra off, it has none. A gun that is not in the weapon database should
+   and the fitted optic zoom. A gun that is not in the weapon database should
    log one plain "not in the weapon database" line instead. Press F10 with the
    mod off or a gun not allowed and check that nothing is logged.
 8. **Run the self-check.** Hold the gun and press **F5** once. Wait for the
@@ -81,7 +80,6 @@ gun.
 | `Enter` / `S` | Save a photo PNG (photo mode) |
 | `+` / `-`, wheel | Zoom photo mode in or out |
 | `L` | Save the loadout card PNG (editor) |
-| `R` | Cycle the fitted optic's reticle (editor Optic slot) |
 | `1` to `9`, `0` | Pick editor slots 0 to 8, or slot 9 (Paint) |
 | Left click | Fire one shot |
 | `R` | Reload the gun (outside the editor) |
@@ -91,9 +89,9 @@ gun.
 | `F10` | Write one stats block for the held gun to `logs\bolt-on.log` and show a short on-screen line |
 | `F3` | Reload `settings.ini`, `config.toml` and keybinds after a hand edit |
 
-The editor extra keys (`P`, `B`, `Enter`/`S` photo save, `L` and `R`) only do
-anything when their `[extras]` switch in `settings.ini` is `1`; all three
-extras default to `0`.
+The editor extra keys (`P`, `B`, `Enter`/`S` photo save and `L`) only do
+anything when their `[extras]` switch in `settings.ini` is `1`; both extras
+default to `0`.
 
 ## Run the report
 

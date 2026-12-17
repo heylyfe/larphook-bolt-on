@@ -213,70 +213,6 @@ fn offset(rect: Rect, ox: f32, oy: f32) -> Rect {
     Rect::new(rect.x + ox, rect.y + oy, rect.w, rect.h)
 }
 
-fn draw_reticle(
-    canvas: &mut Canvas,
-    reticle: bolt_on_mod::reticle::Reticle,
-    cx: f32,
-    cy: f32,
-    radius: f32,
-    background: Rgb,
-) {
-    let (main, halo) = bolt_on_mod::reticle::colors(background);
-    for mark in bolt_on_mod::reticle::marks(reticle, cx, cy, radius) {
-        match mark {
-            bolt_on_mod::reticle::ReticleMark::Line { x1, y1, x2, y2 } => {
-                for (dx, dy) in [
-                    (0.0, 0.0),
-                    (1.0, 0.0),
-                    (-1.0, 0.0),
-                    (0.0, 1.0),
-                    (0.0, -1.0),
-                ] {
-                    canvas.line(
-                        (x1 + dx).round() as i32,
-                        (y1 + dy).round() as i32,
-                        (x2 + dx).round() as i32,
-                        (y2 + dy).round() as i32,
-                        halo,
-                    );
-                }
-                canvas.line(
-                    x1.round() as i32,
-                    y1.round() as i32,
-                    x2.round() as i32,
-                    y2.round() as i32,
-                    main,
-                );
-            }
-            bolt_on_mod::reticle::ReticleMark::Dot { x, y, r } => {
-                let r = r.max(1.0);
-                let x0 = (x - r - 1.0).floor() as i32;
-                let x1 = (x + r + 1.0).ceil() as i32;
-                let y0 = (y - r - 1.0).floor() as i32;
-                let y1 = (y + r + 1.0).ceil() as i32;
-                for yy in y0..=y1 {
-                    for xx in x0..=x1 {
-                        let dx = xx as f32 + 0.5 - x;
-                        let dy = yy as f32 + 0.5 - y;
-                        if dx * dx + dy * dy <= (r + 1.0) * (r + 1.0) {
-                            canvas.px(xx, yy, halo);
-                        }
-                    }
-                }
-                for yy in y0..=y1 {
-                    for xx in x0..=x1 {
-                        let dx = xx as f32 + 0.5 - x;
-                        let dy = yy as f32 + 0.5 - y;
-                        if dx * dx + dy * dy <= r * r {
-                            canvas.px(xx, yy, main);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for byte in data {
@@ -559,14 +495,6 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
             canvas.fill(rect, if selected { SELECTED_PART } else { PART_DARK });
         }
     }
-    if let Some(reticle) = session.current_reticle() {
-        if let Some((cx, cy, radius)) = bolt_on_mod::editor::reticle_placement_for_parts(
-            &session.preview_parts(),
-            &projection,
-        ) {
-            draw_reticle(&mut canvas, reticle, ox + cx, oy + cy, radius, PANEL_DARK);
-        }
-    }
     canvas.text(
         &format!(
             "{} · GAME MODEL BOX",
@@ -596,12 +524,6 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
             .map(bolt_on_mod::editor::pretty_item_name)
             .unwrap_or("Stock");
         canvas.text(current, rect.x + 8.0, rect.y + 24.0, 1, TEXT);
-        if slot == "optic" {
-            if let Some(reticle) = session.current_reticle() {
-                let (cx, cy, radius) = bolt_on_mod::editor::slot_card_reticle_placement(rect);
-                draw_reticle(&mut canvas, reticle, cx, cy, radius, CARD);
-            }
-        }
     }
 
     let items_panel = offset(layout.items_panel, ox, oy);
@@ -628,20 +550,6 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
         1,
         TEXT,
     );
-    if let (Some(button), Some(reticle)) =
-        (&layout.reticle_button, session.current_reticle())
-    {
-        let button = offset(*button, ox, oy);
-        canvas.fill(button, CARD);
-        canvas.frame(button, BORDER);
-        canvas.text(
-            &format!("RETICLE: {}", reticle.label().to_uppercase()),
-            button.x + 5.0,
-            button.y + 6.0,
-            1,
-            TEXT,
-        );
-    }
     for (id, rect) in &layout.item_cards {
         let Some(item) = bolt_on_mod::config::item_by_id(id) else {
             continue;
@@ -793,10 +701,6 @@ fn editor_window_offscreen_screenshot_saved_under_docs_preview() {
     );
     assert_eq!(&bytes[16..24], &[0, 0, 5, 0, 0, 0, 2, 208], "1280x720 PNG");
     assert!(canvas.palette.len() > 6);
-    assert!(
-        canvas.palette.contains(&(232, 234, 237)),
-        "reticle drawn in preview and slot card"
-    );
     assert!(bytes.len() > 10_000);
 }
 
@@ -930,14 +834,6 @@ fn editor_compare_offscreen_screenshot_saved_under_docs_preview() {
                 canvas.frame(part_rect, GUN_EDGE);
             }
         }
-        if let Some(reticle) = session.reticle_for_source(source) {
-            if let Some((cx, cy, radius)) = bolt_on_mod::editor::reticle_placement_for_parts(
-                &session.compare_preview_parts(source),
-                &projection,
-            ) {
-                draw_reticle(&mut canvas, reticle, ox + cx, oy + cy, radius, BG);
-            }
-        }
         let stats = offset(panel.stats, ox, oy);
         canvas.fill(stats, PANEL);
         canvas.frame(stats, BORDER);
@@ -1056,10 +952,6 @@ fn editor_compare_offscreen_screenshot_saved_under_docs_preview() {
     );
     assert_eq!(&bytes[16..24], &[0, 0, 5, 0, 0, 0, 2, 208], "1280x720 PNG");
     assert!(canvas.palette.len() > 6);
-    assert!(
-        canvas.palette.contains(&(232, 234, 237)),
-        "reticle drawn in compare"
-    );
     assert!(bytes.len() > 10_000);
 }
 

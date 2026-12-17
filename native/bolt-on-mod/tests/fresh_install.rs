@@ -471,8 +471,7 @@ fn fresh_install_walk_with_stub_loader() {
         let ini = bolt_on_mod::user_settings::parse_settings(&settings_text);
         assert!(ini.mod_enabled);
         assert!(!ini.only_listed);
-        assert_eq!(ini.guns.len(), 59);
-        assert!(ini.guns.values().all(|allowed| *allowed));
+        assert!(ini.guns.is_empty(), "shipped [guns] should be exceptions only");
         assert_eq!(ini.extras, bolt_on_mod::user_settings::Extras::default());
         assert!(ini.warnings.is_empty(), "{:?}", ini.warnings);
         let shipped_keys = bolt_on_mod::config::load_keybinds_from_settings(
@@ -495,7 +494,6 @@ fn fresh_install_walk_with_stub_loader() {
         assert!(log.contains(&version_line), "{log}");
         assert!(log.contains("keys: keybind file"), "{log}");
         assert!(!log.contains("settings.ini: extras"), "{log}");
-        assert!(!log.contains("settings.ini: reticles:"), "{log}");
         for extra in ["photo_mode", "reticle_choice", "loadout_card", "reticle:"] {
             assert!(!log.contains(extra), "off extra string `{extra}` in fresh log: {log}");
         }

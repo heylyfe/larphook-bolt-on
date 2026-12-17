@@ -109,17 +109,11 @@ that set active, so the active set always survives a restart through
    strip and price, and writes `mods\BoltOn\config.toml` at once. The plugin
    switches the active set to Config file and reloads the loadout, so the
    choice survives a restart. Stock parts are left out of the file, as in the
-   browser editor. Core side-by-side compare (**C**) stays on. Three editor
+   browser editor. Core side-by-side compare (**C**) stays on. Two editor
    extras are off by default in `mods\BoltOn\settings.ini` under `[extras]`:
-   `photo_mode`, `reticle_choice` and `loadout_card`. Set one to `1` and press
-   **F3** to turn it on; when off, its button, label, drawing code and keys do
-   nothing. With `reticle_choice = 1`, an add-on optic fitted, the Optic slot
-   selected, press **R** or click **Reticle** to cycle crosshair, dot, holo,
-   chevron and ring. The choice is saved in `mods\BoltOn\settings.ini` under
-   `[reticles]` and is drawn in the editor preview, compare, photo mode,
-   loadout card and optic slot card. It is shown in those editor views only;
-   it is not drawn over the live aimed view. The game has no verified draw or
-   reticle hook, so no live overlay is added (see `docs/ROADMAP.md`).
+   `photo_mode` and `loadout_card`. Set one to `1` and press **F3** to turn it
+   on; when off, its button, label, drawing code and keys do nothing. Guns use
+   the game's normal reticle.
 5. With `photo_mode = 1`, press **P** or click **Photo** for photo mode. Drag or use the arrow keys
    to move the gun, use the mouse wheel or **+/-** to zoom, and press **B** to
    cycle the plain dark, plain light and editor backdrop backgrounds. Press
@@ -129,8 +123,8 @@ that set active, so the active set always survives a restart through
 6. With `loadout_card = 1`, press **L** or click **Loadout Card** to save a 1280×720 loadout card PNG
    to `<Larp>\screenshots\bolt-on\loadout-<gun-name>_<timestamp>.png`; a
    second save in the same second gets a `-2` suffix. The card shows the gun
-   side view with the chosen reticle, the gun name, every fitted part by slot
-   and display name, and the changed stats. A stock gun exports a card that
+   side view, the gun name, every fitted part by slot and display name, and
+   the changed stats. A stock gun exports a card that
    says it is stock. The card is read-only and does not change the loadout or
    settings.
 7. Close the panel with **Esc** or the **Close** button.
@@ -159,22 +153,13 @@ Implementation notes:
   1280×720 in the same side-view style and writes it under
   `<Larp>\screenshots\bolt-on\` with the gun name and UTC timestamp in the
   file name. The saved picture has no hint line, buttons or window frame.
-  Photo mode does not change the loadout or in-game behaviour. The chosen
-  reticle is drawn in the optic area in photo mode and in the saved PNG.
-- Reticle choice is stored in `settings.ini` under `[reticles]`, one optic per
-  line. Missing optics use their built-in default; bad values warn and use the
-  default. The editor writes the choice at once and keeps comments. F3 reloads
-  edits; F8 off/on keeps the table and comments. Only while `reticle_choice = 1`,
-  the reticle is recorded in the log and F10 readout and drawn only in Bolt-On's
-  own editor views; with the extra off, no reticle is drawn, saved, logged or
-  added to F10. The live aimed view is unchanged because there is no verified
-  reticle, HUD, draw or render hook (see `docs/ROADMAP.md`).
+  Photo mode does not change the loadout or in-game behaviour.
 - Loadout card export reuses the photo mode offscreen renderer and writes one
   1280×720 PNG under `<Larp>\screenshots\bolt-on\` with the name
   `loadout-<gun-name>_<UTC timestamp>.png` (a second save in the same second
   gets `-2`). The layout has a header with the gun name, family and stock or
-  part count, a gun side-view panel with the chosen reticle, a fitted parts
-  panel with slot and display name, and a stats panel with the four menu bars,
+  part count, a gun side-view panel, a fitted parts panel with slot and display
+  name, and a stats panel with the four menu bars,
   raw damage and changed plan numbers. A small `BOLT-ON` mark sits in the
   corner; there are no URLs, buttons, hint lines or window frames. The card is
   read-only: saving it does not write `config.toml` or `settings.ini` and does
@@ -206,9 +191,9 @@ editor_escape = Esc
 ```
 
 The shipped `[keys]` lists only the core keys. Optional keys `toggle` (F2),
-`selfcheck` (F5), `dump_boxes` (F7), `editor_photo` (P), `editor_reticle` (R),
-`editor_card` (L), `editor_background` (B), `editor_zoom_in` (+) and
-`editor_zoom_out` (-) still work at their built-in defaults; add a line under
+`selfcheck` (F5), `dump_boxes` (F7), `editor_photo` (P), `editor_card` (L),
+`editor_background` (B), `editor_zoom_in` (+) and `editor_zoom_out` (-) still
+work at their built-in defaults; add a line under
 `[keys]` by name to change one. The optional editor keys only act while their
 `[extras]` switch is on. `stand_in_model` is also accepted in `[keys]` (or the
 fallback file); empty or auto uses the gun's own model key.

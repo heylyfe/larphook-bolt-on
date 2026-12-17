@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::editor::{EditorSession, PreviewProjection, Rect};
-use crate::reticle::{self, Reticle};
 use crate::shape::{GunBounds, ShapeKind};
 
 pub const PHOTO_WIDTH: u32 = 1280;
@@ -306,32 +305,23 @@ pub fn render_photo_png(session: &EditorSession) -> Result<Vec<u8>, String> {
         &projection,
         gun,
         &parts,
-        session.current_reticle(),
         session.photo.background.rgb(),
     );
     Ok(encode_png(PHOTO_WIDTH, PHOTO_HEIGHT, &canvas.pixels))
 }
 
-/// Draw the gun, fitted parts and chosen reticle into a canvas with a given
-/// projection. Shared by photo mode and the loadout card renderer.
+/// Draw the gun and fitted parts into a canvas with a given projection.
+/// Shared by photo mode and the loadout card renderer.
 pub(crate) fn draw_scene(
     canvas: &mut Canvas,
     projection: &PreviewProjection,
     gun: GunBounds,
     parts: &[crate::editor::PreviewPart],
-    reticle: Option<Reticle>,
     background: (u8, u8, u8),
 ) {
     draw_gun(canvas, projection, gun);
     for part in parts {
         draw_part(canvas, projection, part, background);
-    }
-    if let Some(reticle) = reticle {
-        if let Some((cx, cy, radius)) =
-            crate::editor::reticle_placement_for_parts(parts, projection)
-        {
-            draw_reticle(canvas, reticle, cx, cy, radius, background);
-        }
     }
 }
 
@@ -443,37 +433,6 @@ fn draw_part(
     }
 }
 
-fn draw_reticle(
-    canvas: &mut Canvas,
-    reticle: Reticle,
-    cx: f32,
-    cy: f32,
-    radius: f32,
-    background: (u8, u8, u8),
-) {
-    let (main, halo) = reticle::colors(background);
-    for mark in reticle::marks(reticle, cx, cy, radius) {
-        match mark {
-            reticle::ReticleMark::Line { x1, y1, x2, y2 } => {
-                for (dx, dy) in [
-                    (0.0, 0.0),
-                    (1.0, 0.0),
-                    (-1.0, 0.0),
-                    (0.0, 1.0),
-                    (0.0, -1.0),
-                ] {
-                    canvas.line(x1 + dx, y1 + dy, x2 + dx, y2 + dy, halo);
-                }
-                canvas.line(x1, y1, x2, y2, main);
-            }
-            reticle::ReticleMark::Dot { x, y, r } => {
-                canvas.fill_circle(x, y, r + 1.0, halo);
-                canvas.fill_circle(x, y, r, main);
-            }
-        }
-    }
-}
-
 fn tint_rgb(tint: [f32; 4]) -> (u8, u8, u8) {
     let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     (channel(tint[0]), channel(tint[1]), channel(tint[2]))
@@ -562,23 +521,6 @@ impl Canvas {
         self.pixels[index] = color.0;
         self.pixels[index + 1] = color.1;
         self.pixels[index + 2] = color.2;
-    }
-
-    pub(crate) fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, color: (u8, u8, u8)) {
-        let r = r.max(0.5);
-        let x0 = (cx - r).floor() as i32;
-        let x1 = (cx + r).ceil() as i32;
-        let y0 = (cy - r).floor() as i32;
-        let y1 = (cy + r).ceil() as i32;
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let dx = x as f32 + 0.5 - cx;
-                let dy = y as f32 + 0.5 - cy;
-                if dx * dx + dy * dy <= r * r {
-                    self.set(x, y, color);
-                }
-            }
-        }
     }
 
     pub(crate) fn fill_rect(&mut self, rect: Rect, color: (u8, u8, u8)) {

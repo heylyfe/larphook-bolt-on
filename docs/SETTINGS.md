@@ -15,21 +15,14 @@ only_listed = 0
 ; Optional editor extras. All default off; 1 = on, 0 = off.
 [extras]
 photo_mode = 0
-reticle_choice = 0
 loadout_card = 0
 
 [guns]
-; 1 = this gun can have attachments, 0 = this gun stays stock
-Kozlov KZ-59 = 1
+; Exceptions only: all guns are on by default. Add a gun name = 0 to turn it off, or = 1 to turn it back on.
 
 [part_effects]
 ; one line per part: part_id = field=value pairs
 muzzle.suppressor = damage=-0.3 accuracy=0.3 handling=-0.4 range=-0.8 plan_damage=-8 ads=6 move=-3 noise=-55 recoil=-12 plan_range=-12
-
-[reticles]
-; one line per optic: optic_id = reticle
-optic.reddot = dot
-optic.holo = holo
 
 [keys]
 ; core keys; optional keys keep built-in defaults and can be added by name
@@ -54,26 +47,27 @@ editor_escape = Esc
   `mod disabled by settings.ini`.
 - `only_listed`: `1` allows only guns set to `1` under `[guns]`; `0` allows
   every gun except ones set to `0`.
-- `[extras]`: optional editor extras. All three default to `0` (off), so a
-  fresh install has only the core features.   Missing lines and bad values fall
-  back to off with a warning in `logs\bolt-on.log`; duplicate extra lines warn
-  and the later valid value wins. F3 reload picks up edits;
-  F8 and editor saves keep the section and its comments.
+- `[extras]`: optional editor extras. Both default to `0` (off), so a fresh
+  install has only the core features. Missing lines and bad values fall back to
+  off with a warning in `logs\bolt-on.log`; duplicate extra lines warn and the
+  later valid value wins. F3 reload picks up edits; F8 and editor saves keep
+  the section and its comments. Old `reticle_choice = 1` lines warn once and
+  are ignored; guns use the normal game reticle.
   - `photo_mode`: turns on the **Photo** button and **P** key, photo framing,
     **B** background cycle and **Enter**/**S** photo PNG save. When off, photo
     mode is hidden and not drawn, and its keys do nothing.
-  - `reticle_choice`: turns on the **Reticle** button and **R** key, and shows
-    and saves the per-optic choice in `[reticles]` in the editor views only.
-    When off, the reticle is not drawn, saved or logged, and F10 has no reticle
-    line.
   - `loadout_card`: turns on the **Loadout Card** button and **L** key, and
     lets the card PNG renderer run. When off, both do nothing and no card
     drawing code runs.
   - Core features are always on and not gated by `[extras]`: side-by-side
     compare (**C**), F9 quick cycle, F10 stats readout, `[part_effects]`, the
     laser, optic zoom and stats.
-- `[guns]`: all 59 gun names from `config.toml`. `1` allows attachments, `0`
-  keeps that gun stock.
+- `[guns]`: exceptions only. Every gun is on by default, the same set as the
+  old 59-line list of `= 1` entries. Add a gun name `= 0` to keep that gun
+  stock, or `= 1` to turn it back on. Any gun not listed stays on by default
+  when `only_listed = 0`. An old `settings.ini` with the full 59-line list still
+  loads the same way and logs one short warning, not 59. Gun names are read
+  case-insensitively with surrounding spaces ignored; the last duplicate wins.
 - The per-gun attachment options are not listed in `settings.ini`. Which slots
   a gun can take comes from its family and the `[gun_slots]` class rows in
   `config.toml`; the new `laser` slot is in the pistol, revolver, smg,
@@ -103,34 +97,16 @@ editor_escape = Esc
   - Example: make the suppressor give +2 Damage instead of -0.3, while keeping
     its other built-in values:
     `muzzle.suppressor = damage=2` (missing fields stay built-in).
-- `[reticles]`: optional per-optic reticle choice. One line per optic,
-  `optic_id = reticle`. Choices are `crosshair`, `dot`, `holo`, `chevron` and
-  `ring`. The optic list itself stays in `config.toml`; this table only picks
-  the reticle for a fitted add-on optic. Missing optics use their built-in
-  default (`optic.reddot`, `optic.canted` and `optic.micro` use `dot`;
-  `optic.holo` uses `holo`; `optic.prism2x` uses `chevron`; the scopes,
-  thermal and night vision use `crosshair`). Unknown optic ids, non-optic ids
-  and bad values are ignored with a warning in `logs\bolt-on.log`; a bad value
-  falls back to that optic's default. The chosen reticle is drawn in the F1
-  editor preview, side-by-side compare, photo mode, loadout card and optic
-  slot card, and, only while `[extras] reticle_choice = 1`, is recorded in the
-  log and the F10 readout. It is shown in those editor views only; it is not
-  drawn over the live aimed view. The game has no verified draw or reticle
-  hook, so no live overlay is added (see [ROADMAP.md](ROADMAP.md)). F3 reloads
-  edits; F8 and editor saves keep the table and its comments intact. When
-  `reticle_choice` is off (the default), no reticle is drawn, saved, logged or
-  added to the F10 block.
 - `[keys]`: keybinds, one action per line, with the same action names as
   `bolt-on-keys.ini`. The shipped file lists only the core keys: global
   `open_editor`, `reload`, `mod_toggle`, `quick_cycle`, `stats_readout`, and
   editor `editor_up`, `editor_down`, `editor_left`, `editor_right`,
   `editor_stage`, `editor_remove`, `editor_compare`, `editor_save`,
   `editor_escape`. Optional keys `toggle` (F2), `selfcheck` (F5), `dump_boxes`
-  (F7), `editor_photo` (P), `editor_reticle` (R), `editor_card` (L),
-  `editor_background` (B), `editor_zoom_in` (+) and `editor_zoom_out` (-) still
-  work at their built-in defaults; add a line under `[keys]` by name to change
-  one. The optional editor keys only act while their `[extras]` switch is on,
-  as before. `mod_toggle` is fixed to F8; another value warns and keeps F8.
+  (F7), `editor_photo` (P), `editor_card` (L), `editor_background` (B),
+  `editor_zoom_in` (+) and `editor_zoom_out` (-) still work at their built-in
+  defaults; add a line under `[keys]` by name to change one. The optional
+  editor keys only act while their `[extras]` switch is on, as before. `mod_toggle` is fixed to F8; another value warns and keeps F8.
   Unknown actions and unknown keys warn in the log and keep the default.
   Duplicate action lines warn and the later valid value wins. A key already
   used by another action (including the fixed F8, F1 or another editor key)
@@ -143,8 +119,8 @@ editor_escape = Esc
 ## Hotkeys and reload
 
 - **F8** flips `mod_enabled`, writes the new value back to `settings.ini`
-  (keeping comments, `[extras]`, `[part_effects]`, `[reticles]` and `[keys]`),
-  and logs the new state. Turning it off mid-game restores stock weapons,
+  (keeping comments, `[extras]`, `[part_effects]` and `[keys]`), and logs the
+  new state. Turning it off mid-game restores stock weapons,
   models, stats and sounds right away.
 - **F9** is the quick-test part cycle on the held gun. With the mod on and an
   allowed gun held, each press moves to the next slot that has choices for that
@@ -158,18 +134,16 @@ editor_escape = Esc
   switch and per-gun allow list. If the mod is off, no gun is held, or the gun
   is not allowed, F9 does nothing.
 - **F3** reloads `settings.ini` (plus keys, models, sounds and `config.toml`)
-  so edits apply without a restart, including `[extras]`, `[keys]`,
-  `[part_effects]` and `[reticles]` edits. It restores every applied gun to stock before applying the reloaded
-  loadout, so stat changes never stack.
+  so edits apply without a restart, including `[extras]`, `[keys]` and
+  `[part_effects]` edits. It restores every applied gun to stock before
+  applying the reloaded loadout, so stat changes never stack.
 - **F10** writes one compact stats block for the held gun to
   `logs\bolt-on.log` and shows `Stats: <gun> -> log` on screen. The block has
   the gun name, the build (each slot with its fitted part name or `empty`),
   Damage, Accuracy, Handling and Range out of 10 with stock, fitted and
   difference, hidden raw damage and minimum raw damage per shot with stock,
-  fitted and difference, the fitted optic zoom and, only while
-  `[extras] reticle_choice = 1`, the chosen reticle (`reticle: dot`, or
-  `reticle: none` when no add-on optic is fitted). With the extra off, no
-  reticle line is written. It uses the same calculation as the stats panel. If the gun is not in the weapon database,
+  fitted and difference, and the fitted optic zoom. It uses the same
+  calculation as the stats panel. If the gun is not in the weapon database,
   it logs a plain "not in the weapon database" line instead of guessing. It
   does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See [STATS.md](STATS.md).
@@ -179,11 +153,9 @@ editor_escape = Esc
   (F1, F2, F3, F5, F7, the fixed F8, and the BBC-mods F4/F6 keys). The shipped
   `[keys]` lists the core global keys and the core editor keys (arrows, stage,
   remove, compare, save, escape), active only while the F1 panel has focus.
-  Optional global keys (F2, F5, F7) and optional editor keys (R, P, L, B, +, -)
+  Optional global keys (F2, F5, F7) and optional editor keys (P, L, B, +, -)
   keep their built-in defaults and can be added to `[keys]` by name.
   `bolt-on-keys.ini` remains installed as the fallback for missing actions.
-- **F10 reticle line** appears only while `[extras] reticle_choice = 1`; with
-  the extra off the line is omitted.
 
 Gun stat fields, part effects and the verified memory path are documented in
 [STATS.md](STATS.md).

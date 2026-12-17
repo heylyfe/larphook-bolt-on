@@ -59,8 +59,8 @@ Look for these lines:
   and `Bolt-On: hooks placed ...` (hook counts depend on the game build; a scan
   failure logs a reason and the game keeps running).
 - `settings.ini: mod enabled; only_listed=0; 59 of 59 guns allowed`
-- No `settings.ini: extras` or `settings.ini: reticles:` line appears on a
-  fresh install while all extras are `0` (the default).
+- No `settings.ini: extras` line appears on a fresh install while both extras
+  are `0` (the default).
 - `keys: keybind file (open_editor 0x70, toggle 0x71, reload 0x72, selfcheck 0x74, dump_boxes 0x76, quick_cycle 0x78, stats_readout 0x79, ...)`
 - `loadout: family rifle ... items ...` with the shipped rifle build.
 - `attachment coverage: 54 of 54 parts have a game model; 0 use code shape fallback`
@@ -107,9 +107,9 @@ Hold a gun with no fitted parts, fire one shot and reload.
      memory fields.
    - Bottom line: `Up/Down: slot · Left/Right: part · Enter: stage ·
      Backspace: remove · C: compare · Esc: close`. With `[extras]`
-     switches at `1`, it also lists `R: reticle`, `P: photo` or `L: card`.
-     These extras default to `0` (off), so a fresh install shows only core
-     controls until you turn one on in `settings.ini` and press F3.
+     switches at `1`, it also lists `P: photo` or `L: card`. These extras
+     default to `0` (off), so a fresh install shows only core controls until
+     you turn one on in `settings.ini` and press F3.
    - If a part has no model box yet, a cross marker is drawn at its slot place
      and the panel says `No model box yet: marker in slot place`. That is a
      placeholder, not a real model box; get the real box with the model box
@@ -118,8 +118,8 @@ Hold a gun with no fitted parts, fire one shot and reload.
    The offscreen test screenshot
    [docs\preview\editor-window-1280x720.png](preview/editor-window-1280x720.png)
    shows the expected 1280×720 layout, slot list, part list, keys, stats and a
-   fitted suppressor on the gun. That preview has all three optional extras on
-   so their buttons and hints are visible; a fresh install hides them. The compare view screenshot
+   fitted suppressor on the gun. That preview has both optional extras on so
+   their buttons and hints are visible; a fresh install hides them. The compare view screenshot
    [docs\preview\editor-compare-1280x720.png](preview/editor-compare-1280x720.png)
    shows Stock beside Current build with both guns, stat bars, changes and
    fitted part names.
@@ -239,7 +239,6 @@ instead of dragging the sliders.
 | `F9` | Quick-test parts on the held gun without the editor: each press fits the next valid part in the next slot, saves `config.toml`, and shows a short on-screen line |
 | `F10` | Write one stats block for the held gun to `logs\bolt-on.log` and show `Stats: <gun> -> log` |
 | `P` | Editor (`photo_mode = 1`): open or close photo mode |
-| `R` | Editor Optic slot (`reticle_choice = 1`): cycle the fitted optic's reticle |
 | `L` | Editor (`loadout_card = 1`): save the loadout card PNG |
 | `B` | Photo mode: cycle background (only when `photo_mode = 1`) |
 | `Enter` / `S` | Photo mode: save the photo PNG (only when `photo_mode = 1`) |
@@ -247,14 +246,14 @@ instead of dragging the sliders.
 | `1` to `9`, `0` | Editor: pick slots 0 to 8, or slot 9 (Paint) |
 | Mod Settings > Bolt-On | Open editor, editor fallback (next slot, next part, stage, remove), self-check, model box dump, attachments, spawn parts, sounds, keybinds, and the four set switches (Config file, Stock, Quiet rifle, Long-range rifle) |
 
-The editor extra keys (`P`, `R`, `L`, `B`, `Enter`/`S` photo save) only do
-anything when their `[extras]` switch is `1`; all three extras default to `0`.
+The editor extra keys (`P`, `L`, `B`, `Enter`/`S` photo save) only do
+anything when their `[extras]` switch is `1`; both extras default to `0`.
 
 Key names come from `C:\Larp\mods\BoltOn\settings.ini` `[keys]`. The shipped
 file lists only the core keys: F1/F3/fixed F8/F9/F10 and the core editor keys
 (arrows, stage Enter, remove Backspace, compare C, save S, escape Esc).
-Optional keys F2 (toggle), F5 (self-check), F7 (model box dump), reticle R,
-photo P, card L, background B and zoom +/- keep their built-in defaults and
+Optional keys F2 (toggle), F5 (self-check), F7 (model box dump), photo P,
+card L, background B and zoom +/- keep their built-in defaults and
 can be added under `[keys]` by name. `C:\Larp\mods\BoltOn\bolt-on-keys.ini` is
 only a fallback and is read for actions missing from `[keys]`, so old installs
 keep working. If a key does nothing, check `bolt_on.keybinds` is on and

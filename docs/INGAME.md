@@ -39,21 +39,15 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   Keys: **Up/Down** moves the slot, **Left/Right** moves the part, **Enter**
   stages the highlighted part, **Backspace** removes the part in the chosen
   slot, **C** opens or closes the compare view, and **Esc** closes compare
-  first and then the panel. Three optional extras default off in
+  first and then the panel. Two optional extras default off in
   `settings.ini` `[extras]` and can be turned on with `1` plus F3:
-  `photo_mode` adds **P** and the **Photo** button, `reticle_choice` adds
-  **R** and the **Reticle** button, and `loadout_card` adds **L** and the
-  **Loadout Card** button. When an extra is off its button and label are
-  hidden, its keys do nothing and its drawing code does not run. Mouse clicks
-  still work.
+  `photo_mode` adds **P** and the **Photo** button, and `loadout_card` adds
+  **L** and the **Loadout Card** button. When an extra is off its button and
+  label are hidden, its keys do nothing and its drawing code does not run.
+  Mouse clicks still work. Guns use the game's normal reticle.
   Every stage or remove writes
   `mods\BoltOn\config.toml` and makes the config set active, so it survives a
-  restart. With `reticle_choice = 1`, the reticle choice is written to
-  `mods\BoltOn\settings.ini` under `[reticles]` and is drawn in the editor
-  preview, side-by-side compare, photo mode, loadout card and optic slot card;
-  it is not drawn over the live aimed view (editor views only; the game has no
-  verified draw or reticle hook, see `docs/ROADMAP.md`). The
-  key line is shown at the bottom of the panel; the expected layout is in
+  restart. The key line is shown at the bottom of the panel; the expected layout is in
   `docs\preview\editor-window-1280x720.png` (that preview has the optional
   extras on so their buttons and hints are visible).
 - **Side-by-side compare.** Press **C** or click **Compare** in the editor
@@ -84,9 +78,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `duke-556_20261217-024755.png`; a second save in the same second gets a
   `-2` suffix. The live GDI panel cannot capture only the gun area cleanly, so
   the PNG is rendered offscreen in the same side-view style with no hint line,
-  buttons or window frame. The chosen reticle is drawn in the optic area in
-  photo mode and in the saved PNG. **Esc** or **P** returns to the normal
-  editor unchanged. The editor window has no touch input, so framing uses
+  buttons or window frame. **Esc** or **P** returns to the normal editor
+  unchanged. The editor window has no touch input, so framing uses
   mouse drag and wheel (or the keys).
 - **Loadout card** (`loadout_card = 1`, off by default). Press **L** or click **Loadout Card** in the editor
   header. The editor renders one 1280×720 PNG for the current gun and writes
@@ -95,8 +88,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   same second gets a `-2` suffix. A short notice in the editor and one
   `editor: Saved loadout card: <path>` line in `logs\bolt-on.log` show the
   saved path. The card has a dark background and three panels: the gun side
-  view with its fitted parts and chosen reticle; a fitted parts list with each
-  part's slot and display name; and a stats panel with the Damage, Accuracy,
+  view with its fitted parts; a fitted parts list with each part's slot and
+  display name; and a stats panel with the Damage, Accuracy,
   Handling and Range bars out of 10 plus raw damage, with the change from
   stock, and the plan changes where a part changed them (damage, recoil,
   spread, range, ADS, noise, move, zoom and so on). The gun name and family
@@ -126,11 +119,8 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   **F10** writes one compact block for that gun's current build to
   `logs\bolt-on.log`: gun name, each slot and fitted part, Damage, Accuracy,
   Handling and Range out of 10 with stock, fitted and difference, raw and
-  minimum raw damage per shot with stock, fitted and difference, fitted optic
-  zoom and, only while `[extras] reticle_choice = 1`, the chosen reticle
-  (`reticle: dot`, or `reticle: none` when no add-on optic is fitted); with the
-  extra off no reticle line is written. A short line `Stats: <gun name> -> log` appears on
-  screen. If the
+  minimum raw damage per shot with stock, fitted and difference, and fitted
+  optic zoom. A short line `Stats: <gun name> -> log` appears on screen. If the
   gun is not in the weapon database, it logs that plainly instead of guessing.
   F10 does nothing when the mod is off, no gun is held, or the gun is not
   allowed. See `docs/STATS.md` for an example block.
@@ -144,9 +134,9 @@ On stock LarpCity v1.2.2 through v1.3.x with BBC-mods:
   `editor_left`, `editor_right`, `editor_stage`, `editor_remove`,
   `editor_compare`, `editor_save`, `editor_escape`); editor keys apply only
   while the F1 panel has focus. Optional keys `toggle` (F2), `selfcheck` (F5),
-  `dump_boxes` (F7), `editor_photo` (P), `editor_reticle` (R), `editor_card`
-  (L), `editor_background` (B), `editor_zoom_in` (+) and `editor_zoom_out` (-)
-  still work at their built-in defaults; add a line under `[keys]` by name to
+  `dump_boxes` (F7), `editor_photo` (P), `editor_card` (L), `editor_background`
+  (B), `editor_zoom_in` (+) and `editor_zoom_out` (-) still work at their
+  built-in defaults; add a line under `[keys]` by name to
   change one. The optional editor keys only act while their `[extras]` switch
   is on. `mods\BoltOn\bolt-on-keys.ini` stays as a fallback and is read only
   for actions missing from `[keys]`, so old installs keep working.
@@ -445,8 +435,6 @@ contract.
 - The legacy LarpHook package remains in the repo for its installer, tests
   and catalogue tools. Its `main.lua` and `mod.toml` are labelled legacy at the
   top; the BBC-mods plugin does not use LarpHook, `main.lua` or `mod.toml`.
-- Reticle choice is drawn in the editor views only, not over the live aimed
-  view. See `docs/ROADMAP.md` for what a safe live reticle needs.
 
 ## Editor and package
 

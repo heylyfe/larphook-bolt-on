@@ -212,7 +212,6 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
         editor_right = "Right"
         editor_stage = "Enter"
         editor_remove = "Backspace"
-        editor_reticle = "R"
         editor_compare = "C"
         editor_photo = "P"
         editor_card = "L"

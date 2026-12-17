@@ -1237,7 +1237,6 @@ fn keybind_defaults_and_parsing() {
         "selfcheck =",
         "dump_boxes =",
         "editor_photo =",
-        "editor_reticle =",
         "editor_card =",
         "editor_background =",
         "editor_zoom_in =",
@@ -1277,7 +1276,6 @@ fn keybind_defaults_and_parsing() {
     );
     assert_eq!(shipped_keys.editor, bolt_on_mod::config::EditorKeys::default());
     assert_eq!(shipped_keys.editor.photo, b'P' as u32);
-    assert_eq!(shipped_keys.editor.reticle, b'R' as u32);
     assert_eq!(shipped_keys.editor.card, b'L' as u32);
     assert_eq!(shipped_keys.editor.background, b'B' as u32);
     assert_eq!(shipped_keys.editor.stage, 0x0D);
@@ -1286,7 +1284,7 @@ fn keybind_defaults_and_parsing() {
     assert_eq!(parse_vk("-"), Some(0xBD));
     let editor_custom = parse_keybinds(
         "editor_up = Up\neditor_down = Down\neditor_left = Left\neditor_right = Right\n\
-         editor_stage = Enter\neditor_remove = Backspace\neditor_reticle = R\n\
+         editor_stage = Enter\neditor_remove = Backspace\n\
          editor_compare = C\neditor_photo = Q\neditor_card = L\neditor_background = B\n\
          editor_save = S\neditor_escape = Esc\neditor_zoom_in = +\neditor_zoom_out = -\n",
     );
@@ -1571,7 +1569,7 @@ fn stats_readout_logs_full_block_with_stock_fitted_and_diff() {
     make_package(temp.path());
     fs::write(
         temp.path().join("settings.ini"),
-        "mod_enabled = 1\n[extras]\nreticle_choice = 1\n[guns]\nHillinger Heathen = 1\n",
+        "mod_enabled = 1\n",
     )
     .unwrap();
     fs::write(
@@ -1606,7 +1604,6 @@ fn stats_readout_logs_full_block_with_stock_fitted_and_diff() {
         "  Raw damage: stock 30.00, fitted 30.84, diff +0.84",
         "  Min raw damage: stock 15.00, fitted 15.42, diff +0.42",
         "optic zoom: 4.00",
-        "reticle: crosshair",
     ]
     .join("\n");
     let block = host
@@ -1894,110 +1891,6 @@ fn stats_readout_omits_zoom_without_optic() {
     assert!(!block.contains("reticle:"), "{block}");
     assert!(block.contains("  Damage: stock 5.00, fitted 4.70, diff -0.30"), "{block}");
     assert!(block.contains("  Raw damage: stock 30.00, fitted 29.64, diff -0.36"), "{block}");
-}
-
-#[test]
-fn reticle_settings_f10_f3_reload_and_f8_preserve() {
-    let _guard = lock_settings();
-    let temp = TempRoot::new("reticle-runtime");
-    make_package(temp.path());
-    fs::write(
-        temp.path().join("config.toml"),
-        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n",
-    )
-    .unwrap();
-    let settings_path = temp.path().join("settings.ini");
-    fs::write(
-        &settings_path,
-        "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\nreticle_choice = 1\n\n[guns]\nHillinger Heathen = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n",
-    )
-    .unwrap();
-    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
-    host.gun_name = Some("Hillinger Heathen".to_string());
-    let mut runtime = runtime_for(temp.path(), &mut host);
-    runtime.tick(&mut host);
-    assert!(
-        host.log_text().contains("settings.ini: reticles: optic.reddot=holo"),
-        "{}",
-        host.log_text()
-    );
-    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
-    let block = host
-        .logs
-        .iter()
-        .rev()
-        .find(|(_, message)| message.starts_with("stats readout:"))
-        .map(|(_, message)| message.as_str())
-        .expect("F10 did not write a stats block");
-    assert!(block.contains("reticle: holo"), "{block}");
-
-    // F3 reload picks up reticle edits and warns on a bad value.
-    fs::write(
-        &settings_path,
-        "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\nreticle_choice = 1\n\n[guns]\nHillinger Heathen = 1\n\n[reticles]\n; keep reticle comment\noptic.reddot = ring\noptic.holo = laser\n",
-    )
-    .unwrap();
-    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
-    let log = host.log_text();
-    assert!(log.contains("bad reticle `laser`"), "{log}");
-    assert!(log.contains("using default `holo`"), "{log}");
-    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
-    let block = host
-        .logs
-        .iter()
-        .rev()
-        .find(|(_, message)| message.starts_with("stats readout:"))
-        .map(|(_, message)| message.as_str())
-        .expect("F10 after reload did not write a stats block");
-    assert!(block.contains("reticle: ring"), "{block}");
-
-    // F8 off/on preserves reticle choices and comments.
-    press_key(&mut host, &mut runtime, 0x77);
-    let saved = fs::read_to_string(&settings_path).unwrap();
-    assert!(saved.contains("; keep header"), "{saved}");
-    assert!(saved.contains("; keep reticle comment"), "{saved}");
-    assert!(saved.contains("optic.reddot = ring"), "{saved}");
-    assert!(saved.contains("mod_enabled = 0"), "{saved}");
-    press_key(&mut host, &mut runtime, 0x77);
-    let saved = fs::read_to_string(&settings_path).unwrap();
-    assert!(saved.contains("; keep reticle comment"), "{saved}");
-    assert!(saved.contains("optic.reddot = ring"), "{saved}");
-    assert!(saved.contains("mod_enabled = 1"), "{saved}");
-    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
-    let block = host
-        .logs
-        .iter()
-        .rev()
-        .find(|(_, message)| message.starts_with("stats readout:"))
-        .map(|(_, message)| message.as_str())
-        .expect("F10 after F8 did not write a stats block");
-    assert!(block.contains("reticle: ring"), "{block}");
-
-    // The editor session gets the table and writes a new choice to settings.ini.
-    let mut session = runtime.build_editor_session(&mut host).unwrap();
-    assert_eq!(
-        session.reticles.get("optic.reddot"),
-        Some(&bolt_on_mod::reticle::Reticle::Ring)
-    );
-    assert_eq!(session.settings_path.as_deref(), Some(settings_path.as_path()));
-    session.select_slot_name("optic");
-    assert_eq!(
-        session.cycle_reticle(),
-        Ok(Some(bolt_on_mod::reticle::Reticle::Crosshair))
-    );
-    let saved = fs::read_to_string(&settings_path).unwrap();
-    assert!(saved.contains("; keep reticle comment"), "{saved}");
-    assert!(saved.contains("optic.reddot = crosshair"), "{saved}");
-    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
-    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
-    let block = host
-        .logs
-        .iter()
-        .rev()
-        .find(|(_, message)| message.starts_with("stats readout:"))
-        .map(|(_, message)| message.as_str())
-        .expect("F10 after editor reticle did not write a stats block");
-    assert!(block.contains("reticle: crosshair"), "{block}");
 }
 
 #[test]
@@ -5263,51 +5156,6 @@ fn f3_reload_frees_parts_when_gun_becomes_blocked() {
 }
 
 #[test]
-fn editor_reticle_save_refreshes_runtime_without_f3() {
-    let _guard = lock_settings();
-    let temp = TempRoot::new("reticle-editor-refresh");
-    make_package(temp.path());
-    fs::write(
-        temp.path().join("config.toml"),
-        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.reddot\"\n",
-    )
-    .unwrap();
-    let settings_path = temp.path().join("settings.ini");
-    fs::write(
-        &settings_path,
-        "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\nreticle_choice = 1\n\n[guns]\nHillinger Heathen = 1\n\n[reticles]\noptic.reddot = holo\n",
-    )
-    .unwrap();
-    let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
-    host.gun_name = Some("Hillinger Heathen".to_string());
-    let mut runtime = runtime_for(temp.path(), &mut host);
-    runtime.tick(&mut host);
-    let mut session = runtime.build_editor_session(&mut host).unwrap();
-    session.select_slot_name("optic");
-    assert_eq!(
-        session.cycle_reticle(),
-        Ok(Some(bolt_on_mod::reticle::Reticle::Chevron))
-    );
-    // The editor wrote settings.ini; the runtime refresh is what pump.changed
-    // calls before reloading the loadout.
-    runtime.reload_editor_reticles(&mut host);
-    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
-    let block = host
-        .logs
-        .iter()
-        .rev()
-        .find(|(_, message)| message.starts_with("stats readout:"))
-        .map(|(_, message)| message.as_str())
-        .expect("F10 did not write a stats block");
-    assert!(block.contains("reticle: chevron"), "{block}");
-    let reopened = runtime.build_editor_session(&mut host).unwrap();
-    assert_eq!(
-        reopened.reticles.get("optic.reddot"),
-        Some(&bolt_on_mod::reticle::Reticle::Chevron)
-    );
-}
-
-#[test]
 fn settings_keys_are_primary_with_fallback_and_f3_reload() {
     let _guard = lock_settings();
     let temp = TempRoot::new("keys-settings");
@@ -5421,23 +5269,17 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     )
     .unwrap();
     let settings_path = temp.path().join("settings.ini");
-    let base = "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\n; keep extras comment\nphoto_mode = 0\nreticle_choice = 0\nloadout_card = 0\n\n[guns]\nHillinger Heathen = 1\n\n[keys]\n; keep keys comment\nopen_editor = F1\nreload = F3\nmod_toggle = F8\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n";
+    let base = "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\n; keep extras comment\nphoto_mode = 0\nloadout_card = 0\n\n[keys]\n; keep keys comment\nopen_editor = F1\nreload = F3\nmod_toggle = F8\n";
     fs::write(&settings_path, base).unwrap();
     let mut host = FakeHost::normal(WeaponState::stock(0x1CDD_313E, 30));
     host.gun_name = Some("Hillinger Heathen".to_string());
     let mut runtime = runtime_for(temp.path(), &mut host);
     runtime.tick(&mut host);
     assert!(!host.log_text().contains("settings.ini: extras"), "{}", host.log_text());
-    assert!(
-        !host.log_text().contains("settings.ini: reticles:"),
-        "{}",
-        host.log_text()
-    );
 
-    // Default off: editor session has extras off and F10 readout omits reticle.
+    // Default off: editor session has extras off and F10 readout has no reticle.
     let session = runtime.build_editor_session(&mut host).unwrap();
-    assert!(!session.extras.photo_mode && !session.extras.reticle_choice && !session.extras.loadout_card);
-    assert_eq!(session.current_reticle(), None);
+    assert!(!session.extras.photo_mode && !session.extras.loadout_card);
     press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
     let block = host
         .logs
@@ -5460,15 +5302,14 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     let fallback = runtime.editor_fallback.as_mut().expect("fallback editor session");
     assert!(!fallback.extras.photo_mode);
     assert!(!fallback.open_photo());
-    let on = "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\n; keep extras comment\nphoto_mode = 1\nreticle_choice = 1\nloadout_card = 1\n\n[guns]\nHillinger Heathen = 1\n\n[keys]\n; keep keys comment\nopen_editor = F1\nreload = F3\nmod_toggle = F8\n\n[reticles]\n; keep reticle comment\noptic.reddot = holo\n";
+    let on = "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[extras]\n; keep extras comment\nphoto_mode = 1\nloadout_card = 1\n\n[keys]\n; keep keys comment\nopen_editor = F1\nreload = F3\nmod_toggle = F8\n";
     fs::write(&settings_path, on).unwrap();
     press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
     assert!(host.log_text().contains(
-        "settings.ini: extras enabled: photo_mode, reticle_choice, loadout_card"
+        "settings.ini: extras enabled: photo_mode, loadout_card"
     ));
     let reopened = runtime.build_editor_session(&mut host).unwrap();
     assert_eq!(reopened.extras, bolt_on_mod::user_settings::Extras::ALL_ON);
-    assert_eq!(reopened.current_reticle(), Some(bolt_on_mod::reticle::Reticle::Holo));
     let fallback = runtime.editor_fallback.as_mut().expect("fallback stays ready");
     assert_eq!(fallback.extras, bolt_on_mod::user_settings::Extras::ALL_ON);
     assert!(fallback.open_photo());
@@ -5480,7 +5321,7 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
         .find(|(_, message)| message.starts_with("stats readout:"))
         .map(|(_, message)| message.as_str())
         .expect("F10 did not write a stats block");
-    assert!(block.ends_with("reticle: holo"), "{block}");
+    assert!(block.ends_with("optic zoom: 1.20"), "{block}");
 
     // F3 back to off closes the open fallback photo and updates the session.
     fs::write(&settings_path, base).unwrap();
@@ -5495,7 +5336,6 @@ fn extras_runtime_default_off_f3_reload_and_live_editor_sync() {
     assert!(saved.contains("mod_enabled = 0"), "{saved}");
     assert!(saved.contains("; keep extras comment"), "{saved}");
     assert!(saved.contains("photo_mode = 0"), "{saved}");
-    assert!(saved.contains("reticle_choice = 0"), "{saved}");
     assert!(saved.contains("loadout_card = 0"), "{saved}");
     assert!(saved.contains("; keep keys comment"), "{saved}");
     assert!(saved.contains("open_editor = F1"), "{saved}");

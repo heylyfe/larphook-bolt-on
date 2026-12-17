@@ -71,8 +71,8 @@ works on its own without the game.
   editor) and F10 (stats readout to the log), plus the core editor keys
   (arrows, stage Enter, remove Backspace, compare C, save S, escape Esc).
   Optional keys F2 (toggle), F5 (self-check start/stop), F7 (model box dump),
-  reticle R, photo P, card L, background B and zoom +/- keep their built-in
-  defaults and can be added under `[keys]` by name. `stand_in_model` is also
+  photo P, card L, background B and zoom +/- keep their built-in defaults and
+  can be added under `[keys]` by name. `stand_in_model` is also
   accepted in `[keys]` (or the fallback file). `bolt-on-keys.ini` is only a
   fallback for actions missing from `[keys]`. Win32 `GetAsyncKeyState` reads
   the keys.

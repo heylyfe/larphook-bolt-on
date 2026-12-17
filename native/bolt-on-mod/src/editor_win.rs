@@ -48,7 +48,6 @@ mod windows_impl {
         WINDOW_PREFERRED_WIDTH,
     };
     use crate::photo::PHOTO_ZOOM_STEP;
-    use crate::reticle::{self, Reticle};
     use crate::shape::GunBounds;
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
@@ -368,16 +367,6 @@ mod windows_impl {
                         EditorAction::PhotoToggle => {
                             editor.session.toggle_photo();
                             editor.hover = None;
-                            unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
-                        }
-                        EditorAction::CycleReticle => {
-                            if let Ok(Some(reticle)) = editor.session.cycle_reticle() {
-                                editor.changed = Some(format!(
-                                    "reticle {} ({})",
-                                    reticle.id(),
-                                    editor.session.notice.clone().unwrap_or_default()
-                                ));
-                            }
                             unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                         }
                         EditorAction::SaveLoadoutCard => {
@@ -1082,44 +1071,6 @@ mod windows_impl {
         }
     }
 
-    unsafe fn paint_reticle(
-        hdc: *mut c_void,
-        reticle: Reticle,
-        cx: f32,
-        cy: f32,
-        radius: f32,
-        background: (u8, u8, u8),
-    ) {
-        let (main, halo) = reticle::colors(background);
-        let main_color = rgb(main.0, main.1, main.2);
-        let halo_color = rgb(halo.0, halo.1, halo.2);
-        for mark in reticle::marks(reticle, cx, cy, radius) {
-            match mark {
-                reticle::ReticleMark::Line { x1, y1, x2, y2 } => unsafe {
-                    let (x1, y1) = (x1.round() as i32, y1.round() as i32);
-                    let (x2, y2) = (x2.round() as i32, y2.round() as i32);
-                    line_width(hdc, x1, y1, x2, y2, halo_color, 3);
-                    line_width(hdc, x1, y1, x2, y2, main_color, 1);
-                },
-                reticle::ReticleMark::Dot { x, y, r } => unsafe {
-                    let halo_r = r + 1.0;
-                    fill_round(
-                        hdc,
-                        Rect::new(x - halo_r, y - halo_r, halo_r * 2.0, halo_r * 2.0),
-                        halo_color,
-                        99,
-                    );
-                    fill_round(
-                        hdc,
-                        Rect::new(x - r, y - r, r * 2.0, r * 2.0),
-                        main_color,
-                        99,
-                    );
-                },
-            }
-        }
-    }
-
     unsafe fn paint_editor(
         hdc: *mut c_void,
         width: i32,
@@ -1361,7 +1312,6 @@ mod windows_impl {
                     session,
                     Some(view),
                     &parts,
-                    session.current_reticle(),
                     None,
                     None,
                     None,
@@ -1434,7 +1384,6 @@ mod windows_impl {
                 session,
                 view,
                 &parts,
-                session.current_reticle(),
                 Some(session.selected_slot()),
                 missing.as_deref(),
                 Some(&detail),
@@ -1455,7 +1404,6 @@ mod windows_impl {
         session: &EditorSession,
         view: Option<GunBounds>,
         parts: &[PreviewPart],
-        reticle: Option<Reticle>,
         selected_slot: Option<&str>,
         missing_note: Option<&str>,
         footer: Option<&str>,
@@ -1686,18 +1634,6 @@ mod windows_impl {
                 }
             }
         }
-        if let Some(reticle) = reticle {
-            if let Some((cx, cy, radius)) =
-                crate::editor::reticle_placement_for_parts(parts, &projection)
-            {
-                let background = if clean {
-                    session.photo.background.rgb()
-                } else {
-                    (24, 27, 31)
-                };
-                unsafe { paint_reticle(hdc, reticle, cx, cy, radius, background) };
-            }
-        }
         if let Some(detail) = footer {
             draw_text(
                 hdc,
@@ -1850,7 +1786,6 @@ mod windows_impl {
                 session,
                 view,
                 parts,
-                session.reticle_for_source(source),
                 None,
                 missing,
                 None,
@@ -2051,15 +1986,6 @@ mod windows_impl {
                 COLOR_TEXT,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
-            let reticle = if slot == "optic" {
-                session.current_reticle()
-            } else {
-                None
-            };
-            if let Some(reticle) = reticle {
-                let (cx, cy, radius) = crate::editor::slot_card_reticle_placement(*rect);
-                unsafe { paint_reticle(hdc, reticle, cx, cy, radius, (24, 27, 31)) };
-            }
             if !crate::config::family_allows(slot, &session.config.family) {
                 draw_text(
                     hdc,
@@ -2072,11 +1998,7 @@ mod windows_impl {
             } else if let Some(id) = session.selected_item_id(slot) {
                 if let Some(item) = crate::config::item_by_id(id) {
                     if item.price > 0 {
-                        let price_right = if reticle.is_some() {
-                            rect.right() - 26.0
-                        } else {
-                            rect.right() - 10.0
-                        };
+                        let price_right = rect.right() - 10.0;
                         draw_text(
                             hdc,
                             &format!("{}", item.price),
@@ -2243,49 +2165,19 @@ mod windows_impl {
             .selected_item_id(slot)
             .map(crate::editor::pretty_item_name)
             .unwrap_or("Stock");
-        let fitted_w = match &layout.reticle_button {
-            Some(button) => (button.x - (layout.items_panel.x + 10.0) - 6.0).max(40.0),
-            None => layout.items_panel.w - 20.0,
-        };
         draw_text(
             hdc,
             &format!("Fitted: {selected_name}"),
             Rect::new(
                 layout.items_panel.x + 10.0,
                 layout.items_panel.y + 23.0,
-                fitted_w,
+                layout.items_panel.w - 20.0,
                 14.0,
             ),
             fonts.small,
             COLOR_TEXT,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
-        if let (Some(button), Some(reticle)) =
-            (&layout.reticle_button, session.current_reticle())
-        {
-            let hovered = hover == Some(&EditorAction::CycleReticle);
-            unsafe {
-                fill_round(
-                    hdc,
-                    *button,
-                    if hovered {
-                        COLOR_CARD_HOVER
-                    } else {
-                        COLOR_CARD
-                    },
-                    4,
-                );
-                stroke_rect(hdc, *button, COLOR_BORDER, 1);
-            }
-            draw_text(
-                hdc,
-                &format!("Reticle: {}", reticle.label()),
-                *button,
-                fonts.small,
-                COLOR_TEXT,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-            );
-        }
         if let Some(notice) = &session.notice {
             let color = if notice.starts_with("Saved")
                 || notice.starts_with("Fitted")

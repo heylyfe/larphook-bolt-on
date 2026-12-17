@@ -28,7 +28,6 @@ use crate::host::{
     UNSUPPORTED,
 };
 use crate::model_key::{self, NamedModel};
-use crate::reticle;
 use crate::selfcheck::{self, PartSpec, SelfCheckLog};
 use crate::sets;
 use crate::settings;
@@ -597,9 +596,6 @@ fn log_enabled_extras(host: &mut dyn Host, extras: user_settings::Extras) {
     if extras.photo_mode {
         names.push("photo_mode");
     }
-    if extras.reticle_choice {
-        names.push("reticle_choice");
-    }
     if extras.loadout_card {
         names.push("loadout_card");
     }
@@ -635,31 +631,9 @@ impl Runtime {
                 ),
             );
         }
-        if mod_settings.extras.reticle_choice && !mod_settings.reticles.is_empty() {
-            let list = mod_settings
-                .reticles
-                .iter()
-                .map(|(id, reticle)| format!("{id}={}", reticle.id()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            host.log(LogLevel::Info, &format!("settings.ini: reticles: {list}"));
-        }
         let mod_enabled = mod_settings.mod_enabled;
         user_settings::set_mod_enabled(mod_enabled);
         user_settings::set_gun_allowed(true);
-        if mod_enabled {
-            host.log(
-                LogLevel::Info,
-                &format!(
-                    "settings.ini: mod enabled; only_listed={}; {} of {} guns allowed",
-                    if mod_settings.only_listed { 1 } else { 0 },
-                    mod_settings.allowed_gun_count(),
-                    mod_settings.guns.len()
-                ),
-            );
-        } else {
-            host.log(LogLevel::Info, "mod disabled by settings.ini");
-        }
 
         let settings_path = root
             .as_ref()
@@ -726,6 +700,23 @@ impl Runtime {
         let mut gun_names_unmatched = 0usize;
         if let Some(loaded) = &loadout {
             gun_names_unmatched = log_gun_matches(host, &loaded.config.guns);
+        }
+        let total_guns = loadout
+            .as_ref()
+            .map(|loaded| loaded.config.guns.len())
+            .unwrap_or(0);
+        if mod_enabled {
+            host.log(
+                LogLevel::Info,
+                &format!(
+                    "settings.ini: mod enabled; only_listed={}; {} of {} guns allowed",
+                    if mod_settings.only_listed { 1 } else { 0 },
+                    mod_settings.allowed_gun_count(total_guns),
+                    total_guns
+                ),
+            );
+        } else {
+            host.log(LogLevel::Info, "mod disabled by settings.ini");
         }
         let (resolved_gun_id, gun_id_unmatched) = match loadout.as_ref() {
             Some(loaded) => (
@@ -968,9 +959,6 @@ impl Runtime {
             if session.part_effects != self.mod_settings.part_effects {
                 session.part_effects = self.mod_settings.part_effects.clone();
             }
-            if session.reticles != self.mod_settings.reticles {
-                session.reticles = self.mod_settings.reticles.clone();
-            }
             if session.settings_path.is_none() {
                 session.settings_path = self
                     .root
@@ -1058,7 +1046,6 @@ impl Runtime {
                 self.set_index = 0;
             }
             host.log(LogLevel::Info, &format!("editor: {changed}"));
-            self.reload_editor_reticles(host);
             self.reload_loadout(host, false);
         }
         if let Some(message) = pump.message {
@@ -1770,7 +1757,6 @@ impl Runtime {
         session.only_listed = self.mod_settings.only_listed;
         session.apply_extras(self.mod_settings.extras);
         session.part_effects = self.mod_settings.part_effects.clone();
-        session.reticles = self.mod_settings.reticles.clone();
         session.settings_path = self
             .root
             .as_ref()
@@ -1850,7 +1836,6 @@ impl Runtime {
             session.config = loaded.config.clone();
             session.apply_extras(self.mod_settings.extras);
             session.part_effects = self.mod_settings.part_effects.clone();
-            session.reticles = self.mod_settings.reticles.clone();
             session.settings_path = self
                 .root
                 .as_ref()
@@ -2039,22 +2024,6 @@ impl Runtime {
         } else {
             None
         };
-        let reticle = if self.mod_settings.extras.reticle_choice {
-            if optic_fitted {
-                Some(
-                    reticle::resolve(
-                        items.get("optic").map(String::as_str),
-                        &self.mod_settings.reticles,
-                    )
-                    .map(|reticle| reticle.id())
-                    .unwrap_or("none"),
-                )
-            } else {
-                Some("none")
-            }
-        } else {
-            None
-        };
         let build = SLOTS
             .iter()
             .map(|slot| {
@@ -2074,7 +2043,6 @@ impl Runtime {
             min_stock,
             min_fitted,
             optic_zoom,
-            reticle,
         );
         host.log(LogLevel::Info, &block);
         host.show_toast(&format!("Stats: {gun_name} -> log"));
@@ -2119,7 +2087,6 @@ impl Runtime {
             self.quick_cycle_weapon = None;
             self.sound_dirty = true;
             self.needs_apply = true;
-            self.reload_editor_reticles(host);
             self.refresh_loadout_from_disk(host);
             self.retry_pending_restores(host);
             self.retry_orphans(host);
@@ -2145,7 +2112,6 @@ impl Runtime {
             session.only_listed = self.mod_settings.only_listed;
             session.apply_extras(self.mod_settings.extras);
             session.part_effects = self.mod_settings.part_effects.clone();
-            session.reticles = self.mod_settings.reticles.clone();
             session.settings_path = self
                 .root
                 .as_ref()
@@ -2202,27 +2168,23 @@ impl Runtime {
                 ),
             );
         }
-        if loaded_settings.extras.reticle_choice && !loaded_settings.reticles.is_empty() {
-            let list = loaded_settings
-                .reticles
-                .iter()
-                .map(|(id, reticle)| format!("{id}={}", reticle.id()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            host.log(LogLevel::Info, &format!("settings.ini: reticles: {list}"));
-        }
         self.mod_settings = loaded_settings;
         self.mod_enabled = self.mod_settings.mod_enabled;
         user_settings::set_mod_enabled(self.mod_enabled);
         log_enabled_extras(host, self.mod_settings.extras);
         if self.mod_enabled {
+            let total_guns = self
+                .loadout
+                .as_ref()
+                .map(|loaded| loaded.config.guns.len())
+                .unwrap_or(0);
             host.log(
                 LogLevel::Info,
                 &format!(
                     "settings.ini: reload; mod enabled; only_listed={}; {} of {} guns allowed",
                     if self.mod_settings.only_listed { 1 } else { 0 },
-                    self.mod_settings.allowed_gun_count(),
-                    self.mod_settings.guns.len()
+                    self.mod_settings.allowed_gun_count(total_guns),
+                    total_guns
                 ),
             );
             self.sound_dirty = true;
@@ -2313,33 +2275,6 @@ impl Runtime {
         self.reload_loadout(host, false);
     }
 
-    /// Refresh only the reticle table after the editor writes `settings.ini`,
-    /// so F10 and a reopened editor see the new choice without a full F3
-    /// reload. Other settings stay untouched.
-    pub fn reload_editor_reticles(&mut self, host: &mut dyn Host) {
-        let Some(root) = self.root.clone() else {
-            return;
-        };
-        let path = root.join(user_settings::SETTINGS_FILE);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-            Err(error) => {
-                host.log(
-                    LogLevel::Warn,
-                    &format!("settings.ini: cannot read {}: {error}", path.display()),
-                );
-                return;
-            }
-        };
-        let parsed = user_settings::parse_settings(&text);
-        for warning in &parsed.warnings {
-            host.log(LogLevel::Warn, warning);
-        }
-        self.mod_settings.reticles = parsed.reticles;
-        self.mod_settings.extras = parsed.extras;
-    }
-
     fn reload_loadout(&mut self, host: &mut dyn Host, from_set: bool) {
         // Parse the new config first: a broken file must leave the live
         // loadout and its written weapon state untouched.
@@ -2387,7 +2322,6 @@ impl Runtime {
             session.config = loaded.config.clone();
             session.apply_extras(self.mod_settings.extras);
             session.part_effects = self.mod_settings.part_effects.clone();
-            session.reticles = self.mod_settings.reticles.clone();
             session.settings_path = self
                 .root
                 .as_ref()

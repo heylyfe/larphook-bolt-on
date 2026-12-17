@@ -225,7 +225,7 @@ pub fn save_loadout_card_at(
 }
 
 /// Render one 1280x720 loadout card PNG. The card is read-only and uses the
-/// photo mode side-view renderer for the gun, fitted parts and reticle.
+/// photo mode side-view renderer for the gun and fitted parts.
 pub fn render_loadout_card_png(session: &EditorSession) -> Result<Vec<u8>, String> {
     if !session.extras.loadout_card {
         return Err("loadout card is off in settings.ini [extras]".to_string());
@@ -255,14 +255,7 @@ pub fn render_loadout_card_png(session: &EditorSession) -> Result<Vec<u8>, Strin
     draw_fitted_text_right(&mut canvas, "BOLT-ON", layout.brand, 2, CARD_ACCENT);
     let scene_rect = layout.gun_panel.inset(14.0);
     let projection = photo::photo_projection(view, scene_rect, &PhotoState::default());
-    photo::draw_scene(
-        &mut canvas,
-        &projection,
-        gun,
-        &parts,
-        session.current_reticle(),
-        CARD_PANEL,
-    );
+    photo::draw_scene(&mut canvas, &projection, gun, &parts, CARD_PANEL);
     draw_parts(&mut canvas, &layout, &data);
     draw_stats(&mut canvas, &layout, &data);
     draw_fitted_text(

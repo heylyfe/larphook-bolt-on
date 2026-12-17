@@ -18,11 +18,11 @@ One line per file in `docs/`.
 | [LOADING.md](LOADING.md) | Load-time measurements for the offline 3D page and what made it faster. |
 | [MODEL-AUDIT.md](MODEL-AUDIT.md) | Full audit of all 54 add-on models, chosen variants, runtime game keys and fixed gaps. |
 | [NATIVE-GAPS.md](NATIVE-GAPS.md) | What rhaihook and BBC-mods provide, and which named hooks do not exist. |
-| [OPTICS.md](OPTICS.md) | Optic zoom through the camera FOV hook, per-optic reticle choice, research findings and limits. |
+| [OPTICS.md](OPTICS.md) | Optic zoom through the camera FOV hook, research findings and limits. |
 | [PART-MODELS.md](PART-MODELS.md) | Model catalog groups, fit clamps, auto-fit rules and the offline fit editor. |
 | [README.md](README.md) | This index of the docs folder. |
-| [ROADMAP.md](ROADMAP.md) | Open follow-ups, including what a safe live aimed-view reticle needs and why none is drawn yet. |
-| [SETTINGS.md](SETTINGS.md) | `settings.ini`: master switch, `only_listed`, `[extras]` optional switches, per-gun allow list, `[part_effects]`, `[reticles]`, `[keys]` keybinds (with `bolt-on-keys.ini` fallback), F8 toggle, F3 reload, F9 quick-test part cycle and F10 stats readout. |
+| [ROADMAP.md](ROADMAP.md) | Open follow-ups, including the dropped live reticle editor and what it would need. |
+| [SETTINGS.md](SETTINGS.md) | `settings.ini`: master switch, `only_listed`, `[extras]` optional switches, `[guns]` exceptions, `[part_effects]`, `[keys]` keybinds (with `bolt-on-keys.ini` fallback), F8 toggle, F3 reload, F9 quick-test part cycle and F10 stats readout. |
 | [STATS.md](STATS.md) | Gun stats, verified memory fields, part effects, F10 log readout and editor stat preview. |
 | [STREAM-OVERRIDE.md](STREAM-OVERRIDE.md) | How Bolt-On's optional stream override replaces a stock attachment model with our own mesh: VISE source findings, config keys and limits. |
 | [SOUND-AUDIT.md](SOUND-AUDIT.md) | Generated clip audit: 863/863 supported-slot coverage, format gate, stock-sound rules, loudness rule table and remaining base-clip gaps. |

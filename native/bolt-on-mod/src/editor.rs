@@ -17,7 +17,6 @@ use crate::glb::{AttachmentNode, GunModel};
 use crate::model_key::{self, NamedModel};
 use crate::photo;
 pub use crate::photo::{PhotoBackground, PhotoLayout, PhotoState, PHOTO_KEY_HINTS};
-use crate::reticle::Reticle;
 use crate::photo::{PHOTO_PAN_STEP, PHOTO_ZOOM_STEP};
 use crate::shape::{self, GunBounds, PartPlacement, ShapeKind};
 use crate::stats;
@@ -26,7 +25,7 @@ use crate::weapon::STAT_NAMES;
 
 pub const WINDOW_TITLE: &str = "Bolt-On attachments";
 pub const KEY_HINTS: &str =
-    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  R: reticle  ·  C: compare  ·  P: photo  ·  L: card  ·  Esc: close";
+    "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove  ·  C: compare  ·  P: photo  ·  L: card  ·  Esc: close";
 pub const COMPARE_KEY_HINTS: &str =
     "C: back to editor  ·  Click a source on each side  ·  Esc: back";
 
@@ -188,7 +187,6 @@ pub enum EditorKey {
     Backspace,
     Compare,
     Photo,
-    Reticle,
     Card,
     Save,
     Background,
@@ -233,7 +231,6 @@ pub enum EditorAction {
     PickItem(String),
     CompareToggle,
     PhotoToggle,
-    CycleReticle,
     SaveLoadoutCard,
     CompareSource(CompareSide, CompareSource),
     Close,
@@ -252,7 +249,6 @@ pub struct EditorSession {
     pub config_path: Option<PathBuf>,
     pub config: LoadoutConfig,
     pub part_effects: stats::PartEffects,
-    pub reticles: BTreeMap<String, Reticle>,
     pub settings_path: Option<PathBuf>,
     pub gun: EditorGun,
     pub models: Vec<NamedModel>,
@@ -291,7 +287,6 @@ impl EditorSession {
             config_path,
             config,
             part_effects: stats::PartEffects::default(),
-            reticles: BTreeMap::new(),
             settings_path: None,
             gun,
             models,
@@ -320,7 +315,6 @@ impl EditorSession {
     /// Apply `[extras]` switches live. Turning photo mode off closes photo mode
     /// cleanly so the editor never stays in a half state.
     pub fn apply_extras(&mut self, extras: Extras) {
-        let had_reticle = self.extras.reticle_choice;
         let had_card = self.extras.loadout_card;
         self.extras = extras;
         if !self.extras.photo_mode {
@@ -328,8 +322,7 @@ impl EditorSession {
         }
         let clear_notice = self.notice.as_deref().is_some_and(|notice| {
             let lower = notice.to_ascii_lowercase();
-            (had_reticle && !extras.reticle_choice && lower.contains("reticle"))
-                || (had_card && !extras.loadout_card && lower.contains("loadout card"))
+            had_card && !extras.loadout_card && lower.contains("loadout card")
         });
         if clear_notice {
             self.notice = None;
@@ -341,9 +334,6 @@ impl EditorSession {
         let mut text =
             "Up/Down: slot  ·  Left/Right: part  ·  Enter: stage  ·  Backspace: remove"
                 .to_string();
-        if self.extras.reticle_choice {
-            text.push_str("  ·  R: reticle");
-        }
         text.push_str("  ·  C: compare");
         if self.extras.photo_mode {
             text.push_str("  ·  P: photo");
@@ -517,10 +507,9 @@ impl EditorSession {
                     self.close_photo();
                     ActionOutcome::NoChange
                 }
-                EditorKey::Backspace
-                | EditorKey::Compare
-                | EditorKey::Reticle
-                | EditorKey::Card => ActionOutcome::NoChange,
+                EditorKey::Backspace | EditorKey::Compare | EditorKey::Card => {
+                    ActionOutcome::NoChange
+                }
             };
         }
         match key {
@@ -558,15 +547,6 @@ impl EditorSession {
                 }
                 ActionOutcome::NoChange
             }
-            EditorKey::Reticle => {
-                if !self.extras.reticle_choice {
-                    return ActionOutcome::NoChange;
-                }
-                match self.cycle_reticle() {
-                    Ok(Some(_)) => ActionOutcome::Changed,
-                    Ok(None) | Err(_) => ActionOutcome::NoChange,
-                }
-            }
             EditorKey::Card => {
                 if self.extras.loadout_card {
                     let _ = self.save_loadout_card();
@@ -603,8 +583,6 @@ impl EditorSession {
             Some(EditorKey::Enter)
         } else if vk == keys.remove {
             Some(EditorKey::Backspace)
-        } else if vk == keys.reticle {
-            Some(EditorKey::Reticle)
         } else if vk == keys.compare {
             Some(EditorKey::Compare)
         } else if vk == keys.photo {
@@ -744,75 +722,6 @@ impl EditorSession {
                 Some(self.last_compared.as_ref().unwrap_or(&self.config.items))
             }
         }
-    }
-
-    /// Reticle for an item map: `None` when no optic is fitted or the optic is
-    /// stock. A missing `[reticles]` entry uses the optic's built-in default.
-    pub fn reticle_for_items(&self, items: &BTreeMap<String, String>) -> Option<Reticle> {
-        if !self.extras.reticle_choice {
-            return None;
-        }
-        crate::reticle::resolve(items.get("optic").map(String::as_str), &self.reticles)
-    }
-
-    pub fn current_reticle(&self) -> Option<Reticle> {
-        self.reticle_for_items(&self.config.items)
-    }
-
-    pub fn reticle_for_source(&self, source: CompareSource) -> Option<Reticle> {
-        if !self.extras.reticle_choice {
-            return None;
-        }
-        let optic = self
-            .compare_items_ref(source)?
-            .get("optic")
-            .map(String::as_str)?;
-        crate::reticle::resolve(Some(optic), &self.reticles)
-    }
-
-    /// Cycle the fitted optic's reticle and save it to `settings.ini`. Returns
-    /// `Ok(None)` when the optic slot is not selected or no add-on optic is
-    /// fitted.
-    pub fn cycle_reticle(&mut self) -> Result<Option<Reticle>, String> {
-        if !self.extras.reticle_choice {
-            return Ok(None);
-        }
-        if self.selected_slot() != "optic" {
-            return Ok(None);
-        }
-        let Some(optic_id) = self.config.items.get("optic").cloned() else {
-            self.notice = Some("Fit an optic before choosing a reticle".to_string());
-            return Ok(None);
-        };
-        if config::is_stock_item(&optic_id) || item_by_id(&optic_id).is_none() {
-            self.notice = Some("Fit an optic before choosing a reticle".to_string());
-            return Ok(None);
-        }
-        let current = self
-            .reticles
-            .get(&optic_id)
-            .copied()
-            .unwrap_or_else(|| Reticle::default_for_optic(&optic_id));
-        let next = current.next();
-        let saved = if let Some(path) = &self.settings_path {
-            if let Err(why) = crate::user_settings::write_reticle(path, &optic_id, next) {
-                self.notice = Some(why.clone());
-                return Err(why);
-            }
-            true
-        } else {
-            false
-        };
-        self.reticles.insert(optic_id.clone(), next);
-        self.notice = Some(if saved {
-            format!("Saved reticle {optic_id} = {} to settings.ini", next.id())
-        } else {
-            format!(
-                "Reticle {optic_id} = {} (settings.ini path not available)",
-                next.id()
-            )
-        });
-        Ok(Some(next))
     }
 
     /// Real game-stat rows for both compare sides, in the same order and with
@@ -1076,15 +985,6 @@ impl EditorSession {
                 }
                 ActionOutcome::NoChange
             }
-            EditorAction::CycleReticle => {
-                if !self.extras.reticle_choice {
-                    return ActionOutcome::NoChange;
-                }
-                match self.cycle_reticle() {
-                    Ok(Some(_)) => ActionOutcome::Changed,
-                    Ok(None) | Err(_) => ActionOutcome::NoChange,
-                }
-            }
             EditorAction::SaveLoadoutCard => {
                 if self.extras.loadout_card {
                     let _ = self.save_loadout_card();
@@ -1318,34 +1218,6 @@ impl EditorSession {
             }
         }
     }
-}
-
-/// Centre and half-size of the reticle inside the fitted optic's drawn box.
-/// Returns `None` when no optic part is fitted.
-pub fn reticle_placement_for_parts(
-    parts: &[PreviewPart],
-    projection: &PreviewProjection,
-) -> Option<(f32, f32, f32)> {
-    let part = parts.iter().find(|part| part.slot == "optic")?;
-    if part.box_missing {
-        let (x, y) = projection.point(part.anchor);
-        return Some((x, y, 9.0));
-    }
-    let rect = projection.rect(part.min, part.max);
-    let cx = rect.x + rect.w / 2.0;
-    let cy = rect.y + rect.h / 2.0;
-    let radius = (rect.w.max(rect.h) * 0.45).clamp(7.0, 26.0);
-    Some((cx, cy, radius))
-}
-
-/// Centre and half-size of the small reticle glyph in the optic slot card.
-pub fn slot_card_reticle_placement(rect: Rect) -> (f32, f32, f32) {
-    let radius = (rect.h * 0.14).clamp(5.0, 8.0);
-    (
-        rect.right() - radius - 10.0,
-        rect.y + radius + 7.0,
-        radius,
-    )
 }
 
 /// One plain line for parts that have no model box yet, so the window can
@@ -1968,7 +1840,6 @@ pub struct EditorLayout {
     pub compare_toggle: Rect,
     pub photo_toggle: Rect,
     pub card_button: Rect,
-    pub reticle_button: Option<Rect>,
     pub preview: Rect,
     pub stats: Rect,
     pub price: Rect,
@@ -2031,7 +1902,6 @@ impl EditorLayout {
                 compare_toggle: empty,
                 photo_toggle: empty,
                 card_button: empty,
-                reticle_button: None,
                 preview: empty,
                 stats: empty,
                 price: empty,
@@ -2081,16 +1951,6 @@ impl EditorLayout {
         let grid_top = items_panel.y + 50.0;
         let grid_h = (items_panel.h - 50.0 - 6.0).max(40.0);
         let slot = session.selected_slot();
-        let reticle_button = if slot == "optic" && session.current_reticle().is_some() {
-            Some(Rect::new(
-                items_panel.right() - 104.0,
-                items_panel.y + 21.0,
-                96.0,
-                18.0,
-            ))
-        } else {
-            None
-        };
         let items = session.slot_items(slot);
         let count = items.len().max(1) as f32;
         let card_h = ((grid_h - item_gap * (count - 1.0)) / count).clamp(18.0, 58.0);
@@ -2129,7 +1989,6 @@ impl EditorLayout {
             compare_toggle,
             photo_toggle,
             card_button,
-            reticle_button,
             preview,
             stats,
             price,
@@ -2157,11 +2016,6 @@ impl EditorLayout {
         }
         if self.card_button.w > 0.0 && self.card_button.contains(x, y) {
             return Some(EditorAction::SaveLoadoutCard);
-        }
-        if let Some(rect) = &self.reticle_button {
-            if rect.contains(x, y) {
-                return Some(EditorAction::CycleReticle);
-            }
         }
         if let Some(compare) = &self.compare {
             for (source, rect) in &compare.left.source_buttons {

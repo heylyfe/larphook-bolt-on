@@ -51,7 +51,6 @@ pub struct EditorKeys {
     pub right: u32,
     pub stage: u32,
     pub remove: u32,
-    pub reticle: u32,
     pub compare: u32,
     pub photo: u32,
     pub card: u32,
@@ -64,14 +63,13 @@ pub struct EditorKeys {
 
 /// Every editor action name in keybind files. All bindable actions share one
 /// key space so two actions never fire from the same key press.
-pub const EDITOR_ACTION_NAMES: [&str; 15] = [
+pub const EDITOR_ACTION_NAMES: [&str; 14] = [
     "editor_up",
     "editor_down",
     "editor_left",
     "editor_right",
     "editor_stage",
     "editor_remove",
-    "editor_reticle",
     "editor_compare",
     "editor_photo",
     "editor_card",
@@ -91,7 +89,6 @@ impl Default for EditorKeys {
             right: 0x27,
             stage: 0x0D,
             remove: 0x08,
-            reticle: 0x52,
             compare: 0x43,
             photo: 0x50,
             card: 0x4C,
@@ -536,7 +533,6 @@ fn editor_key_for_name(keys: &EditorKeys, action: &str) -> Option<u32> {
         "editor_right" => keys.right,
         "editor_stage" => keys.stage,
         "editor_remove" => keys.remove,
-        "editor_reticle" => keys.reticle,
         "editor_compare" => keys.compare,
         "editor_photo" => keys.photo,
         "editor_card" => keys.card,
@@ -557,7 +553,6 @@ fn editor_key_mut<'a>(keys: &'a mut EditorKeys, action: &str) -> Option<&'a mut 
         "editor_right" => &mut keys.right,
         "editor_stage" => &mut keys.stage,
         "editor_remove" => &mut keys.remove,
-        "editor_reticle" => &mut keys.reticle,
         "editor_compare" => &mut keys.compare,
         "editor_photo" => &mut keys.photo,
         "editor_card" => &mut keys.card,
@@ -650,7 +645,6 @@ fn set_editor_key(keys: &mut EditorKeys, action: &str, vk: u32) -> bool {
         "editor_right" => keys.right = vk,
         "editor_stage" => keys.stage = vk,
         "editor_remove" => keys.remove = vk,
-        "editor_reticle" => keys.reticle = vk,
         "editor_compare" => keys.compare = vk,
         "editor_photo" => keys.photo = vk,
         "editor_card" => keys.card = vk,
@@ -1547,7 +1541,7 @@ mod keybind_tests {
 
     #[test]
     fn editor_and_global_keys_share_one_fail_safe_key_space() {
-        let settings = "[keys]\neditor_save = F3\neditor_card = R\neditor_compare = F2\n";
+        let settings = "[keys]\neditor_save = F3\neditor_card = C\neditor_compare = F2\n";
         let keys = parse_keybinds_merged(settings, None);
         let warnings = keys.warnings.join("\n");
         assert!(
@@ -1555,7 +1549,7 @@ mod keybind_tests {
             "{warnings}"
         );
         assert!(
-            warnings.contains("`editor_card` cannot use key 0x52 (`editor_reticle` already uses it)"),
+            warnings.contains("`editor_card` cannot use key 0x43 (`editor_compare` already uses it)"),
             "{warnings}"
         );
         assert!(
@@ -1565,7 +1559,6 @@ mod keybind_tests {
         assert_eq!(keys.editor.save, b'S' as u32);
         assert_eq!(keys.editor.card, b'L' as u32);
         assert_eq!(keys.editor.compare, b'C' as u32);
-        assert_eq!(keys.editor.reticle, b'R' as u32);
     }
 
     #[test]
@@ -1577,7 +1570,7 @@ mod keybind_tests {
         assert_eq!(keys.editor, EditorKeys::default());
 
         let with_optional = format!(
-            "{settings}toggle = G\nselfcheck = F6\ndump_boxes = F7\neditor_photo = Q\neditor_reticle = T\neditor_card = K\neditor_background = N\neditor_zoom_in = F11\neditor_zoom_out = F12\n"
+            "{settings}toggle = G\nselfcheck = F6\ndump_boxes = F7\neditor_photo = Q\neditor_card = K\neditor_background = N\neditor_zoom_in = F11\neditor_zoom_out = F12\n"
         );
         let keys = parse_keybinds_merged(&with_optional, None);
         assert!(keys.warnings.is_empty(), "{:?}", keys.warnings);
@@ -1585,7 +1578,6 @@ mod keybind_tests {
         assert_eq!(keys.keys[ACTION_SELFCHECK], 0x75);
         assert_eq!(keys.keys[ACTION_DUMP_BOXES], 0x76);
         assert_eq!(keys.editor.photo, b'Q' as u32);
-        assert_eq!(keys.editor.reticle, b'T' as u32);
         assert_eq!(keys.editor.card, b'K' as u32);
         assert_eq!(keys.editor.background, b'N' as u32);
         assert_eq!(keys.editor.zoom_in, 0x7A);

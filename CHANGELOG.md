@@ -5,14 +5,24 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
 
 ## 1.3.0
 
+- Reticle choice was removed: `[extras] reticle_choice`, the R key and Reticle
+  button, `[reticles]`, reticle drawing, log lines and the F10 reticle line are
+  gone. Guns use the game's normal reticle. Old `settings.ini` files with
+  `reticle_choice = 1` still load and log one warning that the setting is gone
+  and ignored. `docs/ROADMAP.md` notes the dropped live reticle editor and what
+  it would need.
+- `[guns]` is now exceptions only: every gun is on by default, the same set as
+  the old 59-line list of `= 1` entries. The shipped `settings.ini` has an empty
+  `[guns]` with a short comment; add `gun name = 0` to turn one off or `= 1` to
+  turn it back on. Old full 59-line lists still load the same and log one short
+  warning, not 59.
 - The shipped `settings.ini` `[keys]` section now lists only the core keys.
   Optional keys (`toggle`, `selfcheck`, `dump_boxes`, `editor_photo`,
-  `editor_reticle`, `editor_card`, `editor_background`, `editor_zoom_in`,
-  `editor_zoom_out`) keep their built-in defaults and can be added back under
-  `[keys]` by name. `bolt-on-keys.ini` uses the same trimmed defaults.
+  `editor_card`, `editor_background`, `editor_zoom_in`, `editor_zoom_out`) keep
+  their built-in defaults and can be added back under `[keys]` by name.
+  `bolt-on-keys.ini` uses the same trimmed defaults.
 - Optional `[extras]` stay quiet when off: a fresh install no longer logs an
-  extras line, the `[reticles]` log line only appears while `reticle_choice = 1`,
-  and the F10 stats block omits its reticle line while the extra is off.
+  extras line.
 - `[keys]` and `bolt-on-keys.ini` fail safe on duplicate or clashing keys:
   duplicate action lines and duplicate `[extras]` lines warn and the later
   valid value wins; a key already used by another action (including F8, F1 or
@@ -34,11 +44,6 @@ version here matches `mod.toml` and `native/bolt-on-mod/Cargo.toml`.
   changelog drift apart.
 - The Windows CI job now runs the native plugin `cargo test` with Rust 1.98.1,
   as the Linux job already did. The acceptance test fixtures use `1.3.0`.
-- Reticle choice (`reticle_choice = 1`) is documented as editor-only: it is
-  drawn in the F1 editor preview, compare, photo mode, loadout card and optic
-  slot card, and is not drawn over the live aimed view. `docs/ROADMAP.md` lists
-  what a safe live reticle needs. No new game hook is added because the game
-  has no verified draw, HUD, Present or DXGI hook.
 - A gun registry: `assets/guns/guns.json` lists the 63 named guns, each in one of
   ten classes (pistol, revolver, SMG, assault rifle, shotgun, sniper, machine
   gun, launcher, thrown, stun), with the slots the class takes and the parts it

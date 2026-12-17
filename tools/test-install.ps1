@@ -159,10 +159,12 @@ try {
     Check "mods\Bolt-On\config-attachment-models.toml exists" (Test-Path -LiteralPath $modelsConfig -PathType Leaf)
 
     $settingsPath = Join-Path $fake "mods\BoltOn\settings.ini"
-    Check "mods\Bolt-On\settings.ini exists with mod_enabled and [guns]" (
+    Check "mods\Bolt-On\settings.ini exists with mod_enabled, empty [guns] and no reticle choice" (
         (Test-Path -LiteralPath $settingsPath -PathType Leaf) -and
         ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^mod_enabled\s*=\s*1") -and
-        ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^\[guns\]")
+        ((Get-Content -LiteralPath $settingsPath -Raw) -match "(?m)^\[guns\]\s*$") -and
+        ((Get-Content -LiteralPath $settingsPath -Raw) -notmatch "(?m)^reticle_choice\s*=") -and
+        ((Get-Content -LiteralPath $settingsPath -Raw) -notmatch "(?m)^\[reticles\]")
     )
 
     $installedModels = Count-Glbs (Join-Path $fake "mods\BoltOn\assets\models")
