@@ -69,6 +69,7 @@ function Read-LoadoutConfig([string]$Path) {
     $version = $null
     $items = @()
     $seenSlots = @{}
+    $seenTables = @{}
     $validSlots = @("muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint")
     $knownFamilies = @("pistol", "smg", "rifle", "sniper", "lmg", "shotgun")
     $lineNo = 0
@@ -79,10 +80,16 @@ function Read-LoadoutConfig([string]$Path) {
             continue
         }
         if ($clean.StartsWith("[")) {
-            if (-not $clean.EndsWith("]")) {
+            if (-not $clean.EndsWith("]") -or $clean.Length -lt 2) {
                 throw "line ${lineNo}: bad section header '$clean'"
             }
             $section = $clean.Substring(1, $clean.Length - 2).Trim()
+            if (@("items", "gun_slots", "guns", "gun_ids", "optic_zoom") -contains $section) {
+                if ($seenTables.ContainsKey($section)) {
+                    throw "config: duplicate `$section` table"
+                }
+                $seenTables[$section] = $true
+            }
             continue
         }
         $eq = $clean.IndexOf("=")
@@ -245,14 +252,20 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
         }
         $section = ""
         $lineNo = 0
+        $seenSettings = @{}
         foreach ($raw in $lines) {
             $lineNo += 1
             $clean = (Strip-Comment $raw).Trim()
             if (-not $clean) {
                 continue
             }
-            if ($clean.StartsWith("[") -and $clean.EndsWith("]")) {
-                $section = $clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant()
+            if ($clean.StartsWith("[")) {
+                if ($clean.EndsWith("]") -and $clean.Length -ge 2) {
+                    $section = $clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant()
+                } else {
+                    $section = ""
+                    $warnings += "settings.ini [keys] line ${lineNo}: bad section header '$clean'; ignored"
+                }
                 continue
             }
             if ($section -ne "keys") {
@@ -265,6 +278,10 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
             }
             $action = $clean.Substring(0, $eq).Trim().ToLowerInvariant()
             $value = $clean.Substring($eq + 1).Trim()
+            if ($seenSettings.ContainsKey($action)) {
+                $warnings += "settings.ini [keys] line ${lineNo}: duplicate action '$action'; later value wins when valid"
+            }
+            $seenSettings[$action] = $true
             $usedSettings = $true
             if ($action -eq "stand_in_model") {
                 $provided[$action] = $true
@@ -306,10 +323,19 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
             $lines = @()
         }
         $lineNo = 0
+        $seenFallback = @{}
         foreach ($raw in $lines) {
             $lineNo += 1
             $clean = (Strip-Comment $raw).Trim()
-            if (-not $clean -or ($clean.StartsWith("[") -and $clean.EndsWith("]"))) {
+            if (-not $clean) {
+                continue
+            }
+            if ($clean.StartsWith("[")) {
+                if (-not ($clean.EndsWith("]") -and $clean.Length -ge 2)) {
+                    if (-not $settingsFound) {
+                        $warnings += "line ${lineNo}: bad section header '$clean'; ignored"
+                    }
+                }
                 continue
             }
             $eq = $clean.IndexOf("=")
@@ -323,6 +349,10 @@ function Read-KeyBinds([string]$SettingsPath, [string]$FallbackPath) {
             if ($provided.ContainsKey($action)) {
                 continue
             }
+            if ($seenFallback.ContainsKey($action)) {
+                $warnings += "line ${lineNo}: duplicate action '$action'; later value wins when valid"
+            }
+            $seenFallback[$action] = $true
             $value = $clean.Substring($eq + 1).Trim()
             $usedFallback = $true
             if ($action -eq "stand_in_model") {
@@ -493,8 +523,12 @@ try {
             if (-not $clean) {
                 continue
             }
-            if ($clean.StartsWith("[") -and $clean.EndsWith("]")) {
-                $inPartEffects = ($clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant() -eq "part_effects")
+            if ($clean.StartsWith("[")) {
+                if ($clean.EndsWith("]") -and $clean.Length -ge 2) {
+                    $inPartEffects = ($clean.Substring(1, $clean.Length - 2).Trim().ToLowerInvariant() -eq "part_effects")
+                } else {
+                    $inPartEffects = $false
+                }
                 continue
             }
             if ($inPartEffects -and $clean.Contains("=")) {

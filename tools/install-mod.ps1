@@ -90,17 +90,32 @@ try {
     $repo = Split-Path -Parent $PSScriptRoot
     $releaseDll = Join-Path $repo "bin\mods\BoltOn.dll"
     $releaseData = Join-Path $repo "mods\BoltOn"
-    $releaseLayout = (-not $Dll) -and (-not $Keys) -and (-not $Settings) -and (-not $Config) -and (-not $AttachmentModels) -and
-        (-not (Test-Path -LiteralPath (Join-Path $repo "native\bolt-on-mod\Cargo.toml") -PathType Leaf)) -and
-        (Test-Path -LiteralPath $releaseDll -PathType Leaf) -and
-        (Test-Path -LiteralPath (Join-Path $releaseData "settings.ini") -PathType Leaf)
+    $hasSourceTree = Test-Path -LiteralPath (Join-Path $repo "native\bolt-on-mod\Cargo.toml") -PathType Leaf
+    $releaseLayout = -not $hasSourceTree
     $dataSource = if ($releaseLayout) { $releaseData } else { $repo }
-    if (-not $Dll) {
-        if ($releaseLayout) {
+    if ($releaseLayout) {
+        if (-not $Dll) {
+            if (-not (Test-Path -LiteralPath $releaseDll -PathType Leaf)) {
+                throw "release package is incomplete: missing bin\mods\BoltOn.dll"
+            }
             $Dll = $releaseDll
-        } else {
-            $Dll = Join-Path $repo "dist\BoltOn.dll"
         }
+        $releaseFiles = @(
+            @{ Path = (Join-Path $releaseData "settings.ini"); Label = "mods\BoltOn\settings.ini"; Given = $Settings },
+            @{ Path = (Join-Path $releaseData "bolt-on-keys.ini"); Label = "mods\BoltOn\bolt-on-keys.ini"; Given = $Keys },
+            @{ Path = (Join-Path $releaseData "config.toml"); Label = "mods\BoltOn\config.toml"; Given = $Config },
+            @{ Path = (Join-Path $releaseData "config-attachment-models.toml"); Label = "mods\BoltOn\config-attachment-models.toml"; Given = $AttachmentModels }
+        )
+        foreach ($item in $releaseFiles) {
+            if (-not $item.Given -and -not (Test-Path -LiteralPath $item.Path -PathType Leaf)) {
+                throw ("release package is incomplete: missing " + $item.Label)
+            }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $releaseData "assets") -PathType Container)) {
+            throw "release package is incomplete: missing mods\BoltOn\assets"
+        }
+    } elseif (-not $Dll) {
+        $Dll = Join-Path $repo "dist\BoltOn.dll"
     }
     if (-not [System.IO.Path]::IsPathRooted($Dll)) {
         $Dll = Join-Path (Get-Location).ProviderPath $Dll

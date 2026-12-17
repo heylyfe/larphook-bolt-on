@@ -62,9 +62,28 @@ try {
     $repo = Split-Path -Parent $PSScriptRoot
     $releaseDll = Join-Path $repo "bin\mods\BoltOn.dll"
     $releaseData = Join-Path $repo "mods\BoltOn"
-    $releaseLayout = (-not (Test-Path -LiteralPath (Join-Path $repo "native\bolt-on-mod\Cargo.toml") -PathType Leaf)) -and
-        (Test-Path -LiteralPath $releaseDll -PathType Leaf) -and
-        (Test-Path -LiteralPath (Join-Path $releaseData "settings.ini") -PathType Leaf)
+    $hasSourceTree = Test-Path -LiteralPath (Join-Path $repo "native\bolt-on-mod\Cargo.toml") -PathType Leaf
+    $releaseLayout = -not $hasSourceTree
+    if ($releaseLayout) {
+        $releaseRequired = @(
+            "bin\mods\BoltOn.dll",
+            "mods\BoltOn\settings.ini",
+            "mods\BoltOn\config.toml",
+            "mods\BoltOn\config-attachment-models.toml",
+            "mods\BoltOn\bolt-on-keys.ini",
+            "mods\BoltOn\assets\models\index.json",
+            "mods\BoltOn\assets\sounds\base\shot.wav",
+            "mods\BoltOn\assets\sounds\base\reload.wav",
+            "mods\BoltOn\assets\Duke 556.wav",
+            "mods\BoltOn\assets\reloads\Duke 556.wav",
+            "mods\BoltOn\assets\attachment_sounds\Duke 556_suppressor.wav"
+        )
+        foreach ($relative in $releaseRequired) {
+            if (-not (Test-Path -LiteralPath (Join-Path $repo $relative) -PathType Leaf)) {
+                Stop-FirstRun ("release package is incomplete: missing " + $relative) "Extract the full Bolt-On release zip again, then run START-HERE."
+            }
+        }
+    }
 
     if (-not $releaseLayout) {
     $cargo = Get-Command cargo -ErrorAction SilentlyContinue

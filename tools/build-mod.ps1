@@ -82,17 +82,26 @@ try {
 
     $keysSource = Join-Path $root "bolt-on-keys.ini"
     $keysOut = Join-Path $OutDir "bolt-on-keys.ini"
-    if ((Test-Path -LiteralPath $keysSource -PathType Leaf) -and ($keysOut -ne $keysSource)) {
+    if (-not (Test-Path -LiteralPath $keysSource -PathType Leaf)) {
+        throw "keybind file not found: $keysSource"
+    }
+    if ($keysOut -ne $keysSource) {
         Copy-Item -LiteralPath $keysSource -Destination $keysOut -Force
+    }
+    if (-not (Test-Path -LiteralPath $keysOut -PathType Leaf)) {
+        throw "keybind file was not written: $keysOut"
     }
 
     $modelsSource = Join-Path $root "config-attachment-models.toml"
     $modelsOut = Join-Path $OutDir "config-attachment-models.toml"
-    if ((Test-Path -LiteralPath $modelsSource -PathType Leaf) -and ($modelsOut -ne $modelsSource)) {
+    if (-not (Test-Path -LiteralPath $modelsSource -PathType Leaf)) {
+        throw "attachment model table not found: $modelsSource"
+    }
+    if ($modelsOut -ne $modelsSource) {
         Copy-Item -LiteralPath $modelsSource -Destination $modelsOut -Force
     }
     if (-not (Test-Path -LiteralPath $modelsOut -PathType Leaf)) {
-        throw "attachment model table not found: $modelsSource"
+        throw "attachment model table was not written: $modelsOut"
     }
 
     Write-Output "built $dllOut"

@@ -76,6 +76,81 @@ try {
         $systemPath = Join-Path $env:SystemRoot "System32"
     }
 
+    $releaseMissingDll = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-release-missing-dll-" + $stamp)
+    New-Item -ItemType Directory -Path (Join-Path $releaseMissingDll "tools") -Force | Out-Null
+    Copy-Item -LiteralPath $startHere -Destination (Join-Path $releaseMissingDll "tools\START-HERE.ps1") -Force
+    [void]$tempItems.Add($releaseMissingDll)
+    $result = Invoke-TestScript (Join-Path $releaseMissingDll "tools\START-HERE.ps1") @("-Root", $fakeRoot) $systemPath
+    Check "START-HERE reports an incomplete release package before the Rust check" (
+        $result.Code -ne 0 -and
+        $result.Text -match "START-HERE: error: release package is incomplete: missing bin\\mods\\BoltOn\.dll" -and
+        $result.Text -notmatch "Rust \(cargo\)"
+    ) ("exit " + $result.Code)
+
+    $releaseMissingSettings = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-release-missing-settings-" + $stamp)
+    New-Item -ItemType Directory -Path (Join-Path $releaseMissingSettings "tools") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $releaseMissingSettings "bin\mods") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $releaseMissingSettings "mods\BoltOn") -Force | Out-Null
+    Copy-Item -LiteralPath $startHere -Destination (Join-Path $releaseMissingSettings "tools\START-HERE.ps1") -Force
+    Set-Content -LiteralPath (Join-Path $releaseMissingSettings "bin\mods\BoltOn.dll") -Value "MZ" -NoNewline -Encoding ASCII
+    [void]$tempItems.Add($releaseMissingSettings)
+    $result = Invoke-TestScript (Join-Path $releaseMissingSettings "tools\START-HERE.ps1") @("-Root", $fakeRoot) $systemPath
+    Check "START-HERE names a missing settings.ini in the release package" (
+        $result.Code -ne 0 -and
+        $result.Text -match "START-HERE: error: release package is incomplete: missing mods\\BoltOn\\settings\.ini"
+    ) ("exit " + $result.Code)
+
+    $releaseInstall = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-release-install-" + $stamp)
+    New-Item -ItemType Directory -Path (Join-Path $releaseInstall "tools") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $releaseInstall "bin\mods") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $releaseInstall "mods\BoltOn") -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $tools "install-mod.ps1") -Destination (Join-Path $releaseInstall "tools\install-mod.ps1") -Force
+    Set-Content -LiteralPath (Join-Path $releaseInstall "bin\mods\BoltOn.dll") -Value "MZ" -NoNewline -Encoding ASCII
+    [void]$tempItems.Add($releaseInstall)
+    $result = Invoke-TestScript (Join-Path $releaseInstall "tools\install-mod.ps1") @("-Root", $fakeRoot) $null
+    Check "install-mod.ps1 names a missing file in the release package" (
+        $result.Code -ne 0 -and
+        $result.Text -match "release package is incomplete: missing mods\\BoltOn\\settings\.ini"
+    ) ("exit " + $result.Code)
+
+    $buildRepo = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-build-missing-keys-" + $stamp)
+    New-Item -ItemType Directory -Path (Join-Path $buildRepo "tools") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $buildRepo "native\bolt-on-mod") -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $tools "build-mod.ps1") -Destination (Join-Path $buildRepo "tools\build-mod.ps1") -Force
+    Set-Content -LiteralPath (Join-Path $buildRepo "native\bolt-on-mod\Cargo.toml") -Value @('[package]', 'name = "bolt-on-mod"', 'version = "1.3.0"') -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $buildRepo "config-attachment-models.toml") -Value "[models]" -Encoding ASCII
+    [void]$tempItems.Add($buildRepo)
+    $fakeCargoDir = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-fake-cargo-" + $stamp)
+    New-Item -ItemType Directory -Path $fakeCargoDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fakeCargoDir "cargo.cmd") -Value @(
+        '@echo off',
+        'if not exist "native\bolt-on-mod\target\release" mkdir "native\bolt-on-mod\target\release"',
+        'echo fake > "native\bolt-on-mod\target\release\bolt_on_mod.dll"',
+        'exit /b 0'
+    ) -Encoding ASCII
+    [void]$tempItems.Add($fakeCargoDir)
+    $oldTarget = $env:CARGO_TARGET_DIR
+    try {
+        Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+        $result = Invoke-TestScript (Join-Path $buildRepo "tools\build-mod.ps1") @("-OutDir", (Join-Path $buildRepo "out")) ($fakeCargoDir + ";" + $systemPath)
+        Check "build-mod.ps1 fails clearly when bolt-on-keys.ini is missing" (
+            $result.Code -ne 0 -and
+            $result.Text -match "keybind file not found" -and
+            $result.Text -notmatch "built .*bolt-on-keys\.ini"
+        ) ("exit " + $result.Code)
+        Set-Content -LiteralPath (Join-Path $buildRepo "bolt-on-keys.ini") -Value "open_editor = F1" -Encoding ASCII
+        Remove-Item -LiteralPath (Join-Path $buildRepo "config-attachment-models.toml") -Force
+        $result = Invoke-TestScript (Join-Path $buildRepo "tools\build-mod.ps1") @("-OutDir", (Join-Path $buildRepo "out")) ($fakeCargoDir + ";" + $systemPath)
+        Check "build-mod.ps1 fails clearly when config-attachment-models.toml is missing" (
+            $result.Code -ne 0 -and
+            $result.Text -match "attachment model table not found"
+        ) ("exit " + $result.Code)
+    } finally {
+        if ($oldTarget) {
+            $env:CARGO_TARGET_DIR = $oldTarget
+        }
+    }
+
     $result = Invoke-TestScript $startHere @("-Root", $missingRoot) $null
     Check "START-HERE rejects a missing install root" (
         $result.Code -ne 0 -and

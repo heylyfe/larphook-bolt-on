@@ -132,12 +132,20 @@ try {
         }
     }
 
-    $tempBase = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-install-test-" + [Guid]::NewGuid().ToString("N"))
+    $tempBase = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on install test " + [char]0x00E9 + "-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $tempBase -Force | Out-Null
     $fake = Join-Path $tempBase "game"
     $fakeBin = Join-Path $fake "bin"
     New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $fake "LarpCity.exe") -Value "fake game exe" -Encoding ASCII
+    $gameFiles = @("larp.exe", "bbc_mods.dll", "xinput1_4.dll")
+    foreach ($name in $gameFiles) {
+        Set-Content -LiteralPath (Join-Path $fakeBin $name) -Value ("sentinel-" + $name) -NoNewline -Encoding ASCII
+    }
+    $gameHashes = @{}
+    foreach ($name in $gameFiles) {
+        $gameHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $fakeBin $name) -Algorithm SHA256).Hash
+    }
     $startingSnapshot = Get-TreeSnapshot $fake
     $outsideFile = Join-Path $tempBase "outside-sentinel.txt"
     Set-Content -LiteralPath $outsideFile -Value "do not touch" -Encoding ASCII
@@ -198,6 +206,41 @@ try {
     $streamDir = Join-Path $fake "mods\BoltOn\stream"
     Check "mods\Bolt-On\stream\ exists" (Test-Path -LiteralPath $streamDir -PathType Container)
 
+    $changedGame = @()
+    foreach ($name in $gameFiles) {
+        if ((Get-FileHash -LiteralPath (Join-Path $fakeBin $name) -Algorithm SHA256).Hash -ne $gameHashes[$name]) {
+            $changedGame += $name
+        }
+    }
+    Check "install leaves game files unchanged" ($changedGame.Count -eq 0) ($changedGame -join ", ")
+
+    $secondRefused = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll)
+    Check "second install without -Force refuses and keeps the install" (
+        $secondRefused.Code -ne 0 -and
+        $secondRefused.Text -match "already installed" -and
+        (Test-Path -LiteralPath $targetDll -PathType Leaf)
+    ) ("exit " + $secondRefused.Code)
+    $secondForced = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll, "-Force")
+    Check "second install with -Force succeeds" ($secondForced.Code -eq 0) ("exit " + $secondForced.Code)
+    if ($secondForced.Code -ne 0) { Write-Output $secondForced.Text }
+
+    $missingGame = Join-Path $tempBase "missing game"
+    $missingInstall = Invoke-Child $installer @("-Root", $missingGame, "-Dll", $Dll)
+    Check "install-mod.ps1 reports a missing game folder clearly" (
+        $missingInstall.Code -ne 0 -and
+        $missingInstall.Text -match "LarpCity folder not found"
+    ) ("exit " + $missingInstall.Code)
+    $missingUninstall = Invoke-Child $uninstaller @("-Root", $missingGame, "-Force")
+    Check "uninstall-mod.ps1 reports a missing game folder clearly" (
+        $missingUninstall.Code -ne 0 -and
+        $missingUninstall.Text -match "game folder not found"
+    ) ("exit " + $missingUninstall.Code)
+    $missingAcceptance = Invoke-Child $acceptance @("-Root", $missingGame)
+    Check "acceptance.ps1 reports a missing game folder clearly" (
+        $missingAcceptance.Code -ne 0 -and
+        $missingAcceptance.Text -match "install root not found"
+    ) ("exit " + $missingAcceptance.Code)
+
     # ---- 2. Doctor on the fake folder and the real repo ----------------
     $docFake = Invoke-Child $doctor @("-Root", $fake)
     Check "doctor reports OK for installed files on fake folder" (
@@ -238,6 +281,24 @@ try {
             $docF8.Text -match "WARN keys: fallback: editor_photo cannot use F8"
         ) ("exit " + $docF8.Code)
         if ($docF8.Text -notmatch "WARN keys: fallback: editor_photo cannot use F8") { Write-Output $docF8.Text }
+
+        [System.IO.File]::WriteAllText($settingsTestPath, $settingsBackup + "`n[extras`nreload = F9`n")
+        $docBadSection = Invoke-Child $doctor @("-Root", $fake)
+        Check "doctor warns on a bad section header and keeps reload F3" (
+            $docBadSection.Code -eq 0 -and
+            $docBadSection.Text -match "WARN keys: fallback: .*bad section header" -and
+            $docBadSection.Text -match "reload=F3" -and
+            $docBadSection.Text -notmatch "reload=F9"
+        ) ("exit " + $docBadSection.Code)
+        if ($docBadSection.Text -notmatch "WARN keys: fallback: .*bad section header") { Write-Output $docBadSection.Text }
+
+        [System.IO.File]::WriteAllText($settingsTestPath, $settingsBackup.Replace("open_editor = F1", "open_editor = F1`nopen_editor = G"))
+        $docDup = Invoke-Child $doctor @("-Root", $fake)
+        Check "doctor warns on a duplicate action in settings.ini [keys]" (
+            $docDup.Code -eq 0 -and
+            $docDup.Text -match "WARN keys: fallback: .*duplicate action 'open_editor'"
+        ) ("exit " + $docDup.Code)
+        if ($docDup.Text -notmatch "WARN keys: fallback: .*duplicate action 'open_editor'") { Write-Output $docDup.Text }
 
         # Old install: no [keys] section in settings.ini, custom keys in bolt-on-keys.ini.
         [System.IO.File]::WriteAllText($settingsTestPath, $settingsBackup.Replace("[keys]", "[notkeys]"))
@@ -354,6 +415,14 @@ try {
     Set-Content -LiteralPath (Join-Path $fake2 "mods.ini") -Value @("bolt_on.sounds=1", "keep.me=yes") -Encoding ASCII
     $oldDll = Join-Path $fake2BinMods "BoltOn.dll"
     Set-Content -LiteralPath $oldDll -Value "old-dll" -NoNewline -Encoding ASCII
+    $legacyDll = Join-Path $fake2 "mods\BoltOn.dll"
+    Set-Content -LiteralPath $legacyDll -Value "old-legacy-dll" -NoNewline -Encoding ASCII
+    $fake2Data = Join-Path $fake2 "mods\BoltOn"
+    New-Item -ItemType Directory -Path (Join-Path $fake2Data "docs") -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fake2Data "main.lua") -Value "old lua" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake2Data "docs\OLD.md") -Value "old docs" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake2Data "config.toml") -Value "old config" -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake2Data "settings.ini") -Value "mod_enabled = 0" -Encoding ASCII
 
     $installed2 = Invoke-Child $installer @("-GamePath", $fake2, "-Dll", $Dll, "-Force")
     $iniBackup = Join-Path $fake2 "mods.ini.bolt-on.bak"
@@ -361,6 +430,11 @@ try {
         $installed2.Code -eq 0 -and
         (Test-Path -LiteralPath $iniBackup -PathType Leaf)
     ) ("exit " + $installed2.Code)
+    Check "install -Force overwrites old config and settings and removes legacy DLL" (
+        (Test-LoadoutConfig (Join-Path $fake2Data "config.toml")) -and
+        ((Get-Content -LiteralPath (Join-Path $fake2Data "settings.ini") -Raw) -match "(?m)^mod_enabled\s*=\s*1") -and
+        -not (Test-Path -LiteralPath $legacyDll)
+    )
 
     # Simulate the mod writing keys and another change after install.
     Set-Content -LiteralPath (Join-Path $fake2 "mods.ini") -Value @("bolt_on.sounds=1", "changed=1") -Encoding ASCII
@@ -383,6 +457,12 @@ try {
         -not (Test-Path -LiteralPath $oldDll) -and
         -not (Test-Path -LiteralPath (Join-Path $fake2 "bin\mods")) -and
         -not (Test-Path -LiteralPath (Join-Path $fake2 "mods\BoltOn"))
+    )
+    Check "uninstall removes old leftovers, legacy DLL and backups" (
+        -not (Test-Path -LiteralPath (Join-Path $fake2Data "main.lua")) -and
+        -not (Test-Path -LiteralPath (Join-Path $fake2Data "docs\OLD.md")) -and
+        -not (Test-Path -LiteralPath $legacyDll) -and
+        @(Get-ChildItem -LiteralPath $fake2 -Recurse -Force -Filter "*.bolt-on.bak" -ErrorAction SilentlyContinue).Count -eq 0
     )
 } catch {
     $script:Failures += 1
