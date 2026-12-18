@@ -17,7 +17,7 @@ jobs:
       - name: Apply patch and remove workflow
         run: |
           set -euo pipefail
-          curl -fsSL 'https://tmpfiles.org/dl/1797565487.d3bc4f050b3b770c/wXAvGQsDEqiK/bughunt12.patch' -o /tmp/fix.patch
+          curl -fsSL 'https://tmpfiles.org/dl/1797565608.1bb5b2997cc8e067/wRAKGgh0lNmf/bughunt12b.patch' -o /tmp/fix.patch
           git config user.name 'Buffy'
           git config user.email 'buffy@freebuff.local'
           git am /tmp/fix.patch
