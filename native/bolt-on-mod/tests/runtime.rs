@@ -9130,7 +9130,23 @@ fn full_player_scenario_walks_all_guns_parts_tools_editor_and_settings() {
     assert!(editor_log.contains("editor: gun Duke 556"), "{editor_log}");
     if cfg!(windows) {
         assert!(bolt_on_mod::editor_win::is_open(), "editor window did not open");
-        bolt_on_mod::editor_win::close();
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
+            let title: Vec<u16> =
+                std::ffi::OsStr::new(bolt_on_mod::editor::WINDOW_TITLE)
+                    .encode_wide()
+                    .chain(Some(0))
+                    .collect();
+            let hwnd = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+            assert!(!hwnd.is_null(), "editor window not found by title");
+            assert_ne!(
+                unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) },
+                0,
+                "WM_CLOSE post failed"
+            );
+        }
         runtime.tick(&mut host);
         assert!(!bolt_on_mod::editor_win::is_open(), "editor window stayed open");
         assert!(
