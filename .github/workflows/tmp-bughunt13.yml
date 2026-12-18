@@ -12,8 +12,10 @@ jobs:
           fetch-depth: 0
       - name: Apply patch and push
         run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           curl -fsSL 'https://tmpfiles.org/dl/1797567324.1fac3461b690aef6/wtA1GlhZrUPA/bughunt13.patch' -o /tmp/fix.patch
           git am /tmp/fix.patch
           git rm .github/workflows/tmp-bughunt13.yml
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Remove temporary workflow'
+          git commit -m 'Remove temporary workflow'
           git push origin HEAD:main
