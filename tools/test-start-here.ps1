@@ -117,7 +117,7 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $buildRepo "tools") -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $buildRepo "native\bolt-on-mod") -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $tools "build-mod.ps1") -Destination (Join-Path $buildRepo "tools\build-mod.ps1") -Force
-    Set-Content -LiteralPath (Join-Path $buildRepo "native\bolt-on-mod\Cargo.toml") -Value @('[package]', 'name = "bolt-on-mod"', 'version = "1.4.1"') -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $buildRepo "native\bolt-on-mod\Cargo.toml") -Value @('[package]', 'name = "bolt-on-mod"', 'version = "1.4.2"') -Encoding ASCII
     Set-Content -LiteralPath (Join-Path $buildRepo "config-attachment-models.toml") -Value "[models]" -Encoding ASCII
     [void]$tempItems.Add($buildRepo)
     $fakeCargoDir = Join-Path ([System.IO.Path]::GetTempPath()) ("bolt-on-fake-cargo-" + $stamp)

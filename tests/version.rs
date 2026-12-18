@@ -22,7 +22,7 @@ fn native_plugin_version_matches_lockfile_changelog_and_readme() {
     let plugin_manifest = fs::read_to_string(root().join("native/bolt-on-mod/Cargo.toml"))
         .expect("read native/bolt-on-mod/Cargo.toml");
     let plugin_version = table_version(&plugin_manifest, "package");
-    assert_eq!(plugin_version, "1.4.1");
+    assert_eq!(plugin_version, "1.4.2");
 
     let lock_text =
         fs::read_to_string(root().join("native/bolt-on-mod/Cargo.lock")).expect("read Cargo.lock");

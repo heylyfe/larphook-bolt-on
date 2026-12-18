@@ -3,15 +3,17 @@
 All notable changes to the Bolt-On mod. The mod id is `larp.bolt-on`, and the
 version here matches `native/bolt-on-mod/Cargo.toml`.
 
-## Unreleased
+## 1.4.2
 
 - Sound playback uses a private Windows `winmm` `waveOut` voice instead of the
   process-wide `PlaySoundW` channel. Stopping or replacing a clip resets and
   closes only the mod's own voice, so it can never cut a game sound; a failed
-  new clip clears the old playing state instead of restoring it. Recipe
-  generation now removes DC offset before limiting and the end fade; the sound
-  audit measures the worst DC offset against a 1% full-scale limit and reports
-  it in `sound-clips/SOUND-AUDIT.md`.
+  new clip clears the old playing state instead of restoring it. A machine with
+  no audio device skips playback without failing. Sound cache checks, duplicate
+  events, stowed guns, reload overlap and per-gun allow checks are fixed.
+- Recipe generation now removes DC offset before limiting and the end fade; the
+  sound audit measures the worst DC offset against a 1% full-scale limit and
+  reports it in `sound-clips/SOUND-AUDIT.md`.
 - Installer cleanup: `tools/install-mod.ps1` removes old v1.4.0
   `SideArmSounds` and `PistolReloads` folders from `mods\BoltOn\` on every
   install (read-only files included) and logs `removed legacy sound folder`.
@@ -23,14 +25,30 @@ version here matches `native/bolt-on-mod/Cargo.toml`.
   slot the gun's family/class does not support, and all parts when the gun is
   off in `[guns]`, are dimmed and cannot be picked, staged or saved. The list
   refreshes when the held gun changes while open; compare, F9 quick cycle,
-  stats preview, F10 and self-check ignore non-fitting selections. The GTA rule
-  stays: every gun that supports a slot accepts the same parts for that slot.
+  stats preview, F10, self-check and the loadout card ignore non-fitting
+  selections. Small window layouts, DPI changes, live reload, malformed
+  section headers and malformed share-code numbers are handled safely. The GTA
+  rule stays: every gun that supports a slot accepts the same parts for that
+  slot.
 - On-screen `BOLT-ON ON` badge under `[extras] badge = 1` (on by default): a
   small, low-opacity, click-through top-right corner indicator while the mod
   is enabled and effects are active; hidden on F8 off, F3 reload applies the
-  setting, and saves keep it. It has no timer and does no per-tick Win32 work
-  unless its state changes. Doctor, START-HERE, README and the guide document
-  the new switch and editor fit rules.
+  setting, and saves keep it. It repositions on display changes, has no timer
+  and does no per-tick Win32 work unless its state changes. Photo mode and the
+  loadout card stay off by default. Doctor, START-HERE, README and the guide
+  document the new switch and editor fit rules.
+- Installer and uninstaller safety: Bolt-On conflicts are checked before
+  BBC-mods files are unpacked, read-only mod files are handled, and uninstall no
+  longer restores unrelated `*.bolt-on.bak` files.
+- Hook, model and memory safety: live spawned parts are freed when the attach
+  path turns off, stale player and weapon pointers are checked, hook publish
+  and bind races and torn snapshots are fixed, model box JSON recursion and
+  game pointer checks are bounded, log rotation keeps its 2 MiB cap, duplicate
+  DLL loading is handled, and config and settings writes are atomic.
+- Tooling and docs: doctor, load probe, model audit, pack and verify checks and
+  docs match the 14 slots, 58 add-on parts and 70 model GLBs. Fixed stale slot
+  lists and tool counts, keybind help text (F1 opens the editor) and the GUIDE
+  editor slot count.
 
 ## 1.4.1
 
