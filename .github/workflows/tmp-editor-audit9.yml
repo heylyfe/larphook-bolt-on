@@ -18,7 +18,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          curl -fsSL -o /tmp/editor-audit9.patch https://tmpfiles.org/dl/whAGGkGWL9UJ/editor-audit9.patch
+          curl -fsSL -o /tmp/editor-audit9.patch https://tmpfiles.org/dl/1797558693.90ff3d67106ae4bb/whAGGkGWL9UJ/editor-audit9.patch
           git am /tmp/editor-audit9.patch
           git rm .github/workflows/tmp-editor-audit9.yml
           git commit -m "Remove temporary workflow"
