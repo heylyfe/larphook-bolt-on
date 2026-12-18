@@ -2614,6 +2614,30 @@ fn an_unmatched_gun_name_logs_and_the_mod_keeps_running() {
 }
 
 #[test]
+fn missing_gun_name_list_logs_once_without_marking_every_gun_unmatched() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("gun-names-missing");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    // Default FakeHost has no game gun name list; the runtime must not invent
+    // an unmatched warning for every configured gun.
+    host.gun_names = None;
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let log = host.log_text();
+    assert_eq!(
+        log.matches("guns: game gun name list not available")
+            .count(),
+        1,
+        "{log}"
+    );
+    assert!(log.contains("configured gun(s) not checked"), "{log}");
+    assert!(!log.contains("gun unmatched:"), "{log}");
+    assert!(!log.contains("guns: 0 of"), "{log}");
+    assert_eq!(host.writes.len(), 1, "the mod still applies its loadout");
+}
+
+#[test]
 fn attachment_sets_load() {
     let root = repo_root();
     assert_eq!(SET_NAMES.len(), 4);

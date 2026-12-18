@@ -76,6 +76,9 @@ pub fn plan_window(
         ));
     }
     let need = min_len.max(pattern_len).max(5);
+    let Some(window_end) = target.checked_add(bytes.len()) else {
+        return Err("target address plus scan window overflows the address space".to_string());
+    };
     let mut decoder = Decoder::with_ip(64, bytes, target as u64, DecoderOptions::NONE);
     let mut instructions: Vec<Instruction> = Vec::new();
     let mut covered = 0usize;
@@ -116,7 +119,7 @@ pub fn plan_window(
             FlowControl::Call | FlowControl::ConditionalBranch | FlowControl::UnconditionalBranch => {
                 branch_count += 1;
                 let destination = instruction.near_branch_target() as usize;
-                if destination >= target && destination < target + bytes.len() {
+                if destination >= target && destination < window_end {
                     direct_branches.push((address, destination));
                 }
             }
@@ -345,8 +348,13 @@ mod win {
         if target != plan.target {
             return Err("detour plan target does not match patch address".to_string());
         }
+        let Some(resume_target) = target.checked_add(plan.entry_len) else {
+            return Err("detour target plus prologue length overflows the address space".to_string());
+        };
         let slot = slot_near(target)?;
-        let copy = slot + ABS_JUMP;
+        let Some(copy) = slot.checked_add(ABS_JUMP) else {
+            return Err("detour trampoline address overflows the address space".to_string());
+        };
         let (moved, copy_offsets) = plan.relocate(copy)?;
         if ABS_JUMP + moved.len() + ABS_JUMP > SLOT {
             return Err(format!(
@@ -358,12 +366,12 @@ mod win {
         let mut slot_bytes = Vec::with_capacity(SLOT);
         slot_bytes.extend_from_slice(&abs_jump(detour as u64));
         slot_bytes.extend_from_slice(&moved);
-        slot_bytes.extend_from_slice(&abs_jump((target + plan.entry_len) as u64));
+        slot_bytes.extend_from_slice(&abs_jump(resume_target as u64));
 
         let mut patch = vec![0x90u8; plan.entry_len];
         patch[0] = 0xe9;
-        let relative = slot as i64 - (target as i64 + 5);
-        if relative < i32::MIN as i64 || relative > i32::MAX as i64 {
+        let relative = slot as i128 - target as i128 - 5;
+        if relative < i32::MIN as i128 || relative > i32::MAX as i128 {
             return Err("nearby slot is out of jump range".to_string());
         }
         patch[1..5].copy_from_slice(&(relative as i32).to_le_bytes());
@@ -514,6 +522,16 @@ mod tests {
         assert_eq!(plan.branch_count, 1);
         assert_eq!(plan.entry_len, 12);
         plan.relocate(0x5000_0000).unwrap();
+    }
+
+    #[test]
+    fn rejecting_a_target_that_wraps_the_scan_window_does_not_panic() {
+        let bytes = [0x90u8; 16];
+        let error = plan_window(&bytes, usize::MAX - 8, 1, 5).unwrap_err();
+        assert!(error.contains("overflows"), "{error}");
+        // Just below the top is still a clean plan.
+        let plan = plan_window(&bytes, usize::MAX - 16, 1, 5).unwrap();
+        assert_eq!(plan.entry_len, 5);
     }
 
     #[test]

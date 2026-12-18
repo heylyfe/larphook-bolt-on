@@ -80,6 +80,20 @@ fn press_key(vk: u32) {
 
 #[test]
 fn smoke_core_walks_all_parts_selfcheck_and_boxdump() {
+    // A null C ABI table is refused with a clear error and no panic.
+    assert_eq!(
+        bolt_on_smoke_init(
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null()
+        ),
+        1
+    );
+    let mut error = [0u8; 128];
+    let count = bolt_on_smoke_last_error(error.as_mut_ptr(), error.len());
+    let text = String::from_utf8_lossy(&error[..count.min(error.len() - 1)]);
+    assert!(text.contains("null pointer"), "{text}");
+
     let id = COUNTER.fetch_add(1, Ordering::SeqCst);
     let temp = std::env::temp_dir().join(format!(
         "bolt-on-smoke-core-{}-{}-{}",

@@ -108,6 +108,18 @@ const RAW_DAMAGE_OFF: usize = 0x0B0;
 const RAW_DAMAGE_MIN_OFF: usize = 0x0B8;
 const RAW_DAMAGE_MAX: f32 = 50000.0;
 
+fn interior_offset(entity: usize) -> Option<usize> {
+    (entity >= 0x1_0000)
+        .then(|| entity.checked_add(0xA0))
+        .flatten()
+}
+
+/// Keep only a gun-sized model box for the held gun model. Part models use
+/// their own small boxes and do not pass through this filter.
+fn gun_bounds_filter(min: [f32; 3], max: [f32; 3]) -> Option<GunBounds> {
+    hooks::sane_gun_box(min, max).then_some(GunBounds { min, max })
+}
+
 #[derive(Clone, Copy)]
 struct SavedWeapon {
     block: Option<usize>,
@@ -372,10 +384,10 @@ impl GameHost {
     }
 
     fn entity_interior(&self, entity: usize) -> u32 {
-        if entity < 0x1_0000 {
+        let Some(at) = interior_offset(entity) else {
             return self.engine.default_interior();
-        }
-        match self.engine.read_u32(entity.wrapping_add(0xA0)) {
+        };
+        match self.engine.read_u32(at) {
             Some(0) | None => self.engine.default_interior(),
             Some(location) => location,
         }
@@ -883,10 +895,14 @@ impl Host for GameHost {
                 .filter(|(last_key, _)| *last_key == key)
                 .and_then(|(_, last_info)| {
                     hooks::model_bounds_at(last_info)
-                        .map(|(min, max)| (last_info, GunBounds { min, max }))
+                        .and_then(|(min, max)| gun_bounds_filter(min, max))
+                        .map(|bounds| (last_info, bounds))
                 });
             if let Some(found) = self.lookup_model_box(key) {
-                if let Some(bounds) = found.bounds {
+                let found_bounds = found
+                    .bounds
+                    .and_then(|bounds| gun_bounds_filter(bounds.min, bounds.max));
+                if let Some(bounds) = found_bounds {
                     (key, found.handle as usize, bounds)
                 } else if let Some((_, bounds)) = last_match {
                     (key, found.handle as usize, bounds)
@@ -905,11 +921,13 @@ impl Host for GameHost {
                 self.note_missing_native("GET_ENTITY_MODEL");
                 return None;
             };
-            let Some((min, max)) = hooks::model_bounds_at(info) else {
+            let Some(bounds) = hooks::model_bounds_at(info)
+                .and_then(|(min, max)| gun_bounds_filter(min, max))
+            else {
                 self.note_missing_native("GET_MODEL_DIMENSIONS");
                 return None;
             };
-            (key, info, GunBounds { min, max })
+            (key, info, bounds)
         };
         self.note_equipped_model_key(key);
         self.log(
@@ -1125,7 +1143,35 @@ impl Host for GameHost {
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_weapon_state, reconcile_player_ped, reconcile_weapon_hash};
+    use super::{
+        gun_bounds_filter, interior_offset, memory_weapon_state, reconcile_player_ped,
+        reconcile_weapon_hash,
+    };
+
+    #[test]
+    fn interior_offset_rejects_null_and_overflowing_entities() {
+        assert_eq!(interior_offset(0), None);
+        assert_eq!(interior_offset(0xFFFF), None);
+        assert_eq!(interior_offset(0x1_0000), Some(0x1_00A0));
+        assert_eq!(interior_offset(usize::MAX), None);
+        assert_eq!(interior_offset(usize::MAX - 0x9F), None);
+        assert_eq!(interior_offset(usize::MAX - 0xA0), Some(usize::MAX));
+    }
+
+    #[test]
+    fn gun_model_bounds_reject_large_and_tiny_boxes() {
+        let rifle = gun_bounds_filter([-0.6, -0.15, -0.05], [0.8, 0.15, 0.05])
+            .expect("rifle box");
+        assert!((rifle.length() - 1.4).abs() < 0.001);
+        // A 1 m crate passes the generic model bounds check but is not a gun.
+        assert!(gun_bounds_filter([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]).is_none());
+        // A tiny prop is not a gun either.
+        assert!(gun_bounds_filter([0.0, 0.0, 0.0], [0.05, 0.05, 0.05]).is_none());
+        // Invalid and inverted boxes are refused.
+        assert!(gun_bounds_filter([0.0, 0.0, 0.0], [0.0, 0.1, 0.1]).is_none());
+        assert!(gun_bounds_filter([0.5, 0.0, 0.0], [-0.5, 0.1, 0.1]).is_none());
+        assert!(gun_bounds_filter([f32::NAN, 0.0, 0.0], [0.5, 0.1, 0.1]).is_none());
+    }
 
     #[test]
     fn stale_cached_weapon_def_is_replaced_after_save_reload() {

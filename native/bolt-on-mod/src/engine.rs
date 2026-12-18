@@ -16,6 +16,8 @@ use crate::ref16::{self, Ref16Error, Ref16Layout};
 const NO_MODEL: u32 = 0x003F_FFFF;
 const DEFAULT_INTERIOR: u32 = 0xFFFC_FFFF;
 const RVA_STR_REQ_TAG: usize = 0x0AAE_B6EC;
+/// Canonical x64 user-mode address limit (exclusive), matching `ref16`.
+pub(crate) const MAX_GAME_ADDRESS: usize = 0x0000_8000_0000_0000;
 /// Verified 1.0.2.1 synchronous `WorldProbe` raycast (BBC-mods vi-body and
 /// Intimacy): constructor, probe accessor, segment setter, result setter and
 /// submit. Used only after every entry byte pattern checks out.
@@ -91,12 +93,24 @@ enum Ref16State {
     Off,
 }
 
+/// 0x20-byte request record passed to `strModelRequest::Request`. The game
+/// treats it as a 16-byte-aligned structure, so keep that alignment for the
+/// SSE moves in the native function.
+#[repr(C, align(16))]
+struct ModelRequestData([u8; 0x20]);
+
+impl Default for ModelRequestData {
+    fn default() -> Self {
+        Self([0u8; 0x20])
+    }
+}
+
 /// Streaming state for one model key. It is reset when the key changes.
 #[derive(Default)]
 pub struct StreamState {
     pub key: u64,
     stage1: bool,
-    ityp: [u8; 0x20],
+    ityp: ModelRequestData,
     drawable: u32,
     drawable_requested: bool,
 }
@@ -184,7 +198,7 @@ impl Engine {
             f(hash)
         }));
         let found = result.ok()?;
-        (found >= 0x1_0000).then_some(found)
+        valid_game_pointer(found).then_some(found)
     }
 
     pub fn read_usize(&self, address: usize) -> Option<usize> {
@@ -199,7 +213,7 @@ impl Engine {
 
     /// Read the verified `CEntity` matrix at `+0x40` into a world pose.
     pub fn read_pose(&self, entity: usize) -> Option<GunPose> {
-        if entity < 0x1_0000 {
+        if !valid_game_pointer(entity) {
             return None;
         }
         let mut raw = [0u8; 64];
@@ -240,7 +254,7 @@ impl Engine {
         let Ok((info, idx)) = result else {
             return Err(AttachError::Code(12));
         };
-        Ok((info >= 0x1_0000 && idx != NO_MODEL).then_some((idx, info)))
+        Ok((valid_game_pointer(info) && idx != NO_MODEL).then_some((idx, info)))
     }
 
     /// Request the two streaming stages used by BBC-mods' chainsaw object
@@ -260,12 +274,12 @@ impl Engine {
         if !state.stage1 {
             // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
             unsafe {
-                std::ptr::write_unaligned(state.ityp.as_mut_ptr().add(0x08) as *mut u16, 1u16);
+                std::ptr::write_unaligned(state.ityp.0.as_mut_ptr().add(0x08) as *mut u16, 1u16);
             }
             let result = catch_unwind(AssertUnwindSafe(|| {
                 let f: extern "win64" fn(*mut u8, u64) -> u8 =
                     unsafe { std::mem::transmute(req_address) };
-                f(state.ityp.as_mut_ptr(), key)
+                f(state.ityp.0.as_mut_ptr(), key)
             }));
             if result.is_err() {
                 return Err(AttachError::Code(13));
@@ -278,6 +292,9 @@ impl Engine {
         if !state.drawable_requested {
             let str_address =
                 self.verified_call("StrReqModel", RVA_STR_REQ_MODEL, ENTRY_STR_REQ_MODEL)?;
+            let Some(req_tag) = self.base.checked_add(RVA_STR_REQ_TAG) else {
+                return Err(AttachError::Missing("StrReqTag"));
+            };
             let zero_u32 = 0u32;
             let zero_u128 = [0u8; 16];
             let result = catch_unwind(AssertUnwindSafe(|| {
@@ -295,7 +312,7 @@ impl Engine {
                 f(
                     &mut state.drawable,
                     &model_idx,
-                    self.base.wrapping_add(RVA_STR_REQ_TAG),
+                    req_tag,
                     &zero_u32,
                     0x16,
                     1,
@@ -320,7 +337,7 @@ impl Engine {
         let result = catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: entry bytes matched BBC-mods' checked 1.0.2.1 table.
             let f: extern "win64" fn(*const u8) -> u8 = unsafe { std::mem::transmute(address) };
-            f(state.ityp.as_ptr())
+            f(state.ityp.0.as_ptr())
         }));
         match result {
             Ok(loaded) => Ok(loaded != 0 && (state.drawable & 0x8000) != 0),
@@ -332,7 +349,7 @@ impl Engine {
     /// `EntityRef16` inverse. Both the pose path and the gun model key path
     /// use the same checked call.
     pub fn current_weapon_entity(&mut self, ped: usize) -> Result<usize, AttachError> {
-        if ped < 0x1_0000 {
+        if !valid_game_pointer(ped) {
             return Err(AttachError::Code(1));
         }
         let get_wpn =
@@ -513,7 +530,7 @@ impl Engine {
         let Ok(skeleton) = skeleton else {
             return Err(AttachError::Code(14));
         };
-        if skeleton < 0x1_0000 {
+        if !valid_game_pointer(skeleton) {
             return Err(AttachError::Code(4));
         }
         let tag = self.bone_tag(slot);
@@ -640,7 +657,7 @@ impl Engine {
         let Ok(cobj) = cobj else {
             return Err(AttachError::Code(7));
         };
-        if cobj < 0x1_0000 {
+        if !valid_game_pointer(cobj) {
             return Err(AttachError::Code(5));
         }
         let add = catch_unwind(AssertUnwindSafe(|| {
@@ -671,7 +688,7 @@ impl Engine {
     }
 
     pub fn set_matrix(&self, object: usize, pose: &GunPose) -> Result<(), AttachError> {
-        if object < 0x1_0000 {
+        if !valid_game_pointer(object) {
             return Err(AttachError::Code(1));
         }
         if !attach::pose_is_sane(pose) {
@@ -693,7 +710,7 @@ impl Engine {
     }
 
     pub fn free_object(&self, object: usize) -> Result<(), AttachError> {
-        if object < 0x1_0000 {
+        if !valid_game_pointer(object) {
             return Err(AttachError::Code(1));
         }
         let address = self.verified_call(
@@ -713,8 +730,11 @@ impl Engine {
     }
 
     pub fn model_key_from_entity(&self, entity: usize) -> Option<u64> {
+        if !valid_game_pointer(entity) {
+            return None;
+        }
         let info = self.read_usize(entity.checked_add(ENTITY_MODEL_INFO_OFF)?)?;
-        if info < 0x1_0000 {
+        if !valid_game_pointer(info) {
             return None;
         }
         let key = self.read_u64(info.checked_add(MODEL_INFO_KEY64_OFF)?)?;
@@ -726,11 +746,21 @@ impl Engine {
     }
 }
 
-/// One checked game memory range: not null/tiny, not empty, and no wrap at
-/// the top of the address space.
+/// One plausible game pointer: not null/tiny and inside canonical x64
+/// user-mode address space.
+pub(crate) fn valid_game_pointer(address: usize) -> bool {
+    address >= 0x1_0000 && address < MAX_GAME_ADDRESS
+}
+
+/// One checked game memory range: not null/tiny, not empty, inside the
+/// canonical x64 user range and no wrap at the top of the address space.
 #[cfg(any(windows, test))]
 pub(crate) fn valid_game_range(address: usize, len: usize) -> bool {
-    address >= 0x1_0000 && len > 0 && address.checked_add(len).is_some()
+    len > 0
+        && valid_game_pointer(address)
+        && address
+            .checked_add(len)
+            .is_some_and(|end| end <= MAX_GAME_ADDRESS)
 }
 
 #[cfg(windows)]
@@ -836,7 +866,24 @@ mod tests {
         assert!(!valid_game_range(0x1_0000, 0));
         assert!(valid_game_range(0x1_0000, 4));
         assert!(!valid_game_range(usize::MAX - 1, 4));
-        assert!(valid_game_range(usize::MAX - 4, 4));
+        assert!(!valid_game_range(usize::MAX - 4, 4));
+        assert!(!valid_game_range(MAX_GAME_ADDRESS, 1));
+        assert!(valid_game_range(MAX_GAME_ADDRESS - 4, 4));
+        assert!(!valid_game_range(MAX_GAME_ADDRESS - 4, 5));
+        assert!(!valid_game_pointer(0));
+        assert!(!valid_game_pointer(0xFFFF));
+        assert!(valid_game_pointer(0x1_0000));
+        assert!(valid_game_pointer(MAX_GAME_ADDRESS - 1));
+        assert!(!valid_game_pointer(MAX_GAME_ADDRESS));
+        assert!(!valid_game_pointer(usize::MAX));
+    }
+
+    #[test]
+    fn stream_request_buffer_is_16_byte_aligned_and_32_bytes() {
+        let state = StreamState::default();
+        assert_eq!(std::mem::size_of::<ModelRequestData>(), 0x20);
+        assert_eq!(std::mem::align_of::<ModelRequestData>(), 16);
+        assert_eq!(state.ityp.0.as_ptr() as usize % 16, 0);
     }
 
     #[test]

@@ -166,7 +166,7 @@ fn model_lookup_probe_active() -> bool {
 /// Store one lookup result unless it is invalid or it came from a worker probe.
 /// Kept separate from the raw hook so the guard has a direct unit test.
 pub fn record_model_lookup_result(key: u64, result: usize) {
-    if result < 0x1_0000 || model_lookup_probe_active() {
+    if !crate::engine::valid_game_pointer(result) || model_lookup_probe_active() {
         return;
     }
     *LAST_MODEL_LOOKUP
@@ -363,7 +363,9 @@ pub fn last_model_lookup() -> Option<(u64, usize)> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     match pair {
-        Some((key, info)) if key != 0 && info >= 0x1_0000 => Some((key, info)),
+        Some((key, info)) if key != 0 && crate::engine::valid_game_pointer(info) => {
+            Some((key, info))
+        }
         _ => None,
     }
 }
@@ -371,7 +373,7 @@ pub fn last_model_lookup() -> Option<(u64, usize)> {
 /// Read `m_bbMin` / `m_bbMax` from one checked `CBaseModelInfo` pointer.
 /// BBC-mods verifies `+0x30` and `+0x40` as three `f32` values each.
 pub fn model_bounds_at(info: usize) -> Option<([f32; 3], [f32; 3])> {
-    if info < 0x1_0000 {
+    if !crate::engine::valid_game_pointer(info) {
         return None;
     }
     let mut min_bytes = [0u8; 12];
@@ -537,7 +539,24 @@ pub fn verify_and_install(
             report.failed.push(spec.name.to_string());
             continue;
         }
-        let target = base.wrapping_add(spec.rva);
+        if base == 0 {
+            let line = format!(
+                "Bolt-On: {} scan failed: game base address is 0; no patch placed, game keeps running",
+                spec.label
+            );
+            api.log(LogLevel::Warn, &line);
+            report.failed.push(spec.name.to_string());
+            continue;
+        }
+        let Some(target) = base.checked_add(spec.rva) else {
+            let line = format!(
+                "Bolt-On: {} scan failed: target address +0x{:X} overflows the address space; no patch placed, game keeps running",
+                spec.label, spec.rva
+            );
+            api.log(LogLevel::Warn, &line);
+            report.failed.push(spec.name.to_string());
+            continue;
+        };
         let plan = match crate::detour::plan_window(&window, target, pattern.len(), pattern.len()) {
             Ok(plan) => plan,
             Err(why) => {
@@ -551,7 +570,16 @@ pub fn verify_and_install(
             }
         };
         // Check relocation before touching the game image.
-        if let Err(why) = plan.relocate(target.wrapping_add(0x1000_0000)) {
+        let Some(relocation) = target.checked_add(0x1000_0000) else {
+            let line = format!(
+                "Bolt-On: {} scan failed: relocation address overflows the address space; no patch placed, game keeps running",
+                spec.label
+            );
+            api.log(LogLevel::Warn, &line);
+            report.failed.push(spec.name.to_string());
+            continue;
+        };
+        if let Err(why) = plan.relocate(relocation) {
             let line = format!(
                 "Bolt-On: {} scan failed: {why}; no patch placed, game keeps running",
                 spec.label
@@ -769,6 +797,40 @@ mod tests {
         assert!(text.contains("game bytes do not match"), "{text}");
         assert!(text.contains("no patch placed"), "{text}");
         assert!(text.contains("later hook scan failed"), "{text}");
+    }
+
+    #[test]
+    fn invalid_or_wrapping_base_places_no_patch() {
+        let specs = &[hook(
+            "Good",
+            "good hook",
+            FEATURE_ATTACHMENTS,
+            0x10,
+            "48 83 EC 28 48 85 C0",
+        )];
+        let image = image_with(&[(0x10, &[0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC0])]);
+        let fake_image = SliceImage { bytes: &image };
+
+        // A zero base or a base + RVA that wraps must not become a low patch target.
+        for base in [0usize, usize::MAX - 0x10 + 1, usize::MAX - 0x10] {
+            let mut api = FakeApi::default();
+            let report = verify_and_install(&mut api, &fake_image, base, specs, &[0x2000]);
+            assert!(report.patched.is_empty(), "base {base:#x}: {report:?}");
+            assert!(report.failed.contains(&"Good".to_string()), "{report:?}");
+            assert!(api.detours.is_empty(), "base {base:#x}: {:?}", api.detours);
+            let text = api.logs.join("\n");
+            assert!(text.contains("good hook scan failed"), "{text}");
+            assert!(text.contains("no patch placed"), "{text}");
+        }
+
+        // A valid target whose relocation copy address overflows is refused.
+        let base = usize::MAX - 0x1000_0000 - 0x10 + 1;
+        let mut api = FakeApi::default();
+        let report = verify_and_install(&mut api, &fake_image, base, specs, &[0x2000]);
+        assert!(report.patched.is_empty(), "{report:?}");
+        assert!(report.failed.contains(&"Good".to_string()), "{report:?}");
+        assert!(api.detours.is_empty());
+        assert!(api.logs.join("\n").contains("relocation address overflows"));
     }
 
     #[test]

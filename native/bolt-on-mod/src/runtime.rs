@@ -701,9 +701,16 @@ fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) -> usi
     if guns.is_empty() {
         return 0;
     }
-    let game_names = host.gun_names();
-    let had_names = game_names.is_some();
-    let game_names = game_names.unwrap_or_default();
+    let Some(game_names) = host.gun_names() else {
+        host.log(
+            LogLevel::Warn,
+            &format!(
+                "guns: game gun name list not available; {} configured gun(s) not checked, settings.ini allow list still applies",
+                guns.len()
+            ),
+        );
+        return 0;
+    };
     let (matched, unmatched) = match_gun_names(guns, &game_names);
     let unmatched_count = unmatched.len();
     for name in unmatched {
@@ -713,11 +720,7 @@ fn log_gun_matches(host: &mut dyn Host, guns: &[crate::config::GunEntry]) -> usi
         LogLevel::Info,
         &format!("guns: {matched} of {} matched", guns.len()),
     );
-    if had_names {
-        unmatched_count
-    } else {
-        0
-    }
+    unmatched_count
 }
 
 /// Log only extras that are on. The badge is on by default; the optional
@@ -3352,7 +3355,12 @@ impl Runtime {
 
     fn note_attach_missing(&mut self, host: &mut dyn Host, call: &'static str) {
         if self.attach_missing.insert(call) {
-            host.log(LogLevel::Warn, &format!("attach: missing {call}"));
+            host.log(
+                LogLevel::Warn,
+                &format!(
+                    "attach: missing {call}; attachment objects off, game keeps running"
+                ),
+            );
         }
     }
 
@@ -3365,7 +3373,10 @@ impl Runtime {
             AttachError::HandleOff => {
                 if !self.handle_off_logged {
                     self.handle_off_logged = true;
-                    host.log(LogLevel::Warn, "handle: path off");
+                    host.log(
+                        LogLevel::Warn,
+                        "handle: path off; attachment objects off, game keeps running",
+                    );
                 }
                 self.attach_disabled = true;
             }

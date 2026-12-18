@@ -2716,7 +2716,7 @@ Not yet done:
    `weapon read has no valid slots or stats; weapon write skipped` and leaves
    the game untouched. Equipped hash chain: `CPedWeaponManager` at `ped + 0x10B8`,
    selected hash at `manager + 0x368`, player ped global at base `+0x0AB5_6E38`,
-   `CWeaponInfo = FindWeaponSpec(hash) + 0x10`. Needed: fourteen slots in order
+   `CWeaponInfo = [FindWeaponSpec(hash) + 0x28]` (weapon data block is `[CWeaponInfo + 0x10]`, accuracy block is `[CWeaponInfo + 0x68]`). Needed: fourteen slots in order
    muzzle/barrel/optic/underbarrel/laser/magazine/stock/ammo/charm/paint/bipod/bayonet/flashlight/grenade_launcher (UTF-8
    item id, max 31 bytes, empty for stock); twelve normalised fields in order
    damage/rate/recoil/spread/range/ads/reload/noise/capacity/move/zoom/pen

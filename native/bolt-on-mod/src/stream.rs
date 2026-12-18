@@ -499,6 +499,23 @@ fn place_stream_hook(
     plan: &StreamPlan,
     hook: usize,
 ) -> HookOutcome {
+    if base == 0 {
+        api.log(
+            LogLevel::Warn,
+            "Bolt-On: stream override hook scan failed: game base address is 0; override disabled only, mod keeps running",
+        );
+        return HookOutcome::PlanFailed;
+    }
+    let Some(target) = base.checked_add(RVA_REGISTER_STREAMING_FILE) else {
+        api.log(
+            LogLevel::Warn,
+            &format!(
+                "Bolt-On: stream override hook scan failed: hook target +0x{:X} overflows the address space; override disabled only, mod keeps running",
+                RVA_REGISTER_STREAMING_FILE
+            ),
+        );
+        return HookOutcome::PlanFailed;
+    };
     let mut window = [0u8; 16];
     let readable = image.read(RVA_REGISTER_STREAMING_FILE, &mut window);
     if !readable || window != REGISTER_PROLOGUE {
@@ -515,7 +532,6 @@ fn place_stream_hook(
         );
         return HookOutcome::InstallFailed;
     }
-    let target = base.wrapping_add(RVA_REGISTER_STREAMING_FILE);
     let detour_plan = match crate::detour::plan_window(
         &window,
         target,
@@ -801,7 +817,7 @@ mod win {
             return None;
         }
         let value = usize::from_le_bytes(buf);
-        (value >= 0x1_0000).then_some(value)
+        crate::engine::valid_game_pointer(value).then_some(value)
     }
 
     /// Read a function pointer from a vtable slot.
@@ -812,7 +828,7 @@ mod win {
             return None;
         }
         let addr = usize::from_le_bytes(buf);
-        if addr < 0x1_0000 {
+        if !crate::engine::valid_game_pointer(addr) {
             return None;
         }
         Some(std::mem::transmute_copy::<usize, T>(&addr))
@@ -914,13 +930,19 @@ mod win {
             );
             return;
         }
-        let Some(instance) = read_ptr(base + RVA_RAW_STREAMER_INSTANCE) else {
+        let Some(instance_slot) = base.checked_add(RVA_RAW_STREAMER_INSTANCE) else {
+            return;
+        };
+        let Some(instance) = read_ptr(instance_slot) else {
             return;
         };
         let Some(vtable) = read_ptr(instance) else {
             return;
         };
-        if vtable != base.wrapping_add(RVA_RAW_STREAMER_VTABLE) {
+        let Some(expected_vtable) = base.checked_add(RVA_RAW_STREAMER_VTABLE) else {
+            return;
+        };
+        if vtable != expected_vtable {
             return;
         }
         let Some(get_entry): Option<GetEntryIndexFn> = vtable_fn(vtable, VTABLE_GET_ENTRY_INDEX)
@@ -1324,6 +1346,29 @@ muzzle = "muzzle.suppressor"
             .logs
             .iter()
             .any(|line| line.contains("mod keeps running")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_or_wrapping_base_never_places_a_stream_hook() {
+        let root = temp_root("badbase");
+        write_stream(&root, "w_at_pi_suppressor_01.zdr", b"RSC8");
+        let plan = build_plan(
+            Some(&root),
+            &enabled(&["w_at_pi_suppressor_01"]),
+            &catalog(),
+        );
+        let image = image_with(&REGISTER_PROLOGUE);
+        let slice = SliceImage { bytes: &image };
+        for base in [0usize, usize::MAX - RVA_REGISTER_STREAMING_FILE + 1] {
+            let mut api = FakeStreamApi::default();
+            let outcome = install_with(&mut api, &slice, base, &plan, 0x5000);
+            assert_eq!(outcome, HookOutcome::PlanFailed, "base {base:#x}");
+            assert!(api.detours.is_empty(), "base {base:#x}: {:?}", api.detours);
+            let logs = api.logs.join("\n");
+            assert!(logs.contains("stream override hook scan failed"), "{logs}");
+            assert!(logs.contains("mod keeps running"), "{logs}");
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 
