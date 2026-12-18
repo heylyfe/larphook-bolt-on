@@ -367,7 +367,7 @@ pub fn register(api: &mut dyn PluginApi) {
         GROUP,
         KEY_KEYBINDS,
         "Keybinds",
-        "Use settings.ini [keys] (bolt-on-keys.ini fills missing actions; F1 summary, F2 toggle, F3 reload).",
+        "Use settings.ini [keys] (bolt-on-keys.ini fills missing actions; F1 open editor, F2 toggle, F3 reload).",
         get_keybinds,
         set_keybinds_cb,
     );
