@@ -999,6 +999,7 @@ impl EditorSession {
         if let Some(why) = self.slot_blocked_reason(item.slot) {
             return Some(why);
         }
+        let fitted = self.fitted_items();
         for (a, b) in CONFLICTS {
             let other = if id == *a {
                 *b
@@ -1008,9 +1009,7 @@ impl EditorSession {
                 continue;
             };
             let other_slot = item_by_id(other).map(|entry| entry.slot).unwrap_or("");
-            if self
-                .config
-                .items
+            if fitted
                 .get(other_slot)
                 .is_some_and(|current| current == other)
             {

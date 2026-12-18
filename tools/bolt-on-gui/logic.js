@@ -206,9 +206,10 @@
 
     function chosenItems(state) {
       var out = [];
+      var target = state && state.family ? targetOf(state) : null;
       catalogue.slots.forEach(function (slot) {
         var item = byId[state.items[slot]];
-        if (item) {
+        if (item && (!target || fits(item.id, target))) {
           out.push(item);
         }
       });
@@ -234,14 +235,12 @@
     }
 
     function conflicts(state) {
-      return catalogue.conflicts.filter(function (pair) {
-        return picked(state, pair.a) && picked(state, pair.b);
+      var chosen = chosenItems(state).map(function (item) {
+        return item.id;
       });
-    }
-
-    function picked(state, id) {
-      var item = byId[id];
-      return Boolean(item && state.items[item.slot] === id);
+      return catalogue.conflicts.filter(function (pair) {
+        return chosen.indexOf(pair.a) !== -1 && chosen.indexOf(pair.b) !== -1;
+      });
     }
 
     function changeOf(field, raw) {

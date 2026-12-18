@@ -892,7 +892,7 @@ verified muzzle bone or direct beam primitive. Available: held gun entity pose
 These constants come from BBC-mods' checked table; every call is entry-byte
 checked and the real-image result still needs a live test.
 
-The `laser` slot fits `smg`, `rifle`, `sniper` and `lmg` guns with
+The `laser` slot fits `smg`, `rifle`, `sniper`, `lmg` and `shotgun` guns with
 `laser.none` (stock) and `laser.dbla` (price 300, effect spread -5 and move -1,
 tag `beam`; Accuracy +0.6, Handling -0.1 bars). It is in `config.toml`,
 `config-attachment-models.toml`, the F1 editor, the parts catalogue and the

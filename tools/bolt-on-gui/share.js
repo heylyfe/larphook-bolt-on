@@ -31,7 +31,8 @@
     damaged: "This code is damaged or was cut short, so copy it again in full.",
     part: "This code uses a part this page does not have, so it cannot be read.",
     mount: "This code puts a part on the wrong mount, so it cannot be read.",
-    sound: "This code uses a sound this page does not have, so it cannot be read."
+    sound: "This code uses a sound this page does not have, so it cannot be read.",
+    fit: "This code has a part that does not fit the gun family, so it cannot be read."
   };
 
   function fail(key) {
@@ -154,6 +155,7 @@
     ) {
       return fail("damaged");
     }
+    var family = ctx.families[familyAt - 1];
     var rounds = null;
     if (headFields[3] !== "n") {
       rounds = number(headFields[3]);
@@ -191,6 +193,9 @@
       if (!item || item.slot !== slot) {
         return fail("mount");
       }
+      if (ctx.fits && !ctx.fits(id, family)) {
+        return fail("fit");
+      }
       items[slot] = id;
       if (!(finishAt >= 0 && finishAt <= ctx.finishIds.length)) {
         return fail("damaged");
@@ -226,7 +231,7 @@
       ok: true,
       build: {
         name: name.slice(0, 40),
-        family: ctx.families[familyAt - 1],
+        family: family,
         rifle: rifle,
         stance: ctx.stances[stanceAt - 1],
         rounds: rounds,

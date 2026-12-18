@@ -100,19 +100,19 @@ pub const ITEMS: &[Item] = &[
 
 pub const FAMILIES: &[(&str, &[&str])] = &[
     ("ammo", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
-    ("barrel", &["smg", "rifle", "sniper", "lmg"]),
+    ("barrel", &["smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("bayonet", &["smg", "rifle", "sniper", "shotgun"]),
     ("bipod", &["smg", "rifle", "sniper", "lmg"]),
     ("charm", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("flashlight", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("grenade_launcher", &["smg", "rifle", "shotgun"]),
-    ("laser", &["smg", "rifle", "sniper", "lmg"]),
-    ("magazine", &["pistol", "smg", "rifle", "sniper", "lmg"]),
+    ("laser", &["smg", "rifle", "sniper", "lmg", "shotgun"]),
+    ("magazine", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("muzzle", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("optic", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
     ("paint", &["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"]),
-    ("stock", &["smg", "rifle", "sniper", "lmg"]),
-    ("underbarrel", &["smg", "rifle", "sniper", "lmg"]),
+    ("stock", &["smg", "rifle", "sniper", "lmg", "shotgun"]),
+    ("underbarrel", &["smg", "rifle", "sniper", "lmg", "shotgun"]),
 ];
 
 pub const CONFLICTS: &[(&str, &str)] = &[

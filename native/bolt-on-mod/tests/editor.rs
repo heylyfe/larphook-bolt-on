@@ -2324,7 +2324,8 @@ fn gun_fit_rules_grey_reject_and_ignore_non_fitting_parts_per_family() {
     assert!(revolver_reason.contains("Does not fit this gun (revolver)"), "{revolver_reason}");
     assert!(revolver.item_blocked("muzzle.suppressor").is_none());
 
-    // Shotgun supports bayonet and launcher, rejects magazine/stock/barrel/bipod/laser.
+    // Shotgun supports bayonet, launcher, magazine, stock, barrel, laser and
+    // underbarrel, but rejects bipod.
     let shotgun = gun_fit_session(
         &temp,
         "family = \"shotgun\"\nrounds = 6\n[items]\n",
@@ -2336,13 +2337,18 @@ fn gun_fit_rules_grey_reject_and_ignore_non_fitting_parts_per_family() {
     );
     assert!(shotgun.gun_supports_slot("bayonet"));
     assert!(shotgun.gun_supports_slot("grenade_launcher"));
-    assert!(!shotgun.gun_supports_slot("magazine"));
-    assert!(!shotgun.gun_supports_slot("stock"));
-    assert!(!shotgun.gun_supports_slot("barrel"));
+    assert!(shotgun.gun_supports_slot("magazine"));
+    assert!(shotgun.gun_supports_slot("stock"));
+    assert!(shotgun.gun_supports_slot("barrel"));
+    assert!(shotgun.gun_supports_slot("laser"));
+    assert!(shotgun.gun_supports_slot("underbarrel"));
     assert!(!shotgun.gun_supports_slot("bipod"));
-    assert!(!shotgun.gun_supports_slot("laser"));
     assert!(shotgun.item_blocked("bayonet.blade").is_none());
-    assert!(shotgun.item_blocked("magazine.extended").is_some());
+    assert!(shotgun.item_blocked("magazine.extended").is_none());
+    assert!(shotgun.item_blocked("barrel.long").is_none());
+    assert!(shotgun.item_blocked("stock.folding").is_none());
+    assert!(shotgun.item_blocked("laser.dbla").is_none());
+    assert!(shotgun.item_blocked("bipod.harris").is_some());
 
     // Launcher class keeps only its exact slots.
     let launcher = gun_fit_session(
@@ -2399,6 +2405,35 @@ fn gun_fit_rules_grey_reject_and_ignore_non_fitting_parts_per_family() {
         .contains("Gun turned off"));
     assert!(unknown.fitted_items().is_empty());
     assert!(unknown.plan().price == 0);
+}
+
+#[test]
+fn greyed_config_parts_do_not_block_a_fitting_part_on_conflict() {
+    let temp = TempDir::new("greyed-conflict");
+    let text = "family = \"rifle\"\nrounds = 30\n[items]\nbarrel = \"barrel.short\"\n";
+    let path = temp.path().join("config.toml");
+    let launcher = gun_fit_session(
+        &temp,
+        text,
+        "rifle",
+        Some("launcher"),
+        Some(vec!["muzzle", "optic", "underbarrel", "ammo", "charm", "paint", "flashlight"]),
+        true,
+        false,
+    );
+    assert!(launcher.gun_supports_slot("underbarrel"));
+    assert!(!launcher.gun_supports_slot("barrel"));
+    assert_eq!(launcher.fitted_items().len(), 0);
+    assert!(
+        launcher.item_blocked("underbarrel.bipod").is_none(),
+        "greyed barrel blocked a fitting bipod: {:?}",
+        launcher.item_blocked("underbarrel.bipod")
+    );
+    let current = launcher.stat_values(None).0;
+    let preview = launcher.stat_values(Some("underbarrel.angled")).1;
+    assert_ne!(preview, current, "fitting underbarrel contributed nothing");
+    assert_eq!(launcher.plan().price, 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
 }
 
 #[test]

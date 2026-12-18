@@ -84,8 +84,13 @@ assert.ok(exported.endsWith("\n"));
 // Fit rules and conflicts.
 assert.strictEqual(mod.fits("barrel.long", "pistol"), false);
 assert.strictEqual(mod.fits("barrel.long", "rifle"), true);
-assert.strictEqual(mod.fits("magazine.extended", "shotgun"), false);
+assert.strictEqual(mod.fits("magazine.extended", "shotgun"), true);
+assert.strictEqual(mod.fits("barrel.long", "shotgun"), true);
+assert.strictEqual(mod.fits("laser.dbla", "shotgun"), true);
+assert.strictEqual(mod.fits("stock.folding", "shotgun"), true);
+assert.strictEqual(mod.fits("underbarrel.angled", "shotgun"), true);
 assert.strictEqual(mod.fits("charm.spent-case", "shotgun"), true);
+assert.strictEqual(mod.fits("bipod.harris", "shotgun"), false);
 
 const bad = {
   family: "rifle",
@@ -104,6 +109,44 @@ assert.deepStrictEqual(found, [
   "magazine.drum+stock.folding"
 ]);
 assert.strictEqual(mod.conflicts(shipped).length, 0);
+
+// Greyed or non-fitting selections contribute no stats, mode, price or conflict.
+const unfit = {
+  family: "pistol",
+  stance: "aim",
+  rounds: null,
+  items: { barrel: "barrel.long", underbarrel: "underbarrel.bipod" }
+};
+const unfitPlan = mod.plan(unfit);
+assert.strictEqual(unfitPlan.damage, 100);
+assert.strictEqual(unfitPlan.price, 0);
+assert.strictEqual(mod.chosenItems(unfit).length, 0);
+assert.strictEqual(mod.configText(unfit).includes("barrel = "), false);
+const mixed = {
+  family: "pistol",
+  stance: "aim",
+  rounds: null,
+  items: { muzzle: "muzzle.suppressor", barrel: "barrel.long" }
+};
+assert.deepStrictEqual(mod.plan(mixed), mod.plan({
+  family: "pistol",
+  stance: "aim",
+  rounds: null,
+  items: { muzzle: "muzzle.suppressor" }
+}));
+const modWithGuns = make(Object.assign({}, catalogue, { guns: require("./guns.js").load() }));
+const launcherMix = {
+  family: "rifle",
+  gun: "deever-tech-glr40",
+  stance: "aim",
+  rounds: null,
+  items: { barrel: "barrel.short", underbarrel: "underbarrel.bipod" }
+};
+assert.deepStrictEqual(modWithGuns.conflicts(launcherMix), []);
+assert.strictEqual(
+  modWithGuns.plan(launcherMix).recoil,
+  modWithGuns.plan({ family: "rifle", gun: "deever-tech-glr40", stance: "aim", rounds: null, items: { underbarrel: "underbarrel.bipod" } }).recoil
+);
 
 // Stance changes only the conditional effects.
 const braced = mod.plan({ family: "rifle", stance: "braced", rounds: null, items: { underbarrel: "underbarrel.bipod" } });

@@ -101,6 +101,12 @@ function problems(registry, catalogue) {
     for (const slot of group.slots) {
       if (!slots.has(slot)) {
         out.push(`class ${name}: unknown slot ${slot}`);
+      } else if (
+        ["bipod", "bayonet", "flashlight", "grenade_launcher"].includes(slot) &&
+        group.family !== null &&
+        !(catalogue.families[slot] || []).includes(group.family)
+      ) {
+        out.push(`class ${name}: slot ${slot} is not in the ${group.family} family fit table`);
       }
     }
     for (const id of group.deny) {

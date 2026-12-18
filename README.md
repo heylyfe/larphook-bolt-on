@@ -156,7 +156,7 @@ editor_escape = Esc
   case-insensitively with surrounding spaces ignored; the last duplicate wins.
 - The per-gun attachment options are not listed in `settings.ini`. Which slots
   a gun can take comes from its family and the `[gun_slots]` class rows in
-  `config.toml`. The `laser` slot fits `smg`, `rifle`, `sniper` and `lmg`; the
+  `config.toml`. The `laser` slot fits `smg`, `rifle`, `sniper`, `lmg` and `shotgun`; the
   new slots fit `bipod` (smg, rifle, sniper, lmg), `bayonet` (smg, rifle,
   sniper, shotgun), `flashlight` (all six families) and `grenade_launcher`
   (smg, rifle, shotgun). Class rows add the slots each class can take, and the

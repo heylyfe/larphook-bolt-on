@@ -455,7 +455,7 @@ pub extern "C" fn bolt_on_smoke_editor_action(action: u32) -> i32 {
     })
 }
 
-/// Number of non-stock parts in the smoke walk list (expected: 53).
+/// Number of non-stock parts in the smoke walk list (expected: 58).
 #[unsafe(no_mangle)]
 pub extern "C" fn bolt_on_smoke_part_count() -> u32 {
     selfcheck::parts().len() as u32

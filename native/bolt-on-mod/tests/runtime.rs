@@ -893,6 +893,24 @@ fn mod_settings_registers_bolt_on_tab() {
         assert!(!entry.label.is_empty());
         assert!(!entry.help.is_empty());
     }
+    let selfcheck_help = &api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_RUN_SELFCHECK)
+        .unwrap()
+        .help;
+    assert!(selfcheck_help.contains("58 non-stock parts"), "{selfcheck_help}");
+    let next_slot_help = &api
+        .switches
+        .iter()
+        .find(|entry| entry.key == settings::KEY_EDITOR_NEXT_SLOT)
+        .unwrap()
+        .help;
+    assert!(next_slot_help.contains("all 14 slots"), "{next_slot_help}");
+    for label in ["Bipod", "Bayonet", "Flashlight", "Launcher"] {
+        assert!(next_slot_help.contains(label), "{label} missing: {next_slot_help}");
+    }
+    assert!(!next_slot_help.contains("10 slots"), "{next_slot_help}");
 
     // The callbacks drive Bolt-On's live state.
     (api.switches[0].set)(false);
@@ -1980,6 +1998,50 @@ fn stats_readout_omits_zoom_without_optic() {
 }
 
 #[test]
+fn stock_sights_and_non_optic_overrides_never_change_zoom() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("stock-optic-no-zoom");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 0\n[part_effects]\noptic.irons = zoom=4\nmuzzle.brake = zoom=4\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\noptic = \"optic.irons\"\nmuzzle = \"muzzle.brake\"\n[optic_zoom]\n\"optic.irons\" = 4.0\n\"optic.reddot\" = 4.0\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let write = host.writes.last().expect("no weapon write");
+    assert!((write.stats[10] - 1.0).abs() < 0.001, "stock optic zoom {}", write.stats[10]);
+    assert!(
+        host.optic_zooms.iter().all(|zoom| (*zoom - 1.0).abs() < 0.001),
+        "zoom calls: {:?}",
+        host.optic_zooms
+    );
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    let block = host
+        .logs
+        .iter()
+        .rev()
+        .find(|(_, message)| message.starts_with("stats readout:"))
+        .map(|(_, message)| message.as_str())
+        .expect("F10 did not write a stats block");
+    assert!(block.ends_with("optic zoom: none"), "{block}");
+
+    // With no optic fitted, an [optic_zoom] row and a non-optic override stay at 1.
+    let loaded = parse_and_plan(
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.brake\"\n[optic_zoom]\n\"optic.reddot\" = 4.0\n",
+    )
+    .unwrap();
+    assert!((loaded.plan.stats[10] - 1.0).abs() < 0.001);
+}
+
+#[test]
 fn wav_validation_and_base_sounds_load() {
     let root = repo_root();
     let base_shot = root.join("assets/sounds/base/shot.wav");
@@ -2362,8 +2424,8 @@ fn catalogue_fit_rules_accept_every_compatible_gun_and_reject_others() {
             }
         }
     }
-    assert!(allowed > 100);
-    assert!(denied > 40);
+    assert!(allowed > 300);
+    assert!(denied > 15);
 
     // Conflicting parts are refused.
     assert!(parse_config(
@@ -8222,24 +8284,15 @@ fn old_sidearm_and_pistol_reload_folders_play_only_the_held_guns_single_clip_in_
                 .path()
                 .join(format!("assets/attachment_sounds/{stem}_suppressor.wav")),
         );
-        // `magazine.extended` is refused by the config parser for family
-        // "shotgun" (its [gun_slots] row has magazine, but the legacy family
-        // fit table does not include shotgun under magazine), so that family
-        // tests the shot clip here. The all-59-guns sweep above covers the
-        // shotgun extended-mag reload clip with the shipped rifle-family config.
-        let has_magazine = family != "shotgun";
-        if has_magazine {
-            write_valid_wav(
-                &temp
-                    .path()
-                    .join(format!("assets/attachment_sounds/{stem}_extended-mag.wav")),
-            );
-        }
-        let magazine_line = if has_magazine {
-            "magazine = \"magazine.extended\"\n"
-        } else {
-            ""
-        };
+        // Every family, including shotgun, fits `magazine.extended` in the
+        // legacy family fit table and plays its own single reload clip.
+        let has_magazine = true;
+        write_valid_wav(
+            &temp
+                .path()
+                .join(format!("assets/attachment_sounds/{stem}_extended-mag.wav")),
+        );
+        let magazine_line = "magazine = \"magazine.extended\"\n";
         fs::write(
             temp.path().join("config.toml"),
             format!(

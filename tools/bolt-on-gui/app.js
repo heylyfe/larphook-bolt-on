@@ -2003,7 +2003,10 @@
         : [],
       families: FAMILIES,
       rifles: rifleIds(),
-      stances: LOGIC.STANCES
+      stances: LOGIC.STANCES,
+      fits: function (id, target) {
+        return mod.fits(id, target);
+      }
     };
   }
 

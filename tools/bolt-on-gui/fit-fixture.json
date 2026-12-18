@@ -66,7 +66,7 @@
     "rifle": "1111111111111111111111111111111111111111111111111111111111111111111111",
     "sniper": "1111111111111111111111111111111111111111111111111111111111111111111100",
     "lmg": "1111111111111111111111111111111111111111111111111111111111111111001100",
-    "shotgun": "1111111000000111111111100000000000000000000011111111111111111100111111"
+    "shotgun": "1111111111111111111111111111111111111111111111111111111111111100111111"
   },
   "loadouts": [{},{"muzzle":"muzzle.suppressor"},{"muzzle":"muzzle.oilcan"},{"muzzle":"muzzle.compensator"},{"muzzle":"muzzle.brake"},{"muzzle":"muzzle.flashhider"},{"barrel":"barrel.long"},{"muzzle":"muzzle.suppressor","barrel":"barrel.long"},{"muzzle":"muzzle.flashhider","barrel":"barrel.long"},{"muzzle":"muzzle.none","barrel":"barrel.none"}],
   "cases": ["shot.plain","shot.suppressed","shot.suppressed","shot.compensated","shot.compensated","shot.plain","shot.long-barrel","shot.suppressed","shot.long-barrel","shot.plain"],

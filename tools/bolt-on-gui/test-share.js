@@ -48,7 +48,8 @@ const ctx = {
   ),
   families: builds.FAMILIES,
   rifles: guns.rifles.map((rifle) => rifle.id),
-  stances: require("./logic.js").STANCES
+  stances: require("./logic.js").STANCES,
+  fits: (id, target) => mod.fits(id, target)
 };
 
 // A build with every mount filled, a finish on each, a magazine size and a
@@ -199,6 +200,14 @@ step("a part this page does not have is refused", () => {
   const out = share.decode(fullCode, thinner);
   assert.strictEqual(out.ok, false);
   assert.strictEqual(out.reason, "part", out.reason);
+});
+step("a code with a part that does not fit the family is refused", () => {
+  const bad = Object.assign({}, fullBuild(), { family: "pistol", name: "Bad fit" });
+  const out = share.decode(share.encode(bad, ctx), ctx);
+  assert.strictEqual(out.ok, false, "the non-fitting part was accepted");
+  assert.strictEqual(out.reason, "fit", out.reason);
+  assert.strictEqual(out.error, share.errors.fit);
+  return out.error;
 });
 step("a sound this page does not have is refused", () => {
   const quiet = Object.assign({}, ctx, { soundIds: [] });

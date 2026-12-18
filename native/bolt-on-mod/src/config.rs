@@ -1272,10 +1272,14 @@ pub fn plan_for_items_with_effects(
         let item = item_by_id(id).ok_or_else(|| format!("no item `{id}`"))?;
         price += item.price;
         game_effect = game_effect.plus(part_effects.menu_effect(id));
+        let optic_can_zoom = item.slot == "optic" && !is_stock_item(id);
         if item.slot == "optic" {
             optic_id = Some(id.as_str());
         }
         for (field, value) in item.effect {
+            if *field == "zoom" && !optic_can_zoom {
+                continue;
+            }
             let tuned = part_effects.plan_value(id, field, *value);
             apply_plan_stat(&mut stats, field, tuned);
         }
@@ -1283,6 +1287,9 @@ pub fn plan_for_items_with_effects(
             let Some(stat_name) = field.plan_stat_name() else {
                 continue;
             };
+            if stat_name == "zoom" && !optic_can_zoom {
+                continue;
+            }
             if item.effect.iter().any(|(builtin, _)| *builtin == stat_name) {
                 continue;
             }
@@ -1290,8 +1297,10 @@ pub fn plan_for_items_with_effects(
         }
     }
     if let Some(id) = optic_id {
-        if let Some(zoom) = optic_zoom.get(id) {
-            stats[10] = crate::optics::clamp_zoom(*zoom);
+        if !is_stock_item(id) {
+            if let Some(zoom) = optic_zoom.get(id) {
+                stats[10] = crate::optics::clamp_zoom(*zoom);
+            }
         }
     }
     let rounds = rounds_base.map(|base| {

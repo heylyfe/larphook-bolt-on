@@ -78,6 +78,14 @@ const LOADOUT_CASES = [
 
 const problems = guns.problems(registry, catalogue);
 check("guns.json has no problem", problems.length === 0, problems.join("; "));
+const badClass = JSON.parse(JSON.stringify(registry));
+badClass.classes.shotgun.slots.push("bipod");
+const badProblems = guns.problems(badClass, catalogue);
+check(
+  "a class that lists a new slot its family forbids is reported",
+  badProblems.some((line) => line.includes("shotgun") && line.includes("bipod")),
+  badProblems.join("; ")
+);
 check("59 guns, every name on the list", registry.guns.length === 59, registry.guns.length);
 const perClass = {};
 for (const gun of registry.guns) {
