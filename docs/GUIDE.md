@@ -300,10 +300,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-install.ps1 -Dll 
 
 `uninstall-mod.ps1` removes `bin\mods\BoltOn.dll`, any older
 `mods\BoltOn.dll`, the `mods\BoltOn\` folder and the `bolt_on.*` keys in
-`mods.ini`, and restores any `*.bolt-on.bak` files made by the install (for
-example `mods.ini.bolt-on.bak`). It leaves `logs\` in place, refuses to run
-without `-Force`, and touches only paths inside the folder passed to `-Root` or
-`-GamePath`.
+`mods.ini`, and restores `mods.ini.bolt-on.bak` if the install made that
+backup. Other `*.bolt-on.bak` files in the game folder are left untouched. It
+leaves `logs\` in place, refuses to run without `-Force`, and touches only
+paths inside the folder passed to `-Root` or `-GamePath`.
 
 ## Plugin and file paths
 

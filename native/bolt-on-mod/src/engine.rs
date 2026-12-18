@@ -141,7 +141,7 @@ impl Engine {
         rva: usize,
         entry: &[u8],
     ) -> Result<usize, AttachError> {
-        if self.base == 0 || entry.len() > 16 {
+        if self.base == 0 || entry.is_empty() || entry.len() > 16 {
             return Err(AttachError::Missing(name));
         }
         let Some(address) = self.base.checked_add(rva) else {
@@ -726,9 +726,16 @@ impl Engine {
     }
 }
 
+/// One checked game memory range: not null/tiny, not empty, and no wrap at
+/// the top of the address space.
+#[cfg(any(windows, test))]
+pub(crate) fn valid_game_range(address: usize, len: usize) -> bool {
+    address >= 0x1_0000 && len > 0 && address.checked_add(len).is_some()
+}
+
 #[cfg(windows)]
 pub fn read_game_bytes(address: usize, out: &mut [u8]) -> bool {
-    if address < 0x1_0000 || out.is_empty() {
+    if !valid_game_range(address, out.len()) {
         return false;
     }
     #[link(name = "kernel32")]
@@ -763,7 +770,7 @@ pub fn read_game_bytes(_address: usize, _out: &mut [u8]) -> bool {
 
 #[cfg(windows)]
 pub fn write_game_bytes(address: usize, bytes: &[u8]) -> bool {
-    if address < 0x1_0000 || bytes.is_empty() {
+    if !valid_game_range(address, bytes.len()) {
         return false;
     }
     #[link(name = "kernel32")]
@@ -820,6 +827,25 @@ mod tests {
             position: [0.0, 0.0, 0.0],
             scale: [1.0, 1.0, 1.0],
         }
+    }
+
+    #[test]
+    fn game_memory_ranges_reject_null_empty_and_wrapping_ranges() {
+        assert!(!valid_game_range(0, 4));
+        assert!(!valid_game_range(0xFFF0, 4));
+        assert!(!valid_game_range(0x1_0000, 0));
+        assert!(valid_game_range(0x1_0000, 4));
+        assert!(!valid_game_range(usize::MAX - 1, 4));
+        assert!(valid_game_range(usize::MAX - 4, 4));
+    }
+
+    #[test]
+    fn verified_call_rejects_an_empty_entry_check() {
+        let engine = Engine::new(0x1_4000_0000);
+        assert_eq!(
+            engine.verified_call("EmptyEntry", 0, &[]),
+            Err(AttachError::Missing("EmptyEntry"))
+        );
     }
 
     #[test]

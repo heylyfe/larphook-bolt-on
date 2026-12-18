@@ -47,6 +47,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Clear-ReadOnly([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        $item = Get-Item -LiteralPath $Path -Force
+        if ($item.IsReadOnly) {
+            $item.IsReadOnly = $false
+        }
+    }
+}
+
 function Backup-Existing([string]$Path) {
     if (Test-Path -LiteralPath $Path -PathType Leaf) {
         $backup = $Path + ".bolt-on.bak"
@@ -66,6 +75,7 @@ function Copy-Wavs([string]$Source, [string]$Destination, [bool]$Overwrite) {
     Get-ChildItem -LiteralPath $Source -File | Where-Object { $_.Extension -ieq ".wav" } | ForEach-Object {
         $target = Join-Path $Destination $_.Name
         if ($Overwrite -or -not (Test-Path -LiteralPath $target)) {
+            Clear-ReadOnly $target
             Copy-Item -LiteralPath $_.FullName -Destination $target -Force
         }
     }
@@ -87,6 +97,7 @@ function Copy-Tree([string]$Source, [string]$Destination, [bool]$Overwrite) {
             New-Item -ItemType Directory -Path $parent -Force | Out-Null
         }
         if ($Overwrite -or -not (Test-Path -LiteralPath $target)) {
+            Clear-ReadOnly $target
             Copy-Item -LiteralPath $_.FullName -Destination $target -Force
         }
     }
@@ -155,6 +166,9 @@ function Install-BbcMods([string]$BbcZip, [string]$Root, [bool]$ReplaceExisting)
             $parent = Split-Path -Parent $target
             if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
                 New-Item -ItemType Directory -Path $parent -Force | Out-Null
+            }
+            if ($exists -and $isLoader -and $ReplaceExisting) {
+                Clear-ReadOnly $target
             }
             [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
             $written += 1
@@ -272,25 +286,29 @@ try {
     if (-not (Test-Path -LiteralPath $bin -PathType Container)) {
         throw "LarpCity bin folder not found: $bin"
     }
-    Install-BbcMods $bbcZip $Root $ReplaceBbcMods.IsPresent
-
     $mods = Join-Path $bin "mods"
-    if (-not (Test-Path -LiteralPath $mods)) {
-        New-Item -ItemType Directory -Path $mods -Force | Out-Null
-    }
     $targetDll = Join-Path $mods "BoltOn.dll"
     $legacyDll = Join-Path $Root "mods\BoltOn.dll"
-    if (($legacyDll -ne $targetDll) -and (Test-Path -LiteralPath $legacyDll -PathType Leaf)) {
-        if (-not $Force) {
-            throw "$legacyDll is an older Bolt-On copy. Add -Force to replace it."
-        }
-        Remove-Item -LiteralPath $legacyDll -Force
-        Write-Output "removed old $legacyDll"
+    # Check Bolt-On conflicts before any file is written. A refused install
+    # must not unpack the BBC-mods package into the game folder.
+    if (($legacyDll -ne $targetDll) -and (Test-Path -LiteralPath $legacyDll -PathType Leaf) -and -not $Force) {
+        throw "$legacyDll is an older Bolt-On copy. Add -Force to replace it."
     }
     if ((Test-Path -LiteralPath $targetDll) -and -not $Force) {
         throw "$targetDll is already installed. Add -Force to replace it."
     }
+    Install-BbcMods $bbcZip $Root $ReplaceBbcMods.IsPresent
+
+    if (-not (Test-Path -LiteralPath $mods)) {
+        New-Item -ItemType Directory -Path $mods -Force | Out-Null
+    }
+    if (($legacyDll -ne $targetDll) -and (Test-Path -LiteralPath $legacyDll -PathType Leaf)) {
+        Clear-ReadOnly $legacyDll
+        Remove-Item -LiteralPath $legacyDll -Force
+        Write-Output "removed old $legacyDll"
+    }
     Backup-Existing (Join-Path $Root "mods.ini")
+    Clear-ReadOnly $targetDll
     Copy-Item -LiteralPath $Dll -Destination $targetDll -Force
     Write-Output "installed $targetDll"
 
@@ -306,6 +324,7 @@ try {
     $targetKeys = Join-Path $data "bolt-on-keys.ini"
     if (-not (Test-Path -LiteralPath $targetKeys) -or $Force) {
         Backup-Existing $targetKeys
+        Clear-ReadOnly $targetKeys
         Copy-Item -LiteralPath $Keys -Destination $targetKeys -Force
         Write-Output "installed $targetKeys"
     } else {
@@ -315,6 +334,7 @@ try {
     $targetSettings = Join-Path $data "settings.ini"
     if (-not (Test-Path -LiteralPath $targetSettings) -or $Force) {
         Backup-Existing $targetSettings
+        Clear-ReadOnly $targetSettings
         Copy-Item -LiteralPath $Settings -Destination $targetSettings -Force
         Write-Output "installed $targetSettings"
     } else {
@@ -324,6 +344,7 @@ try {
     $targetConfig = Join-Path $data "config.toml"
     if (-not (Test-Path -LiteralPath $targetConfig) -or $Force) {
         Backup-Existing $targetConfig
+        Clear-ReadOnly $targetConfig
         Copy-Item -LiteralPath $Config -Destination $targetConfig -Force
         Write-Output "installed $targetConfig"
     } else {
@@ -333,6 +354,7 @@ try {
     $targetModels = Join-Path $data "config-attachment-models.toml"
     if (-not (Test-Path -LiteralPath $targetModels) -or $Force) {
         Backup-Existing $targetModels
+        Clear-ReadOnly $targetModels
         Copy-Item -LiteralPath $AttachmentModels -Destination $targetModels -Force
         Write-Output "installed $targetModels"
     } else {
@@ -353,6 +375,7 @@ try {
                 $target = Join-Path $modelsTarget $_.Name
                 if ($Force -or -not (Test-Path -LiteralPath $target)) {
                     Backup-Existing $target
+                    Clear-ReadOnly $target
                     Copy-Item -LiteralPath $_.FullName -Destination $target -Force
                 }
             }

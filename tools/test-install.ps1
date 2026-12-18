@@ -232,6 +232,16 @@ try {
     Check "second install with -Force succeeds" ($secondForced.Code -eq 0) ("exit " + $secondForced.Code)
     if ($secondForced.Code -ne 0) { Write-Output $secondForced.Text }
 
+    Set-ItemProperty -LiteralPath $targetDll -Name IsReadOnly -Value $true
+    Set-ItemProperty -LiteralPath $settingsPath -Name IsReadOnly -Value $true
+    $readOnlyInstall = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll, "-Force")
+    Check "install -Force replaces read-only Bolt-On files" (
+        $readOnlyInstall.Code -eq 0 -and
+        (Test-Path -LiteralPath $targetDll -PathType Leaf) -and
+        (Test-Path -LiteralPath $settingsPath -PathType Leaf)
+    ) ("exit " + $readOnlyInstall.Code)
+    if ($readOnlyInstall.Code -ne 0) { Write-Output $readOnlyInstall.Text }
+
     $missingGame = Join-Path $tempBase "missing game"
     $missingInstall = Invoke-Child $installer @("-Root", $missingGame, "-Dll", $Dll)
     Check "install-mod.ps1 reports a missing game folder clearly" (
@@ -367,8 +377,10 @@ try {
         (Test-Path -LiteralPath $targetDll -PathType Leaf)
     ) ("exit " + $refused.Code)
 
+    Set-ItemProperty -LiteralPath $targetDll -Name IsReadOnly -Value $true
+    Set-ItemProperty -LiteralPath $settingsPath -Name IsReadOnly -Value $true
     $uninstalled = Invoke-Child $uninstaller @("-GamePath", $fake, "-Force")
-    Check "uninstall-mod.ps1 -Force exits 0 and prints removals" (
+    Check "uninstall-mod.ps1 -Force removes read-only Bolt-On files" (
         $uninstalled.Code -eq 0 -and
         $uninstalled.Text -match "removed .*BoltOn\.dll" -and
         $uninstalled.Text -match "removed .*mods\\BoltOn"
@@ -448,6 +460,7 @@ try {
 
     # Simulate the mod writing keys and another change after install.
     Set-Content -LiteralPath (Join-Path $fake2 "mods.ini") -Value @("bolt_on.sounds=1", "changed=1") -Encoding ASCII
+    Set-ItemProperty -LiteralPath (Join-Path $fake2 "mods.ini") -Name IsReadOnly -Value $true
     $uninstalled2 = Invoke-Child $uninstaller @("-GamePath", $fake2, "-Force")
     $iniText = ""
     if (Test-Path -LiteralPath (Join-Path $fake2 "mods.ini") -PathType Leaf) {
@@ -474,6 +487,57 @@ try {
         -not (Test-Path -LiteralPath $legacyDll) -and
         @(Get-ChildItem -LiteralPath $fake2 -Recurse -Force -Filter "*.bolt-on.bak" -ErrorAction SilentlyContinue).Count -eq 0
     )
+
+    # ---- 7a. Refused installs leave the game folder unchanged -----------
+    $fakeLegacy = Join-Path $tempBase "game-legacy-conflict"
+    New-Item -ItemType Directory -Path (Join-Path $fakeLegacy "bin") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $fakeLegacy "mods") -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fakeLegacy "bin\larp.exe") -Value "fake exe" -NoNewline -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fakeLegacy "mods\BoltOn.dll") -Value "old legacy dll" -NoNewline -Encoding ASCII
+    $legacyBefore = Get-TreeSnapshot $fakeLegacy
+    $legacyRefused = Invoke-Child $installer @("-GamePath", $fakeLegacy, "-Dll", $Dll)
+    $legacyAfter = Get-TreeSnapshot $fakeLegacy
+    Check "refused install over an older BoltOn.dll does not unpack BBC-mods files" (
+        $legacyRefused.Code -ne 0 -and
+        $legacyRefused.Text -match "older Bolt-On copy" -and
+        $legacyAfter -eq $legacyBefore -and
+        -not (Test-Path -LiteralPath (Join-Path $fakeLegacy "bin\xinput1_4.dll"))
+    ) ("exit " + $legacyRefused.Code)
+
+    $fakeInstalled = Join-Path $tempBase "game-installed-conflict"
+    New-Item -ItemType Directory -Path (Join-Path $fakeInstalled "bin\mods") -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fakeInstalled "bin\larp.exe") -Value "fake exe" -NoNewline -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fakeInstalled "bin\mods\BoltOn.dll") -Value "installed dll" -NoNewline -Encoding ASCII
+    $installedBefore = Get-TreeSnapshot $fakeInstalled
+    $installedRefused = Invoke-Child $installer @("-GamePath", $fakeInstalled, "-Dll", $Dll)
+    $installedAfter = Get-TreeSnapshot $fakeInstalled
+    Check "refused install over an existing copy does not unpack BBC-mods files" (
+        $installedRefused.Code -ne 0 -and
+        $installedRefused.Text -match "already installed" -and
+        $installedAfter -eq $installedBefore -and
+        -not (Test-Path -LiteralPath (Join-Path $fakeInstalled "bin\bbc_mods.dll"))
+    ) ("exit " + $installedRefused.Code)
+
+    # ---- 7b. Uninstall leaves unrelated *.bolt-on.bak files alone -------
+    $fake3 = Join-Path $tempBase "game-unrelated-bak"
+    New-Item -ItemType Directory -Path (Join-Path $fake3 "bin") -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fake3 "bin\larp.exe") -Value "current game exe" -NoNewline -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake3 "bin\larp.exe.bolt-on.bak") -Value "unrelated backup" -NoNewline -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake3 "notes.txt") -Value "keep me" -NoNewline -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $fake3 "notes.txt.bolt-on.bak") -Value "other backup" -NoNewline -Encoding ASCII
+    $before3 = Get-TreeSnapshot $fake3
+    $uninstalled3 = Invoke-Child $uninstaller @("-GamePath", $fake3, "-Force")
+    $after3 = Get-TreeSnapshot $fake3
+    $gameText3 = [System.IO.File]::ReadAllText((Join-Path $fake3 "bin\larp.exe"))
+    Check "uninstall leaves unrelated *.bolt-on.bak files and game files untouched" (
+        $uninstalled3.Code -eq 0 -and
+        $after3 -eq $before3 -and
+        $gameText3 -eq "current game exe" -and
+        (Test-Path -LiteralPath (Join-Path $fake3 "bin\larp.exe.bolt-on.bak") -PathType Leaf)
+    ) ("exit " + $uninstalled3.Code)
+    if ($after3 -ne $before3) {
+        Write-Output ("before:`n" + $before3 + "`nafter:`n" + $after3)
+    }
 
     # ---- 8. BBC-mods v0.7.46 bundle, loader install and real-loader rehearsal --
     $bbcZip = Join-Path $repo "bbc-mods\bbc-mods-universal-0.7.46.zip"
@@ -588,6 +652,20 @@ try {
         (Test-Path -LiteralPath (Join-Path $realGame "bin\xinput1_4.dll") -PathType Leaf)
     ) ("exit " + $realUninstall.Code)
     if ($realAfter -ne $realBefore) { Write-Output "real loader folder changed after uninstall" }
+
+    $realReinstall = Invoke-Child $installer @("-GamePath", $realGame, "-Dll", $Dll)
+    Check "install after uninstall succeeds and restores Bolt-On files" (
+        $realReinstall.Code -eq 0 -and
+        (Test-Path -LiteralPath (Join-Path $realGame "bin\mods\BoltOn.dll") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $realGame "mods\BoltOn\settings.ini") -PathType Leaf)
+    ) ("exit " + $realReinstall.Code)
+    if ($realReinstall.Code -ne 0) { Write-Output $realReinstall.Text }
+    $realUninstall2 = Invoke-Child $uninstaller @("-GamePath", $realGame, "-Force")
+    $realAfter2 = Get-TreeSnapshot $realGame
+    Check "second uninstall restores the real-loader folder again" (
+        $realUninstall2.Code -eq 0 -and
+        $realAfter2 -eq $realBefore
+    ) ("exit " + $realUninstall2.Code)
 } catch {
     $script:Failures += 1
     $message = "test-install.ps1: " + $_.Exception.Message

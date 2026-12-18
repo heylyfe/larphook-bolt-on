@@ -47,8 +47,20 @@ pub fn append_line(path: &Path, prefix: &str, line: &str) -> std::io::Result<()>
             // Drop the current contents so the log still stays under the cap.
             OpenOptions::new().write(true).truncate(true).open(path)?;
         }
+        // One giant line can be longer than the whole cap. Clamp it so the
+        // file never grows past MAX_LOG_BYTES; cut only on a UTF-8 boundary.
+        let max_content = (MAX_LOG_BYTES as usize)
+            .saturating_sub(prefix.len())
+            .saturating_sub(1);
+        let mut clean = line.replace('\0', " ");
+        if clean.len() > max_content {
+            let mut end = max_content;
+            while end > 0 && !clean.is_char_boundary(end) {
+                end -= 1;
+            }
+            clean.truncate(end);
+        }
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        let clean = line.replace('\0', " ");
         writeln!(file, "{prefix}{clean}")
     })
 }
@@ -108,6 +120,30 @@ mod tests {
         assert!(old.is_dir(), "blocked old path was replaced");
         let _ = fs::remove_file(&path);
         let _ = fs::remove_dir_all(&old);
+    }
+
+    #[test]
+    fn append_line_clamps_one_giant_line_to_the_cap() {
+        let path = temp_path("giant");
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("log.old"));
+        let giant = "y".repeat(MAX_LOG_BYTES as usize * 3);
+        append_line(&path, "Bolt-On: ", &giant).unwrap();
+        let current = fs::read_to_string(&path).unwrap();
+        assert!(
+            current.len() <= MAX_LOG_BYTES as usize,
+            "one huge line grew the log to {} bytes",
+            current.len()
+        );
+        assert!(current.starts_with("Bolt-On: y"));
+        append_line(&path, "Bolt-On: ", "after giant").unwrap();
+        let current = fs::read_to_string(&path).unwrap();
+        assert!(current.contains("after giant"));
+        assert!(current.len() < MAX_LOG_BYTES as usize);
+        let old = fs::read_to_string(path.with_extension("log.old")).unwrap();
+        assert!(old.len() <= MAX_LOG_BYTES as usize);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("log.old"));
     }
 
     #[test]

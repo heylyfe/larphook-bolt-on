@@ -266,6 +266,7 @@ struct FakeHost {
     part_bounds: BTreeMap<u64, GunBounds>,
     attach_pose: Option<GunPose>,
     attach_missing: Option<&'static str>,
+    attach_fail_at_part_count: Option<usize>,
     laser_hit: Option<[f32; 3]>,
     laser_err: Option<AttachError>,
     fail_spawn_key: Option<u64>,
@@ -542,6 +543,9 @@ impl Host for FakeHost {
     ) -> Result<usize, AttachError> {
         if let Some(call) = self.attach_missing {
             return Err(AttachError::Missing(call));
+        }
+        if self.attach_fail_at_part_count == Some(self.spawned_parts.len()) {
+            return Err(AttachError::Missing("EntityRef16ToEntity"));
         }
         if self.fail_spawn_key == Some(model_key) {
             return Err(AttachError::Code(42));
@@ -4333,6 +4337,59 @@ fn runtime_attachment_uses_stand_in_model_and_missing_call_keeps_running() {
 }
 
 #[test]
+fn attach_missing_after_spawn_frees_live_parts() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("attach-missing-frees");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let live = active_objects(&host);
+    assert!(!live.is_empty(), "no parts spawned before the attach error");
+    host.attach_missing = Some("EntityRef16ToEntity");
+    runtime.tick(&mut host);
+    assert!(
+        active_objects(&host).is_empty(),
+        "parts stayed live after attach turned off: {:?}",
+        active_objects(&host)
+    );
+    for object in live {
+        assert!(
+            host.freed_parts.contains(&object),
+            "object {object} was not freed"
+        );
+    }
+    assert_eq!(
+        host.log_text()
+            .matches("attach: missing EntityRef16ToEntity")
+            .count(),
+        1,
+        "{}",
+        host.log_text()
+    );
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn attach_missing_during_spawn_frees_earlier_parts() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("attach-spawn-missing-frees");
+    make_package(temp.path());
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.attach_fail_at_part_count = Some(1);
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    assert_eq!(host.spawned_parts.len(), 1);
+    assert!(
+        active_objects(&host).is_empty(),
+        "earlier part stayed live after a later spawn failed: {:?}",
+        active_objects(&host)
+    );
+    assert_eq!(host.freed_parts, vec![host.spawned_parts[0].2]);
+    runtime.shutdown(&mut host);
+}
+
+#[test]
 fn runtime_attachment_switch_frees_and_restarts_the_path() {
     let _guard = lock_settings();
     let temp = TempRoot::new("attach-switch");
@@ -6549,6 +6606,48 @@ fn quick_cycle_picks_parts_that_fit_host_and_config_families() {
         );
         assert!(host.writes.last().is_some());
     }
+    runtime.shutdown(&mut host);
+}
+
+#[test]
+fn quick_cycle_works_for_a_gun_class_outside_the_slot_family_table() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("quick-cycle-launcher");
+    make_package(temp.path());
+    let base = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    let text = base.replacen(
+        "\nfamily = \"rifle\"\n",
+        "\nfamily = \"rifle\"\ngun = \"arras-bullhead\"\n",
+        1,
+    );
+    assert!(text.contains("gun = \"arras-bullhead\""), "{text}");
+    fs::write(temp.path().join("config.toml"), text).unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Arras Bullhead".to_string());
+    host.family = Some("launcher".to_string());
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let writes_before = host.writes.len();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[5]);
+    assert!(
+        !host.log_text().contains("no parts fit this gun"),
+        "quick cycle skipped a launcher: {}",
+        host.log_text()
+    );
+    assert!(
+        host.log_text().contains("quick cycle: "),
+        "quick cycle logged no fitted part: {}",
+        host.log_text()
+    );
+    let saved = fs::read_to_string(temp.path().join("config.toml")).unwrap();
+    let parsed = parse_config(&saved)
+        .unwrap_or_else(|why| panic!("quick cycle saved invalid config: {why}\n{saved}"));
+    let muzzle = parsed.items.get("muzzle").map(String::as_str);
+    assert!(
+        muzzle.is_some_and(|item| item.starts_with("muzzle.") && item != "muzzle.suppressor"),
+        "launcher muzzle was not cycled: {muzzle:?}\n{saved}"
+    );
+    assert!(host.writes.len() > writes_before, "quick cycle did not reapply");
     runtime.shutdown(&mut host);
 }
 

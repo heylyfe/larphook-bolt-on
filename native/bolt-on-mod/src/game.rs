@@ -305,14 +305,13 @@ impl GameHost {
     }
 
     fn local_player_ped(&self) -> Option<usize> {
-        let (ped, _) = hooks::selected_weapon();
-        if ped >= 0x1_0000 {
-            return Some(ped);
-        }
-        let ped = self
-            .engine
-            .read_usize(self.base.checked_add(RVA_PLAYER_PED)?)?;
-        (ped >= 0x1_0000).then_some(ped)
+        let (hooked, _) = hooks::selected_weapon();
+        let live = self
+            .base
+            .checked_add(RVA_PLAYER_PED)
+            .and_then(|address| self.engine.read_usize(address))
+            .ok_or(());
+        reconcile_player_ped(live, hooked)
     }
 
     fn entity_interior(&self, entity: usize) -> u32 {
@@ -480,28 +479,58 @@ fn reconcile_weapon_hash(
     }
 }
 
+/// Pick the live local player pointer when the game memory is readable.
+/// A readable zero or tiny pointer means the world is not ready, not a read
+/// failure, so a hook ped from an earlier session is not used.
+fn reconcile_player_ped(memory: Result<usize, ()>, hooked: usize) -> Option<usize> {
+    match memory {
+        Ok(ped) => (ped >= 0x1_0000).then_some(ped),
+        Err(()) => (hooked >= 0x1_0000).then_some(hooked),
+    }
+}
+
+/// Follow the player -> weapon manager -> selected hash chain. A readable
+/// zero player or manager means no weapon is held; only a failed read is an
+/// error that lets the caller fall back to the hook value.
+#[cfg(any(windows, test))]
+fn memory_weapon_state(
+    ped: Result<usize, ()>,
+    manager: impl FnOnce(usize) -> Result<usize, ()>,
+    hash: impl FnOnce(usize) -> Result<u32, ()>,
+) -> Result<Option<u32>, ()> {
+    let ped = ped?;
+    if ped < 0x1_0000 {
+        return Ok(None);
+    }
+    let manager = manager(ped)?;
+    if manager < 0x1_0000 {
+        return Ok(None);
+    }
+    let hash = hash(manager)?;
+    Ok((hash != 0).then_some(hash))
+}
+
 #[cfg(windows)]
 fn equipped_hash_from_memory(base: usize) -> Result<Option<u32>, ()> {
     if base == 0 {
         return Err(());
     }
     let engine = Engine::new(base);
-    let ped = engine
-        .read_usize(base.checked_add(RVA_PLAYER_PED).ok_or(())?)
-        .ok_or(())?;
-    if ped < 0x1_0000 {
-        return Err(());
-    }
-    let manager = engine
-        .read_usize(ped.checked_add(PED_WEAPON_MGR_OFF).ok_or(())?)
-        .ok_or(())?;
-    if manager < 0x1_0000 {
-        return Err(());
-    }
-    let hash = engine
-        .read_u32(manager.checked_add(WEAPON_MGR_SELECTED_HASH_OFF).ok_or(())?)
-        .ok_or(())?;
-    Ok((hash != 0).then_some(hash))
+    memory_weapon_state(
+        engine
+            .read_usize(base.checked_add(RVA_PLAYER_PED).ok_or(())?)
+            .ok_or(()),
+        |ped| {
+            engine
+                .read_usize(ped.checked_add(PED_WEAPON_MGR_OFF).ok_or(())?)
+                .ok_or(())
+        },
+        |manager| {
+            engine
+                .read_u32(manager.checked_add(WEAPON_MGR_SELECTED_HASH_OFF).ok_or(())?)
+                .ok_or(())
+        },
+    )
 }
 
 #[cfg(not(windows))]
@@ -1005,7 +1034,55 @@ impl Host for GameHost {
 
 #[cfg(test)]
 mod tests {
-    use super::reconcile_weapon_hash;
+    use super::{memory_weapon_state, reconcile_player_ped, reconcile_weapon_hash};
+
+    #[test]
+    fn player_ped_prefers_live_memory_and_ignores_stale_hook_ped() {
+        // Live memory wins over a ped left by the hook from an earlier session.
+        assert_eq!(reconcile_player_ped(Ok(0x20000), 0x10000), Some(0x20000));
+        // A readable zero means main menu or loading, not a read failure.
+        assert_eq!(reconcile_player_ped(Ok(0), 0x10000), None);
+        assert_eq!(reconcile_player_ped(Ok(0x100), 0x10000), None);
+        // Only an unreadable pointer falls back to the hook value.
+        assert_eq!(reconcile_player_ped(Err(()), 0x10000), Some(0x10000));
+        assert_eq!(reconcile_player_ped(Err(()), 0), None);
+    }
+
+    #[test]
+    fn weapon_hash_chain_treats_readable_zero_pointers_as_no_weapon() {
+        assert_eq!(
+            memory_weapon_state(Ok(0), |_| panic!("manager read"), |_| panic!("hash read")),
+            Ok(None)
+        );
+        assert_eq!(
+            memory_weapon_state(Ok(0x10000), |_| Ok(0), |_| panic!("hash read")),
+            Ok(None)
+        );
+        assert_eq!(
+            memory_weapon_state(Ok(0x10000), |_| Ok(0x20000), |_| Ok(0)),
+            Ok(None)
+        );
+        assert_eq!(
+            memory_weapon_state(Ok(0x10000), |_| Ok(0x20000), |_| Ok(9)),
+            Ok(Some(9))
+        );
+        assert_eq!(
+            memory_weapon_state(Err(()), |_| Ok(0x20000), |_| Ok(9)),
+            Err(())
+        );
+        assert_eq!(
+            memory_weapon_state(Ok(0x10000), |_| Err(()), |_| Ok(9)),
+            Err(())
+        );
+        assert_eq!(
+            reconcile_weapon_hash(
+                0,
+                7,
+                memory_weapon_state(Ok(0), |_| Ok(0), |_| Ok(0))
+            ),
+            None
+        );
+    }
 
     #[test]
     fn weapon_hash_prefers_live_memory_and_honors_stow_zero() {

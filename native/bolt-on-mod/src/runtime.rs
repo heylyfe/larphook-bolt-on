@@ -2360,8 +2360,8 @@ impl Runtime {
         let host_family = held
             .as_ref()
             .map(|info| info.family.clone())
-            .filter(|family| crate::config::known_family(family))
             .or_else(|| host.weapon_family())
+            .filter(|family| crate::config::known_family(family))
             .unwrap_or_else(|| loaded.config.family.clone());
         let config_family = loaded.config.family.as_str();
         let families: Vec<&str> = if host_family == config_family {
@@ -3593,6 +3593,13 @@ impl Runtime {
                 host.log(LogLevel::Info, &line);
             }
         }
+        if self.attach_disabled {
+            // A missing call or path-off error turns the attach path off for
+            // the rest of the session. Free every part and beam already
+            // spawned so no live object stays frozen in the world.
+            self.free_all_parts(host);
+            complete = false;
+        }
         complete
     }
 
@@ -3642,6 +3649,9 @@ impl Runtime {
         }
         for (slot, error) in errors {
             self.note_attach_error(host, &slot, error);
+        }
+        if self.attach_disabled && !self.parts.is_empty() {
+            self.free_all_parts(host);
         }
     }
 
