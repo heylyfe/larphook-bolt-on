@@ -1,0 +1,22 @@
+name: tmp-diag-win
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          code=$(curl -sSL -w '%{http_code}' -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/heylyfe/larphook-bolt-on/actions/jobs/154811921002/logs" -o /tmp/log.zip)
+          echo "HTTP $code"
+          if [ "$code" = "200" ]; then
+            mkdir -p /tmp/logs && unzip -o /tmp/log.zip -d /tmp/logs >/dev/null
+            grep -R -n -E 'FAILED|panicked|assertion|left:|right:|test result:|error:' /tmp/logs | tail -80 | while IFS= read -r line; do
+              line="${line//$'\r'/}"
+              echo "::error::$line"
+            done
+          else
+            head -c 300 /tmp/log.zip | tr '\n' ' ' | sed 's/^/::error::/'
+          fi
+          exit 1
