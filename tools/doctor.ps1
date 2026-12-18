@@ -70,7 +70,7 @@ function Read-LoadoutConfig([string]$Path) {
     $items = @()
     $seenSlots = @{}
     $seenTables = @{}
-    $validSlots = @("muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint")
+    $validSlots = @("muzzle", "barrel", "optic", "underbarrel", "laser", "magazine", "stock", "ammo", "charm", "paint", "bipod", "bayonet", "flashlight", "grenade_launcher")
     $knownFamilies = @("pistol", "smg", "rifle", "sniper", "lmg", "shotgun")
     $lineNo = 0
     foreach ($raw in $lines) {
@@ -86,7 +86,7 @@ function Read-LoadoutConfig([string]$Path) {
             $section = $clean.Substring(1, $clean.Length - 2).Trim()
             if (@("items", "gun_slots", "guns", "gun_ids", "optic_zoom") -contains $section) {
                 if ($seenTables.ContainsKey($section)) {
-                    throw "config: duplicate `$section` table"
+                    throw "config: duplicate $section table"
                 }
                 $seenTables[$section] = $true
             }

@@ -1234,7 +1234,7 @@ old meaning.
 
 The class fit table is a judgement about what makes sense on each kind of gun,
 not a fact read from the game. The launcher rule was given: a launcher takes
-no suppressor and no muzzle part. The rest follows the existing family rules
+muzzle, underbarrel, ammo, charm and paint only. The rest follows the existing family rules
 where a class has a family; no class has a `deny` entry and no gun has a
 per-gun `deny` entry today.
 
@@ -2453,7 +2453,7 @@ our own models in `assets/models/guns/`, built by
 game asset: a short carbine, a standard rifle and a long marksman rifle. Each
 has a stock, a pistol grip, a magazine well, a handguard with a top rail, a
 barrel, a muzzle thread and a receiver with an ejection port. The three files and
-their mount table are 298,227 bytes together. `index.json` gives the mount offset
+their mount table are 307,367 bytes together. `index.json` gives the mount offset
 and rotation for all fourteen slots on each rifle; a small gun switch picks which
 rifle is shown and the parts re-seat when it changes.
 
@@ -2507,15 +2507,15 @@ In the editor:
   value. The part list shows up to four changes per row. `BoltOnLogic.compare`
   plans the loadout with the part fitted and subtracts the plan without it, so it
   cannot drift from the mod. `node test-logic.js` checks this for every fitting
-  part on four loadouts: 224 cases.
+  part on four loadouts: 251 cases.
 - **Tablet and small windows.** Above 1200 px the screen is the desktop one. At
   1200 px and below the parts move into a slide-over sheet: a **Parts** button
   opens it, the gun dims behind it and a tap outside closes it, so nothing needs
   a hover. Slot tabs wrap to two rows, saved builds and finish controls stack,
   and every button is at least 40 px tall. The gun stays centred and the page
   does not scroll sideways at 1024 or 768 px wide. Both pages share the CSS.
-- **Version and pages.** `bolt-on-editor.html` is 336,580 bytes and
-  `guide.html` 441,088 bytes; `bolt-on-3d.html` is 950,655 bytes. All three are
+- **Version and pages.** `bolt-on-editor.html` is 337,374 bytes and
+  `guide.html` 441,088 bytes; `bolt-on-3d.html` is 951,449 bytes. All three are
   one file with no sound block; see the load section below.
 
 ### Share code

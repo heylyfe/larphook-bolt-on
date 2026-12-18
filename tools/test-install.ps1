@@ -293,6 +293,37 @@ try {
         Write-Output $docFake.Text
     }
 
+    $configBackup = [System.IO.File]::ReadAllText($configPath)
+    try {
+        $newSlotConfig = $configBackup.Replace(
+            "[items]",
+            "[items]`nbipod = `"bipod.harris`"`nbayonet = `"bayonet.blade`"`nflashlight = `"flashlight.torch`"`ngrenade_launcher = `"grenade_launcher.m203`""
+        )
+        [System.IO.File]::WriteAllText($configPath, $newSlotConfig)
+        $docNewSlots = Invoke-Child $doctor @("-Root", $fake)
+        Check "doctor accepts config.toml with the four new slots" (
+            $docNewSlots.Code -eq 0 -and
+            $docNewSlots.Text -match "OK config: valid \(family rifle, 11 items\)" -and
+            $docNewSlots.Text -notmatch "(?m)^(FAIL|WARN) config:"
+        ) ("exit " + $docNewSlots.Code)
+        if ($docNewSlots.Code -ne 0 -or $docNewSlots.Text -notmatch "OK config: valid") {
+            Write-Output $docNewSlots.Text
+        }
+
+        $dupConfig = $configBackup + "`n[items]`nmuzzle = `"muzzle.suppressor`"`n"
+        [System.IO.File]::WriteAllText($configPath, $dupConfig)
+        $docDupTable = Invoke-Child $doctor @("-Root", $fake)
+        Check "doctor names the duplicate table in its config warning" (
+            $docDupTable.Code -eq 0 -and
+            $docDupTable.Text -match "WARN config: invalid \(config: duplicate items table\)"
+        ) ("exit " + $docDupTable.Code)
+        if ($docDupTable.Text -notmatch "duplicate items table") {
+            Write-Output $docDupTable.Text
+        }
+    } finally {
+        [System.IO.File]::WriteAllText($configPath, $configBackup)
+    }
+
     $keysTestPath = Join-Path $fake "mods\BoltOn\bolt-on-keys.ini"
     $settingsTestPath = Join-Path $fake "mods\BoltOn\settings.ini"
     $keysBackup = [System.IO.File]::ReadAllText($keysTestPath)

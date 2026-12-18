@@ -66,7 +66,7 @@
 
 3. Open **Pause menu > Mod Settings > Bolt-On**. Turn on **Stock** first, then press **F1** for the editor.
 
-Bolt-On does not edit game files. It writes `bin\mods\BoltOn.dll` and `mods\BoltOn\` only.
+Bolt-On does not edit game files. The installer writes `bin\mods\BoltOn.dll` and `mods\BoltOn\`. When the BBC-mods loader is missing, it also adds the bundled BBC-mods files without overwriting existing files.
 See [docs/GUIDE.md](docs/GUIDE.md#first-run-and-acceptance-checks) for the first-run checks and the [uninstall script](tools/uninstall-mod.ps1).
 
 ## Settings

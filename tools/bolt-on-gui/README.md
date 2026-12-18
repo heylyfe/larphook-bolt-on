@@ -11,7 +11,7 @@ requires no server or network.
 ## Use it
 
 1. Open `bolt-on-3d.html` in a browser. It is one file with the CSS, the
-   scripts, the catalogue and the 59 models inside, so it needs no server.
+   scripts, the catalogue and the 70 part models inside, so it needs no server.
    `index.html` is the source page; run `node build-3d.js` to rebuild it, or
    `node build.js` for the plain version.
 2. Click the plus sign on a mount, then pick a part. Hover or focus a part to
@@ -34,9 +34,9 @@ slot. **Copy summary** copies the same lines the mod logs.
 
 | File | What it is |
 |---|---|
-| `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 661,949 bytes. |
-| `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 306,188 bytes. |
-| `guide.html` | The player guide: the ten mounts, prices, saved builds, paints, the gallery and a row for every part. One file, no script, no external link. Built by `build-guide.js`, 405,217 bytes. |
+| `bolt-on-3d.html` | The attachment screen: the rifle, the parts, a plus sign per mount and the saved build list. Built by `build-3d.js`, 951,449 bytes. |
+| `bolt-on-editor.html` | The plain one-file version, no 3D and no build list. Built by `build.js`, 337,374 bytes. |
+| `guide.html` | The player guide: the fourteen mounts, prices, saved builds, paints, the gallery and a row for every part. One file, no script, no external link. Built by `build-guide.js`, 441,088 bytes. |
 | `guide.src.html` | The guide source: the text, the styles and the markers the builder fills. |
 | `build-guide.js` | Builds `guide.html` from `guide.src.html`, the catalogue, the picture sheet, the starter builds and the gallery pictures. |
 | `shots.js` | Opens `bolt-on-3d.html` in a headless Chrome once per starter build and writes the gallery pictures and `shots/guide/index.json`. Needs a Chrome or Chromium; set `BOLT_ON_CHROME` to say which one. |
@@ -52,22 +52,22 @@ slot. **Copy summary** copies the same lines the mod logs.
 | `test-sounds.js` | Works the sounds in a headless Chrome: twelve rows, the case worked out from the parts and marked, Fire playing its takes in turn, the gun list changing the shot and removing parts the gun refuses, the page making the same samples as Node, the volume, the mute, the override and the gun surviving a reload, no network, the page budget, and no sound block. Skips with exit 0 when there is no Chrome. |
 | `models.js` | Makes the small copy of a part model the page carries: no attribute the viewer does not read, positions as int16 with one scale and one offset on the node, one packed view per accessor. `build-3d.js` runs it on every part and rifle; `test-models.js` checks the result. |
 | `pack.js` | Strips a page's own code and style sheet: comments and spare space go, names and order stay. Only the built page is stripped; the source files keep both. |
-| `test-models.js` | Compares the small copy of all 62 models against the files on disk: same triangles, normals and colours, box within 0.1 mm, and every block in the page no bigger than its file. No browser. |
+| `test-models.js` | Compares the small copy of all 73 models against the files on disk: same triangles, normals and colours, box within 0.1 mm, and every block in the page no bigger than its file. No browser. |
 | `share.js` | A build as one short text code, and back: a version, a checksum, the gun, the stance, the magazine, one entry per mount with its finish, the sound and the name. Node and the page both use it. |
-| `test-share.js` | Sends every starter build and a full 9-slot build out as a code and back, compares the `config.toml` of both, refuses an old code, a bad checksum, junk, an empty paste and a missing part with one sentence each, and in a headless Chrome proves a pasted code shows before it loads and changes nothing until the second press. Writes a picture of the share panel at 1024×768 and 390×844 to `shots/share/`. Skips the page half with exit 0 when there is no Chrome. |
+| `test-share.js` | Sends every starter build and a full 14-slot build out as a code and back, compares the `config.toml` of both, refuses an old code, a bad checksum, junk, an empty paste and a missing part with one sentence each, and in a headless Chrome proves a pasted code shows before it loads and changes nothing until the second press. Writes a picture of the share panel at 1024×768 and 390×844 to `shots/share/`. Skips the page half with exit 0 when there is no Chrome. |
 | `test-touch.js` | Puts a touch screen on a headless Chrome and works the page with a finger: drag turns, pinch zooms, a tap is not a drag, a tap on a mount opens it, a tap on a part row fits it, a drag scrolls nothing, and the part list slides up from the bottom. Opens the page at 1024×768, 820×1180 and 390×844, checks that nothing goes sideways, and writes one picture per size to `shots/sizes/`. Skips with exit 0 when there is no Chrome. |
 | `build-info.js` | The version from `native/bolt-on-mod/Cargo.toml` and the build day from `build-date.txt`, written into the corner of every page. |
 | `build-date.txt` | One `YYYY-MM-DD` line: the day the pages were last built. |
 | `bolt-on-3d.html` source | `index.html` plus `viewer.js` and the models; `build-3d.js` also writes the models in. |
 | `viewer.js` | Hand-written `.glb` parser and WebGL 1 renderer: the dark studio, the shadow, the three rifles and the mount points. |
-| `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts, the 59 part models and the three rifles. |
+| `build-3d.js` | Builds `bolt-on-3d.html` from `index.html`, `style.css`, the scripts, the 70 part models and the three rifles. |
 | `test-viewer.js` | Parses every part model and the three rifles, and checks each one and every mount. |
 | `finishes.js` | The five built-in finishes: a colour, a shader pattern and a shine value. No image file. |
 | `builds.js` | The saved build list: the store, the text form, the checks and the `config.toml` reader. |
 | `test-builds.js` | Saves, loads, renames and deletes builds, moves them through the text form, refuses broken texts, and proves a finish changes no stat. |
 | `build.js` | Inlines `style.css`, `logic.js`, `app.js` and the part pictures into `bolt-on-editor.html`. |
 | `icons.js` | Reads `assets/models/icons/parts.png` and `index.json` and writes the sheet into a page. Node only, so it is not shipped. |
-| `test-icons.js` | Checks the picture sheet: a rectangle for all 59 parts, no two the same, under 200 KB, the same bytes on a rebuild, and a picture in every part row of both pages. |
+| `test-icons.js` | Checks the picture sheet: a rectangle for all 70 parts, no two the same, under 200 KB, the same bytes on a rebuild, and a picture in every part row of both pages. |
 | `index.html` | The source page. It also carries a copy of the catalogue and of the gun registry, because a browser cannot read a local JSON file from `file://`. |
 | `catalogue.json` | The catalogue source. The native plugin catalogue (`native/bolt-on-mod/src/catalogue.rs`) is kept in step with it. This is the file to edit. |
 | `embed.js` | Copies `catalogue.json` into `index.html`, copies the gun registry (`assets/guns/guns.json`) into `index.html`, and writes class sound averages back into `guns.json`. Run it after every catalogue or registry change. |
@@ -89,12 +89,12 @@ node build.js         # rebuild bolt-on-editor.html
 node build-3d.js      # rebuild bolt-on-3d.html with the models
 node shots.js         # redraw shots/guide/ from the real screen (needs Chrome or Edge)
 node build-guide.js   # rebuild guide.html
-node verify.js        # catalogue matches native catalogue, 62 items, no network
-node test-fit.js      # 63 guns, 10 classes, family calls unchanged, the parity fixture
-node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 192 cases
+node verify.js        # catalogue matches native catalogue, 70 items, 14 slots, no network
+node test-fit.js      # 59 guns, 9 classes, family calls unchanged, the parity fixture
+node test-logic.js    # shipped rifle gives 93/60/92/91/117/112/28/150/79/1.20/1, compare 251 cases
 node test-builds.js   # save, load, rename, delete, text round trip, 16 broken texts refused
-node test-viewer.js   # 59 models, 16,016 triangles; 3 rifles, 5,844 triangles, 291 KB
-node test-icons.js    # 59 rectangles, no two shared, under 200 KB, same bytes on a rebuild
+node test-viewer.js   # 70 models, 25,803 triangles; 3 rifles, 5,844 triangles, 300 KB
+node test-icons.js    # 70 rectangles, no two shared, under 200 KB, same bytes on a rebuild
 node test-guide.js    # the guide is under budget, has no external link, names every part
 node test-load.js     # opens the real page from file:// and works it (needs Chrome or Edge)
 node test-touch.js    # a finger on the page, and three screen sizes (needs Chrome or Edge)

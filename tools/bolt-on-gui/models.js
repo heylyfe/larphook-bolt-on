@@ -9,7 +9,7 @@
  *   1. `TEXCOORD_0` and every other attribute the viewer never reads. Each part
  *      carries what a texture would need, but no part has a texture: the
  *      materials are flat colours. Dropping the coordinates takes 201 KB off
- *      the 59 parts.
+ *      the 70 part models.
  *   2. Float32 positions. A position is 12 bytes; the same point as a signed
  *      16-bit number is 6 bytes, and one scale and one offset for the whole
  *      part put them back where they were. The error is under a tenth of a

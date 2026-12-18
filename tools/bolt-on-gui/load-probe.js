@@ -5,7 +5,7 @@
  * so the two sets of numbers mean the same thing.
  *
  *   paint    the browser has painted the page for the first time
- *   list     the ten mount rows are in the page, so the list can be clicked
+ *   list     the fourteen mount rows are in the page, so the list can be clicked
  *   gun      the canvas has gun pixels on it, not just the dark studio
  *   icons    the part sheet is in CSS and the browser has decoded it
  *   usable   the list and the gun are both there: the screen can be worked in
@@ -99,7 +99,7 @@ module.exports = String.raw`
   }
 
   function tick() {
-    if (probe.list === undefined && rows() === 10) {
+    if (probe.list === undefined && rows() >= 14) {
       probe.list = Math.round(performance.now() * 10) / 10;
     }
     if (probe.gun === undefined && gunAt !== null) {

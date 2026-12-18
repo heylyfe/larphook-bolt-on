@@ -43,6 +43,12 @@ function makeRoot() {
   write(root, "sound-clips/attachment_sounds/Duke 556_suppressor.wav", "attachment clip\n");
   write(root, "tools/START-HERE.ps1", "# start\n");
   write(root, "tools/install-mod.ps1", "# install\n");
+  write(root, "tools/doctor.ps1", "# doctor\n");
+  write(root, "tools/uninstall-mod.ps1", "# uninstall\n");
+  write(root, "tools/acceptance.ps1", "# acceptance\n");
+  write(root, "tools/bolt-on-gui/bolt-on-3d.html", "<!doctype html>\n");
+  write(root, "tools/bolt-on-gui/bolt-on-editor.html", "<!doctype html>\n");
+  write(root, "tools/bolt-on-gui/guide.html", "<!doctype html>\n");
   write(root, "docs/GUIDE.md", "# guide\n");
   write(root, "README.md", "# readme\n");
   write(root, "LICENSE", "license\n");
@@ -217,10 +223,29 @@ function testVerifyRejectsTamperedBbcZip() {
   }
 }
 
+function testVerifyMissingDoctorFailsClearly() {
+  const root = makeRoot();
+  try {
+    const dll = path.join(root, "dist", "BoltOn.dll");
+    const entries = collectEntries(root, dll).filter(
+      (entry) => entry.name !== "tools/doctor.ps1"
+    );
+    const zipPath = path.join(root, "dist", "missing-doctor.zip");
+    fs.writeFileSync(zipPath, buildZip(entries));
+    assert.throws(
+      () => verify(zipPath, root, dll),
+      /missing required entry: tools\/doctor\.ps1/
+    );
+  } finally {
+    cleanup(root);
+  }
+}
+
 testSkipNames();
 testPackSkipsTempFiles();
 testMissingSourceFailsClearly();
 testVerifyMissingRequiredEntryFailsClearly();
+testVerifyMissingDoctorFailsClearly();
 testVerifyRejectsTempEntry();
 testMissingBbcZipFailsClearly();
 testVerifyRejectsTamperedBbcZip();

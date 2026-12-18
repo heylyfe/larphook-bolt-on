@@ -173,6 +173,19 @@ async function main() {
     // The weight budget. The page is measured as git stores it (LF), so a
     // Windows checkout made before .gitattributes pinned LF cannot pass here
     // and fail in CI, or the other way round.
+    // The load probe waits for all fourteen mount rows before marking the list.
+    const probeSource = require("./load-probe.js");
+    await opened.evaluate(probeSource);
+    await new Promise((done) => setTimeout(done, 120));
+    const probeList = await opened.evaluate(
+      "window.__probe && typeof window.__probe.list === 'number' ? window.__probe.list : -1"
+    );
+    results.push({
+      name: "the load probe sees the fourteen mount rows",
+      ok: probeList >= 0,
+      detail: "list marks " + probeList
+    });
+
     const source = fs.readFileSync(page, "utf8");
     const pageBytes = Buffer.byteLength(source.replace(/\r\n/g, "\n"), "utf8");
     results.push({
