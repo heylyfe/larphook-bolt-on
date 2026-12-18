@@ -27,7 +27,6 @@
 //! engine RVAs and vtable offsets are from `plugins/vise-vfs/src/stream_hook.cpp`.
 
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -221,6 +220,23 @@ fn parse_string_list(value: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn acquire_bind_turn<'a>(
+    state: &AtomicU8,
+    lock: &'a Mutex<()>,
+) -> Option<std::sync::MutexGuard<'a, ()>> {
+    if state.load(Ordering::Acquire) != 0 {
+        return None;
+    }
+    let guard = lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if state.load(Ordering::Acquire) != 0 {
+        return None;
+    }
+    Some(guard)
+}
+
 /// Parse only the `[stream_overrides]` table from `config.toml`. Other
 /// sections are ignored, so the loadout parser is not touched.
 ///
@@ -234,6 +250,11 @@ pub fn parse_stream_settings(text: &str) -> Result<StreamSettings, String> {
     let mut in_section = false;
     let mut saw_section = false;
     for (line_no, raw) in text.lines().enumerate() {
+        let raw = if line_no == 0 {
+            raw.strip_prefix('\u{feff}').unwrap_or(raw)
+        } else {
+            raw
+        };
         let line = strip_comment(raw).trim();
         if line.is_empty() {
             continue;
@@ -513,7 +534,26 @@ fn place_stream_hook(
         }
     };
     let mut original = 0usize;
-    if let Err(why) = api.detour(target, &detour_plan, hook, &mut original) {
+    #[cfg(windows)]
+    let mut armed = false;
+    let mut publish = |published: usize| {
+        #[cfg(windows)]
+        {
+            win::publish_original(published);
+            armed = win::arm(base, plan, published);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (base, plan, published);
+        }
+    };
+    if let Err(why) = api.detour_with_publish(
+        target,
+        &detour_plan,
+        hook,
+        &mut original,
+        &mut publish,
+    ) {
         api.log(
             LogLevel::Warn,
             &format!(
@@ -524,7 +564,7 @@ fn place_stream_hook(
     }
     #[cfg(windows)]
     {
-        if !win::arm(base, plan, original) {
+        if !armed {
             api.log(
                 LogLevel::Warn,
                 "Bolt-On: stream override hook placed but the detour state could not be armed; override disabled only, mod keeps running",
@@ -713,6 +753,14 @@ mod win {
     static BIND_ATTEMPTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     static PLANNED: Mutex<Vec<PlannedFile>> = Mutex::new(Vec::new());
     static BOUND: Mutex<Vec<BoundEntry>> = Mutex::new(Vec::new());
+    static BIND_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Publish the original trampoline before the hook can be entered.
+    pub fn publish_original(original: usize) {
+        if original != 0 {
+            ORIGINAL.store(original, Ordering::Release);
+        }
+    }
 
     /// Store the plan and the original trampoline after the patch is placed.
     pub fn arm(base: usize, plan: &StreamPlan, original: usize) -> bool {
@@ -739,7 +787,7 @@ mod win {
             slot.clear();
         }
         GAME_BASE.store(base, Ordering::Release);
-        ORIGINAL.store(original, Ordering::Release);
+        publish_original(original);
         BIND_STATE.store(0, Ordering::Release);
         BIND_ATTEMPTS.store(0, Ordering::Release);
         ACTIVE.store(true, Ordering::Release);
@@ -851,9 +899,9 @@ mod win {
 
     /// Bind every planned file to RawStreamer once the singleton is ready.
     unsafe fn try_bind() {
-        if BIND_STATE.load(Ordering::Acquire) == 2 {
+        let Some(_bind_turn) = acquire_bind_turn(&BIND_STATE, &BIND_LOCK) else {
             return;
-        }
+        };
         let base = GAME_BASE.load(Ordering::Acquire);
         if base == 0 {
             return;
@@ -1009,6 +1057,7 @@ mod tests {
         logs: Vec<String>,
         detours: Vec<(usize, usize)>,
         fail: bool,
+        publish_calls: usize,
     }
 
     impl PluginApi for FakeStreamApi {
@@ -1039,6 +1088,20 @@ mod tests {
             }
             self.detours.push((target, hook));
             *original_out = target + 0x100;
+            Ok(())
+        }
+
+        fn detour_with_publish(
+            &mut self,
+            target: usize,
+            plan: &DetourPlan,
+            hook: usize,
+            original_out: &mut usize,
+            publish: &mut dyn FnMut(usize),
+        ) -> Result<(), String> {
+            self.detour(target, plan, hook, original_out)?;
+            self.publish_calls += 1;
+            publish(*original_out);
             Ok(())
         }
     }
@@ -1076,6 +1139,12 @@ muzzle = "muzzle.suppressor"
         );
         assert!(settings.warnings.iter().any(|w| w.contains("unknown_key")));
         assert!(parse_stream_settings("[stream_overrides]\nenabled = maybe\n").is_err());
+
+        // A UTF-8 BOM on the first line must not hide the section header.
+        let with_bom = "\u{feff}[stream_overrides]\nenabled = true\nmodels = [\"w_at_pi_suppressor_01\"]\n";
+        let settings = parse_stream_settings(with_bom).unwrap();
+        assert!(settings.enabled);
+        assert_eq!(settings.models, vec!["w_at_pi_suppressor_01"]);
     }
 
     #[test]
@@ -1195,6 +1264,11 @@ muzzle = "muzzle.suppressor"
         let slice = SliceImage { bytes: &good };
         let mut api = FakeStreamApi::default();
         let outcome = install_with(&mut api, &slice, base, &plan, 0x5000);
+        assert_eq!(
+            api.publish_calls, 1,
+            "stream detour must publish its original before returning: {:?}",
+            api.logs
+        );
         #[cfg(windows)]
         {
             // The callback is real on Windows, so arming uses the fake original.
@@ -1268,6 +1342,36 @@ muzzle = "muzzle.suppressor"
         assert_eq!(outcome, HookOutcome::NothingToInstall);
         assert!(api.detours.is_empty());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn concurrent_stream_bind_attempts_serialize_once() {
+        let state = AtomicU8::new(0);
+        let lock = Mutex::new(());
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for _ in 0..8 {
+                handles.push(scope.spawn(|| {
+                    barrier.wait();
+                    if let Some(_turn) = acquire_bind_turn(&state, &lock) {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        state.store(1, Ordering::Release);
+                        return true;
+                    }
+                    false
+                }));
+            }
+            let mut winners = 0usize;
+            for handle in handles {
+                if handle.join().unwrap() {
+                    winners += 1;
+                }
+            }
+            assert_eq!(winners, 1, "more than one thread entered bind");
+        });
+        assert_eq!(state.load(Ordering::Acquire), 1);
+        assert!(acquire_bind_turn(&state, &lock).is_none());
     }
 
     #[test]

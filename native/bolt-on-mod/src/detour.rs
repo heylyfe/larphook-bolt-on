@@ -332,12 +332,15 @@ mod win {
     }
 
     /// Place the detour. The trampoline (original function) is written to
-    /// `original_out`. No patch is made if relocation or protection fails.
-    pub fn install_plan(
+    /// `original_out` and published through `publish` while the other game
+    /// threads are still frozen, before they can enter the hook. No patch is
+    /// made if relocation or protection fails.
+    pub fn install_plan_with_publish(
         target: usize,
         plan: &DetourPlan,
         detour: usize,
         original_out: &mut usize,
+        publish: &mut dyn FnMut(usize),
     ) -> Result<(), String> {
         if target != plan.target {
             return Err("detour plan target does not match patch address".to_string());
@@ -408,13 +411,25 @@ mod win {
             );
             FlushInstructionCache(GetCurrentProcess(), target as *const _, plan.entry_len);
         }
-        drop(frozen);
         *original_out = copy;
+        publish(copy);
+        drop(frozen);
         Ok(())
     }
 }
 
 /// Install a planned detour on Windows. On other systems no patch is placed.
+#[cfg(windows)]
+pub fn install_plan_with_publish(
+    target: usize,
+    plan: &DetourPlan,
+    detour: usize,
+    original_out: &mut usize,
+    publish: &mut dyn FnMut(usize),
+) -> Result<(), String> {
+    win::install_plan_with_publish(target, plan, detour, original_out, publish)
+}
+
 #[cfg(windows)]
 pub fn install_plan(
     target: usize,
@@ -422,17 +437,28 @@ pub fn install_plan(
     detour: usize,
     original_out: &mut usize,
 ) -> Result<(), String> {
-    win::install_plan(target, plan, detour, original_out)
+    install_plan_with_publish(target, plan, detour, original_out, &mut |_| {})
 }
 
 #[cfg(not(windows))]
-pub fn install_plan(
+pub fn install_plan_with_publish(
     _target: usize,
     _plan: &DetourPlan,
     _detour: usize,
     _original_out: &mut usize,
+    _publish: &mut dyn FnMut(usize),
 ) -> Result<(), String> {
     Err("detour patch is only available on Windows".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn install_plan(
+    target: usize,
+    plan: &DetourPlan,
+    detour: usize,
+    original_out: &mut usize,
+) -> Result<(), String> {
+    install_plan_with_publish(target, plan, detour, original_out, &mut |_| {})
 }
 
 #[cfg(test)]

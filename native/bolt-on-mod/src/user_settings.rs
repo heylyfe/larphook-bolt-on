@@ -467,7 +467,8 @@ pub fn write_mod_enabled(path: &Path, enabled: bool) -> Result<(), String> {
                 .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
         }
     }
-    fs::write(path, output).map_err(|error| format!("cannot write {}: {error}", path.display()))
+    crate::write_file_atomic(path, output.as_bytes())
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))
 }
 
 fn replace_mod_enabled(text: &str, value: &str) -> String {
@@ -1151,6 +1152,14 @@ ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 n
         let bad = dir.join("as-directory");
         fs::create_dir_all(&bad).unwrap();
         assert!(write_mod_enabled(&bad, false).is_err());
+        assert!(bad.is_dir(), "failed write replaced the directory");
+        let leftovers: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains("bolt-on-tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 

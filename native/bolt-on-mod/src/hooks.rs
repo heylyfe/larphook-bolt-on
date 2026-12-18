@@ -10,7 +10,8 @@
 
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use crate::host::{LogLevel, EVENT_SHOT, EVENT_WEAPON_CHANGED};
 use crate::pattern::{GameImage, Pattern};
@@ -125,13 +126,11 @@ static ORIG_INIT_WPN_REF: AtomicUsize = AtomicUsize::new(0);
 static ORIG_LOOKUP_MODEL: AtomicUsize = AtomicUsize::new(0);
 static ORIG_CAMERA_FOV: AtomicUsize = AtomicUsize::new(0);
 
-static SELECTED_PED: AtomicUsize = AtomicUsize::new(0);
-static SELECTED_HASH: AtomicU32 = AtomicU32::new(0);
+static SELECTED_WEAPON: Mutex<(usize, u32)> = Mutex::new((0, 0));
 static LAST_SPEC: AtomicUsize = AtomicUsize::new(0);
 static PENDING_EVENTS: AtomicU32 = AtomicU32::new(0);
 static MODEL_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
-static LAST_MODEL_KEY: AtomicU64 = AtomicU64::new(0);
-static LAST_MODEL_INFO: AtomicUsize = AtomicUsize::new(0);
+static LAST_MODEL_LOOKUP: Mutex<Option<(u64, usize)>> = Mutex::new(None);
 
 thread_local! {
     /// Nonzero while the worker calls `LookupModelByKey` for its own box or
@@ -170,8 +169,15 @@ pub fn record_model_lookup_result(key: u64, result: usize) {
     if result < 0x1_0000 || model_lookup_probe_active() {
         return;
     }
-    LAST_MODEL_KEY.store(key, Ordering::Release);
-    LAST_MODEL_INFO.store(result, Ordering::Release);
+    *LAST_MODEL_LOOKUP
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((key, result));
+}
+
+fn record_selected_weapon(ped: usize, hash: u32) {
+    *SELECTED_WEAPON
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = (ped, hash);
 }
 
 /// Run mod-side hook logic inside a panic boundary. The original game function
@@ -223,8 +229,7 @@ extern "system" fn hook_set_current_ped_weapon(
         unsafe { std::mem::transmute(original) };
     let result = f(ped, weapon_hash, force, arg4, arg5, arg6, arg7);
     ffi_guard((), || {
-        SELECTED_PED.store(ped, Ordering::Release);
-        SELECTED_HASH.store(weapon_hash, Ordering::Release);
+        record_selected_weapon(ped, weapon_hash);
         if crate::user_settings::mod_enabled() {
             PENDING_EVENTS.fetch_or(EVENT_WEAPON_CHANGED, Ordering::AcqRel);
         }
@@ -337,10 +342,9 @@ pub fn clear_events() {
 
 /// Last equipped ped and weapon hash seen by the `SetCurrentPedWeapon` hook.
 pub fn selected_weapon() -> (usize, u32) {
-    (
-        SELECTED_PED.load(Ordering::Acquire),
-        SELECTED_HASH.load(Ordering::Acquire),
-    )
+    *SELECTED_WEAPON
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub fn last_weapon_spec() -> usize {
@@ -355,9 +359,13 @@ pub fn model_lookup_count() -> usize {
 /// hook. The pointer is only read while it is still in the game image's
 /// address range; a stale or zero pointer is refused.
 pub fn last_model_lookup() -> Option<(u64, usize)> {
-    let key = LAST_MODEL_KEY.load(Ordering::Acquire);
-    let info = LAST_MODEL_INFO.load(Ordering::Acquire);
-    (key != 0 && info >= 0x1_0000).then_some((key, info))
+    let pair = *LAST_MODEL_LOOKUP
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match pair {
+        Some((key, info)) if key != 0 && info >= 0x1_0000 => Some((key, info)),
+        _ => None,
+    }
 }
 
 /// Read `m_bbMin` / `m_bbMax` from one checked `CBaseModelInfo` pointer.
@@ -566,9 +574,9 @@ pub fn verify_and_install(
             continue;
         }
         let mut original = 0usize;
-        match api.detour(target, &plan, hook, &mut original) {
+        let mut publish = |value: usize| store_original(spec.name, value);
+        match api.detour_with_publish(target, &plan, hook, &mut original, &mut publish) {
             Ok(()) => {
-                store_original(spec.name, original);
                 report.patched.push(spec.name);
                 api.log(
                     LogLevel::Info,
@@ -648,11 +656,17 @@ mod tests {
     use crate::detour::DetourPlan;
     use crate::pattern::SliceImage;
 
+    static MODEL_LOOKUP_TEST_LOCK: Mutex<()> = Mutex::new(());
+    static SELECTED_WEAPON_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[derive(Default)]
     struct FakeApi {
         logs: Vec<String>,
         detours: Vec<(usize, usize)>,
         fail_detour: bool,
+        publish_calls: usize,
+        observed_original: Option<usize>,
+        orig_camera_after_publish: Option<usize>,
     }
 
     impl PluginApi for FakeApi {
@@ -681,6 +695,21 @@ mod tests {
             }
             *original_out = target + 0x100;
             self.detours.push((target, plan.entry_len));
+            Ok(())
+        }
+        fn detour_with_publish(
+            &mut self,
+            target: usize,
+            plan: &DetourPlan,
+            hook: usize,
+            original_out: &mut usize,
+            publish: &mut dyn FnMut(usize),
+        ) -> Result<(), String> {
+            self.detour(target, plan, hook, original_out)?;
+            publish(*original_out);
+            self.publish_calls += 1;
+            self.observed_original = Some(*original_out);
+            self.orig_camera_after_publish = Some(ORIG_CAMERA_FOV.load(Ordering::Acquire));
             Ok(())
         }
     }
@@ -764,8 +793,15 @@ mod tests {
 
     #[test]
     fn worker_lookup_probe_does_not_replace_the_last_game_lookup() {
-        let old_key = LAST_MODEL_KEY.swap(0x1111, Ordering::AcqRel);
-        let old_info = LAST_MODEL_INFO.swap(0x2_2222, Ordering::AcqRel);
+        let _serial = MODEL_LOOKUP_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let old = *LAST_MODEL_LOOKUP
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *LAST_MODEL_LOOKUP
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((0x1111, 0x2_2222));
         record_model_lookup_result(0x3333, 0x4_4444);
         assert_eq!(last_model_lookup(), Some((0x3333, 0x4_4444)));
         {
@@ -784,8 +820,108 @@ mod tests {
         }));
         record_model_lookup_result(0x7777, 0x8_8888);
         assert_eq!(last_model_lookup(), Some((0x7777, 0x8_8888)));
-        LAST_MODEL_KEY.store(old_key, Ordering::Release);
-        LAST_MODEL_INFO.store(old_info, Ordering::Release);
+        *LAST_MODEL_LOOKUP
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = old;
+    }
+
+    #[test]
+    fn model_lookup_pair_never_tears_under_concurrent_updates() {
+        let _serial = MODEL_LOOKUP_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let old = *LAST_MODEL_LOOKUP
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        record_model_lookup_result(0x1_0000, 0x2_0000);
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for i in 0..100_000u64 {
+                    record_model_lookup_result(0x1_0000 + i, 0x2_0000 + i as usize);
+                }
+                done.store(true, Ordering::Release);
+            });
+            let mut seen = 0usize;
+            while !done.load(Ordering::Acquire) {
+                if let Some((key, info)) = last_model_lookup() {
+                    assert_eq!(
+                        info as u64 - key,
+                        0x1_0000,
+                        "torn model lookup snapshot: key=0x{key:X} info=0x{info:X}"
+                    );
+                    seen += 1;
+                }
+            }
+            assert!(seen > 0, "reader never observed a lookup pair");
+        });
+        *LAST_MODEL_LOOKUP
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = old;
+    }
+
+    #[test]
+    fn selected_weapon_pair_never_tears_under_concurrent_updates() {
+        let _serial = SELECTED_WEAPON_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let old = *SELECTED_WEAPON
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        record_selected_weapon(0x1_0000, 0);
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for i in 0..100_000u32 {
+                    record_selected_weapon(0x1_0000 + i as usize, i);
+                }
+                done.store(true, Ordering::Release);
+            });
+            let mut seen = 0usize;
+            while !done.load(Ordering::Acquire) {
+                let (ped, hash) = selected_weapon();
+                assert_eq!(
+                    ped as u64 - hash as u64,
+                    0x1_0000,
+                    "torn selected weapon snapshot: ped=0x{ped:X} hash=0x{hash:X}"
+                );
+                seen += 1;
+            }
+            assert!(seen > 0, "reader never observed a weapon pair");
+        });
+        *SELECTED_WEAPON
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = old;
+    }
+
+    #[test]
+    fn hook_install_publishes_original_before_detour_returns() {
+        let specs = &[hook(
+            "CameraFov",
+            "camera FOV",
+            FEATURE_CAMERA,
+            0x10,
+            "48 83 EC 28 48 85 C0",
+        )];
+        let image = image_with(&[(0x10, &[0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xC0])]);
+        let old = ORIG_CAMERA_FOV.swap(0, Ordering::AcqRel);
+        let mut api = FakeApi::default();
+        let report = verify_and_install(
+            &mut api,
+            &SliceImage { bytes: &image },
+            0x1_4000_0000,
+            specs,
+            &[0x2000],
+        );
+        ORIG_CAMERA_FOV.store(old, Ordering::Release);
+        assert_eq!(report.patched, vec!["CameraFov"]);
+        assert_eq!(api.publish_calls, 1);
+        assert_eq!(api.observed_original, Some(0x1_4000_0110));
+        assert_eq!(
+            api.orig_camera_after_publish,
+            Some(0x1_4000_0110),
+            "original trampoline was not published before detour returned"
+        );
     }
 
     #[test]

@@ -1493,7 +1493,7 @@ pub fn save_items_to_config(path: &Path, items: &BTreeMap<String, String>) -> Re
     let existing = std::fs::read_to_string(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     let rendered = render_config_items(&existing, items)?;
-    std::fs::write(path, rendered)
+    crate::write_file_atomic(path, rendered.as_bytes())
         .map_err(|error| format!("cannot write {}: {error}", path.display()))
 }
 
@@ -1686,6 +1686,48 @@ mod keybind_tests {
             "{:?}",
             keys.warnings
         );
+    }
+
+    #[test]
+    fn save_items_to_config_replaces_file_without_temp_leftovers() {
+        let dir = std::env::temp_dir().join(format!(
+            "bolt-on-config-save-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test").replace(':', "_")
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let existing = "version = 1\nfamily = \"rifle\"\n\n[items]\n";
+        std::fs::write(&path, existing).unwrap();
+        let mut items = BTreeMap::new();
+        items.insert("muzzle".to_string(), "muzzle.suppressor".to_string());
+        save_items_to_config(&path, &items).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("muzzle = \"muzzle.suppressor\""), "{text}");
+        assert!(parse_config(&text).is_ok(), "{text}");
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["config.toml".to_string()], "{names:?}");
+
+        // A directory in place of the target file cannot be replaced; the
+        // directory stays intact and no temp file is left behind.
+        let bad = dir.join("as-directory");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join("sentinel"), b"keep").unwrap();
+        assert!(crate::write_file_atomic(&bad, b"new").is_err());
+        assert_eq!(std::fs::read_to_string(bad.join("sentinel")).unwrap(), "keep");
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains("bolt-on-tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -38,6 +38,22 @@ pub trait PluginApi {
         hook: usize,
         original_out: &mut usize,
     ) -> Result<(), String>;
+
+    /// Place a detour and publish the original trampoline before game threads
+    /// resume. The default keeps simple test fakes working; the live SDK
+    /// overrides this so publication happens while threads are still frozen.
+    fn detour_with_publish(
+        &mut self,
+        target: usize,
+        plan: &DetourPlan,
+        hook: usize,
+        original_out: &mut usize,
+        publish: &mut dyn FnMut(usize),
+    ) -> Result<(), String> {
+        self.detour(target, plan, hook, original_out)?;
+        publish(*original_out);
+        Ok(())
+    }
 }
 
 #[cfg(windows)]
@@ -177,5 +193,16 @@ impl PluginApi for RawSdk {
         original_out: &mut usize,
     ) -> Result<(), String> {
         crate::detour::install_plan(target, plan, hook, original_out)
+    }
+
+    fn detour_with_publish(
+        &mut self,
+        target: usize,
+        plan: &DetourPlan,
+        hook: usize,
+        original_out: &mut usize,
+        publish: &mut dyn FnMut(usize),
+    ) -> Result<(), String> {
+        crate::detour::install_plan_with_publish(target, plan, hook, original_out, publish)
     }
 }

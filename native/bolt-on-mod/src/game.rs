@@ -179,6 +179,18 @@ impl PluginApi for LoggingApi {
     ) -> Result<(), String> {
         self.inner.detour(target, plan, hook, original_out)
     }
+
+    fn detour_with_publish(
+        &mut self,
+        target: usize,
+        plan: &crate::detour::DetourPlan,
+        hook: usize,
+        original_out: &mut usize,
+        publish: &mut dyn FnMut(usize),
+    ) -> Result<(), String> {
+        self.inner
+            .detour_with_publish(target, plan, hook, original_out, publish)
+    }
 }
 
 impl GameHost {
