@@ -4,11 +4,14 @@
 //! band, loudness must stay within 2 LU of the base, peaks must stay under
 //! -1 dBFS and the last 10 ms must fade out.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use bolt_on_mod::config::{filter_for_gun, parse_config};
 use bolt_on_mod::sound::{
-    loudness_lu, SoundBank, SourceKind, CLICK_HIGH_HZ, CLICK_LOW_HZ, PEAK_CEILING_DB, SOUND_TABLE,
+    gun_clip_file_stem, gun_id_for_game_name, gun_name_for_id, loudness_lu, reload_case, shot_case,
+    SoundBank, SourceKind, CLICK_HIGH_HZ, CLICK_LOW_HZ, PEAK_CEILING_DB, SOUND_TABLE,
 };
 
 const WINDOW: usize = 1024;
@@ -212,6 +215,12 @@ fn every_part_pair_differs_in_centroid_and_spectrum_and_suppressor_keeps_click_b
             "{}: did not fade out on the last 10 ms",
             spec.case_id
         );
+        let mean = samples.iter().sum::<f32>() / samples.len() as f32;
+        assert!(
+            mean.abs() <= 0.001,
+            "{}: DC offset {mean:+.5} is above 0.1% of full scale",
+            spec.case_id
+        );
         assert_eq!(
             samples.len(),
             (spec.seconds * rate).round() as usize,
@@ -333,4 +342,113 @@ fn every_part_pair_differs_in_centroid_and_spectrum_and_suppressor_keeps_click_b
         "oilcan {louder:.2} LU louder than suppressor; must be clearly louder"
     );
     assert!((oilcan.loudness - base_lu).abs() <= 2.0);
+}
+
+#[test]
+fn all_59_guns_and_sound_parts_map_to_their_own_recorded_clips() {
+    let root = repo_root();
+    let bank = SoundBank::load(&root, None);
+    let config = parse_config(&fs::read_to_string(root.join("config.toml")).unwrap()).unwrap();
+    assert_eq!(config.guns.len(), 59, "gun list");
+    let mut root_own = 0usize;
+    let mut reload_own = 0usize;
+    let mut variants_checked = 0usize;
+    let mut support_guns = 0usize;
+    for gun in &config.guns {
+        let id = gun_id_for_game_name(&gun.name)
+            .unwrap_or_else(|| panic!("no gun id for {}", gun.name));
+        let stem = gun_clip_file_stem(&gun.name);
+        if let Some(path) = bank.clips.shots.get(id) {
+            assert_eq!(
+                path.file_stem().and_then(|name| name.to_str()),
+                Some(stem.as_str()),
+                "{} root shot clip belongs to another gun: {}",
+                gun.name,
+                path.display()
+            );
+            root_own += 1;
+        }
+        if let Some(path) = bank.clips.reloads.get(id) {
+            assert_eq!(
+                path.file_stem().and_then(|name| name.to_str()),
+                Some(stem.as_str()),
+                "{} reload clip belongs to another gun: {}",
+                gun.name,
+                path.display()
+            );
+            reload_own += 1;
+        }
+        let mut gun_variants = 0usize;
+        for spec in SOUND_TABLE {
+            let variant = spec.clip_variant.expect("recorded variant suffix");
+            let slot = spec.part.split('.').next().expect("part slot prefix");
+            let mut items = BTreeMap::new();
+            items.insert(slot.to_string(), spec.part.to_string());
+            match spec.source {
+                SourceKind::Shot => assert_eq!(shot_case(&items), spec.case_id, "{}", spec.part),
+                SourceKind::Reload => assert_eq!(
+                    reload_case(&items),
+                    Some(spec.case_id),
+                    "{}",
+                    spec.part
+                ),
+            }
+            let (kept, _) = filter_for_gun(&items, &config.family, Some(&gun.slots));
+            let fits = gun.slots.iter().any(|supported| supported == slot);
+            assert_eq!(!kept.is_empty(), fits, "{} fit mismatch for {}", gun.name, spec.part);
+            let clip = bank.clip_variant(id, variant);
+            if !fits {
+                assert!(
+                    clip.is_none(),
+                    "{} has a {} clip for a part it does not take",
+                    gun.name,
+                    spec.part
+                );
+                continue;
+            }
+            let path = clip.unwrap_or_else(|| {
+                panic!("{} ({id}) has no {variant} clip for {}", gun.name, spec.part)
+            });
+            let expected = format!("{stem}_{variant}.wav");
+            assert_eq!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some(expected.as_str()),
+                "{} variant belongs to another gun or part: {}",
+                gun.name,
+                path.display()
+            );
+            gun_variants += 1;
+            variants_checked += 1;
+        }
+        if gun_variants > 0 {
+            support_guns += 1;
+        }
+    }
+    assert_eq!(root_own, 54, "own recorded root shot clips");
+    assert_eq!(reload_own, 53, "own recorded reload clips");
+    assert_eq!(variants_checked, 863, "supported sound-part variant clips");
+    assert_eq!(support_guns, 58, "guns supporting a sound-changing slot");
+
+    // Every indexed clip is stored under the gun id and variant its filename
+    // names, so no lookup can silently return another gun's recorded clip.
+    for (id, path) in &bank.clips.shots {
+        let stem = gun_clip_file_stem(gun_name_for_id(id).unwrap());
+        assert_eq!(path.file_stem().and_then(|name| name.to_str()), Some(stem.as_str()));
+    }
+    for (id, path) in &bank.clips.reloads {
+        let stem = gun_clip_file_stem(gun_name_for_id(id).unwrap());
+        assert_eq!(path.file_stem().and_then(|name| name.to_str()), Some(stem.as_str()));
+    }
+    for (id, map) in &bank.clips.variants {
+        let stem = gun_clip_file_stem(gun_name_for_id(id).unwrap());
+        for (variant, path) in map {
+            let expected = format!("{stem}_{variant}.wav");
+            assert_eq!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some(expected.as_str()),
+                "variant index mismatch for {id}/{variant}"
+            );
+        }
+    }
+    assert_eq!(bank.clips.variants.get("coil-shocker"), None);
 }

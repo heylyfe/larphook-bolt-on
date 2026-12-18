@@ -415,7 +415,7 @@ fn read_u32(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
-fn wav_chunks(data: &[u8]) -> Result<(WavInfo, usize, usize), String> {
+pub(crate) fn wav_chunks(data: &[u8]) -> Result<(WavInfo, usize, usize), String> {
     if data.len() < 44 {
         return Err("file is too short for a WAV".to_string());
     }
@@ -1572,6 +1572,15 @@ fn finalize(mut samples: Vec<f32>, sample_rate: u32, target_lu: f32) -> Vec<f32>
     let rate = sample_rate as f32;
     let ceiling = db_to_linear(PEAK_CEILING_DB);
     let knee = ceiling * 0.72;
+    // Remove DC offset before gain/limiting and the end fade. A base clip with
+    // a small DC bias would otherwise pass through the body and filter layers,
+    // waste headroom and make the start/stop of a clip thump.
+    if !samples.is_empty() {
+        let mean = samples.iter().sum::<f32>() / samples.len() as f32;
+        for sample in &mut samples {
+            *sample -= mean;
+        }
+    }
     for _ in 0..14 {
         let current = loudness_lu(&samples, sample_rate);
         if current.is_finite() && current > -80.0 {

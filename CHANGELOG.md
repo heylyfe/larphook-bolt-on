@@ -5,6 +5,19 @@ version here matches `native/bolt-on-mod/Cargo.toml`.
 
 ## Unreleased
 
+- Sound playback uses a private Windows `winmm` `waveOut` voice instead of the
+  process-wide `PlaySoundW` channel. Stopping or replacing a clip resets and
+  closes only the mod's own voice, so it can never cut a game sound; a failed
+  new clip clears the old playing state instead of restoring it. Recipe
+  generation now removes DC offset before limiting and the end fade; the sound
+  audit measures the worst DC offset against a 1% full-scale limit and reports
+  it in `sound-clips/SOUND-AUDIT.md`.
+- Installer cleanup: `tools/install-mod.ps1` removes old v1.4.0
+  `SideArmSounds` and `PistolReloads` folders from `mods\BoltOn\` on every
+  install (read-only files included) and logs `removed legacy sound folder`.
+  The runtime still ignores those folders. Tests sweep all 59 guns and 16
+  sound parts, every family with old folders present, and both fitted shot
+  parts on one gun playing one clip.
 - F1 editor fit greying: the held gun is resolved from the runtime auto-match
   (with last-known fallback or a plain `No gun detected` state). Parts whose
   slot the gun's family/class does not support, and all parts when the gun is

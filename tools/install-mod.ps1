@@ -65,6 +65,18 @@ function Backup-Existing([string]$Path) {
     }
 }
 
+function Remove-LegacySoundFolder([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        Get-ChildItem -LiteralPath $Path -Recurse -File -Force | ForEach-Object {
+            if ($_.IsReadOnly) {
+                $_.IsReadOnly = $false
+            }
+        }
+        Remove-Item -LiteralPath $Path -Recurse -Force
+        Write-Output "removed legacy sound folder $Path"
+    }
+}
+
 function Copy-Wavs([string]$Source, [string]$Destination, [bool]$Overwrite) {
     if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
         throw "sound clip folder not found: $Source"
@@ -319,6 +331,13 @@ try {
     $stream = Join-Path $data "stream"
     if (-not (Test-Path -LiteralPath $stream)) {
         New-Item -ItemType Directory -Path $stream -Force | Out-Null
+    }
+
+    # The old v1.4.0 layout kept SideArmSounds and PistolReloads folders here.
+    # The runtime ignores them; remove them on every install so stale WAVs
+    # cannot confuse a later check or waste space.
+    foreach ($legacySoundFolder in @("SideArmSounds", "PistolReloads")) {
+        Remove-LegacySoundFolder (Join-Path $data $legacySoundFolder)
     }
 
     $targetKeys = Join-Path $data "bolt-on-keys.ini"

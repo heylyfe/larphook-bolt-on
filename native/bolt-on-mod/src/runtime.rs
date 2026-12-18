@@ -4378,6 +4378,7 @@ impl Runtime {
                 self.sound_playing = true;
             }
             Err(UNSUPPORTED) => {
+                self.sound_playing = false;
                 self.sound_unsupported = true;
                 host.log(
                     LogLevel::Warn,
@@ -4385,6 +4386,7 @@ impl Runtime {
                 );
             }
             Err(code) => {
+                self.sound_playing = false;
                 if code == -1 {
                     self.sound_dirty = true;
                     self.prepared_sounds = None;
@@ -4430,6 +4432,7 @@ impl Runtime {
                 self.sound_playing = true;
             }
             Err(UNSUPPORTED) => {
+                self.sound_playing = false;
                 self.sound_unsupported = true;
                 host.log(
                     LogLevel::Warn,
@@ -4437,6 +4440,7 @@ impl Runtime {
                 );
             }
             Err(code) => {
+                self.sound_playing = false;
                 if code == -1 {
                     self.sound_dirty = true;
                     self.prepared_sounds = None;
@@ -5042,7 +5046,7 @@ impl Runtime {
                                     Ok(Ok(())) => {
                                         self.sound_playing = true;
                                         lines.push(format!(
-                                            "sound: attached-gun shot call made case={case_id} source={source} file={}; stock sound path unchanged (separate PlaySoundW, InitWpnRef original untouched)",
+                                            "sound: attached-gun shot call made case={case_id} source={source} file={}; stock sound path unchanged (separate private WinMM voice, InitWpnRef original untouched)",
                                             absolute.display()
                                         ));
                                     }

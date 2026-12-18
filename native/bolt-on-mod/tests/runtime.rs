@@ -75,6 +75,7 @@ use bolt_on_mod::shape::{self, GunBounds};
 use bolt_on_mod::sound::{
     loudness_lu, part_changes_sound, reload_case, reload_spec_for_items, shot_case,
     shot_spec_for_items, spec_for_part, validate_wav, SoundBank, SourceKind, SOUND_TABLE,
+    gun_clip_file_stem,
 };
 use bolt_on_mod::weapon::{AccuracyBlock, GameStats, WeaponState, WEAPON_EQUIPPED};
 use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
@@ -2227,6 +2228,7 @@ fn only_fitted_sound_parts_play_mod_sounds_and_other_parts_stay_stock() {
     let families = ["pistol", "smg", "rifle", "sniper", "lmg", "shotgun"];
     let mut sound_parts = 0usize;
     let mut quiet_parts = 0usize;
+    let mut checked_slots: BTreeSet<&str> = BTreeSet::new();
     for item in bolt_on_mod::catalogue::ITEMS {
         let family = families
             .iter()
@@ -2241,6 +2243,7 @@ fn only_fitted_sound_parts_play_mod_sounds_and_other_parts_stay_stock() {
             ),
         )
         .unwrap();
+        checked_slots.insert(item.slot);
         let mut items = BTreeMap::new();
         items.insert(item.slot.to_string(), item.id.to_string());
         let shot_expected = shot_spec_for_items(&items).is_some();
@@ -2309,6 +2312,7 @@ fn only_fitted_sound_parts_play_mod_sounds_and_other_parts_stay_stock() {
         }
     }
     assert_eq!(sound_parts, SOUND_TABLE.len());
+    assert_eq!(checked_slots.len(), 14, "all 14 slots were not checked");
     assert!(
         quiet_parts >= 7,
         "stock and non-sound parts were not checked"
@@ -8075,4 +8079,299 @@ fn steady_ticks_do_not_call_audio_stop_or_reread_the_weapon() {
         stops + 1,
         "shutdown did not stop the one active clip"
     );
+}
+
+#[test]
+fn all_59_guns_play_only_their_own_single_shot_and_reload_clips() {
+    let _guard = lock_settings();
+    let root = repo_root();
+    let config = parse_config(&fs::read_to_string(root.join("config.toml")).unwrap()).unwrap();
+    assert_eq!(config.guns.len(), 59);
+    let mut host = FakeHost::normal(WeaponState::stock(1, 30));
+    host.gun_name = None;
+    host.gun_key = None;
+    host.family = None;
+    let mut runtime = runtime_for(&root, &mut host);
+    runtime.tick(&mut host);
+    let mut shot_guns = 0usize;
+    let mut reload_guns = 0usize;
+    let mut silent_guns = 0usize;
+    for (index, gun) in config.guns.iter().enumerate() {
+        host.equipped = Some(WeaponState::stock(0x1000 + index as u32, 30));
+        host.gun_name = Some(gun.name.clone());
+        host.gun_key = None;
+        host.family = None;
+        host.events.push_back(EVENT_WEAPON_CHANGED);
+        runtime.tick(&mut host);
+        host.events.push_back(0);
+        runtime.tick(&mut host);
+        let stem = gun_clip_file_stem(&gun.name);
+
+        let before = host.sounds.len();
+        host.events.push_back(EVENT_SHOT);
+        runtime.tick(&mut host);
+        host.events.push_back(0);
+        runtime.tick(&mut host);
+        let expects_shot = gun.slots.iter().any(|slot| slot == "muzzle");
+        if expects_shot {
+            assert_eq!(
+                host.sounds.len(),
+                before + 1,
+                "{} shot did not play once: {:?}",
+                gun.name,
+                host.sounds
+            );
+            let (path, channel, volume) = &host.sounds[before];
+            assert_eq!(*channel, SoundChannel::Shot, "{}", gun.name);
+            assert_eq!(*volume, 1.0, "{}", gun.name);
+            let expected = format!("attachment_sounds/{stem}_suppressor.wav");
+            assert!(
+                path.ends_with(&expected),
+                "{} played {} instead of {expected}",
+                gun.name,
+                path.display()
+            );
+            shot_guns += 1;
+        } else {
+            assert_eq!(
+                host.sounds.len(),
+                before,
+                "{} with no sound slot played {:?}",
+                gun.name,
+                host.sounds
+            );
+        }
+
+        let after_shot = host.sounds.len();
+        host.events.push_back(EVENT_RELOAD);
+        runtime.tick(&mut host);
+        host.events.push_back(0);
+        runtime.tick(&mut host);
+        let expects_reload = gun.slots.iter().any(|slot| slot == "magazine");
+        if expects_reload {
+            assert_eq!(
+                host.sounds.len(),
+                after_shot + 1,
+                "{} reload did not play once: {:?}",
+                gun.name,
+                host.sounds
+            );
+            let (path, channel, volume) = &host.sounds[after_shot];
+            assert_eq!(*channel, SoundChannel::Reload, "{}", gun.name);
+            assert_eq!(*volume, 1.0, "{}", gun.name);
+            let expected = format!("attachment_sounds/{stem}_extended-mag.wav");
+            assert!(
+                path.ends_with(&expected),
+                "{} reloaded with {} instead of {expected}",
+                gun.name,
+                path.display()
+            );
+            reload_guns += 1;
+        } else {
+            assert_eq!(
+                host.sounds.len(),
+                after_shot,
+                "{} without a magazine played reload {:?}",
+                gun.name,
+                host.sounds
+            );
+        }
+        if !expects_shot && !expects_reload {
+            silent_guns += 1;
+        }
+    }
+    assert_eq!(shot_guns, 58);
+    assert_eq!(reload_guns, 49);
+    assert_eq!(silent_guns, 1);
+    assert!(host.sounds.iter().all(|(path, _, volume)| {
+        *volume == 1.0
+            && !path.to_string_lossy().contains("SideArmSounds")
+            && !path.to_string_lossy().contains("PistolReloads")
+    }));
+}
+
+#[test]
+fn old_sidearm_and_pistol_reload_folders_play_only_the_held_guns_single_clip_in_every_family() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("legacy-folders-every-family");
+    make_package(temp.path());
+    for folder in ["SideArmSounds", "PistolReloads"] {
+        let dir = temp.path().join(folder);
+        for name in [
+            "sidearm.1.wav",
+            "sidearm.2.wav",
+            "reload.1.wav",
+            "Duke 556.wav",
+            "Duke 556_reload.wav",
+        ] {
+            write_valid_wav(&dir.join(name));
+        }
+    }
+    let families = [
+        ("pistol", "Girardi ES9"),
+        ("smg", "Wortham W-10"),
+        ("rifle", "Duke 556"),
+        ("sniper", "Fortune & Son Laird 350"),
+        ("lmg", "Goodwin LMG 6"),
+        ("shotgun", "Girardi AZ1200"),
+    ];
+    for (family, gun) in families {
+        let stem = gun.replace('*', "-star");
+        write_valid_wav(
+            &temp
+                .path()
+                .join(format!("assets/attachment_sounds/{stem}_suppressor.wav")),
+        );
+        // `magazine.extended` is refused by the config parser for family
+        // "shotgun" (its [gun_slots] row has magazine, but the legacy family
+        // fit table does not include shotgun under magazine), so that family
+        // tests the shot clip here. The all-59-guns sweep above covers the
+        // shotgun extended-mag reload clip with the shipped rifle-family config.
+        let has_magazine = family != "shotgun";
+        if has_magazine {
+            write_valid_wav(
+                &temp
+                    .path()
+                    .join(format!("assets/attachment_sounds/{stem}_extended-mag.wav")),
+            );
+        }
+        let magazine_line = if has_magazine {
+            "magazine = \"magazine.extended\"\n"
+        } else {
+            ""
+        };
+        fs::write(
+            temp.path().join("config.toml"),
+            format!(
+                "family = \"{family}\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n{magazine_line}"
+            ),
+        )
+        .unwrap();
+        let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+        host.gun_name = Some(gun.to_string());
+        host.gun_key = None;
+        host.family = Some(family.to_string());
+        let mut runtime = runtime_for(temp.path(), &mut host);
+        runtime.tick(&mut host);
+        host.events.push_back(EVENT_SHOT);
+        runtime.tick(&mut host);
+        host.events.push_back(0);
+        runtime.tick(&mut host);
+        host.events.push_back(EVENT_RELOAD);
+        runtime.tick(&mut host);
+        host.events.push_back(0);
+        runtime.tick(&mut host);
+        host.events.push_back(EVENT_SHOT);
+        runtime.tick(&mut host);
+
+        let expected_shot = format!("attachment_sounds/{stem}_suppressor.wav");
+        let expected_reload = format!("attachment_sounds/{stem}_extended-mag.wav");
+        let expected_count = if has_magazine { 3 } else { 2 };
+        assert_eq!(
+            host.sounds.len(),
+            expected_count,
+            "{gun} ({family}) played {:?}; log:\n{}",
+            host.sounds,
+            host.log_text()
+        );
+        assert_eq!(host.sounds[0].1, SoundChannel::Shot, "{gun}");
+        assert!(
+            host.sounds[0].0.ends_with(&expected_shot),
+            "{gun} shot: {}",
+            host.sounds[0].0.display()
+        );
+        if has_magazine {
+            assert_eq!(host.sounds[1].1, SoundChannel::Reload, "{gun}");
+            assert!(
+                host.sounds[1].0.ends_with(&expected_reload),
+                "{gun} reload: {}",
+                host.sounds[1].0.display()
+            );
+            assert_eq!(host.sounds[2].1, SoundChannel::Shot, "{gun}");
+            assert!(
+                host.sounds[2].0.ends_with(&expected_shot),
+                "{gun} second shot: {}",
+                host.sounds[2].0.display()
+            );
+        } else {
+            assert_eq!(host.sounds[1].1, SoundChannel::Shot, "{gun}");
+            assert!(
+                host.sounds[1].0.ends_with(&expected_shot),
+                "{gun} second shot: {}",
+                host.sounds[1].0.display()
+            );
+        }
+        assert_eq!(
+            host.sounds
+                .iter()
+                .filter(|(_, channel, _)| *channel == SoundChannel::Shot)
+                .count(),
+            2,
+            "{gun} did not play one clip per shot event"
+        );
+        assert_eq!(
+            host.sounds
+                .iter()
+                .filter(|(_, channel, _)| *channel == SoundChannel::Reload)
+                .count(),
+            usize::from(has_magazine),
+            "{gun} did not play one clip per reload event"
+        );
+        assert!(host.sound_stops > 0, "{gun} reload did not stop the shot clip");
+        for (path, _, volume) in &host.sounds {
+            assert_eq!(*volume, 1.0, "{gun} stacked volume on {}", path.display());
+            let text = path.to_string_lossy();
+            assert!(
+                !text.contains("SideArmSounds") && !text.contains("PistolReloads"),
+                "{gun} played legacy folder clip {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn two_fitted_shot_parts_play_one_clip_without_stacking_or_masking_the_shot() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("two-shot-parts");
+    make_package(temp.path());
+    for name in [
+        "Duke 556_suppressor.wav",
+        "Duke 556_long-barrel.wav",
+        "Duke 556_extended-mag.wav",
+    ] {
+        write_valid_wav(&temp.path().join("assets/attachment_sounds").join(name));
+    }
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\ngun = \"duke-556\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\nmagazine = \"magazine.extended\"\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+    host.events.push_back(EVENT_RELOAD);
+    runtime.tick(&mut host);
+    assert_eq!(host.sounds.len(), 2, "sounds: {:?}", host.sounds);
+    assert_eq!(host.sounds[0].1, SoundChannel::Shot);
+    assert!(
+        host.sounds[0].0.ends_with("Duke 556_suppressor.wav"),
+        "{}",
+        host.sounds[0].0.display()
+    );
+    assert_eq!(host.sounds[1].1, SoundChannel::Reload);
+    assert!(
+        host.sounds[1].0.ends_with("Duke 556_extended-mag.wav"),
+        "{}",
+        host.sounds[1].0.display()
+    );
+    assert!(host
+        .sounds
+        .iter()
+        .all(|(path, _, volume)| *volume == 1.0 && !path.to_string_lossy().contains("long-barrel")));
 }

@@ -222,15 +222,32 @@ try {
     }
     Check "install leaves game files unchanged" ($changedGame.Count -eq 0) ($changedGame -join ", ")
 
+    $legacySidearm = Join-Path $fake "mods\BoltOn\SideArmSounds"
+    $legacyReloads = Join-Path $fake "mods\BoltOn\PistolReloads"
+    New-Item -ItemType Directory -Path $legacySidearm -Force | Out-Null
+    New-Item -ItemType Directory -Path $legacyReloads -Force | Out-Null
+    $legacySidearmWav = Join-Path $legacySidearm "sidearm.1.wav"
+    $legacyReloadWav = Join-Path $legacyReloads "reload.1.wav"
+    Set-Content -LiteralPath $legacySidearmWav -Value "old-sidearm" -Encoding ASCII
+    Set-Content -LiteralPath $legacyReloadWav -Value "old-reload" -Encoding ASCII
+    Set-ItemProperty -LiteralPath $legacySidearmWav -Name IsReadOnly -Value $true
     $secondRefused = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll)
     Check "second install without -Force refuses and keeps the install" (
         $secondRefused.Code -ne 0 -and
         $secondRefused.Text -match "already installed" -and
-        (Test-Path -LiteralPath $targetDll -PathType Leaf)
+        (Test-Path -LiteralPath $targetDll -PathType Leaf) -and
+        (Test-Path -LiteralPath $legacySidearmWav -PathType Leaf) -and
+        (Test-Path -LiteralPath $legacyReloadWav -PathType Leaf)
     ) ("exit " + $secondRefused.Code)
     $secondForced = Invoke-Child $installer @("-GamePath", $fake, "-Dll", $Dll, "-Force")
     Check "second install with -Force succeeds" ($secondForced.Code -eq 0) ("exit " + $secondForced.Code)
     if ($secondForced.Code -ne 0) { Write-Output $secondForced.Text }
+    Check "install -Force removes old SideArmSounds and PistolReloads folders" (
+        -not (Test-Path -LiteralPath $legacySidearm) -and
+        -not (Test-Path -LiteralPath $legacyReloads) -and
+        $secondForced.Text -match "removed legacy sound folder .*SideArmSounds" -and
+        $secondForced.Text -match "removed legacy sound folder .*PistolReloads"
+    ) ("still present: " + ((@($legacySidearm, $legacyReloads) | Where-Object { Test-Path -LiteralPath $_ }) -join ", "))
 
     Set-ItemProperty -LiteralPath $targetDll -Name IsReadOnly -Value $true
     Set-ItemProperty -LiteralPath $settingsPath -Name IsReadOnly -Value $true

@@ -5,8 +5,9 @@ Checks every WAV in sound-clips/ (54 shot, 53 reload, 863 attachment
 variants), requires 100% variant coverage for every sound slot supported by
 the config, enforces the content-optimized sample-rate policy (22,050 / 32,000
 / 44,100 Hz; never below 32 kHz for a non-dull clip), enforces the stock-gun
-sound rules, measures loudness against the stock clip for the same gun, and
-writes sound-clips/SOUND-AUDIT.md. Exits 1 on a hard failure.
+sound rules, measures loudness against the stock clip for the same gun, checks
+for clipping and DC offset, and writes sound-clips/SOUND-AUDIT.md. Exits 1 on
+a hard failure.
 
 With `--fix`, it first gain-adjusts attachment variant clips to their loudness
 targets, then audits the result. Stock shot and reload clips are never changed.
@@ -87,6 +88,9 @@ RELOAD_TOLERANCE_DB = 1.0
 STOCK_TARGET_DB = 0.0
 # Attachment variant peaks must stay below this ceiling; 0 dBFS is clipping.
 MAX_PEAK_DBFS = -1.0
+# No DC offset: mean sample magnitude at most 1% of full scale (-40 dBFS).
+# This catches a real DC bias without changing the recorded clips.
+MAX_DC_OFFSET_RATIO = 0.01
 
 # Measured before the 2026-12-16 loudness pass (K-weighted LUFS delta vs stock:
 # min, mean, max). Kept for the before/after table in sound-clips/SOUND-AUDIT.md.
@@ -257,8 +261,10 @@ def read_wav(path: Path) -> dict:
     if not samples:
         raise ValueError("no samples")
     peak = max(abs(value) for value in samples)
+    mean = sum(samples) / len(samples)
     rms = math.sqrt(sum(value * value for value in samples) / len(samples))
     full_scale = (1 << (bits - 1)) - 1
+    dc_scale = float(1 << (bits - 1))
     duration = frames / rate
     edge_floor = peak * CLIP_TRIM_RATIO
     lead_frames = 0
@@ -277,6 +283,8 @@ def read_wav(path: Path) -> dict:
         "duration": duration,
         "peak": peak,
         "full_scale": full_scale,
+        "mean": mean,
+        "dc_offset": abs(mean) / dc_scale,
         "peak_db": 20.0 * math.log10(max(peak, 1) / 32768.0),
         "rms": rms,
         "rms_ratio": rms / (1 << (bits - 1)),
@@ -921,6 +929,18 @@ def build_report(
         + ("FAIL" if any("clipping" in f[1] for f in audit.failures) else "PASS")
         + " | No sample reaches positive or negative full scale |"
     )
+    dc_fail = [f for f in audit.failures if "DC offset" in f[1]]
+    worst_dc = max(records, key=lambda r: r.get("dc_offset", 0.0), default=None)
+    worst_dc_text = (
+        f"{worst_dc['dc_offset'] * 100.0:.3f}% of full scale ({worst_dc['label']})"
+        if worst_dc
+        else "none"
+    )
+    out.append(
+        "| No DC offset | "
+        + ("FAIL" if dc_fail else "PASS")
+        + f" | Worst |mean| is {worst_dc_text}; limit {MAX_DC_OFFSET_RATIO * 100.0:g}% of full scale |"
+    )
     out.append(
         "| No silent file | "
         + ("FAIL" if any("silent" in f[1].lower() for f in audit.failures) else "PASS")
@@ -1537,6 +1557,12 @@ def main(argv: list[str] | None = None) -> int:
             audit.fail(
                 "clip",
                 f"{label} is silent (peak {rec['peak']}, RMS {rec['rms']:.2f} LSB)",
+            )
+        if rec.get("dc_offset", 0.0) > MAX_DC_OFFSET_RATIO:
+            audit.fail(
+                "clip",
+                f"{label} has DC offset {rec['dc_offset'] * 100.0:.3f}% of full scale "
+                f"(mean {rec['mean']:+.1f}), limit {MAX_DC_OFFSET_RATIO * 100.0:g}%",
             )
         if rec["bits"] != BASE_BITS:
             audit.fail(

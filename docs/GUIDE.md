@@ -186,10 +186,12 @@ still check:
   memory and F8/F3 restores them. The four Damage/Accuracy/Handling/Range menu
   bars still need a verified runtime offset.
 - Stock shot sound is unchanged, and an attached muzzle/barrel/magazine changes
-  the shot or reload sound. Playback uses Windows `winmm` `PlaySoundW`; shot
-  uses the placed `InitWpnRef` hook, reload uses the `R` key edge fallback. One
-  shot event makes one `sound_play` call with one clip; a held event bit or
-  repeated hook call in the same shot does not replay or cycle clips.
+  the shot or reload sound. Playback uses a private Windows `winmm` `waveOut`
+  voice, not process-wide `PlaySoundW`; stopping or replacing a mod clip closes
+  only that private voice, so it cannot stop a game sound. Shot uses the placed
+  `InitWpnRef` hook, reload uses the `R` key edge fallback. One shot event makes
+  one `sound_play` call with one clip; a held event bit or repeated hook call
+  in the same shot does not replay or cycle clips.
 - **F8**, **F3** reload and stock restore on the live game.
 - **F9** shows a readable on-screen line, changes stats/model/sound on the
   first press, and survives the game overlay (rebind if F9 is consumed).
@@ -335,7 +337,7 @@ match that build.
 | Keybinds fallback | `<Larp>\mods\BoltOn\bolt-on-keys.ini` | Read only for actions missing from `[keys]` |
 | Base sounds | `<Larp>\mods\BoltOn\assets\sounds\base\` | One `shot.wav` and one `reload.wav`; recipe fallback |
 | Recorded clips | `<Larp>\mods\BoltOn\assets\*.wav`, `assets\reloads\`, `assets\attachment_sounds\` | 54 shot, 53 reload, 863 variant clips; indexed lazily |
-| Legacy extra sound folders | `<Larp>\mods\BoltOn\SideArmSounds\` and `PistolReloads\` | Ignored; each gun uses its own clip or recipe fallback |
+| Legacy extra sound folders | `<Larp>\mods\BoltOn\SideArmSounds\` and `PistolReloads\` | Ignored at runtime; `install-mod.ps1` removes them on every install; each gun uses its own clip or recipe fallback |
 | Optional gun models | `<Larp>\mods\BoltOn\assets\models\guns\` | Not installed; optional `carbine.glb`, `rifle.glb`, `marksman.glb`, `index.json` |
 | Mod settings | `<Larp>\mods.ini` | BBC-mods saves the Bolt-On switches here |
 | Logs | `<Larp>\logs\bbc-mods.log` and `<Larp>\logs\bolt-on.log` | Plugin lines and a copy of the Bolt-On lines |
@@ -1199,6 +1201,9 @@ then `... --example optimize_sound_clips`, then `python3 tools/sound_audit.py --
 loudness and stock-sound rules, and writes `sound-clips/SOUND-AUDIT.md`. Old
 `SideArmSounds` and `PistolReloads` folders are ignored: each gun uses only its
 own recorded variant clip or generated recipe, one clip per shot or reload.
+`install-mod.ps1` deletes those two old folders from `mods\BoltOn\` on every
+install (including `-Force` upgrades from v1.4.0) so stale WAVs are not left
+behind.
 
 ## Gun registry
 

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Plays one checked WAV file through Windows audio. No game audio hook is
-//! needed. WAV bytes are read from disk only on preload or first play and kept
-//! in a bounded least-recently-used process cache, so startup does not read the
-//! clip bank and the cache can never grow past its budget.
-//! `SND_ASYNC | SND_NODEFAULT` returns at once, so the worker thread never
-//! blocks the game.
+//! Plays one checked WAV file through a private Windows `winmm` `waveOut`
+//! voice. No game audio hook is needed and no `PlaySoundW` call is made: the
+//! mod cannot stop or replace audio owned by the game or another mod. WAV bytes
+//! are read from disk only on preload or first play and kept in a bounded
+//! least-recently-used process cache, so startup does not read the clip bank
+//! and the cache can never grow past its budget. `waveOutWrite` returns at
+//! once, so the worker thread never blocks the game.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -187,16 +188,18 @@ impl WavCache {
 
 static WAV_CACHE: OnceLock<Mutex<WavCache>> = OnceLock::new();
 
-struct PlayingWav {
+struct PlayingWav<V> {
     /// Keeps the validated WAV buffer alive until the sound is stopped or
     /// naturally ended, even if the bounded cache evicts its entry.
     _bytes: Arc<Vec<u8>>,
-    /// Nominal end of this clip. A stop after this instant must not touch the
-    /// WinMM channel because the mod clip has already finished.
+    /// Private output voice. Dropping it stops and closes only this voice.
+    _voice: V,
+    /// Nominal end of this clip. A stop after this instant skips the active
+    /// stop hook; the private voice is still released safely.
     ends_at: Instant,
 }
 
-static PLAYING_WAV: OnceLock<Mutex<Option<PlayingWav>>> = OnceLock::new();
+static PLAYING_WAV: OnceLock<Mutex<Option<PlayingWav<Voice>>>> = OnceLock::new();
 
 fn cached_wav(path: &Path) -> Result<Arc<Vec<u8>>, i32> {
     let cache = WAV_CACHE.get_or_init(|| Mutex::new(WavCache::default()));
@@ -227,60 +230,191 @@ fn checked_cached_wav(path: &Path) -> Result<(Arc<Vec<u8>>, Duration), i32> {
     Ok((bytes, Duration::from_nanos(nanos)))
 }
 
-#[cfg(any(windows, test))]
-const SND_ASYNC: u32 = 0x0001;
-#[cfg(any(windows, test))]
-const SND_NODEFAULT: u32 = 0x0002;
-#[cfg(any(windows, test))]
-const SND_MEMORY: u32 = 0x0004;
+#[cfg(windows)]
+mod winmm {
+    pub type WaveOutHandle = isize;
+    pub const WAVE_MAPPER: u32 = 0xFFFF_FFFF;
+    pub const CALLBACK_NULL: u32 = 0;
+    pub const MMSYSERR_NOERROR: u32 = 0;
+    pub const MMSYSERR_NODRIVER: u32 = 6;
 
-/// PlaySoundW flags for one shot or reload. `SND_NOSTOP` is left out so a
-/// rapid shot or reload replaces the current sound instead of being dropped.
-#[cfg(any(windows, test))]
-fn playback_flags() -> u32 {
-    SND_MEMORY | SND_ASYNC | SND_NODEFAULT
+    #[repr(C)]
+    pub struct WaveFormatEx {
+        pub w_format_tag: u16,
+        pub n_channels: u16,
+        pub n_samples_per_sec: u32,
+        pub n_avg_bytes_per_sec: u32,
+        pub n_block_align: u16,
+        pub w_bits_per_sample: u16,
+        pub cb_size: u16,
+    }
+
+    #[repr(C)]
+    pub struct WaveHdr {
+        pub lp_data: *mut u8,
+        pub dw_buffer_length: u32,
+        pub dw_bytes_recorded: u32,
+        pub dw_user: usize,
+        pub dw_flags: u32,
+        pub dw_loops: u32,
+        pub lp_next: *mut WaveHdr,
+        pub reserved: usize,
+    }
+
+    #[link(name = "winmm")]
+    extern "system" {
+        pub fn waveOutOpen(
+            phwo: *mut WaveOutHandle,
+            udevice: u32,
+            pwfx: *const WaveFormatEx,
+            dwcallback: usize,
+            dwinstance: usize,
+            fdwopen: u32,
+        ) -> u32;
+        pub fn waveOutPrepareHeader(hwo: WaveOutHandle, pwh: *mut WaveHdr, cbwh: u32) -> u32;
+        pub fn waveOutWrite(hwo: WaveOutHandle, pwh: *mut WaveHdr, cbwh: u32) -> u32;
+        pub fn waveOutReset(hwo: WaveOutHandle) -> u32;
+        pub fn waveOutUnprepareHeader(hwo: WaveOutHandle, pwh: *mut WaveHdr, cbwh: u32) -> u32;
+        pub fn waveOutClose(hwo: WaveOutHandle) -> u32;
+    }
 }
 
 #[cfg(windows)]
-fn play_bytes(bytes: &[u8]) -> Result<(), i32> {
-    #[link(name = "winmm")]
-    extern "system" {
-        fn PlaySoundW(psz_sound: *const u16, hmod: usize, fdw_sound: u32) -> i32;
-    }
+struct WaveVoice {
+    handle: winmm::WaveOutHandle,
+    _header: Box<winmm::WaveHdr>,
+    _data: Box<[u8]>,
+}
 
-    let flags = playback_flags();
-    // SAFETY: `bytes` is a validated WAV image. `play_wav` keeps the Arc alive
-    // until the next successful PlaySoundW call replaces it, even if the
-    // bounded cache evicts this entry while the sound is still playing.
-    let ok = unsafe { PlaySoundW(bytes.as_ptr() as *const u16, 0, flags) };
-    if ok == 0 {
-        Err(-3)
-    } else {
-        Ok(())
+// The raw pointers inside the header refer to the boxed data owned by this
+// value; the voice can move between threads inside the playback mutex.
+#[cfg(windows)]
+unsafe impl Send for WaveVoice {}
+
+#[cfg(windows)]
+impl Drop for WaveVoice {
+    fn drop(&mut self) {
+        let header_size = std::mem::size_of::<winmm::WaveHdr>() as u32;
+        // SAFETY: `handle` came from waveOutOpen and the header/data stay alive
+        // through these calls. Reset affects only this private handle, never a
+        // PlaySoundW channel or another waveOut client such as the game.
+        unsafe {
+            winmm::waveOutReset(self.handle);
+            winmm::waveOutUnprepareHeader(self.handle, &mut *self._header, header_size);
+            winmm::waveOutClose(self.handle);
+        }
     }
 }
 
+#[cfg(windows)]
+struct Voice {
+    _voice: Option<WaveVoice>,
+}
+
 #[cfg(not(windows))]
-fn play_bytes(_bytes: &[u8]) -> Result<(), i32> {
+struct Voice;
+
+#[cfg(windows)]
+fn play_bytes(bytes: &[u8]) -> Result<Voice, i32> {
+    let Ok((info, data_at, data_len)) = crate::sound::wav_chunks(bytes) else {
+        return Err(-4);
+    };
+    let format = winmm::WaveFormatEx {
+        w_format_tag: 1,
+        n_channels: info.channels,
+        n_samples_per_sec: info.sample_rate,
+        n_avg_bytes_per_sec: info.sample_rate * info.channels as u32 * 2,
+        n_block_align: info.channels * 2,
+        w_bits_per_sample: 16,
+        cb_size: 0,
+    };
+    let mut handle: winmm::WaveOutHandle = 0;
+    // SAFETY: `format` is a valid PCM WAVEFORMATEX for the validated clip and
+    // `handle` is written only on success.
+    let opened = unsafe {
+        winmm::waveOutOpen(
+            &mut handle,
+            winmm::WAVE_MAPPER,
+            &format,
+            0,
+            0,
+            winmm::CALLBACK_NULL,
+        )
+    };
+    if opened == winmm::MMSYSERR_NODRIVER {
+        // A PC with no audio device has nothing to play; keep the game running
+        // and report success so the mod does not disable sounds on every tick.
+        return Ok(Voice { _voice: None });
+    }
+    if opened != winmm::MMSYSERR_NOERROR {
+        return Err(-3);
+    }
+    let data: Box<[u8]> = bytes[data_at..data_at + data_len]
+        .to_vec()
+        .into_boxed_slice();
+    let header_size = std::mem::size_of::<winmm::WaveHdr>() as u32;
+    let mut header = Box::new(winmm::WaveHdr {
+        lp_data: data.as_ptr() as *mut u8,
+        dw_buffer_length: data.len() as u32,
+        dw_bytes_recorded: 0,
+        dw_user: 0,
+        dw_flags: 0,
+        dw_loops: 0,
+        lp_next: std::ptr::null_mut(),
+        reserved: 0,
+    });
+    // SAFETY: the handle is open and the boxed header/data stay at stable
+    // addresses through preparation and writing.
+    let prepared = unsafe { winmm::waveOutPrepareHeader(handle, &mut *header, header_size) };
+    if prepared != winmm::MMSYSERR_NOERROR {
+        unsafe { winmm::waveOutClose(handle) };
+        return Err(-3);
+    }
+    // SAFETY: the header is prepared and references the still-live data buffer.
+    let written = unsafe { winmm::waveOutWrite(handle, &mut *header, header_size) };
+    if written != winmm::MMSYSERR_NOERROR {
+        unsafe {
+            winmm::waveOutUnprepareHeader(handle, &mut *header, header_size);
+            winmm::waveOutClose(handle);
+        }
+        return Err(-3);
+    }
+    Ok(Voice {
+        _voice: Some(WaveVoice {
+            handle,
+            _header: header,
+            _data: data,
+        }),
+    })
+}
+
+#[cfg(not(windows))]
+fn play_bytes(_bytes: &[u8]) -> Result<Voice, i32> {
     Err(2)
 }
 
-#[cfg(windows)]
-fn stop_bytes() {
-    #[link(name = "winmm")]
-    extern "system" {
-        fn PlaySoundW(psz_sound: *const u16, hmod: usize, fdw_sound: u32) -> i32;
-    }
-
-    // SAFETY: a null sound pointer with no flags stops the sound started by
-    // this process. The playing buffer is still pinned while this call runs.
-    unsafe {
-        PlaySoundW(std::ptr::null(), 0, 0);
+/// Replace the current private voice with a new clip. The previous voice is
+/// stopped and closed before the new one starts, so two clips never overlap
+/// and a failed start never restores a stale playing state.
+fn start_voice<V>(
+    playing: &mut Option<PlayingWav<V>>,
+    bytes: Arc<Vec<u8>>,
+    duration: Duration,
+    start: impl FnOnce(&[u8]) -> Result<V, i32>,
+) -> Result<(), i32> {
+    drop(playing.take());
+    match start(&bytes) {
+        Ok(voice) => {
+            *playing = Some(PlayingWav {
+                _bytes: bytes,
+                _voice: voice,
+                ends_at: Instant::now() + duration,
+            });
+            Ok(())
+        }
+        Err(code) => Err(code),
     }
 }
-
-#[cfg(not(windows))]
-fn stop_bytes() {}
 
 /// Read a WAV into the bounded cache ahead of the first shot tick. Invalid,
 /// empty or corrupt bytes are rejected and evicted from the cache.
@@ -289,29 +423,20 @@ pub fn preload_wav(path: &Path) -> Result<(), i32> {
 }
 
 /// Play a cached WAV file. The first call for a path reads the file; later
-/// calls play the cached bytes. The previous playing buffer stays pinned until
-/// the next call succeeds, so async playback never reads a freed allocation.
+/// calls play the cached bytes. The previous private voice is released before
+/// the new one starts, so rapid shots replace the old clip with the new one and
+/// async playback never reads a freed allocation.
 pub fn play_wav(path: &Path) -> Result<(), i32> {
     let (bytes, duration) = checked_cached_wav(path)?;
     let playing = PLAYING_WAV.get_or_init(|| Mutex::new(None));
     let mut playing = playing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let previous = playing.take();
-    let result = play_bytes(&bytes);
-    match result {
-        Ok(()) => {
-            *playing = Some(PlayingWav {
-                _bytes: bytes,
-                ends_at: Instant::now() + duration,
-            });
-        }
-        Err(_) => *playing = previous,
-    }
-    result
+    start_voice(&mut playing, bytes, duration, play_bytes)
 }
 
-/// Stop only a still-active mod clip. An already-finished clip is released
-/// without a WinMM stop call, so the game's own audio is never touched.
-fn stop_active_playback(playing: &mut Option<PlayingWav>, now: Instant, stop: impl FnOnce()) {
+/// Release the current mod clip. The active stop hook runs only when the clip
+/// has not reached its nominal end; the private voice is always dropped and
+/// closes only its own WinMM handle, never the game's audio.
+fn stop_active_playback<V>(playing: &mut Option<PlayingWav<V>>, now: Instant, stop: impl FnOnce()) {
     if let Some(active) = playing.take() {
         if now < active.ends_at {
             stop();
@@ -319,12 +444,12 @@ fn stop_active_playback(playing: &mut Option<PlayingWav>, now: Instant, stop: im
     }
 }
 
-/// Stop the mod's currently playing WAV and release its pinned buffer. Safe to
+/// Stop the mod's current private voice and release its pinned buffer. Safe to
 /// call when no sound is playing or from any thread.
 pub fn stop_wav() {
     let playing = PLAYING_WAV.get_or_init(|| Mutex::new(None));
     let mut playing = playing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    stop_active_playback(&mut playing, Instant::now(), stop_bytes);
+    stop_active_playback(&mut playing, Instant::now(), || {});
 }
 
 /// Drain cache eviction log lines from the process-wide cache.
@@ -346,14 +471,71 @@ mod tests {
         AUDIO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    struct TestVoice {
+        stops: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Drop for TestVoice {
+        fn drop(&mut self) {
+            self.stops
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     #[test]
-    fn playback_flags_allow_rapid_overlapping_sounds() {
+    fn replacing_a_clip_stops_only_the_previous_private_voice() {
         let _guard = audio_test_lock();
-        let flags = playback_flags();
-        assert_eq!(flags & 0x0010, 0, "SND_NOSTOP drops rapid shots");
-        assert_eq!(flags & SND_MEMORY, SND_MEMORY);
-        assert_eq!(flags & SND_ASYNC, SND_ASYNC);
-        assert_eq!(flags & SND_NODEFAULT, SND_NODEFAULT);
+        let stops_a = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stops_b = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut starts = 0usize;
+        let mut playing: Option<PlayingWav<TestVoice>> = None;
+        let bytes = Arc::new(valid_wav_bytes());
+        let duration = Duration::from_secs(1);
+        let first_stops = Arc::clone(&stops_a);
+        start_voice(&mut playing, Arc::clone(&bytes), duration, |_| {
+            starts += 1;
+            Ok(TestVoice {
+                stops: first_stops,
+            })
+        })
+        .unwrap();
+        assert_eq!(stops_a.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let second_stops = Arc::clone(&stops_b);
+        start_voice(&mut playing, Arc::clone(&bytes), duration, |_| {
+            starts += 1;
+            Ok(TestVoice {
+                stops: second_stops,
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            stops_a.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "old private voice was not closed"
+        );
+        assert_eq!(
+            stops_b.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "new private voice closed before playing"
+        );
+        let result = start_voice(
+            &mut playing,
+            Arc::clone(&bytes),
+            duration,
+            |_| -> Result<TestVoice, i32> {
+                starts += 1;
+                Err(-3)
+            },
+        );
+        assert_eq!(result, Err(-3));
+        assert!(playing.is_none(), "failed start left stale playing state");
+        assert_eq!(starts, 3);
+        assert_eq!(stops_a.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(
+            stops_b.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "current private voice was not closed"
+        );
     }
 
     fn test_wav_path(tag: &str) -> PathBuf {
@@ -408,6 +590,7 @@ mod tests {
         let now = Instant::now();
         let mut active = Some(PlayingWav {
             _bytes: Arc::new(valid_wav_bytes()),
+            _voice: (),
             ends_at: now + Duration::from_secs(1),
         });
         let mut stops = 0;
@@ -419,13 +602,14 @@ mod tests {
 
         let mut expired = Some(PlayingWav {
             _bytes: Arc::new(valid_wav_bytes()),
+            _voice: (),
             ends_at: now,
         });
         stop_active_playback(&mut expired, now + Duration::from_millis(1), || stops += 1);
         assert_eq!(stops, 1, "expired clip called WinMM stop");
         assert!(expired.is_none());
 
-        let mut none = None;
+        let mut none: Option<PlayingWav<()>> = None;
         stop_active_playback(&mut none, now, || stops += 1);
         assert_eq!(stops, 1);
     }
