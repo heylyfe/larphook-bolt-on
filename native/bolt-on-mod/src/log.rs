@@ -38,15 +38,6 @@ pub fn append_line(path: &Path, prefix: &str, line: &str) -> std::io::Result<()>
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        if fs::metadata(path)
-            .map(|meta| meta.len() >= MAX_LOG_BYTES)
-            .unwrap_or(false)
-            && rotate(path).is_err()
-        {
-            // Rotation can fail when the old file is locked or is a folder.
-            // Drop the current contents so the log still stays under the cap.
-            OpenOptions::new().write(true).truncate(true).open(path)?;
-        }
         // One giant line can be longer than the whole cap. Clamp it so the
         // file never grows past MAX_LOG_BYTES; cut only on a UTF-8 boundary.
         let max_content = (MAX_LOG_BYTES as usize)
@@ -59,6 +50,23 @@ pub fn append_line(path: &Path, prefix: &str, line: &str) -> std::io::Result<()>
                 end -= 1;
             }
             clean.truncate(end);
+        }
+        // Rotate before the next line would cross the cap, not only after the
+        // current file is already at or past it. This keeps the log at or
+        // below MAX_LOG_BYTES after every append, even under heavy logging.
+        let needed = (prefix.len() as u64)
+            .saturating_add(clean.len() as u64)
+            .saturating_add(1);
+        let current_len = fs::metadata(path)
+            .map(|meta| meta.len())
+            .unwrap_or(0);
+        if current_len > 0
+            && current_len.saturating_add(needed) > MAX_LOG_BYTES
+            && rotate(path).is_err()
+        {
+            // Rotation can fail when the old file is locked or is a folder.
+            // Drop the current contents so the log still stays under the cap.
+            OpenOptions::new().write(true).truncate(true).open(path)?;
         }
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         writeln!(file, "{prefix}{clean}")
@@ -144,6 +152,29 @@ mod tests {
         assert!(old.len() <= MAX_LOG_BYTES as usize);
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("log.old"));
+    }
+
+    #[test]
+    fn append_line_never_crosses_the_cap_under_heavy_logging() {
+        let path = temp_path("heavy");
+        let old = path.with_extension("log.old");
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&old);
+        let line = "L".repeat(1000);
+        for index in 0..2500 {
+            append_line(&path, "Bolt-On: ", &format!("{index} {line}")).unwrap();
+            let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            assert!(
+                size <= MAX_LOG_BYTES,
+                "log grew past cap after append {index}: {size} bytes"
+            );
+        }
+        assert!(old.exists(), "heavy logging did not rotate the log");
+        let current = fs::read_to_string(&path).unwrap();
+        assert!(current.contains("2499 "), "latest line missing after rotation");
+        assert!(fs::metadata(&old).unwrap().len() <= MAX_LOG_BYTES);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&old);
     }
 
     #[test]

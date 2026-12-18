@@ -296,6 +296,17 @@ impl<'a> Json<'a> {
     }
 
     fn skip_value(&mut self) -> bool {
+        self.skip_value_depth(0)
+    }
+
+    fn skip_value_depth(&mut self, depth: usize) -> bool {
+        // A corrupt GLB or index.json can nest arrays/objects thousands deep.
+        // Stop before the native stack overflows; a valid glTF payload stays
+        // far below this limit.
+        const MAX_JSON_DEPTH: usize = 64;
+        if depth > MAX_JSON_DEPTH {
+            return false;
+        }
         match self.peek() {
             Some(b'"') => self.string().is_some(),
             Some(b'{') => {
@@ -304,7 +315,10 @@ impl<'a> Json<'a> {
                     return true;
                 }
                 loop {
-                    if self.string().is_none() || !self.take(b':') || !self.skip_value() {
+                    if self.string().is_none()
+                        || !self.take(b':')
+                        || !self.skip_value_depth(depth + 1)
+                    {
                         return false;
                     }
                     if self.take(b'}') {
@@ -321,7 +335,7 @@ impl<'a> Json<'a> {
                     return true;
                 }
                 loop {
-                    if !self.skip_value() {
+                    if !self.skip_value_depth(depth + 1) {
                         return false;
                     }
                     if self.take(b']') {
@@ -929,6 +943,16 @@ mod tests {
         let bounds = parse_bounds(&glb_with_json(json)[20..]).unwrap();
         assert!(bounds.is_sane());
         assert_eq!(bounds.length(), 2.0);
+    }
+
+    #[test]
+    fn deeply_nested_json_is_rejected_without_stack_overflow() {
+        let nested = "[".repeat(5000) + &"]".repeat(5000);
+        let json = format!(r#"{{"asset":{{"version":"2.0"}},"extra":{nested}}}"#);
+        let data = glb_with_json(&json);
+        let bounds = parse_bounds(&data[20..]);
+        assert!(bounds.is_err(), "deep nested JSON was accepted");
+        assert!(parse_attachment_nodes(&data[20..]).is_err());
     }
 
     #[test]

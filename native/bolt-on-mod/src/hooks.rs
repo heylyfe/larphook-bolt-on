@@ -8,6 +8,8 @@
 //! and checks the result before the patch is placed. A mismatch or scan
 //! failure logs one plain line and places no patch, leaving the game running.
 
+use std::cell::Cell;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::host::{LogLevel, EVENT_SHOT, EVENT_WEAPON_CHANGED};
@@ -131,6 +133,53 @@ static MODEL_LOOKUPS: AtomicUsize = AtomicUsize::new(0);
 static LAST_MODEL_KEY: AtomicU64 = AtomicU64::new(0);
 static LAST_MODEL_INFO: AtomicUsize = AtomicUsize::new(0);
 
+thread_local! {
+    /// Nonzero while the worker calls `LookupModelByKey` for its own box or
+    /// part queries on this thread. The hook must not let those probes replace
+    /// the last real game lookup that `gun_model` and `gun_model_key` use.
+    static MODEL_LOOKUP_PROBE: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Keeps worker-side `LookupModelByKey` probes from overwriting the last
+/// gameplay lookup. The guard is thread-local and panic-safe, so a failed
+/// probe never clears the saved game result or leaks state to the next call.
+pub struct PreserveLastModelLookup {
+    active: bool,
+}
+
+impl Drop for PreserveLastModelLookup {
+    fn drop(&mut self) {
+        if self.active {
+            MODEL_LOOKUP_PROBE.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        }
+    }
+}
+
+pub fn preserve_last_model_lookup() -> PreserveLastModelLookup {
+    MODEL_LOOKUP_PROBE.with(|depth| depth.set(depth.get().saturating_add(1)));
+    PreserveLastModelLookup { active: true }
+}
+
+fn model_lookup_probe_active() -> bool {
+    MODEL_LOOKUP_PROBE.with(|depth| depth.get() != 0)
+}
+
+/// Store one lookup result unless it is invalid or it came from a worker probe.
+/// Kept separate from the raw hook so the guard has a direct unit test.
+pub fn record_model_lookup_result(key: u64, result: usize) {
+    if result < 0x1_0000 || model_lookup_probe_active() {
+        return;
+    }
+    LAST_MODEL_KEY.store(key, Ordering::Release);
+    LAST_MODEL_INFO.store(result, Ordering::Release);
+}
+
+/// Run mod-side hook logic inside a panic boundary. The original game function
+/// is always called outside this guard, so a panic never unwinds across FFI.
+fn ffi_guard<T>(fallback: T, run: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(run)).unwrap_or(fallback)
+}
+
 fn store_original(name: &str, original: usize) {
     match name {
         "WeaponStatWriter" => ORIG_SET_CURRENT_PED_WEAPON.store(original, Ordering::Release),
@@ -173,11 +222,13 @@ extern "system" fn hook_set_current_ped_weapon(
     let f: extern "system" fn(usize, u32, u8, u32, u8, u8, u32) -> u8 =
         unsafe { std::mem::transmute(original) };
     let result = f(ped, weapon_hash, force, arg4, arg5, arg6, arg7);
-    SELECTED_PED.store(ped, Ordering::Release);
-    SELECTED_HASH.store(weapon_hash, Ordering::Release);
-    if crate::user_settings::mod_enabled() {
-        PENDING_EVENTS.fetch_or(EVENT_WEAPON_CHANGED, Ordering::AcqRel);
-    }
+    ffi_guard((), || {
+        SELECTED_PED.store(ped, Ordering::Release);
+        SELECTED_HASH.store(weapon_hash, Ordering::Release);
+        if crate::user_settings::mod_enabled() {
+            PENDING_EVENTS.fetch_or(EVENT_WEAPON_CHANGED, Ordering::AcqRel);
+        }
+    });
     result
 }
 
@@ -191,9 +242,11 @@ extern "system" fn hook_find_weapon_spec(spec_hash: u32) -> usize {
     // SAFETY: trampoline has the original function's signature and lifetime.
     let f: extern "system" fn(u32) -> usize = unsafe { std::mem::transmute(original) };
     let spec = f(spec_hash);
-    if spec != 0 && crate::user_settings::mod_enabled() {
-        LAST_SPEC.store(spec, Ordering::Release);
-    }
+    ffi_guard((), || {
+        if spec != 0 && crate::user_settings::mod_enabled() {
+            LAST_SPEC.store(spec, Ordering::Release);
+        }
+    });
     spec
 }
 
@@ -206,9 +259,11 @@ extern "system" fn hook_init_wpn_ref(out: *mut u8, arg: u32) {
     // SAFETY: trampoline has the original function's signature and lifetime.
     let f: extern "system" fn(*mut u8, u32) = unsafe { std::mem::transmute(original) };
     f(out, arg);
-    if crate::user_settings::mod_enabled() {
-        PENDING_EVENTS.fetch_or(EVENT_SHOT, Ordering::AcqRel);
-    }
+    ffi_guard((), || {
+        if crate::user_settings::mod_enabled() {
+            PENDING_EVENTS.fetch_or(EVENT_SHOT, Ordering::AcqRel);
+        }
+    });
 }
 
 /// `LookupModelByKey(key, out_idx, allow_non_resident) -> model_info`. Calls
@@ -223,14 +278,14 @@ extern "system" fn hook_lookup_model_by_key(key: u64, out_idx: *mut u32, allow: 
         unsafe { std::mem::transmute(original) };
     let result = f(key, out_idx, allow);
     // Keep the last model lookup fresh even while the mod is off, so a later
-    // F8 enable or F1 editor does not reuse a stale gun model box.
-    if result >= 0x1_0000 {
-        LAST_MODEL_KEY.store(key, Ordering::Release);
-        LAST_MODEL_INFO.store(result, Ordering::Release);
-    }
-    if crate::user_settings::mod_enabled() {
-        MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
-    }
+    // F8 enable or F1 editor does not reuse a stale gun model box. Worker
+    // probes for part models or the F7 box dump are excluded by the guard.
+    ffi_guard((), || {
+        record_model_lookup_result(key, result);
+        if crate::user_settings::mod_enabled() {
+            MODEL_LOOKUPS.fetch_add(1, Ordering::Relaxed);
+        }
+    });
     result
 }
 
@@ -245,22 +300,24 @@ extern "system" fn hook_camera_fov(cam_frame: usize, cam_mgr: usize, viewport: u
     if original == 0 {
         return;
     }
-    let zoom = crate::optics::zoom();
-    if zoom > 1.0
-        && crate::user_settings::mod_enabled()
-        && crate::user_settings::gun_allowed()
-    {
-        if let Some(at) = cam_frame.checked_add(0x50) {
-            let mut bytes = [0u8; 4];
-            if crate::engine::read_game_bytes(at, &mut bytes) {
-                let fov = f32::from_le_bytes(bytes);
-                let made = crate::optics::zoomed_fov(fov, zoom);
-                if made < fov {
-                    let _ = crate::engine::write_game_bytes(at, &made.to_le_bytes());
+    ffi_guard((), || {
+        let zoom = crate::optics::zoom();
+        if zoom > 1.0
+            && crate::user_settings::mod_enabled()
+            && crate::user_settings::gun_allowed()
+        {
+            if let Some(at) = cam_frame.checked_add(0x50) {
+                let mut bytes = [0u8; 4];
+                if crate::engine::read_game_bytes(at, &mut bytes) {
+                    let fov = f32::from_le_bytes(bytes);
+                    let made = crate::optics::zoomed_fov(fov, zoom);
+                    if made < fov {
+                        let _ = crate::engine::write_game_bytes(at, &made.to_le_bytes());
+                    }
                 }
             }
         }
-    }
+    });
     // SAFETY: the trampoline has the original function's signature and
     // lifetime; the byte check and detour planner placed it for this function.
     let f: extern "system" fn(usize, usize, usize) = unsafe { std::mem::transmute(original) };
@@ -703,6 +760,38 @@ mod tests {
         assert!(report.patched.is_empty());
         assert!(api.detours.is_empty());
         assert!(api.logs.join("\n").contains("wildcards"));
+    }
+
+    #[test]
+    fn worker_lookup_probe_does_not_replace_the_last_game_lookup() {
+        let old_key = LAST_MODEL_KEY.swap(0x1111, Ordering::AcqRel);
+        let old_info = LAST_MODEL_INFO.swap(0x2_2222, Ordering::AcqRel);
+        record_model_lookup_result(0x3333, 0x4_4444);
+        assert_eq!(last_model_lookup(), Some((0x3333, 0x4_4444)));
+        {
+            let _guard = preserve_last_model_lookup();
+            record_model_lookup_result(0xAAAA, 0xB_BBBB);
+            let _nested = preserve_last_model_lookup();
+            record_model_lookup_result(0xCCCC, 0xD_DDDD);
+            assert_eq!(last_model_lookup(), Some((0x3333, 0x4_4444)));
+        }
+        record_model_lookup_result(0x5555, 0x6_6666);
+        assert_eq!(last_model_lookup(), Some((0x5555, 0x6_6666)));
+        // A panic inside a guarded probe still releases the thread-local guard.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = preserve_last_model_lookup();
+            panic!("probe failure");
+        }));
+        record_model_lookup_result(0x7777, 0x8_8888);
+        assert_eq!(last_model_lookup(), Some((0x7777, 0x8_8888)));
+        LAST_MODEL_KEY.store(old_key, Ordering::Release);
+        LAST_MODEL_INFO.store(old_info, Ordering::Release);
+    }
+
+    #[test]
+    fn ffi_guard_contains_panics_and_keeps_the_fallback() {
+        assert_eq!(ffi_guard(7, || 9), 9);
+        assert_eq!(ffi_guard(7, || panic!("hook body failed")), 7);
     }
 
     #[test]

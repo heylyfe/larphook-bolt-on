@@ -789,7 +789,13 @@ mod win {
             && ACTIVE.load(Ordering::Acquire)
             && crate::user_settings::mod_enabled()
         {
-            if let Some(raw) = unsafe { intercept_handle(handle) } {
+            // A panic must not unwind through this callback into game code.
+            let intercepted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                intercept_handle(handle)
+            }))
+            .ok()
+            .flatten();
+            if let Some(raw) = intercepted {
                 effective = raw;
             }
         }

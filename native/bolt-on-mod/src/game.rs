@@ -60,6 +60,50 @@ const ACCURACY_FIELD_OFFSETS: [usize; 5] = [0x24, 0x50, 0x54, 0x58, 0x5C];
 /// minimum damage. The table writes both for one-shot bullets and restores
 /// them on disable.
 const WEAPON_DATA_OFF: usize = 0x10;
+
+/// Check that a cached `CWeaponInfo*` still points at readable weapon data.
+/// A save reload or disconnect can free the old pointer, so a cached hash match
+/// alone is not enough. A valid def must reach either a stats block or a data
+/// block through the verified chain.
+fn weapon_def_usable(engine: &Engine, pointer: usize) -> bool {
+    let Some(info) = pointer
+        .checked_add(WEAPON_DEF_INFO_OFF)
+        .and_then(|at| engine.read_usize(at))
+    else {
+        return false;
+    };
+    if info < 0x1_0000 {
+        return false;
+    }
+    let block = info
+        .checked_add(WEAPON_STATS_BLOCK_OFF)
+        .and_then(|at| engine.read_usize(at));
+    let data = info
+        .checked_add(WEAPON_DATA_OFF)
+        .and_then(|at| engine.read_usize(at));
+    matches!(block, Some(value) if value >= 0x1_0000)
+        || matches!(data, Some(value) if value >= 0x1_0000)
+}
+
+/// Pick a usable cached weapon def or call the game lookup again. A failed
+/// lookup clears the cache so the next tick retries after the save reload.
+fn select_weapon_def(
+    hash: u32,
+    cached: Option<(u32, usize)>,
+    usable: impl Fn(usize) -> bool,
+    lookup: impl FnOnce(u32) -> Option<usize>,
+) -> (Option<usize>, Option<(u32, usize)>) {
+    if let Some((cached_hash, pointer)) = cached {
+        if cached_hash == hash && usable(pointer) {
+            return (Some(pointer), cached);
+        }
+    }
+    match lookup(hash) {
+        Some(pointer) => (Some(pointer), Some((hash, pointer))),
+        None => (None, None),
+    }
+}
+
 const RAW_DAMAGE_OFF: usize = 0x0B0;
 const RAW_DAMAGE_MIN_OFF: usize = 0x0B8;
 const RAW_DAMAGE_MAX: f32 = 50000.0;
@@ -162,14 +206,15 @@ impl GameHost {
     }
 
     fn weapon_info_for(&mut self, hash: u32) -> Option<usize> {
-        if let Some((cached_hash, pointer)) = self.weapon_info {
-            if cached_hash == hash {
-                return Some(pointer);
-            }
-        }
-        let pointer = self.engine.lookup_weapon_info(hash)?;
-        self.weapon_info = Some((hash, pointer));
-        Some(pointer)
+        let engine = &self.engine;
+        let (pointer, cache) = select_weapon_def(
+            hash,
+            self.weapon_info,
+            |pointer| weapon_def_usable(engine, pointer),
+            |hash| engine.lookup_weapon_info(hash),
+        );
+        self.weapon_info = cache;
+        pointer
     }
 
     fn weapon_stats_block(&mut self, hash: u32) -> Option<usize> {
@@ -814,15 +859,46 @@ impl Host for GameHost {
         if !self.model_functions_verified {
             return None;
         }
-        let Some((key, info)) = hooks::last_model_lookup() else {
-            self.note_missing_native("GET_ENTITY_MODEL");
-            return None;
+        let entity_key = self
+            .local_player_ped()
+            .and_then(|ped| self.engine.current_weapon_entity(ped).ok())
+            .and_then(|entity| self.engine.model_key_from_entity(entity));
+        let (key, info, bounds) = if let Some(key) = entity_key {
+            // Prefer the equipped weapon entity's own model key. The game's
+            // last lookup can still be a different model when no gameplay
+            // lookup happened since the weapon changed.
+            let last_match = hooks::last_model_lookup()
+                .filter(|(last_key, _)| *last_key == key)
+                .and_then(|(_, last_info)| {
+                    hooks::model_bounds_at(last_info)
+                        .map(|(min, max)| (last_info, GunBounds { min, max }))
+                });
+            if let Some(found) = self.lookup_model_box(key) {
+                if let Some(bounds) = found.bounds {
+                    (key, found.handle as usize, bounds)
+                } else if let Some((_, bounds)) = last_match {
+                    (key, found.handle as usize, bounds)
+                } else {
+                    self.note_missing_native("GET_MODEL_DIMENSIONS");
+                    return None;
+                }
+            } else if let Some((last_info, bounds)) = last_match {
+                (key, last_info, bounds)
+            } else {
+                self.note_missing_native("GET_MODEL_DIMENSIONS");
+                return None;
+            }
+        } else {
+            let Some((key, info)) = hooks::last_model_lookup() else {
+                self.note_missing_native("GET_ENTITY_MODEL");
+                return None;
+            };
+            let Some((min, max)) = hooks::model_bounds_at(info) else {
+                self.note_missing_native("GET_MODEL_DIMENSIONS");
+                return None;
+            };
+            (key, info, GunBounds { min, max })
         };
-        let Some((min, max)) = hooks::model_bounds_from_last_lookup() else {
-            self.note_missing_native("GET_MODEL_DIMENSIONS");
-            return None;
-        };
-        let bounds = GunBounds { min, max };
         self.note_equipped_model_key(key);
         self.log(
             LogLevel::Info,
@@ -955,6 +1031,9 @@ impl Host for GameHost {
         if !self.model_functions_verified {
             return None;
         }
+        // This call goes through the hooked LookupModelByKey. Keep it from
+        // replacing the last real gameplay lookup used by gun_model/key.
+        let _preserve = hooks::preserve_last_model_lookup();
         let (model_index, info) = self.engine.lookup_model(model_key, true).ok().flatten()?;
         let bounds = hooks::model_bounds_at(info).map(|(min, max)| GunBounds { min, max });
         Some(crate::host::ModelBoxLookup {
@@ -1035,6 +1114,47 @@ impl Host for GameHost {
 #[cfg(test)]
 mod tests {
     use super::{memory_weapon_state, reconcile_player_ped, reconcile_weapon_hash};
+
+    #[test]
+    fn stale_cached_weapon_def_is_replaced_after_save_reload() {
+        use super::select_weapon_def;
+        let mut lookups = 0;
+        // A cached pointer whose backing memory went away must not be reused.
+        let (pointer, cache) = select_weapon_def(
+            0x1234,
+            Some((0x1234, 0xAAAA)),
+            |_| false,
+            |_| {
+                lookups += 1;
+                Some(0xBBBB)
+            },
+        );
+        assert_eq!(lookups, 1);
+        assert_eq!(pointer, Some(0xBBBB));
+        assert_eq!(cache, Some((0x1234, 0xBBBB)));
+        // A live cached pointer for the same hash stays cached.
+        let (pointer, cache) = select_weapon_def(
+            0x1234,
+            Some((0x1234, 0xBBBB)),
+            |pointer| pointer == 0xBBBB,
+            |_| panic!("lookup must not run while cache is usable"),
+        );
+        assert_eq!(pointer, Some(0xBBBB));
+        assert_eq!(cache, Some((0x1234, 0xBBBB)));
+        // A failed lookup clears the cache so the next tick retries.
+        let (pointer, cache) = select_weapon_def(0x1234, Some((0x1234, 0xBBBB)), |_| false, |_| None);
+        assert_eq!(pointer, None);
+        assert_eq!(cache, None);
+        // A different gun hash never reuses the old gun's cache entry.
+        let (pointer, cache) = select_weapon_def(
+            0x9999,
+            Some((0x1234, 0xBBBB)),
+            |_| panic!("wrong gun cache must not be validated"),
+            |hash| Some(usize::from(hash == 0x9999) * 0xCCCC),
+        );
+        assert_eq!(pointer, Some(0xCCCC));
+        assert_eq!(cache, Some((0x9999, 0xCCCC)));
+    }
 
     #[test]
     fn player_ped_prefers_live_memory_and_ignores_stale_hook_ped() {

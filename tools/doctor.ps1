@@ -448,12 +448,17 @@ try {
 
     $dllPath = Join-Path $bin "mods\BoltOn.dll"
     $altDllPath = Join-Path $Root "mods\BoltOn.dll"
-    if ((Test-Path -LiteralPath $dllPath -PathType Leaf) -and ((Get-Item -LiteralPath $dllPath).Length -gt 0)) {
+    $hasPrimaryDll = (Test-Path -LiteralPath $dllPath -PathType Leaf) -and ((Get-Item -LiteralPath $dllPath).Length -gt 0)
+    $hasAltDll = (Test-Path -LiteralPath $altDllPath -PathType Leaf) -and ((Get-Item -LiteralPath $altDllPath).Length -gt 0)
+    if ($hasPrimaryDll) {
         Add-Status "OK" "mod DLL: $dllPath" ""
-    } elseif ((Test-Path -LiteralPath $altDllPath -PathType Leaf) -and ((Get-Item -LiteralPath $altDllPath).Length -gt 0)) {
+    } elseif ($hasAltDll) {
         Add-Status "OK" "mod DLL: $altDllPath (alternate drop folder)" ""
     } else {
         Add-Status "FAIL" "mod DLL: missing or empty $dllPath" "Run tools\install-mod.ps1 -Root `"$Root`" -Force (or tools\START-HERE.ps1)."
+    }
+    if ($hasPrimaryDll -and $hasAltDll) {
+        Add-Status "WARN" "mod DLL: two BoltOn.dll copies found in bin\mods and mods" "Remove one copy. BBC-mods loads both folders, so keep only $dllPath and delete $altDllPath."
     }
 
     $data = Join-Path $Root "mods\BoltOn"

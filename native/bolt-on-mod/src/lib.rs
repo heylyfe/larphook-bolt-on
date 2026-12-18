@@ -318,10 +318,52 @@ fn init_impl(base: usize, tls_index: u32) {
     }
 }
 
+/// Claim one per-process singleton so a second BoltOn.dll copy loaded from a
+/// wrong folder (for example both `mods\BoltOn.dll` and
+/// `bin\mods\BoltOn.dll`) cannot install hooks, tabs or a worker twice.
+/// The mutex name includes the process id so two game processes do not block
+/// each other. The handle is kept for the process lifetime.
+#[cfg(windows)]
+fn claim_single_instance() -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
+    static HELD_MUTEX: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+    let name = format!("Local\\BoltOnModSingleton-{}", std::process::id());
+    let wide: Vec<u16> = std::ffi::OsStr::new(&name)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 1, wide.as_ptr()) };
+    if handle.is_null() {
+        // If the guard cannot be created, keep the normal single-copy path.
+        return true;
+    }
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        unsafe { CloseHandle(handle) };
+        return false;
+    }
+    HELD_MUTEX.store(handle as usize, std::sync::atomic::Ordering::Release);
+    true
+}
+
+#[cfg(not(windows))]
+fn claim_single_instance() -> bool {
+    true
+}
+
 /// Entry point called by BBC-mods' universal loader right before the title
 /// entry point runs. Never unwinds across the C boundary.
 #[unsafe(no_mangle)]
 pub extern "C" fn bbc_mod_init(base: usize, tls_index: u32) {
+    if !claim_single_instance() {
+        append_log(&format!(
+            "another BoltOn.dll copy is already loaded (base={base:#x}); this copy stays idle"
+        ));
+        return;
+    }
     INIT_ONCE.call_once(|| {
         let _ = catch_unwind(AssertUnwindSafe(|| init_impl(base, tls_index)));
     });
