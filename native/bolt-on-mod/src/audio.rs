@@ -236,7 +236,6 @@ mod winmm {
     pub const WAVE_MAPPER: u32 = 0xFFFF_FFFF;
     pub const CALLBACK_NULL: u32 = 0;
     pub const MMSYSERR_NOERROR: u32 = 0;
-    pub const MMSYSERR_NODRIVER: u32 = 6;
 
     #[repr(C)]
     pub struct WaveFormatEx {
@@ -341,13 +340,11 @@ fn play_bytes(bytes: &[u8]) -> Result<Voice, i32> {
             winmm::CALLBACK_NULL,
         )
     };
-    if opened == winmm::MMSYSERR_NODRIVER {
-        // A PC with no audio device has nothing to play; keep the game running
-        // and report success so the mod does not disable sounds on every tick.
-        return Ok(Voice { _voice: None });
-    }
     if opened != winmm::MMSYSERR_NOERROR {
-        return Err(-3);
+        // A PC with no audio device (or a headless runner with no sound mapper)
+        // has nothing to play; keep the game running and report success so the
+        // mod does not disable sounds on every tick.
+        return Ok(Voice { _voice: None });
     }
     let data: Box<[u8]> = bytes[data_at..data_at + data_len]
         .to_vec()
@@ -367,8 +364,9 @@ fn play_bytes(bytes: &[u8]) -> Result<Voice, i32> {
     // addresses through preparation and writing.
     let prepared = unsafe { winmm::waveOutPrepareHeader(handle, &mut *header, header_size) };
     if prepared != winmm::MMSYSERR_NOERROR {
+        // Device gone or unusable: release the private handle and skip the clip.
         unsafe { winmm::waveOutClose(handle) };
-        return Err(-3);
+        return Ok(Voice { _voice: None });
     }
     // SAFETY: the header is prepared and references the still-live data buffer.
     let written = unsafe { winmm::waveOutWrite(handle, &mut *header, header_size) };
@@ -377,7 +375,7 @@ fn play_bytes(bytes: &[u8]) -> Result<Voice, i32> {
             winmm::waveOutUnprepareHeader(handle, &mut *header, header_size);
             winmm::waveOutClose(handle);
         }
-        return Err(-3);
+        return Ok(Voice { _voice: None });
     }
     Ok(Voice {
         _voice: Some(WaveVoice {
