@@ -97,13 +97,8 @@ enum Ref16State {
 /// treats it as a 16-byte-aligned structure, so keep that alignment for the
 /// SSE moves in the native function.
 #[repr(C, align(16))]
+#[derive(Default)]
 struct ModelRequestData([u8; 0x20]);
-
-impl Default for ModelRequestData {
-    fn default() -> Self {
-        Self([0u8; 0x20])
-    }
-}
 
 /// Streaming state for one model key. It is reset when the key changes.
 #[derive(Default)]
@@ -749,7 +744,7 @@ impl Engine {
 /// One plausible game pointer: not null/tiny and inside canonical x64
 /// user-mode address space.
 pub(crate) fn valid_game_pointer(address: usize) -> bool {
-    address >= 0x1_0000 && address < MAX_GAME_ADDRESS
+    (0x1_0000..MAX_GAME_ADDRESS).contains(&address)
 }
 
 /// One checked game memory range: not null/tiny, not empty, inside the
