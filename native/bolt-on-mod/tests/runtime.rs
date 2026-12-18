@@ -47,13 +47,15 @@ fn stop_alloc_count() -> usize {
 
 use bolt_on_mod::attach;
 use bolt_on_mod::audio::{WavCache, WAV_CACHE_BUDGET_BYTES};
+use bolt_on_mod::catalogue::{ITEMS, SLOTS};
 use bolt_on_mod::config::{
-    build_write_state, family_allows, filter_for_family, is_stock_item, item_by_id, load_keybinds,
-    parse_and_plan, parse_config, parse_keybinds, parse_model_key, parse_vk, plan_for_items,
-    quick_cycle_step, quick_cycle_step_for_families, render_config_items, DEFAULT_KEYS,
+    build_write_state, family_allows, filter_for_family, filter_for_gun, is_stock_item, item_by_id,
+    load_keybinds, parse_and_plan, parse_config, parse_keybinds, parse_model_key, parse_vk,
+    plan_for_items, quick_cycle_step, quick_cycle_step_for_families, render_config_items,
+    DEFAULT_KEYS,
 };
 use bolt_on_mod::detour::DetourPlan;
-use bolt_on_mod::editor::PreviewSource;
+use bolt_on_mod::editor::{CompareSource, PreviewSource};
 use bolt_on_mod::glb::{
     attachment_nodes, model_for_family, model_path, placements_for_items, validate_glb,
     AttachmentNode, GunModel,
@@ -63,8 +65,8 @@ use bolt_on_mod::hooks::{
     FEATURE_SOUND_EVENTS,
 };
 use bolt_on_mod::host::{
-    AttachError, GunPose, Host, LogLevel, ModelSwap, SoundChannel, EVENT_RELOAD, EVENT_SHOT,
-    EVENT_WEAPON_CHANGED, NO_WEAPON, UNSUPPORTED,
+    AttachError, GunPose, Host, LogLevel, ModelBoxLookup, ModelSwap, SoundChannel, EVENT_RELOAD,
+    EVENT_SHOT, EVENT_WEAPON_CHANGED, NO_WEAPON, UNSUPPORTED,
 };
 use bolt_on_mod::model_key::{self, NamedModel};
 use bolt_on_mod::pattern::{Pattern, SliceImage};
@@ -73,9 +75,9 @@ use bolt_on_mod::sets::{load_set, SET_NAMES};
 use bolt_on_mod::settings;
 use bolt_on_mod::shape::{self, GunBounds};
 use bolt_on_mod::sound::{
-    loudness_lu, part_changes_sound, reload_case, reload_spec_for_items, shot_case,
-    shot_spec_for_items, spec_for_part, validate_wav, SoundBank, SourceKind, SOUND_TABLE,
-    gun_clip_file_stem,
+    gun_clip_file_stem, gun_id_for_game_name, loudness_lu, part_changes_sound, reload_case,
+    reload_spec_for_items, shot_case, shot_spec_for_items, spec_for_part, validate_wav, SoundBank,
+    SoundSpec, SourceKind, SOUND_TABLE,
 };
 use bolt_on_mod::weapon::{AccuracyBlock, GameStats, WeaponState, WEAPON_EQUIPPED};
 use bolt_on_mod::{larp_root_from_dir, make_runtime, resolve_asset_root_from, resolve_keys_path};
@@ -272,6 +274,7 @@ struct FakeHost {
     laser_err: Option<AttachError>,
     fail_spawn_key: Option<u64>,
     fail_free: bool,
+    poses: BTreeMap<usize, GunPose>,
     spawned_parts: Vec<(String, u64, usize, GunPose)>,
     updated_parts: Vec<(usize, GunPose)>,
     freed_parts: Vec<usize>,
@@ -536,6 +539,18 @@ impl Host for FakeHost {
         self.part_bounds.get(&model_key).copied()
     }
 
+    fn lookup_model_box(&mut self, model_key: u64) -> Option<ModelBoxLookup> {
+        let bounds = self.part_bounds.get(&model_key).copied().or(Some(GunBounds {
+            min: [-0.05, -0.02, -0.02],
+            max: [0.05, 0.02, 0.02],
+        }));
+        Some(ModelBoxLookup {
+            model_index: 1 + (model_key & 0xFFFF) as u32,
+            handle: 0x7FF6_0000_0000 | (model_key & 0x0FFF),
+            bounds,
+        })
+    }
+
     fn attach_spawn(
         &mut self,
         slot: &str,
@@ -553,6 +568,7 @@ impl Host for FakeHost {
         }
         let object = self.next_part;
         self.next_part += 1;
+        self.poses.insert(object, *pose);
         self.spawned_parts
             .push((slot.to_string(), model_key, object, *pose));
         Ok(object)
@@ -562,6 +578,7 @@ impl Host for FakeHost {
         if let Some(call) = self.attach_missing {
             return Err(AttachError::Missing(call));
         }
+        self.poses.insert(object, *pose);
         self.updated_parts.push((object, *pose));
         Ok(())
     }
@@ -570,8 +587,13 @@ impl Host for FakeHost {
         if self.fail_free {
             return Err(AttachError::Code(7));
         }
+        self.poses.remove(&object);
         self.freed_parts.push(object);
         Ok(())
+    }
+
+    fn attach_pose(&mut self, object: usize) -> Option<GunPose> {
+        self.poses.get(&object).copied()
     }
 }
 
@@ -8525,4 +8547,826 @@ fn f3_reload_and_f9_keep_fallback_editor_state_and_live_settings() {
     assert_eq!(session.selected_slot(), "barrel");
     assert!(session.compare_open);
     assert_eq!(session.config.items, saved.items);
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let source = entry.path();
+        let target = to.join(entry.file_name());
+        if source.is_dir() {
+            copy_tree(&source, &target);
+        } else {
+            fs::copy(&source, &target).unwrap();
+        }
+    }
+}
+
+fn expected_clip_for(root: &Path, gun_name: &str, spec: &SoundSpec) -> PathBuf {
+    if let Some(variant) = spec.clip_variant {
+        let name = format!("{}_{}.wav", gun_clip_file_stem(gun_name), variant);
+        if root.join("assets/attachment_sounds").join(&name).is_file() {
+            return PathBuf::from("assets/attachment_sounds").join(name);
+        }
+    }
+    PathBuf::from("assets/sounds/generated").join(format!("{}.wav", spec.case_id))
+}
+
+fn assert_new_sound(
+    host: &FakeHost,
+    before: usize,
+    channel: SoundChannel,
+    expected: Option<&Path>,
+    context: &str,
+) {
+    let new_sounds = &host.sounds[before..];
+    match expected {
+        Some(path) => {
+            assert_eq!(
+                new_sounds.len(),
+                1,
+                "{context}: expected one {channel:?} sound, got {new_sounds:?}"
+            );
+            assert_eq!(new_sounds[0].1, channel, "{context}: channel");
+            assert_eq!(new_sounds[0].2, 1.0, "{context}: volume");
+            assert!(
+                new_sounds[0].0.ends_with(path),
+                "{context}: played {} instead of {}",
+                new_sounds[0].0.display(),
+                path.display()
+            );
+        }
+        None => assert!(
+            new_sounds.is_empty(),
+            "{context}: expected no sound, got {new_sounds:?}"
+        ),
+    }
+}
+
+fn full_baseline_for_gun(gun: &bolt_on_mod::config::GunEntry) -> BTreeMap<String, String> {
+    let mut items = BTreeMap::new();
+    for slot in SLOTS {
+        if !gun.slots.iter().any(|supported| supported == slot) {
+            continue;
+        }
+        let safe = match slot {
+            "barrel" => "barrel.long",
+            "underbarrel" => "underbarrel.angled",
+            "magazine" => "magazine.extended",
+            "stock" => "stock.heavy",
+            _ => ITEMS
+                .iter()
+                .find(|item| item.slot == slot && !is_stock_item(item.id))
+                .unwrap_or_else(|| panic!("no fitting part for {slot}"))
+                .id,
+        };
+        assert!(item_by_id(safe).is_some(), "missing safe baseline {safe}");
+        items.insert(slot.to_string(), safe.to_string());
+    }
+    items
+}
+
+#[test]
+fn full_player_scenario_walks_all_guns_parts_tools_editor_and_settings() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("full-player-scenario");
+    let root = temp.path();
+    make_composite_package(root);
+    fs::copy(
+        repo_root().join("bolt-on-keys.ini"),
+        root.join("bolt-on-keys.ini"),
+    )
+    .unwrap();
+    copy_tree(
+        &repo_root().join("sound-clips/attachment_sounds"),
+        &root.join("assets/attachment_sounds"),
+    );
+    let settings_path = root.join("settings.ini");
+    fs::write(
+        &settings_path,
+        "; Bolt-On settings\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\n\"Duke 556\" = 1\n",
+    )
+    .unwrap();
+    let config_path = root.join("config.toml");
+    let shipped_config = fs::read_to_string(repo_root().join("config.toml")).unwrap();
+    let parsed_shipped = parse_config(&shipped_config).unwrap();
+    assert_eq!(parsed_shipped.guns.len(), 59, "shipped gun list");
+    let shipped_items = parsed_shipped.items.clone();
+    let write_items = |items: &BTreeMap<String, String>| {
+        let text = render_config_items(&shipped_config, items).unwrap();
+        fs::write(&config_path, text).unwrap();
+    };
+
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    seed_recipe_bounds(&mut host, root);
+    host.equipped = None;
+    host.gun_name = None;
+    host.gun_key = None;
+    host.family = None;
+    let mut runtime = runtime_for(root, &mut host);
+    runtime.tick(&mut host);
+
+    let mut gun_switches = 0usize;
+    let mut full_part_changes = 0usize;
+    let mut isolated_sound_changes = 0usize;
+    let mut shot_events = 0usize;
+    let mut reload_events = 0usize;
+
+    for (gun_index, gun) in parsed_shipped.guns.iter().enumerate() {
+        let weapon_id = 0x2000 + gun_index as u32;
+        host.equipped = Some(WeaponState::stock(weapon_id, 30));
+        host.gun_name = Some(gun.name.clone());
+        host.gun_key = None;
+        host.family = None;
+        host.events.push_back(EVENT_WEAPON_CHANGED);
+        runtime.tick(&mut host);
+        gun_switches += 1;
+        assert!(
+            host.log_text()
+                .contains(&format!("sound clip: matched {} -> ", gun.name)),
+            "gun switch did not resolve {}: {}",
+            gun.name,
+            host.log_text()
+        );
+
+        // Full loadout: every fitting slot is filled with a safe part, and
+        // each slot takes every compatible non-stock part in turn. Shot and
+        // reload follow every single change.
+        let baseline = full_baseline_for_gun(gun);
+        assert_eq!(baseline.len(), gun.slots.len(), "{} baseline slots", gun.name);
+        for slot in SLOTS {
+            if !gun.slots.iter().any(|supported| supported == slot) {
+                continue;
+            }
+            let parts: Vec<&'static str> = ITEMS
+                .iter()
+                .filter(|item| item.slot == slot && !is_stock_item(item.id))
+                .map(|item| item.id)
+                .collect();
+            assert!(!parts.is_empty(), "{} has no parts for {slot}", gun.name);
+            for part in parts {
+                let mut items = baseline.clone();
+                items.insert(slot.to_string(), part.to_string());
+                let fitted = filter_for_gun(&items, "rifle", Some(&gun.slots)).0;
+                assert_eq!(
+                    fitted.len(),
+                    gun.slots.len(),
+                    "{} {part}: full loadout lost a slot: {fitted:?}",
+                    gun.name
+                );
+                assert_eq!(
+                    fitted.get(slot).map(String::as_str),
+                    Some(part),
+                    "{} {part}: target part was dropped",
+                    gun.name
+                );
+                write_items(&items);
+                runtime.smoke_reload_loadout(&mut host);
+                host.events.clear();
+                runtime.tick(&mut host);
+                let context = format!("{} {slot}={part}", gun.name);
+                let slot_idx = bolt_on_mod::config::slot_index(slot).unwrap();
+                let write = host.writes.last().expect("no weapon write after loadout change");
+                assert_eq!(
+                    write.slot_text(slot_idx), part,
+                    "{context}: weapon write missed part"
+                );
+                let model = &host.models.last().expect("no model swap after loadout change").1;
+                assert_eq!(
+                    model.placements.len(), fitted.len(),
+                    "{context}: model placements do not match fitted slots"
+                );
+                assert!(
+                    model
+                        .placements
+                        .iter()
+                        .any(|placement| placement.slot == slot && placement.item == part),
+                    "{context}: model swap missed target part"
+                );
+                let expected_shot = shot_spec_for_items(&fitted)
+                    .map(|spec| expected_clip_for(root, &gun.name, spec));
+                let expected_reload = reload_spec_for_items(&fitted)
+                    .map(|spec| expected_clip_for(root, &gun.name, spec));
+                let before_shot = host.sounds.len();
+                host.events.push_back(EVENT_SHOT);
+                runtime.tick(&mut host);
+                assert_new_sound(
+                    &host,
+                    before_shot,
+                    SoundChannel::Shot,
+                    expected_shot.as_deref(),
+                    &format!("{context} shot"),
+                );
+                shot_events += 1;
+                let before_reload = host.sounds.len();
+                let stops_before = host.sound_stops;
+                host.events.push_back(EVENT_RELOAD);
+                runtime.tick(&mut host);
+                assert_new_sound(
+                    &host,
+                    before_reload,
+                    SoundChannel::Reload,
+                    expected_reload.as_deref(),
+                    &format!("{context} reload"),
+                );
+                if expected_shot.is_some() {
+                    assert_eq!(
+                        host.sound_stops,
+                        stops_before + 1,
+                        "{context}: reload did not stop the active shot"
+                    );
+                }
+                reload_events += 1;
+                host.models.clear();
+                host.updated_parts.clear();
+                full_part_changes += 1;
+            }
+        }
+
+        // Isolated sound parts: each gun's own recorded clip for every
+        // compatible sound-changing part, with both shot and reload events.
+        for item in ITEMS.iter().filter(|item| {
+            !is_stock_item(item.id)
+                && part_changes_sound(item.id)
+                && gun.slots.iter().any(|slot| slot == item.slot)
+                && family_allows(item.slot, "rifle")
+        }) {
+            let mut items = BTreeMap::new();
+            items.insert(item.slot.to_string(), item.id.to_string());
+            let fitted = filter_for_gun(&items, "rifle", Some(&gun.slots)).0;
+            assert_eq!(
+                fitted.len(), 1,
+                "{} {}: isolated part did not fit",
+                gun.name, item.id
+            );
+            let shot_spec = shot_spec_for_items(&fitted);
+            let reload_spec = reload_spec_for_items(&fitted);
+            let spec = shot_spec.or(reload_spec).unwrap_or_else(|| {
+                panic!("{} {}: sound part selected no sound spec", gun.name, item.id)
+            });
+            assert!(
+                shot_spec.is_some() != reload_spec.is_some(),
+                "{} {}: sound part selected both shot and reload",
+                gun.name,
+                item.id
+            );
+            if let Some(variant) = spec.clip_variant {
+                let clip_name = format!(
+                    "{}_{}.wav",
+                    gun_clip_file_stem(&gun.name),
+                    variant
+                );
+                assert!(
+                    root.join("assets/attachment_sounds")
+                        .join(&clip_name)
+                        .is_file(),
+                    "{} {}: missing recorded clip {clip_name}",
+                    gun.name,
+                    item.id
+                );
+            }
+            write_items(&items);
+            runtime.smoke_reload_loadout(&mut host);
+            host.events.clear();
+            runtime.tick(&mut host);
+            let context = format!("{} isolated {}", gun.name, item.id);
+            let write = host.writes.last().expect("no weapon write after isolated part");
+            assert_eq!(
+                write.slot_text(bolt_on_mod::config::slot_index(item.slot).unwrap()),
+                item.id,
+                "{context}: weapon write missed part"
+            );
+            assert_eq!(
+                host.models.last().expect("no model swap").1.placements.len(),
+                1,
+                "{context}: isolated model has extra placements"
+            );
+            let expected_shot = shot_spec.map(|value| expected_clip_for(root, &gun.name, value));
+            let expected_reload =
+                reload_spec.map(|value| expected_clip_for(root, &gun.name, value));
+            let before_shot = host.sounds.len();
+            host.events.push_back(EVENT_SHOT);
+            runtime.tick(&mut host);
+            assert_new_sound(
+                &host,
+                before_shot,
+                SoundChannel::Shot,
+                expected_shot.as_deref(),
+                &format!("{context} shot"),
+            );
+            shot_events += 1;
+            let before_reload = host.sounds.len();
+            let stops_before = host.sound_stops;
+            host.events.push_back(EVENT_RELOAD);
+            runtime.tick(&mut host);
+            assert_new_sound(
+                &host,
+                before_reload,
+                SoundChannel::Reload,
+                expected_reload.as_deref(),
+                &format!("{context} reload"),
+            );
+            if expected_shot.is_some() {
+                assert_eq!(
+                    host.sound_stops,
+                    stops_before + 1,
+                    "{context}: reload did not stop the active shot"
+                );
+            }
+            reload_events += 1;
+            host.models.clear();
+            host.updated_parts.clear();
+            isolated_sound_changes += 1;
+        }
+
+        assert!(
+            !host.logs.iter().any(|(level, _)| *level == LogLevel::Error),
+            "error logged while testing {}: {:?}",
+            gun.name,
+            host.logs
+                .iter()
+                .filter(|(level, _)| *level == LogLevel::Error)
+                .collect::<Vec<_>>()
+        );
+        host.logs.clear();
+    }
+    assert_eq!(gun_switches, 59, "gun switches");
+    assert_eq!(full_part_changes, 3169, "full loadout part changes");
+    assert_eq!(isolated_sound_changes, 863, "isolated gun/part clip checks");
+    assert_eq!(shot_events, 4032, "shot events");
+    assert_eq!(reload_events, 4032, "reload events");
+
+    // Stow the gun: all parts and beams are freed and the last gun is restored.
+    host.logs.clear();
+    host.equipped = None;
+    host.gun_name = None;
+    host.gun_key = None;
+    host.family = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    let restores_before = host.restores.len();
+    let plays_before = host.sound_play_count;
+    runtime.tick(&mut host);
+    assert!(host.restores.len() > restores_before, "stow did not restore the gun");
+    assert_eq!(host.sound_play_count, plays_before, "stow played a sound");
+    assert!(
+        active_objects(&host).is_empty(),
+        "stow leaked objects: {:?}",
+        active_objects(&host)
+    );
+
+    // Equip Duke 556 again for the single-gun tools and editor flow.
+    let duke_name = "Duke 556";
+    let duke_id = gun_id_for_game_name(duke_name).unwrap();
+    assert_eq!(duke_id, "duke-556");
+    let duke_weapon = 0x7001u32;
+    write_items(&shipped_items);
+    host.logs.clear();
+    host.equipped = Some(WeaponState::stock(duke_weapon, 30));
+    host.gun_name = Some(duke_name.to_string());
+    host.gun_key = None;
+    host.family = None;
+    host.events.push_back(EVENT_WEAPON_CHANGED);
+    runtime.tick(&mut host);
+    runtime.smoke_reload_loadout(&mut host);
+    host.events.clear();
+    runtime.tick(&mut host);
+    assert!(
+        host.log_text()
+            .contains("sound clip: matched Duke 556 -> duke-556"),
+        "Duke 556 did not resolve: {}",
+        host.log_text()
+    );
+    assert!(!active_objects(&host).is_empty(), "Duke 556 spawned no parts");
+    let before_f8_sound = host.sounds.len();
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_new_sound(
+        &host,
+        before_f8_sound,
+        SoundChannel::Shot,
+        Some(Path::new(
+            "assets/attachment_sounds/Duke 556_suppressor.wav",
+        )),
+        "pre-F8 shot",
+    );
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+
+    // F8 off then on: stock restored, settings.ini written safely, parts back.
+    host.logs.clear();
+    let stops_before = host.sound_stops;
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(!runtime.mod_enabled, "F8 did not disable the mod");
+    assert!(
+        host.log_text().contains("mod disabled by F8"),
+        "{}",
+        host.log_text()
+    );
+    assert!(active_objects(&host).is_empty(), "F8 off leaked parts");
+    assert!(host.restores.contains(&duke_weapon), "F8 off did not restore stock");
+    assert_eq!(host.optic_zooms.last().copied(), Some(1.0));
+    assert!(host.sound_stops > stops_before, "F8 off did not stop the sound");
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(
+        saved.contains("mod_enabled = 0")
+            && saved.contains("; Bolt-On settings")
+            && saved.contains("\"Duke 556\" = 1"),
+        "F8 off damaged settings.ini: {saved}"
+    );
+    let plays_off = host.sound_play_count;
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_eq!(host.sound_play_count, plays_off, "sound played while mod off");
+    host.events.clear();
+    press_key(&mut host, &mut runtime, 0x77);
+    assert!(runtime.mod_enabled, "F8 did not enable the mod");
+    assert!(
+        host.log_text().contains("mod enabled by F8"),
+        "{}",
+        host.log_text()
+    );
+    assert!(!active_objects(&host).is_empty(), "F8 on did not spawn parts");
+    let saved = fs::read_to_string(&settings_path).unwrap();
+    assert!(saved.contains("mod_enabled = 1"), "F8 on did not save 1: {saved}");
+
+    // F9 quick-test on an empty loadout fits the first muzzle part and plays
+    // Duke 556's recorded suppressor clip.
+    let empty_items = BTreeMap::new();
+    write_items(&empty_items);
+    runtime.smoke_reload_loadout(&mut host);
+    host.events.clear();
+    runtime.tick(&mut host);
+    assert!(active_objects(&host).is_empty(), "empty loadout kept parts");
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[5]);
+    assert_eq!(
+        host.toasts.last().map(String::as_str),
+        Some("Muzzle: Suppressor"),
+        "F9 toast: {:?}",
+        host.toasts
+    );
+    let quick_config = parse_config(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    assert_eq!(
+        quick_config.items.get("muzzle").map(String::as_str),
+        Some("muzzle.suppressor"),
+        "F9 did not save muzzle.suppressor"
+    );
+    assert_eq!(host.writes.last().unwrap().slot_text(0), "muzzle.suppressor");
+    assert!(host
+        .models
+        .last()
+        .unwrap()
+        .1
+        .placements
+        .iter()
+        .any(|part| part.slot == "muzzle" && part.item == "muzzle.suppressor"));
+    let before_f9_shot = host.sounds.len();
+    host.events.push_back(EVENT_SHOT);
+    runtime.tick(&mut host);
+    assert_new_sound(
+        &host,
+        before_f9_shot,
+        SoundChannel::Shot,
+        Some(Path::new("assets/attachment_sounds/Duke 556_suppressor.wav")),
+        "F9 shot",
+    );
+    host.events.push_back(0);
+    runtime.tick(&mut host);
+
+    // F10 stats readout.
+    host.logs.clear();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[6]);
+    assert_eq!(
+        host.toasts.last().map(String::as_str),
+        Some("Stats: Duke 556 -> log"),
+        "F10 toast: {:?}",
+        host.toasts
+    );
+    let stats_log = host.log_text();
+    assert!(stats_log.contains("stats readout: Duke 556"), "{stats_log}");
+    assert!(
+        stats_log.contains("build: Muzzle=Suppressor |"),
+        "{stats_log}"
+    );
+
+    // F5 self-check walks all 58 parts and 101 recipe models and restores.
+    let selfcheck_log_path = bolt_on_mod::selfcheck::log_path(Some(root));
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[3]);
+    for _ in 0..400 {
+        host.time_ms += bolt_on_mod::selfcheck::STEP_DELAY_MS;
+        runtime.tick(&mut host);
+        let text = fs::read_to_string(&selfcheck_log_path).unwrap_or_default();
+        if text.contains("test objects left:") {
+            break;
+        }
+    }
+    let selfcheck_log = fs::read_to_string(&selfcheck_log_path).unwrap_or_default();
+    assert!(
+        selfcheck_log.contains(
+            "summary: 58 of 58 parts spawned, 101 of 101 recipe models spawned, 0 errors"
+        ),
+        "{selfcheck_log}"
+    );
+    assert!(selfcheck_log.contains("failures: none"), "{selfcheck_log}");
+    assert!(
+        selfcheck_log.contains("test objects left: 0; loadout restored: yes"),
+        "{selfcheck_log}"
+    );
+    assert_eq!(selfcheck_log.matches("result: PASS").count(), 4, "{selfcheck_log}");
+    assert!(!selfcheck_log.contains("result: FAIL"), "{selfcheck_log}");
+    assert_eq!(runtime.smoke_busy() & 1, 0, "self-check still running");
+    runtime.tick(&mut host);
+    assert!(
+        !active_objects(&host).is_empty(),
+        "self-check did not restore the normal parts"
+    );
+
+    // F7 box dump: all 121 model names looked up and written.
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[4]);
+    let dump_json_path = root
+        .join("logs")
+        .join(bolt_on_mod::boxdump::DUMP_JSON_FILE);
+    let dump_text_path = root
+        .join("logs")
+        .join(bolt_on_mod::boxdump::DUMP_TEXT_FILE);
+    for _ in 0..300 {
+        if runtime.smoke_busy() & 2 == 0 && dump_json_path.is_file() && dump_text_path.is_file() {
+            break;
+        }
+        host.time_ms += bolt_on_mod::boxdump::STEP_DELAY_MS;
+        runtime.tick(&mut host);
+    }
+    assert_eq!(runtime.smoke_busy() & 2, 0, "box dump did not finish");
+    let dump_json = fs::read_to_string(&dump_json_path).unwrap();
+    assert!(dump_json.contains("\"planned\": 121"), "{dump_json}");
+    assert!(dump_json.contains("\"checked\": 121"), "{dump_json}");
+    assert!(dump_json.contains("\"found\": 121"), "{dump_json}");
+    assert!(dump_json.contains("\"missing\": 0"), "{dump_json}");
+    assert!(dump_json.contains("\"stopped\": false"), "{dump_json}");
+    let dump_text = fs::read_to_string(&dump_text_path).unwrap();
+    assert_eq!(
+        dump_text
+            .lines()
+            .filter(|line| line.starts_with("name "))
+            .count(),
+        121,
+        "box dump row count"
+    );
+    assert!(
+        host.log_text()
+            .contains("model box dump: 121 of 121 names checked, 121 found, 0 missing"),
+        "{}",
+        host.log_text()
+    );
+
+    // Editor open/close, compare, stage and remove via the fallback controls.
+    host.logs.clear();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[0]);
+    let editor_log = host.log_text();
+    assert!(
+        editor_log.contains("editor: open requested from F1 key"),
+        "{editor_log}"
+    );
+    assert!(editor_log.contains("editor: gun Duke 556"), "{editor_log}");
+    if cfg!(windows) {
+        assert!(bolt_on_mod::editor_win::is_open(), "editor window did not open");
+        bolt_on_mod::editor_win::close();
+        runtime.tick(&mut host);
+        assert!(!bolt_on_mod::editor_win::is_open(), "editor window stayed open");
+        assert!(
+            host.log_text().contains("editor: panel closed"),
+            "{}",
+            host.log_text()
+        );
+    } else {
+        assert!(
+            runtime.editor_fallback.is_some(),
+            "editor fallback missing: {editor_log}"
+        );
+        assert!(!bolt_on_mod::editor_win::is_open());
+    }
+    if runtime.editor_fallback.is_none() {
+        let session = runtime
+            .build_editor_session(&mut host)
+            .expect("editor session after window close");
+        runtime.editor_fallback = Some(session);
+        runtime.tick(&mut host);
+    }
+    {
+        let session = runtime.editor_fallback.as_mut().unwrap();
+        session.open_compare();
+        assert!(session.compare_open, "compare did not open");
+        assert!(
+            session.compare_items(CompareSource::Stock).is_empty(),
+            "stock compare side was not empty"
+        );
+        assert_eq!(
+            session
+                .compare_items(CompareSource::Current)
+                .get("muzzle")
+                .map(String::as_str),
+            Some("muzzle.suppressor"),
+            "current compare side lost the fitted part"
+        );
+        assert_eq!(
+            session
+                .compare_stat_rows(CompareSource::Stock, CompareSource::Current)
+                .len(),
+            5,
+            "compare stat row count"
+        );
+        assert!(session
+            .compare_preview_parts(CompareSource::Current)
+            .iter()
+            .any(|part| part.slot == "muzzle"));
+        assert!(
+            session
+                .compare_preview_bounds(CompareSource::Stock, CompareSource::Current)
+                .is_some(),
+            "compare bounds missing"
+        );
+        session.close_compare();
+        assert!(!session.compare_open, "compare did not close");
+        assert!(session.last_compared.is_some(), "compare lost last build");
+    }
+    settings::request_editor_next_slot();
+    runtime.tick(&mut host);
+    assert_eq!(
+        runtime.editor_fallback.as_ref().unwrap().selected_slot(),
+        "barrel"
+    );
+    settings::request_editor_next_part();
+    runtime.tick(&mut host);
+    assert_eq!(
+        runtime
+            .editor_fallback
+            .as_ref()
+            .unwrap()
+            .focused_item_id(),
+        Some("barrel.long"),
+        "fallback focus: {}",
+        host.log_text()
+    );
+    settings::request_editor_stage_part();
+    runtime.tick(&mut host);
+    assert!(
+        host.log_text()
+            .contains("editor fallback: Saved barrel = barrel.long to config.toml"),
+        "{}",
+        host.log_text()
+    );
+    let staged = parse_config(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    assert_eq!(
+        staged.items.get("barrel").map(String::as_str),
+        Some("barrel.long")
+    );
+    let barrel_idx = bolt_on_mod::config::slot_index("barrel").unwrap();
+    assert_eq!(
+        host.writes.last().unwrap().slot_text(barrel_idx),
+        "barrel.long"
+    );
+    settings::request_editor_remove_part();
+    runtime.tick(&mut host);
+    assert!(
+        host.log_text()
+            .contains("editor fallback: Removed barrel from config.toml"),
+        "{}",
+        host.log_text()
+    );
+    let removed = parse_config(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    assert!(!removed.items.contains_key("barrel"));
+    assert_eq!(host.writes.last().unwrap().slot_text(barrel_idx), "");
+
+    // Save tuned settings.ini and reload it with F3 while the fallback stays
+    // open. F3 keeps the editor state, updates the live session and applies
+    // the tuned part effect to the weapon.
+    fs::write(
+        &settings_path,
+        "; keep header\nmod_enabled = 1\nonly_listed = 0\n\n[guns]\n\"Duke 556\" = 1\n\n[extras]\nbadge = 1\nphoto_mode = 1\nloadout_card = 1\n\n[keys]\neditor_compare = X\neditor_photo = Q\n\n[part_effects]\nmuzzle.suppressor = damage=2 accuracy=1 handling=0.5 range=1 plan_damage=20 plan_range=30\n",
+    )
+    .unwrap();
+    host.logs.clear();
+    let write_before_f3 = *host.writes.last().unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    let reload_log = host.log_text();
+    assert!(
+        reload_log.contains("settings.ini: reload; mod enabled"),
+        "{reload_log}"
+    );
+    assert!(
+        reload_log.contains("reload: keys open_editor=0x70 toggle=0x71 reload=0x72 selfcheck=0x74 dump_boxes=0x76 quick_cycle=0x78 stats_readout=0x79"),
+        "{reload_log}"
+    );
+    assert!(
+        reload_log.contains("reload: sounds 1 base + 11 generated, 5 magazine reloads; clips"),
+        "{reload_log}"
+    );
+    assert!(
+        reload_log.contains("part effects tuned for "),
+        "{reload_log}"
+    );
+    assert_eq!(runtime.keys.editor.compare, b'X' as u32);
+    assert_eq!(runtime.keys.editor.photo, b'Q' as u32);
+    let write_after_f3 = *host.writes.last().unwrap();
+    assert!(
+        write_after_f3.game.damage > write_before_f3.game.damage,
+        "F3 did not apply the tuned suppressor damage"
+    );
+    {
+        let session = runtime
+            .editor_fallback
+            .as_ref()
+            .expect("fallback session stayed ready after F3");
+        assert_eq!(
+            session.extras,
+            bolt_on_mod::user_settings::Extras::ALL_ON,
+            "F3 did not apply extras"
+        );
+        assert_eq!(session.keys.compare, b'X' as u32);
+        assert_eq!(
+            session
+                .part_effects
+                .get("muzzle.suppressor", bolt_on_mod::stats::EffectField::Damage),
+            Some(2.0),
+            "F3 did not apply part effects"
+        );
+        assert_eq!(
+            session.config.items.get("muzzle").map(String::as_str),
+            Some("muzzle.suppressor")
+        );
+        assert!(!session.compare_open);
+    }
+
+    // Close the editor and shut down: no window, fallback or object handle stays.
+    runtime.editor_fallback = None;
+    runtime.tick(&mut host);
+    bolt_on_mod::editor_win::close();
+    runtime.tick(&mut host);
+    assert!(runtime.editor_fallback.is_none(), "fallback editor left open");
+    assert!(!bolt_on_mod::editor_win::is_open(), "editor window left open");
+    runtime.shutdown(&mut host);
+    assert!(!bolt_on_mod::editor_win::is_open(), "shutdown left window open");
+    assert!(runtime.editor_fallback.is_none(), "shutdown left fallback");
+    assert!(
+        active_objects(&host).is_empty(),
+        "shutdown leaked objects: {:?}",
+        active_objects(&host)
+    );
+    let freed: BTreeSet<usize> = host.freed_parts.iter().copied().collect();
+    assert_eq!(
+        freed.len(),
+        host.freed_parts.len(),
+        "an object handle was freed more than once"
+    );
+    let spawned: BTreeSet<usize> = host
+        .spawned_parts
+        .iter()
+        .map(|(_, _, object, _)| *object)
+        .collect();
+    assert_eq!(
+        freed, spawned,
+        "spawned object handles do not match freed handles"
+    );
+    let shutdown_log = host.log_text();
+    let objects_line = shutdown_log
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("objects: spawned "))
+        .expect("shutdown did not log object counts");
+    assert!(
+        objects_line.ends_with("live 0 at shutdown"),
+        "{objects_line}"
+    );
+    assert!(
+        !shutdown_log.contains("possible orphan"),
+        "{shutdown_log}"
+    );
+    assert!(
+        !shutdown_log.contains("could not be restored"),
+        "{shutdown_log}"
+    );
+    assert_eq!(
+        host.sound_play_count,
+        host.sounds.len(),
+        "silent sound calls were counted"
+    );
+    assert!(
+        host.sound_stops <= host.sound_play_count,
+        "more sound stops than starts: {} vs {}",
+        host.sound_stops,
+        host.sound_play_count
+    );
+    for (path, _, volume) in &host.sounds {
+        assert_eq!(*volume, 1.0, "stacked volume on {}", path.display());
+        assert!(
+            path.is_file(),
+            "played clip is missing from the package: {}",
+            path.display()
+        );
+        let text = path.to_string_lossy();
+        assert!(
+            !text.contains("SideArmSounds") && !text.contains("PistolReloads"),
+            "legacy folder clip played: {text}"
+        );
+    }
 }
