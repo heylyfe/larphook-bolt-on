@@ -8375,3 +8375,77 @@ fn two_fitted_shot_parts_play_one_clip_without_stacking_or_masking_the_shot() {
         .iter()
         .all(|(path, _, volume)| *volume == 1.0 && !path.to_string_lossy().contains("long-barrel")));
 }
+
+#[test]
+fn f3_reload_and_f9_keep_fallback_editor_state_and_live_settings() {
+    let _guard = lock_settings();
+    let temp = TempRoot::new("f3-editor-live");
+    make_package(temp.path());
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 0\n\n[extras]\nbadge = 1\nphoto_mode = 1\nloadout_card = 0\n\n[keys]\neditor_compare = X\n",
+    )
+    .unwrap();
+    let mut host = FakeHost::normal(WeaponState::stock(7, 30));
+    host.gun_name = Some("Duke 556".to_string());
+    host.gun_key = Some(model_key::model_key64("w_ar_duke_01"));
+    let mut runtime = runtime_for(temp.path(), &mut host);
+    runtime.tick(&mut host);
+    let mut session = runtime.build_editor_session(&mut host).unwrap();
+    session.select_slot_name("barrel");
+    assert!(session.move_part(1));
+    session.open_compare();
+    runtime.editor_fallback = Some(session);
+
+    // Edit config.toml and settings.ini outside the editor, then press F3.
+    fs::write(
+        temp.path().join("config.toml"),
+        "family = \"rifle\"\nrounds = 30\n[items]\nmuzzle = \"muzzle.suppressor\"\nbarrel = \"barrel.long\"\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("settings.ini"),
+        "mod_enabled = 1\nonly_listed = 0\n\n[extras]\nbadge = 1\nphoto_mode = 0\nloadout_card = 1\n\n[keys]\neditor_compare = X\neditor_photo = Q\n\n[part_effects]\nmuzzle.suppressor = damage=2\n",
+    )
+    .unwrap();
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[2]);
+    let session = runtime
+        .editor_fallback
+        .as_ref()
+        .expect("F3 closed the fallback editor session");
+    assert_eq!(session.selected_slot(), "barrel");
+    assert_eq!(session.focused_item_id(), Some("barrel.long"));
+    assert!(session.compare_open, "F3 closed compare");
+    assert_eq!(
+        session.config.items.get("barrel").map(String::as_str),
+        Some("barrel.long")
+    );
+    assert_eq!(session.keys.compare, b'X' as u32);
+    assert_eq!(session.keys.photo, b'Q' as u32);
+    assert_eq!(
+        session
+            .part_effects
+            .get("muzzle.suppressor", bolt_on_mod::stats::EffectField::Damage),
+        Some(2.0)
+    );
+    assert!(!session.extras.photo_mode);
+    assert!(session.extras.loadout_card);
+
+    // F9 saves a new config and the open session follows it without losing
+    // the selected slot or compare view.
+    press_key(&mut host, &mut runtime, DEFAULT_KEYS[5]);
+    let saved = parse_config(&fs::read_to_string(temp.path().join("config.toml")).unwrap())
+        .expect("F9 wrote invalid config");
+    let session = runtime
+        .editor_fallback
+        .as_ref()
+        .expect("F9 closed the fallback editor session");
+    assert_eq!(session.selected_slot(), "barrel");
+    assert!(session.compare_open);
+    assert_eq!(session.config.items, saved.items);
+}

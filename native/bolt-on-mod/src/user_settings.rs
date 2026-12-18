@@ -362,6 +362,9 @@ pub fn parse_settings(text: &str) -> IniSettings {
                     let parsed = match raw.parse::<f32>() {
                         Ok(value) if value.is_finite() => value,
                         _ => {
+                            // A later bad duplicate must not leave an earlier
+                            // valid override active while warning otherwise.
+                            settings.part_effects.remove(item.id, field);
                             settings.warnings.push(format!(
                                 "settings.ini: line {line_no}: bad number `{raw}` for `{}` `{}`; using built-in default",
                                 item.id,
@@ -1095,6 +1098,60 @@ ammo.subsonic = damage=-0.2 accuracy=0.2 handling=-0.2 range=-1 plan_damage=-5 n
             parsed.part_effects.menu_effect("muzzle.suppressor").accuracy,
             0.5
         );
+    }
+
+    #[test]
+    fn duplicate_part_effect_bad_value_restores_builtin_default() {
+        let parsed = parse_settings(
+            "[part_effects]\nmuzzle.suppressor = damage=2 accuracy=1\nmuzzle.suppressor = damage=oops\n",
+        );
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::Damage),
+            None,
+            "bad duplicate left the earlier tuned damage active"
+        );
+        assert_eq!(
+            parsed.part_effects.menu_effect("muzzle.suppressor").damage,
+            crate::stats::item_effect("muzzle.suppressor").damage
+        );
+        // A valid field from the earlier line is untouched.
+        assert_eq!(
+            parsed
+                .part_effects
+                .get("muzzle.suppressor", EffectField::Accuracy),
+            Some(1.0)
+        );
+        assert!(parsed
+            .warnings
+            .iter()
+            .any(|line| line.contains("bad number `oops`")));
+    }
+
+    #[test]
+    fn write_mod_enabled_creates_missing_file_and_reports_unwritable_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "bolt-on-settings-write-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test").replace(':', "_")
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("nested").join(SETTINGS_FILE);
+        write_mod_enabled(&path, false).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("mod_enabled = 0"), "{text}");
+        assert!(!parse_settings(&text).mod_enabled);
+        write_mod_enabled(&path, true).unwrap();
+        assert!(parse_settings(&fs::read_to_string(&path).unwrap()).mod_enabled);
+
+        // A directory where the file should be is an unwritable path: the
+        // error comes back and F8 keeps running with the in-memory state.
+        let bad = dir.join("as-directory");
+        fs::create_dir_all(&bad).unwrap();
+        assert!(write_mod_enabled(&bad, false).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

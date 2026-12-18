@@ -294,6 +294,29 @@ pub enum ActionOutcome {
     Close,
 }
 
+/// Runtime settings and loadout pushed into an open editor on F3 reload or a
+/// loadout change. Navigation, compare and photo state stay with the session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorReload {
+    pub config: LoadoutConfig,
+    pub keys: config::EditorKeys,
+    pub part_effects: stats::PartEffects,
+    pub extras: Extras,
+    pub mod_enabled: bool,
+    pub gun_allowed: bool,
+    pub only_listed: bool,
+    pub table: BTreeMap<String, String>,
+}
+
+/// Scale a pixel size for a Win32 DPI value, keeping 96 DPI unchanged.
+pub fn scale_for_dpi(px: i32, dpi: u32) -> i32 {
+    if px <= 0 {
+        return px;
+    }
+    let dpi = dpi.max(96) as i64;
+    ((px as i64 * dpi + 48) / 96) as i32
+}
+
 #[derive(Clone, Debug)]
 pub struct EditorSession {
     pub keys: config::EditorKeys,
@@ -361,6 +384,39 @@ impl EditorSession {
 
     pub fn status_line(&self) -> String {
         settings_status_line(self.mod_enabled, self.gun_allowed)
+    }
+
+    /// Apply a runtime reload (F3, F9 or a set change) while the editor stays
+    /// open. The selected slot, focused part, compare snapshot and photo view
+    /// are kept; disabled extras still close photo mode cleanly.
+    pub fn apply_reload(&mut self, reload: EditorReload) -> bool {
+        let mut config = reload.config;
+        config
+            .items
+            .retain(|_, id| !config::is_stock_item(id) && item_by_id(id).is_some());
+        let changed = self.config != config
+            || self.keys != reload.keys
+            || self.part_effects != reload.part_effects
+            || self.extras != reload.extras
+            || self.mod_enabled != reload.mod_enabled
+            || self.gun_allowed != reload.gun_allowed
+            || self.only_listed != reload.only_listed
+            || self.table != reload.table;
+        self.config = config;
+        self.keys = reload.keys;
+        self.part_effects = reload.part_effects;
+        self.mod_enabled = reload.mod_enabled;
+        self.gun_allowed = reload.gun_allowed;
+        self.only_listed = reload.only_listed;
+        self.table = reload.table;
+        self.apply_extras(reload.extras);
+        let count = self.slot_items(self.selected_slot()).len();
+        if count == 0 {
+            self.focused_part = 0;
+        } else if self.focused_part >= count {
+            self.focused_part = count - 1;
+        }
+        changed
     }
 
     /// Refresh the held gun while the editor stays open, keeping the current
@@ -2038,7 +2094,9 @@ pub struct EditorLayout {
 impl EditorLayout {
     pub fn compute(width: f32, height: f32, session: &EditorSession) -> Self {
         let width = width.max(320.0);
-        let height = height.max(320.0);
+        // WindowRect::fit_to can shrink the panel to 240 px high on a small
+        // screen; the layout must keep every control inside that height.
+        let height = height.max(240.0);
         let margin = if width >= 900.0 {
             14.0f32
         } else if width >= 560.0 {
@@ -2119,12 +2177,12 @@ impl EditorLayout {
         let preview_x = items_x + items_w + gap + 2.0;
         let preview_w = (width - margin - preview_x).max(60.0);
         let main_y = header.bottom() + gap;
-        let main_h = (content_bottom - main_y).max(160.0);
+        let main_h = (content_bottom - main_y).max(120.0);
 
         let slot_gap = 4.0f32;
         let slot_card_h = ((main_h - 4.0 - slot_gap * (slot_rows as f32 - 1.0))
             / slot_rows as f32)
-            .clamp(24.0, 66.0);
+            .clamp(16.0, 66.0);
         let mut slot_cards = Vec::new();
         for index in 0..slot_count {
             let column = index / slot_rows;
@@ -2148,7 +2206,7 @@ impl EditorLayout {
         let slot = session.selected_slot();
         let items = session.slot_items(slot);
         let count = items.len().max(1) as f32;
-        let card_h = ((grid_h - item_gap * (count - 1.0)) / count).clamp(8.0, 58.0);
+        let card_h = ((grid_h - item_gap * (count - 1.0)) / count).clamp(4.0, 58.0);
         let total_h = card_h * count + item_gap * (count - 1.0);
         let start_y = grid_top + (grid_h - total_h).max(0.0) / 2.0;
         let mut item_cards = Vec::new();
@@ -2175,7 +2233,7 @@ impl EditorLayout {
             preview_x,
             main_y,
             preview_w,
-            (stats.y - gap - main_y).max(90.0),
+            (stats.y - gap - main_y).max(24.0),
         );
         let compare = if session.compare_open {
             Some(compute_compare_layout(width, margin, header, hints))
@@ -2292,9 +2350,9 @@ fn compute_compare_panel(rect: Rect) -> ComparePanelLayout {
     }
     let body_y = source_y + source_h + 6.0;
     let body_h = (rect.bottom() - 6.0 - body_y).max(60.0);
-    let stats_h = (body_h * 0.20).clamp(64.0, 98.0);
-    let preview_h = ((body_h - stats_h - 12.0) * 0.48).max(50.0);
-    let parts_h = (body_h - preview_h - stats_h - 12.0).max(30.0);
+    let stats_h = (body_h * 0.20).clamp(32.0, 98.0);
+    let preview_h = ((body_h - stats_h - 12.0) * 0.48).max(20.0);
+    let parts_h = (body_h - preview_h - stats_h - 12.0).max(20.0);
     let preview = Rect::new(rect.x + pad, body_y, rect.w - pad * 2.0, preview_h);
     let stats = Rect::new(
         rect.x + pad,

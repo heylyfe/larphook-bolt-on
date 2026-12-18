@@ -8,7 +8,7 @@
 //! Non-Windows builds keep a stub so the pure editor state is still testable.
 
 #[cfg(not(windows))]
-use crate::editor::{EditorGun, EditorSession};
+use crate::editor::{EditorGun, EditorReload, EditorSession};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditorPump {
@@ -39,21 +39,24 @@ pub fn sync_extras(_extras: crate::user_settings::Extras) {}
 pub fn sync_gun(_gun: EditorGun, _gun_allowed: bool) {}
 
 #[cfg(not(windows))]
+pub fn sync_reload(_reload: EditorReload) {}
+
+#[cfg(not(windows))]
 pub fn is_open() -> bool {
     false
 }
 
 #[cfg(windows)]
-pub use windows_impl::{close, is_open, open, pump, sync_extras, sync_gun};
+pub use windows_impl::{close, is_open, open, pump, sync_extras, sync_gun, sync_reload};
 
 #[cfg(windows)]
 mod windows_impl {
     use super::*;
     use crate::editor::{
-        ActionOutcome, ComparePanelLayout, CompareSide, CompareSource, CompareStatRow, EditorAction,
-        EditorGun, EditorKey, EditorLayout, EditorSession, PreviewPart, PreviewProjection, Rect, ScreenRect,
-        WindowRect, COMPARE_KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
-        WINDOW_PREFERRED_WIDTH,
+        scale_for_dpi, ActionOutcome, ComparePanelLayout, CompareSide, CompareSource,
+        CompareStatRow, EditorAction, EditorGun, EditorKey, EditorLayout, EditorReload,
+        EditorSession, PreviewPart, PreviewProjection, Rect, ScreenRect, WindowRect,
+        COMPARE_KEY_HINTS, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
     };
     use crate::photo::PHOTO_ZOOM_STEP;
     use crate::shape::GunBounds;
@@ -87,6 +90,8 @@ mod windows_impl {
     };
 
     const WM_MOUSELEAVE: u32 = 0x02A3;
+    const WM_CAPTURECHANGED: u32 = 0x0215;
+    const WM_DPICHANGED: u32 = 0x02E0;
     const COLOR_BG: COLORREF = rgb(21, 23, 26);
     const COLOR_PANEL: COLORREF = rgb(29, 32, 36);
     const COLOR_PANEL_DARK: COLORREF = rgb(24, 27, 31);
@@ -140,6 +145,7 @@ mod windows_impl {
         closed: bool,
         width: i32,
         height: i32,
+        dpi: u32,
         layout: Option<(i32, i32, EditorLayout)>,
     }
 
@@ -282,6 +288,38 @@ mod windows_impl {
                     editor.photo_dragging = false;
                     editor.last_mouse = None;
                 }
+                unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                0
+            }
+            WM_CAPTURECHANGED => {
+                // Capture can end without button-up (alt-tab, menu, another
+                // popup); never keep panning after mouse capture is lost.
+                editor.photo_dragging = false;
+                editor.last_mouse = None;
+                0
+            }
+            WM_DPICHANGED => {
+                let dpi = (wparam & 0xFFFF) as u32;
+                if dpi >= 96 {
+                    editor.dpi = dpi;
+                }
+                if lparam != 0 {
+                    let suggested = unsafe { ptr::read(lparam as *const RECT) };
+                    let width = suggested.right.saturating_sub(suggested.left).max(1);
+                    let height = suggested.bottom.saturating_sub(suggested.top).max(1);
+                    unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            HWND_TOPMOST,
+                            suggested.left,
+                            suggested.top,
+                            width,
+                            height,
+                            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        );
+                    }
+                }
+                editor.layout = None;
                 unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                 0
             }
@@ -431,9 +469,12 @@ mod windows_impl {
                         editor.message = editor.session.notice.clone();
                     }
                     match outcome {
-                        ActionOutcome::Close => unsafe {
-                            DestroyWindow(hwnd);
-                        },
+                        ActionOutcome::Close => {
+                            unsafe {
+                                DestroyWindow(hwnd);
+                            }
+                            return 0;
+                        }
                         ActionOutcome::Changed => {
                             editor.changed = Some(format!(
                                 "saved {} ({})",
@@ -443,9 +484,16 @@ mod windows_impl {
                         }
                         ActionOutcome::NoChange => {}
                     }
+                    if !editor.session.photo.open && editor.photo_dragging {
+                        unsafe { ReleaseCapture() };
+                        editor.photo_dragging = false;
+                        editor.last_mouse = None;
+                    }
                     editor.hover = None;
                     editor.layout = None;
-                    unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                    if !editor.hwnd.is_null() {
+                        unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                    }
                 } else if !repeat && !editor.session.compare_open && !editor.session.photo.open {
                     if let Some(index) = EditorSession::slot_shortcut_for_vk(vk) {
                         editor.session.select_slot(index);
@@ -575,6 +623,7 @@ mod windows_impl {
             closed: false,
             width,
             height,
+            dpi: 96,
             layout: None,
         });
         let raw = Box::into_raw(editor);
@@ -610,6 +659,35 @@ mod windows_impl {
             if !editor.hwnd.is_null() {
                 unsafe { InvalidateRect(editor.hwnd, ptr::null(), 0) };
             }
+        }
+    }
+
+    /// Apply a runtime reload to the open panel without closing it. Unlike
+    /// sync_gun, this also refreshes config, keys, extras and part effects so
+    /// F3 reload never drops the user's place or edits.
+    pub fn sync_reload(reload: EditorReload) {
+        let raw = ACTIVE.with(|cell| cell.get());
+        if raw.is_null() {
+            return;
+        }
+        // SAFETY: the pointer is the live Box created by `open`.
+        let editor = unsafe { &mut *raw };
+        if !editor.session.apply_reload(reload) {
+            return;
+        }
+        if editor.photo_dragging
+            && (!editor.session.photo.open || !editor.session.extras.photo_mode)
+        {
+            if !editor.hwnd.is_null() {
+                unsafe { ReleaseCapture() };
+            }
+            editor.photo_dragging = false;
+            editor.last_mouse = None;
+        }
+        editor.hover = None;
+        editor.layout = None;
+        if !editor.hwnd.is_null() {
+            unsafe { InvalidateRect(editor.hwnd, ptr::null(), 0) };
         }
     }
 
@@ -703,6 +781,7 @@ mod windows_impl {
 
     struct GdiCache {
         fonts: Option<GdiFonts>,
+        fonts_dpi: u32,
         brushes: HashMap<COLORREF, *mut c_void>,
         pens: HashMap<(i32, COLORREF), *mut c_void>,
         backbuffer: Option<BackBuffer>,
@@ -712,18 +791,24 @@ mod windows_impl {
         fn new() -> Self {
             Self {
                 fonts: None,
+                fonts_dpi: 0,
                 brushes: HashMap::new(),
                 pens: HashMap::new(),
                 backbuffer: None,
             }
         }
 
-        unsafe fn fonts(&mut self) -> GdiFonts {
+        unsafe fn fonts(&mut self, dpi: u32) -> GdiFonts {
+            let dpi = dpi.max(96);
             if let Some(fonts) = self.fonts {
-                return fonts;
+                if self.fonts_dpi == dpi {
+                    return fonts;
+                }
+                unsafe { fonts.delete() };
             }
-            let fonts = unsafe { GdiFonts::new() };
+            let fonts = unsafe { GdiFonts::new(dpi) };
             self.fonts = Some(fonts);
+            self.fonts_dpi = dpi;
             fonts
         }
 
@@ -810,6 +895,7 @@ mod windows_impl {
             if let Some(fonts) = self.fonts.take() {
                 unsafe { fonts.delete() };
             }
+            self.fonts_dpi = 0;
             for (_, handle) in self.brushes.drain() {
                 if !handle.is_null() {
                     unsafe { DeleteObject(handle) };
@@ -842,8 +928,8 @@ mod windows_impl {
         GDI.with(|cell| unsafe { cell.borrow_mut().pen(width, color) })
     }
 
-    unsafe fn cached_fonts() -> GdiFonts {
-        GDI.with(|cell| unsafe { cell.borrow_mut().fonts() })
+    unsafe fn cached_fonts(dpi: u32) -> GdiFonts {
+        GDI.with(|cell| unsafe { cell.borrow_mut().fonts(dpi) })
     }
 
     unsafe fn paint_window(editor: &mut WinEditor) {
@@ -891,11 +977,11 @@ mod windows_impl {
     }
 
     impl GdiFonts {
-        unsafe fn new() -> Self {
+        unsafe fn new(dpi: u32) -> Self {
             const FACE: [u16; 9] = [83, 101, 103, 111, 101, 32, 85, 73, 0];
             let make = |height: i32, weight: u32| unsafe {
                 CreateFontW(
-                    -height,
+                    -scale_for_dpi(height, dpi),
                     0,
                     0,
                     0,
@@ -1120,7 +1206,7 @@ mod windows_impl {
         editor: &WinEditor,
         layout: &EditorLayout,
     ) {
-        let fonts = unsafe { cached_fonts() };
+        let fonts = unsafe { cached_fonts(editor.dpi) };
         let session = &editor.session;
         if session.photo.open && session.extras.photo_mode && layout.photo.is_some() {
             unsafe { paint_photo(hdc, editor, layout, &fonts) };

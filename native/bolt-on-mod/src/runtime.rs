@@ -19,7 +19,9 @@ use crate::config::{
     ACTION_OPEN_EDITOR, ACTION_QUICK_CYCLE, ACTION_RELOAD, ACTION_SELFCHECK,
     ACTION_STATS_READOUT, ACTION_TOGGLE,
 };
-use crate::editor::{pretty_item_name, pretty_slot, EditorGun, EditorSession, PreviewSource};
+use crate::editor::{
+    pretty_item_name, pretty_slot, EditorGun, EditorReload, EditorSession, PreviewSource,
+};
 use crate::editor_win;
 use crate::glb::{self, GunModel};
 use crate::host::{
@@ -1085,6 +1087,7 @@ impl Runtime {
         }
         if self.selfcheck.is_some() {
             self.tick_selfcheck(host);
+            let _ = catch_unwind(AssertUnwindSafe(toast_win::pump));
             self.sync_badge();
             return;
         }
@@ -1098,6 +1101,9 @@ impl Runtime {
             session.apply_extras(self.mod_settings.extras);
             if session.part_effects != self.mod_settings.part_effects {
                 session.part_effects = self.mod_settings.part_effects.clone();
+            }
+            if session.keys != self.keys.editor {
+                session.keys = self.keys.editor.clone();
             }
             if session.settings_path.is_none() {
                 session.settings_path = self
@@ -2173,6 +2179,36 @@ impl Runtime {
         self.editor_gun_synced = Some(self.editor_gun_key());
     }
 
+    /// Build the live editor reload snapshot from the current runtime state.
+    fn editor_reload_state(&self) -> Option<EditorReload> {
+        let loaded = self.loadout.as_ref()?;
+        Some(EditorReload {
+            config: loaded.config.clone(),
+            keys: self.keys.editor.clone(),
+            part_effects: self.mod_settings.part_effects.clone(),
+            extras: self.mod_settings.extras,
+            mod_enabled: self.mod_enabled,
+            gun_allowed: self.gun_allowed,
+            only_listed: self.mod_settings.only_listed,
+            table: self.attachment_table.clone(),
+        })
+    }
+
+    /// Push a reload into the fallback session and any open editor window. The
+    /// editor stays open and keeps its navigation, compare and photo state.
+    fn sync_editor_reload(&mut self) {
+        if self.editor_fallback.is_none() && !editor_win::is_open() {
+            return;
+        }
+        let Some(reload) = self.editor_reload_state() else {
+            return;
+        };
+        if let Some(session) = self.editor_fallback.as_mut() {
+            session.apply_reload(reload.clone());
+        }
+        let _ = catch_unwind(AssertUnwindSafe(|| editor_win::sync_reload(reload)));
+    }
+
     /// Call host.sound_stop only when a mod clip was actually started and not
     /// stopped yet. Silent transitions never touch the host audio channel.
     fn stop_mod_sound(&mut self, host: &mut dyn Host) {
@@ -2279,6 +2315,7 @@ impl Runtime {
         }
         self.loadout = Some(loaded);
         self.swapped = None;
+        self.sync_editor_reload();
         true
     }
 
@@ -2609,7 +2646,6 @@ impl Runtime {
     }
 
     fn reload(&mut self, host: &mut dyn Host) {
-        let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
         let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
         let loaded_settings = user_settings::load_settings(self.root.as_deref());
         for warning in &loaded_settings.warnings {
@@ -2677,8 +2713,10 @@ impl Runtime {
         self.quick_cycle_slot = 0;
         self.quick_cycle_weapon = None;
         if !self.mod_enabled {
-            // Keep the parsed loadout fresh while off so a later F8 enable uses
-            // edits made to config.toml during the off period.
+            // Turning the mod off on F3 closes the editor (the off path does
+            // not pump its window); keep the parsed loadout fresh while off
+            // so a later F8 enable uses edits made to config.toml.
+            let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
             self.refresh_loadout_from_disk(host);
             self.sync_badge();
             return;
@@ -2737,6 +2775,7 @@ impl Runtime {
             }
         }
         self.reload_loadout(host, false);
+        self.sync_editor_reload();
         self.sync_badge();
     }
 
@@ -2796,6 +2835,7 @@ impl Runtime {
         self.swapped = None;
         self.sound_dirty = true;
         self.resolve_gun(host);
+        self.sync_editor_reload();
         if self.effects_active() {
             self.needs_apply = true;
             if host.has_weapon_hook() {
@@ -4478,7 +4518,6 @@ impl Runtime {
         if self.selfcheck.is_some() {
             return;
         }
-        let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
         let path = selfcheck::log_path(self.root.as_deref());
         let mut log = match SelfCheckLog::create(path) {
             Ok(log) => log,
@@ -4583,6 +4622,10 @@ impl Runtime {
             );
             return;
         };
+        // Only close the editor and toast once the self-check really starts,
+        // so a failed start (no gun or no box) leaves the open editor alone.
+        let _ = catch_unwind(AssertUnwindSafe(editor_win::close));
+        let _ = catch_unwind(AssertUnwindSafe(toast_win::close));
         let held = SelfCheckHeld {
             weapon_id,
             name: gun_name.clone(),

@@ -221,6 +221,17 @@ impl PartEffects {
             .insert(field, field.clamp_value(value));
     }
 
+    /// Drop one tuned field so it falls back to the built-in default again.
+    pub fn remove(&mut self, id: &str, field: EffectField) {
+        let key = id.trim().to_ascii_lowercase();
+        if let Some(fields) = self.overrides.get_mut(&key) {
+            fields.remove(&field);
+            if fields.is_empty() {
+                self.overrides.remove(&key);
+            }
+        }
+    }
+
     pub fn get(&self, id: &str, field: EffectField) -> Option<f32> {
         self.overrides
             .get(&id.trim().to_ascii_lowercase())

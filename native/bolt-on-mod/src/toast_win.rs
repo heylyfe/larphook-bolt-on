@@ -44,6 +44,7 @@ mod windows_impl {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::ptr;
 
+    use crate::editor::scale_for_dpi;
     use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
@@ -63,12 +64,30 @@ mod windows_impl {
 
     const TOAST_WIDTH: i32 = 480;
     const TOAST_HEIGHT: i32 = 44;
+    const TOAST_BOTTOM_OFFSET: i32 = 120;
     const TOAST_MS: u32 = 1600;
     const TIMER_ID: usize = 1;
 
     const BADGE_WIDTH: i32 = 120;
     const BADGE_HEIGHT: i32 = 26;
     const BADGE_MARGIN: i32 = 12;
+    const WM_DPICHANGED: u32 = 0x02E0;
+
+    fn toast_metrics(dpi: u32) -> (i32, i32, i32) {
+        (
+            scale_for_dpi(TOAST_WIDTH, dpi),
+            scale_for_dpi(TOAST_HEIGHT, dpi),
+            scale_for_dpi(TOAST_BOTTOM_OFFSET, dpi),
+        )
+    }
+
+    fn badge_metrics(dpi: u32) -> (i32, i32, i32) {
+        (
+            scale_for_dpi(BADGE_WIDTH, dpi),
+            scale_for_dpi(BADGE_HEIGHT, dpi),
+            scale_for_dpi(BADGE_MARGIN, dpi),
+        )
+    }
     /// Layered window alpha 0-255: about 59% opaque, readable but unobtrusive.
     const BADGE_ALPHA: u8 = 150;
 
@@ -95,6 +114,7 @@ mod windows_impl {
         text: String,
         visible: bool,
         closed: bool,
+        dpi: u32,
         brush: *mut std::ffi::c_void,
         font: *mut std::ffi::c_void,
         wide: Vec<u16>,
@@ -117,6 +137,7 @@ mod windows_impl {
         hwnd: HWND,
         visible: bool,
         closed: bool,
+        dpi: u32,
         brush: *mut std::ffi::c_void,
         font: *mut std::ffi::c_void,
         wide: Vec<u16>,
@@ -205,6 +226,7 @@ mod windows_impl {
                 text: text.to_string(),
                 visible: false,
                 closed: false,
+                dpi: 96,
                 brush: ptr::null_mut(),
                 font: ptr::null_mut(),
                 wide: Vec::new(),
@@ -240,16 +262,17 @@ mod windows_impl {
         }
         let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
         let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
-        let x = ((screen_w - TOAST_WIDTH) / 2).max(0);
-        let y = (screen_h - TOAST_HEIGHT - 120).max(0);
+        let (width, height, bottom_offset) = toast_metrics(toast.dpi);
+        let x = ((screen_w - width) / 2).max(0);
+        let y = (screen_h - height - bottom_offset).max(0);
         unsafe {
             SetWindowPos(
                 toast.hwnd,
                 HWND_TOPMOST,
                 x,
                 y,
-                TOAST_WIDTH,
-                TOAST_HEIGHT,
+                width,
+                height,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
         }
@@ -260,15 +283,16 @@ mod windows_impl {
             return;
         }
         let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-        let (x, y) = crate::toast_win::badge_origin(screen_w, BADGE_WIDTH, BADGE_MARGIN);
+        let (width, height, margin) = badge_metrics(badge.dpi);
+        let (x, y) = crate::toast_win::badge_origin(screen_w, width, margin);
         unsafe {
             SetWindowPos(
                 badge.hwnd,
                 HWND_TOPMOST,
                 x,
                 y,
-                BADGE_WIDTH,
-                BADGE_HEIGHT,
+                width,
+                height,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
         }
@@ -291,7 +315,8 @@ mod windows_impl {
             let title = wide("Bolt-On ON");
             let instance = unsafe { GetModuleHandleW(ptr::null()) };
             let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-            let (x, y) = crate::toast_win::badge_origin(screen_w, BADGE_WIDTH, BADGE_MARGIN);
+            let (badge_w, badge_h, badge_margin) = badge_metrics(96);
+            let (x, y) = crate::toast_win::badge_origin(screen_w, badge_w, badge_margin);
             let hwnd = unsafe {
                 CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
@@ -300,8 +325,8 @@ mod windows_impl {
                     WS_POPUP,
                     x,
                     y,
-                    BADGE_WIDTH,
-                    BADGE_HEIGHT,
+                    badge_w,
+                    badge_h,
                     ptr::null_mut(),
                     ptr::null_mut(),
                     instance,
@@ -318,6 +343,7 @@ mod windows_impl {
                 hwnd,
                 visible: false,
                 closed: false,
+                dpi: 96,
                 brush: ptr::null_mut(),
                 font: ptr::null_mut(),
                 wide: Vec::new(),
@@ -335,7 +361,8 @@ mod windows_impl {
             return;
         }
         let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-        let (x, y) = crate::toast_win::badge_origin(screen_w, BADGE_WIDTH, BADGE_MARGIN);
+        let (badge_w, badge_h, badge_margin) = badge_metrics(badge.dpi);
+        let (x, y) = crate::toast_win::badge_origin(screen_w, badge_w, badge_margin);
         badge.visible = visible;
         unsafe {
             if visible {
@@ -344,8 +371,8 @@ mod windows_impl {
                     HWND_TOPMOST,
                     x,
                     y,
-                    BADGE_WIDTH,
-                    BADGE_HEIGHT,
+                    badge_w,
+                    badge_h,
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 );
                 // 4 = SW_SHOWNOACTIVATE. The badge never takes focus.
@@ -449,7 +476,22 @@ mod windows_impl {
         const FACE: [u16; 9] = [83, 101, 103, 111, 101, 32, 85, 73, 0];
         if toast.font.is_null() {
             toast.font = unsafe {
-                CreateFontW(-18, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, FACE.as_ptr())
+                CreateFontW(
+                    -scale_for_dpi(18, toast.dpi),
+                    0,
+                    0,
+                    0,
+                    600,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    5,
+                    0,
+                    FACE.as_ptr(),
+                )
             };
         }
         let old_font = if toast.font.is_null() {
@@ -505,7 +547,22 @@ mod windows_impl {
         const FACE: [u16; 9] = [83, 101, 103, 111, 101, 32, 85, 73, 0];
         if badge.font.is_null() {
             badge.font = unsafe {
-                CreateFontW(-13, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, FACE.as_ptr())
+                CreateFontW(
+                    -scale_for_dpi(13, badge.dpi),
+                    0,
+                    0,
+                    0,
+                    600,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    5,
+                    0,
+                    FACE.as_ptr(),
+                )
             };
         }
         let old_font = if badge.font.is_null() {
@@ -524,7 +581,7 @@ mod windows_impl {
                 badge.wide.as_ptr(),
                 badge.wide.len() as i32,
                 &mut text_rc,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
             );
         }
         if !old_font.is_null() {
@@ -569,6 +626,41 @@ mod windows_impl {
                     let badge = unsafe { &mut *badge_raw };
                     if badge.hwnd == hwnd {
                         unsafe { reposition_badge(badge) };
+                    }
+                }
+                0
+            }
+            WM_DPICHANGED => {
+                let dpi = (wparam & 0xFFFF) as u32;
+                let raw = ACTIVE.with(|cell| cell.get());
+                if !raw.is_null() {
+                    let toast = unsafe { &mut *raw };
+                    if toast.hwnd == hwnd {
+                        if dpi >= 96 {
+                            toast.dpi = dpi;
+                        }
+                        if !toast.font.is_null() {
+                            unsafe { DeleteObject(toast.font) };
+                            toast.font = ptr::null_mut();
+                        }
+                        unsafe { reposition_toast(toast) };
+                        let _ = unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
+                        return 0;
+                    }
+                }
+                let badge_raw = BADGE.with(|cell| cell.get());
+                if !badge_raw.is_null() {
+                    let badge = unsafe { &mut *badge_raw };
+                    if badge.hwnd == hwnd {
+                        if dpi >= 96 {
+                            badge.dpi = dpi;
+                        }
+                        if !badge.font.is_null() {
+                            unsafe { DeleteObject(badge.font) };
+                            badge.font = ptr::null_mut();
+                        }
+                        unsafe { reposition_badge(badge) };
+                        let _ = unsafe { InvalidateRect(hwnd, ptr::null(), 0) };
                     }
                 }
                 0

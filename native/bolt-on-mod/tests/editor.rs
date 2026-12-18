@@ -12,11 +12,11 @@ use bolt_on_mod::config::{
     parse_and_plan, parse_config, parse_keybinds, plan_for_items, render_config_items, EditorKeys,
 };
 use bolt_on_mod::editor::{
-    clamp_window_rect, mouse_leave_keeps_drag, window_size_is_minimized, ActionOutcome,
-    CompareSide, CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout, EditorSession,
-    PhotoBackground, PreviewProjection, PreviewSource, Rect, ScreenRect, WindowRect,
-    COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS, WINDOW_PREFERRED_HEIGHT,
-    WINDOW_PREFERRED_WIDTH,
+    clamp_window_rect, mouse_leave_keeps_drag, scale_for_dpi, window_size_is_minimized,
+    ActionOutcome, CompareSide, CompareSource, EditorAction, EditorGun, EditorKey, EditorLayout,
+    EditorReload, EditorSession, PhotoBackground, PreviewProjection, PreviewSource, Rect,
+    ScreenRect, WindowRect, COMPARE_KEY_HINTS, KEY_HINTS, NO_BOX_NOTE, PHOTO_KEY_HINTS,
+    WINDOW_PREFERRED_HEIGHT, WINDOW_PREFERRED_WIDTH,
 };
 use bolt_on_mod::photo::{self, PHOTO_HEIGHT, PHOTO_PAN_LIMIT, PHOTO_WIDTH, PHOTO_ZOOM_MAX, PHOTO_ZOOM_MIN};
 use bolt_on_mod::user_settings;
@@ -2499,7 +2499,12 @@ fn editor_layout_clamps_long_item_lists_and_small_windows() {
     let temp = TempDir::new("small-layout-clamp");
     let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
     assert!(session.select_slot_name("optic"));
-    for (width, height) in [(320.0_f32, 320.0_f32), (640.0, 320.0)] {
+    for (width, height) in [
+        (320.0_f32, 320.0_f32),
+        (640.0, 320.0),
+        (320.0, 240.0),
+        (640.0, 240.0),
+    ] {
         let layout = EditorLayout::compute(width, height, &session);
         assert!(
             layout.preview.right() <= width + 0.01,
@@ -2537,5 +2542,134 @@ fn editor_layout_clamps_long_item_lists_and_small_windows() {
             layout.hints.bottom() <= height + 0.01,
             "{width}x{height}: hints below window"
         );
+        assert!(
+            layout.preview.bottom() <= layout.stats.y + 0.01,
+            "{width}x{height}: preview overlaps stats"
+        );
     }
+}
+
+#[test]
+fn small_window_compare_layout_keeps_both_panels_inside_the_window() {
+    let temp = TempDir::new("small-compare-layout");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    session.open_compare();
+    for (width, height) in [(320.0_f32, 240.0_f32), (640.0, 240.0), (640.0, 320.0)] {
+        let layout = EditorLayout::compute(width, height, &session);
+        let compare = layout.compare.as_ref().unwrap();
+        for panel in [&compare.left, &compare.right] {
+            assert!(
+                panel.rect.x >= 0.0 && panel.rect.right() <= width + 0.01,
+                "{width}x{height}: compare panel outside width"
+            );
+            assert!(
+                panel.rect.bottom() <= height + 0.01,
+                "{width}x{height}: compare panel below window"
+            );
+            assert!(
+                panel.parts.bottom() <= panel.rect.bottom() + 0.01,
+                "{width}x{height}: parts box below compare panel {panel:?}"
+            );
+            for (source, rect) in &panel.source_buttons {
+                assert!(
+                    rect.right() <= panel.rect.right() + 0.01 && rect.bottom() <= height + 0.01,
+                    "{width}x{height}: source button {source:?} outside panel {rect:?}"
+                );
+            }
+        }
+        assert!(compare.delta.bottom() <= height + 0.01);
+    }
+}
+
+#[test]
+fn reload_preserves_editor_state_and_applies_config_keys_effects_and_extras() {
+    let temp = TempDir::new("editor-reload-state");
+    let mut session = make_session(&temp, BASE_CONFIG, Some(test_gun_model()), BTreeMap::new());
+    session.select_slot_name("barrel");
+    assert!(session.move_part(1));
+    let focused_before = session.focused_item_id().unwrap().to_string();
+    session.open_compare();
+    let snapshot_before = session.last_compared.clone();
+    assert!(session.compare_open);
+
+    let new_config = parse_config(
+        "family = \"rifle\"\nrounds = 30\n[items]\nbarrel = \"barrel.long\"\nmuzzle = \"muzzle.suppressor\"\n",
+    )
+    .unwrap();
+    let keys = EditorKeys {
+        compare: b'X' as u32,
+        photo: b'Q' as u32,
+        ..Default::default()
+    };
+    let mut effects = stats::PartEffects::default();
+    effects.set("muzzle.suppressor", stats::EffectField::Damage, 2.0);
+    let table = table();
+    let reload = EditorReload {
+        config: new_config.clone(),
+        keys: keys.clone(),
+        part_effects: effects.clone(),
+        extras: user_settings::Extras {
+            badge: true,
+            photo_mode: true,
+            loadout_card: true,
+        },
+        mod_enabled: true,
+        gun_allowed: true,
+        only_listed: true,
+        table: table.clone(),
+    };
+    assert!(session.apply_reload(reload.clone()));
+    assert_eq!(session.selected_slot(), "barrel");
+    assert_eq!(session.focused_item_id(), Some(focused_before.as_str()));
+    assert!(session.compare_open, "reload closed compare");
+    assert_eq!(session.last_compared, snapshot_before);
+    assert_eq!(session.config.items, new_config.items);
+    assert_eq!(session.keys, keys);
+    assert_eq!(session.part_effects, effects);
+    assert_eq!(session.extras, reload.extras);
+    assert!(session.only_listed);
+    assert_eq!(session.table, table);
+    assert!(
+        session.selected_item_id("barrel") == Some("barrel.long")
+            || session.config.items.get("barrel").map(String::as_str) == Some("barrel.long")
+    );
+    assert!(!session.apply_reload(reload), "unchanged reload reported a change");
+
+    // An open photo view closes cleanly when F3 turns photo mode off.
+    session.close_compare();
+    assert!(session.open_photo());
+    let photo_off = EditorReload {
+        config: new_config,
+        keys,
+        part_effects: effects,
+        extras: user_settings::Extras {
+            badge: true,
+            photo_mode: false,
+            loadout_card: true,
+        },
+        mod_enabled: true,
+        gun_allowed: true,
+        only_listed: true,
+        table,
+    };
+    assert!(session.apply_reload(photo_off.clone()));
+    assert!(!session.photo.open, "photo stayed open after reload disabled it");
+    assert_eq!(session.selected_slot(), "barrel");
+    assert_eq!(session.focused_item_id(), Some(focused_before.as_str()));
+    assert!(!session.apply_reload(photo_off));
+}
+
+#[test]
+fn dpi_scaling_keeps_96_and_scales_badge_and_text_sizes() {
+    assert_eq!(scale_for_dpi(120, 96), 120);
+    assert_eq!(scale_for_dpi(26, 96), 26);
+    assert_eq!(scale_for_dpi(12, 96), 12);
+    assert_eq!(scale_for_dpi(120, 144), 180);
+    assert_eq!(scale_for_dpi(26, 144), 39);
+    assert_eq!(scale_for_dpi(12, 144), 18);
+    assert_eq!(scale_for_dpi(120, 192), 240);
+    assert_eq!(scale_for_dpi(13, 144), 20);
+    assert_eq!(scale_for_dpi(0, 144), 0);
+    assert_eq!(scale_for_dpi(10, 0), 10);
+    assert_eq!(scale_for_dpi(10, 72), 10);
 }
